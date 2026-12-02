@@ -5,6 +5,7 @@
 
 import { DurableObject } from 'cloudflare:workers';
 import { applyMove, clamp, facingRot, finite, SPEED, WORLD_RADIUS, TICK_HZ } from './movement.js';
+import { ABILITY, makeBoss, dist, leaderboard, type Boss, type AbilityId } from './combat.js';
 
 export interface Env {
   GAME: DurableObjectNamespace<GameRoom>;
@@ -21,11 +22,13 @@ interface Attach {
   dx: number;
   dz: number;
   ackSeq: number; // dernier `seq` accusé/servi
+  hp: number; maxHp: number; level: number; iframesUntil: number; lastAttack: number;
 }
 
 type ClientToServer =
   | { t: 'hello'; name: string }
   | { t: 'input'; dx: number; dz: number; seq: number }
+  | { t: 'attack'; ability: AbilityId }
   | { t: 'ping'; ts: number };
 
 export default {
@@ -42,6 +45,7 @@ export default {
 
 export class GameRoom extends DurableObject<Env> {
   private tick = 0;
+  private boss: Boss | null = null;
 
   constructor(ctx: DurableObjectState, env: Env) {
     super(ctx, env);
@@ -65,6 +69,7 @@ export class GameRoom extends DurableObject<Env> {
       dx: 0,
       dz: 0,
       ackSeq: 0,
+      hp: 100, maxHp: 100, level: 1, iframesUntil: 0, lastAttack: 0,
     };
 
     this.ctx.acceptWebSocket(server);
@@ -78,6 +83,7 @@ export class GameRoom extends DurableObject<Env> {
         worldRadius: WORLD_RADIUS,
         speed: SPEED,
         serverTime: Date.now(),
+        boss: await this.ensureBoss(),
       }),
     );
     this.broadcast({ t: 'join', player: pub(attach) }, server);
@@ -112,6 +118,9 @@ export class GameRoom extends DurableObject<Env> {
         }
         ws.serializeAttachment(a);
         break;
+      case 'attack':
+        await this.onAttack(ws, a, msg.ability);
+        break;
       case 'ping':
         ws.send(JSON.stringify({ t: 'pong', ts: finite(msg.ts) }));
         break;
@@ -145,8 +154,11 @@ export class GameRoom extends DurableObject<Env> {
       }
     }
 
+    // BOSS AI : poursuit le joueur le plus proche + attaque (accès auth)
+    await this.updateBoss(sockets, dt);
+
     this.tick += 1;
-    const data = JSON.stringify({ t: 'state', players: this.snapshot(), tick: this.tick, serverTime: Date.now() });
+    const data = JSON.stringify({ t: 'state', players: this.snapshot(), tick: this.tick, serverTime: Date.now(), boss: this.boss ? this.bossView() : null });
     for (const ws of sockets) {
       try { ws.send(data); } catch { /* socket fermé */ }
     }
@@ -155,6 +167,65 @@ export class GameRoom extends DurableObject<Env> {
   }
 
   // -----------------------------------------------------------------------
+  private async onAttack(ws: WebSocket, a: Attach, abilityRaw: unknown): Promise<void> {
+    const now = Date.now();
+    const ability = (['basic', 'skill', 'dodge'].includes(abilityRaw as string) ? abilityRaw : 'basic') as AbilityId;
+
+    if (ability === 'dodge') {
+      if (now >= a.lastAttack) { a.iframesUntil = now + (ABILITY.dodge.iframesMs ?? 450); a.lastAttack = now + ABILITY.dodge.cooldownMs; ws.serializeAttachment(a); }
+      return;
+    }
+    if (now < a.lastAttack) return; // cooldown serveur
+    const ab = ABILITY[ability];
+    a.lastAttack = now + ab.cooldownMs;
+
+    const boss = await this.ensureBoss();
+    if (boss.hp > 0 && dist(a.x, a.z, boss.x, boss.z) <= ab.range + boss.range + (ab.aoe ?? 0)) {
+      const mitigation = 1 / (1 + Math.max(0, boss.level - 1) * 0.02);
+      const amount = Math.max(1, Math.round(ab.damage * (1 + Math.max(0, a.level - 1) * 0.04) * mitigation));
+      boss.hp = Math.max(0, boss.hp - amount);
+      boss.contributors[a.id] = (boss.contributors[a.id] ?? 0) + amount;
+      boss.state = boss.hp === 0 ? 'dead' : 'aggro';
+      // recul léger
+      if (ab.knockback) { const d = dist(a.x, a.z, boss.x, boss.z) || 1; boss.x += ((boss.x - a.x) / d) * ab.knockback; boss.z += ((boss.z - a.z) / d) * ab.knockback; }
+      await this.ctx.storage.put('boss', boss);
+
+      if (boss.hp === 0) {
+        this.broadcast({ t: 'bossDefeated', tier: boss.tier, leaderboard: leaderboard(boss) });
+        const next = makeBoss(boss.tier + 1, WORLD_RADIUS); this.boss = next; await this.ctx.storage.put('boss', next); // plus fort
+      }
+    }
+    ws.serializeAttachment(a);
+  }
+
+  private async updateBoss(sockets: WebSocket[], dt: number): Promise<void> {
+    const boss = await this.ensureBoss();
+    if (boss.hp <= 0 || sockets.length === 0) { await this.ctx.storage.put('boss', boss); return; }
+    // cible = joueur le plus proche
+    let best: Attach | null = null; let bestD = Infinity;
+    for (const ws of sockets) { const a = ws.deserializeAttachment() as Attach; const d = dist(a.x, a.z, boss.x, boss.z); if (d < bestD) { bestD = d; best = a; } }
+    boss.state = best && bestD < boss.range * 4 ? 'aggro' : 'idle';
+    if (best) {
+      const speed = 2.2 * dt; const d = bestD || 1;
+      if (bestD > boss.range) { boss.x += ((best.x - boss.x) / d) * speed; boss.z += ((best.z - boss.z) / d) * speed; }
+      // attaque
+      const now = Date.now();
+      if (bestD <= boss.range + 0.3 && now - boss.lastAttack > 1000) {
+        boss.lastAttack = now; boss.state = 'attacking';
+        // trouver le socket de la cible + appliquer dégâts (sauf i-frames)
+        for (const ws of sockets) { const a = ws.deserializeAttachment() as Attach; if (a.id === best.id && a.iframesUntil <= now) { a.hp = Math.max(0, a.hp - boss.damage); ws.serializeAttachment(a); break; } }
+      }
+    }
+    await this.ctx.storage.put('boss', boss);
+  }
+
+  private bossView(): Boss { return this.boss!; }
+
+  private async ensureBoss(): Promise<Boss> {
+    if (!this.boss) { this.boss = (await this.ctx.storage.get<Boss>('boss')) ?? makeBoss(1, WORLD_RADIUS); if (this.boss.hp <= 0) this.boss = makeBoss(this.boss.tier + 1, WORLD_RADIUS); }
+    return this.boss;
+  }
+
   private leave(ws: WebSocket): void {
     try {
       const a = ws.deserializeAttachment() as Attach | null;
@@ -183,8 +254,8 @@ export class GameRoom extends DurableObject<Env> {
 // ---------------------------------------------------------------------------
 // Helpers (miroir du serveur Node)
 // ---------------------------------------------------------------------------
-function pub(a: Attach): { id: string; name: string; x: number; z: number; rot: number; ackSeq: number } {
-  return { id: a.id, name: a.name, x: a.x, z: a.z, rot: a.rot, ackSeq: a.ackSeq };
+function pub(a: Attach): { id: string; name: string; x: number; z: number; rot: number; ackSeq: number; hp: number; maxHp: number; level: number; iframesUntil: number } {
+  return { id: a.id, name: a.name, x: a.x, z: a.z, rot: a.rot, ackSeq: a.ackSeq, hp: a.hp, maxHp: a.maxHp, level: a.level, iframesUntil: a.iframesUntil };
 }
 function sanitizeName(name: unknown): string {
   if (typeof name !== 'string') return 'Joueur';

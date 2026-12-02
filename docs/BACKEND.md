@@ -1,0 +1,28 @@
+# Backend MMO
+
+## État honnête
+On reste **PWA + Babylon**. Socket **autoritaire** déjà solide (protocole + `applyMove` parité + `ackSeq` + `serverTime` + sanitisation + tick 20 Hz + `ws` + **Cloudflare Durable Objects** + scaling edge). 
+
+**C'est un backend MMO-lite renforcé, PAS un vrai backend MMO prod complet.** Un vrai backend MMO = projet à part (voir "Pas encore").
+
+## Implémenté & testé
+- Serveur **autoritaire** (Node `ws` + Cloudflare Worker/DO). 
+- **Tick** `20 Hz`, `SPEED=6`, `WORLD_RADIUS=50`, bornes, `applyMove` pur + **test de parité**. 
+- `ackSeq` + `serverTime` + `tick` + **réconciliation** client + **interpolation**. 
+- **Sanitisation** (JSON invalide, `NaN`/`Infinity`, magnitude plafonnée, nom nettoyé/borné). 
+- **Rate-limit** par connexion (`RateLimiter`, fenêtre glissante, testé) sur Node. 
+- `ping/pong`, arrêt propre, **hors-ligne**. 
+
+## Cloudflare (prod socket)
+Worker + **Durable Object `GameRoom`**, **hibernation**, `serializeAttachment`, `storage.setAlarm`, `getWebSockets`, `ackSeq`, sanitisation, `wss`. **DO storage** dispo (persistance) — pas encore utilisé. 
+
+## Pas encore (vrai backend MMO)
+- **Persistance** comptes/inventaire/progression (**DO `ctx.storage`** ou Postgres ; Node SQLite→Postgres). 
+- **Rooms/zones/sharding** par zone (DO par room + handoff), **matchmaking**. 
+- **Auth/sessions** + **reconnexion + reprise d'état** + **anti-triche** serveur. 
+- **Combat serveur** + **lag compensation** + **rewind**. 
+- **Rate-limit** sur CF + `Origin`, **scaling**, **métriques/observabilité**, **backpressure**, **CDN**. 
+- **Guildes/économie/chat** social. 
+
+## Recommandation
+Pour un vrai MMO : garder le **protocole + `applyMove` + tick**, **scaler** via **Cloudflare DO par room + storage**, **auth + persistance**, **combat serveur**, **reconnexion**, **observabilité**. Voir `docs/ARCHITECTURE.md`, `docs/PERF_SYNC.md`. 

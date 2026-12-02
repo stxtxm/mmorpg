@@ -1,0 +1,35 @@
+name: Deploy Cloudflare socket (NAS self-hosted)
+
+# Auto-deploy après merge sur master, SANS secret GitHub :
+# runner SELF-HOSTED sur le NAS, qui a déjà `wrangler` + auth CF (~/.config/.wrangler).
+# NB : nécessite un runner GitHub Actions enregistré sur le NAS (label 'nas'), cf. docs/DEPLOY_AUTO.md.
+# Contraste avec "rien ne tourne sur le NAS" : ici un runner = un service. Choix explicite pour ne pas mettre le secret CF dans GitHub.
+
+on:
+  push:
+    branches: [master]
+    paths:
+      - 'server/cloudflare/**'
+      - '.github/workflows/deploy-cloudflare-nas.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  deploy:
+    name: wrangler deploy (NAS)
+    runs-on: [self-hosted, nas]
+    defaults:
+      run:
+        working-directory: server/cloudflare
+    steps:
+      - uses: actions/checkout@v4
+      - name: deploy CF (auth locale NAS)
+        run: |
+          command -v cloudflared >/dev/null 2>&1 || true
+          npm install
+          npx wrangler deploy
+        env:
+          # pas de CLOUDFLARE_API_TOKEN : auth via ~/.config/.wrangler sur le NAS
+          CI: 'true'
