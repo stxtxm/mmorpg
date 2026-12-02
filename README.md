@@ -1,0 +1,107 @@
+# MMORPG Web 3D — prototype simplifié & accessible
+
+MMORPG navigateur **3D**, style **WoW mais plus simple & accessible** (moins de compétences, lisibilité, contrôles symétriques), **desktop clavier + mobile tactile**, livré en **PWA propre**.
+
+> **Statut honnête.** Ceci est un **scaffold MVP jouable** (« MMO-lite »), pas un MMORPG complet. Le squelette multijoueur temps réel + PWA est en place et **vérifié** (build + serveur testé). Contenu, combat, persistance, anti-triche, scaling : voir [Roadmap](#roadmap). Un vrai MMORPG persistant reste un projet long.
+
+## Stack
+
+- **Client** : TypeScript + **Babylon.js** (`@babylonjs/core`, rendu PBR, WebGL2/WebGPU, perf, LOD/instancing ready) + **Vite**.
+- **PWA** : `vite-plugin-pwa` (manifest, service worker, precache, `fullscreen`, icônes, mises à jour auto, hors-ligne shell).
+- **Réseau** : **WebSocket** JSON, serveur **Node.js** + `ws`, **serveur autoritaire minimal** (tick 20 Hz, intégration déplacement, bornes monde, sanitisation). Repli **hors-ligne solo** si pas de serveur.
+- **Monorepo** : npm workspaces (`client/`, `server/`).
+
+### Pourquoi Babylon.js ?
+Moteur 3D **complet & performant** (pas juste un renderer) : PBR, ombres, post-process, animations, physique (Havok/ammo/cannon), scene graph, inspector, **WebGPU**, **TypeScript natif**. Alternatives : Three.js (+Rapier, plus léger mais à assembler), PlayCanvas (moteur + éditeur web), Godot 4 web/WASM. Voir historique.
+
+## Lancer
+
+Prérequis : **Node 22+**, npm. Dossier vide, pas besoin de git.
+
+```bash
+npm install          # installe client + serveur (workspaces)
+npm run gen:icons    # (ré)génère les icônes PWA dans client/public/icons
+
+# Terminal 1 — serveur WS (port 2567)
+npm run dev:server
+
+# Terminal 2 — client Vite (http://localhost:5173, accessible réseau local via host)
+npm run dev:client
+```
+
+Build production (vérifié) :
+
+```bash
+npm run build        # client (tsc + vite + PWA) puis serveur (tsc)
+# serveur prod :
+npm run start -w server   # node server/dist/index.js  (PORT=2567)
+# client prod : servir client/dist en statique (HTTPS pour PWA + WSS en prod)
+```
+
+### Variables d'environnement
+
+- Client : `VITE_WS_URL` (ex. `wss://mon-serveur.example`). Défaut : `ws(s)://<hostname>:2567`.
+- Serveur : `PORT` (défaut `2567`).
+
+## Contrôles
+
+**Desktop clavier** (symétriques, **remappables** dans `client/src/input.ts` → `DEFAULT_KEYMAP`, pas de timing serré) :
+
+- Déplacer : **Z Q S D** (AZERTY) ou **W A S D** (QWERTY) ou **flèches**.
+- Compétence : **Espace** / **Entrée**. (Modificateurs navigateur non bloqués.)
+- Focus clavier visible ; zoom navigateur **non** bloqué.
+
+**Mobile tactile** (PWA, `touch-action:none` sur le canvas seul) :
+
+- **Joystick virtuel** gauche (pointer events, capture, reset), **bouton d'action** droit, cibles **≥44px**, safe-area (`env()`), plein écran.
+
+## Accessibilité (intégrée, pas en ajout)
+
+- **Peu de compétences** (vision MMO simplifiée, cibles larges, pas de timing serré) — base « WoW accessible ».
+- **Info jamais uniquement par couleur/son** : formes (nez d'orientation, anneau d'effet), `aria-live`, statuts texte.
+- **Contrastes** sûrs, palette daltonisme-friendly, `prefers-reduced-motion` respecté, taille de texte native.
+- **Remap clavier**, contrôles tactiles symétriques, zoom non bloqué, `lang`, labels ARIA, focus visible, `noscript`.
+- Pas de pièges, pas d'info éphémère obligatoire.
+
+## Architecture
+
+```
+client/src/
+  main.ts      scène Babylon, caméra suivi, acteurs, sync réseau, compétence placeholder, repli offline
+  input.ts     InputManager clavier (AZERTY/QWERTY) + tactile, remappable
+  hud.ts       HUD accessible + joystick/bouton tactile + plein écran + aria-live
+  protocol.ts  types protocole WS
+server/src/
+  index.ts     WebSocketServer ws, tick autoritaire, sanitisation, broadcast
+  protocol.ts  types protocole WS (miroir)
+client/public/icons/  PWA (générées par scripts/gen-icons.mjs, sans dépendance)
+scripts/gen-icons.mjs générateur PNG (zlib natif)
+```
+
+**Protocole WS (JSON).** Client→serveur : `hello{name}`, `input{dx,dz,seq}`, `ping{ts}`.
+Serveur→client : `welcome{id,players,worldRadius,speed}`, `join`, `leave`, `state{players,tick}`, `pong`.
+État joueur : `{id,name,x,z,rot}`. Déplacement : `dx,dz` normalisés, `SPEED=6`, `WORLD_RADIUS=50`, tick 20 Hz.
+
+**Perf 3D.** `ScenePerformancePriority.Intermediate`, shadows 1024 (désactivées si reduced-motion), fog, `powerPreference:high-performance`, `adaptToDeviceRatio`, resize. *Piste* : code-splitting, imports profonds Babylon pour réduire le bundle (~7 Mo actuellement), KTX2/Basis, instancing, LOD, `engine.setHardwareScalingLevel` adaptatif.
+
+## Roadmap (pour un vrai MMORPG)
+
+1. **Combat simplifié serveur** : 1 classe, **2-3 compétences max**, cible large, portée claire, cooldowns doux, **dummy d'entraînement**, dégâts **validés serveur**, feedback clair + audio optionnel.
+2. **Serveur autoritaire complet** : validation runtime (zod), anti-triche, rate-limit, reconnexion, **interpolation/prédiction client**, lag compensation.
+3. **Persistance** : comptes, inventaire, progression, sauvegardes (SQLite→Postgres), sessions.
+4. **Monde** : zones/rooms, spawn, PNJ, quetes simples, safe zones, bornes, carte accessible.
+5. **Social** : chat accessible (texte + filtres + mute), groupes, guildes, économie simple, trade sécurisé.
+6. **Assets** : modèles low-poly PBR, animations, sons non-obligatoires, i18n (FR/EN).
+7. **Ops** : HTTPS/WSS, hébergement, CI build+tests, monitoring, rate-limit, RGPD.
+8. **PWA** : mises à jour, cache assets, hors-ligne gracieux, budget perf mobile, tests Lighthouse/a11y.
+
+## État vérifié
+
+- `npm run build` : **client TS + Vite + PWA** ✓ et **serveur tsc** ✓.
+- Serveur WS démarré + client test : `welcome`, `state`, déplacement & orientation ✓.
+- Repli **hors-ligne solo** si WS indisponible.
+- 4 vulnérabilités npm « moderate » signalées à l'install (transitives) ; `npm audit` pour détail. `npm audit fix --force` non appliqué (risque de casser).
+
+## Licence
+
+UNLICENSED (prototype).

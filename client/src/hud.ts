@@ -1,0 +1,147 @@
+// HUD accessible + contrôles tactiles (joystick + bouton d'action).
+// Cibles tactiles ≥44px, labels ARIA, zone de statut aria-live, pas d'info uniquement au son.
+// Zoom navigateur NON bloqué ; seul le canvas a touch-action:none.
+
+import type { InputManager } from './input';
+
+const STYLE_ID = 'hud-styles';
+
+const CSS = `
+#hud{position:fixed;inset:0;pointer-events:none;font-family:system-ui,sans-serif;color:#f4f6fb;z-index:10}
+#hud .status{
+  position:absolute;top:max(8px,env(safe-area-inset-top));left:50%;transform:translateX(-50%);
+  background:rgba(8,12,24,.78);border:1px solid rgba(255,255,255,.18);border-radius:10px;
+  padding:6px 12px;font-size:14px;line-height:1.3;max-width:92vw;text-align:center;
+  backdrop-filter:blur(6px);
+}
+#hud .touch{position:absolute;inset:0;pointer-events:none}
+#hud .joystick{
+  pointer-events:auto;position:absolute;left:max(16px,env(safe-area-inset-left));bottom:max(16px,env(safe-area-inset-bottom));
+  width:128px;height:128px;border-radius:50%;
+  background:rgba(255,255,255,.10);border:2px solid rgba(255,255,255,.35);
+  touch-action:none;
+}
+#hud .joystick .stick{
+  position:absolute;left:50%;top:50%;width:56px;height:56px;margin:-28px 0 0 -28px;border-radius:50%;
+  background:rgba(120,170,255,.85);border:2px solid rgba(255,255,255,.9);
+}
+#hud .action-btn{
+  pointer-events:auto;position:absolute;right:max(20px,env(safe-area-inset-right));bottom:max(24px,env(safe-area-inset-bottom));
+  width:88px;height:88px;border-radius:50%;
+  background:#c0392b;border:3px solid #fff;color:#fff;font-size:26px;font-weight:700;
+  touch-action:none;cursor:pointer;
+}
+#hud .action-btn:active{background:#e74c3c;transform:scale(.96)}
+#hud .corner{
+  pointer-events:auto;position:absolute;top:max(8px,env(safe-area-inset-top));right:max(8px,env(safe-area-inset-right));
+  display:flex;gap:8px;
+}
+#hud .corner button{
+  min-width:44px;min-height:44px;border-radius:10px;border:1px solid rgba(255,255,255,.3);
+  background:rgba(8,12,24,.78);color:#fff;font-size:16px;cursor:pointer;padding:6px 10px;
+}
+#hud .hint{
+  position:absolute;left:50%;transform:translateX(-50%);bottom:8px;font-size:12px;opacity:.8;
+  background:rgba(8,12,24,.6);padding:4px 10px;border-radius:8px;text-align:center;max-width:96vw;
+}
+/* Tactile : on n'affiche les contrôles tactiles que sur pointeur coarse / écran tactile. */
+#hud .touch{display:none}
+@media (pointer:coarse){#hud .touch{display:block}#hud .hint{display:none}}
+@media (prefers-reduced-motion:reduce){#hud .action-btn:active{transform:none}}
+/* focus visible accessible */
+#hud button:focus-visible{outline:3px solid #ffd24d;outline-offset:2px}
+`;
+
+export class Hud {
+  private statusEl: HTMLElement;
+  private onFullscreen?: () => void;
+
+  constructor(mount: HTMLElement, input: InputManager, opts?: { onFullscreen?: () => void }) {
+    this.onFullscreen = opts?.onFullscreen;
+
+    if (!document.getElementById(STYLE_ID)) {
+      const style = document.createElement('style');
+      style.id = STYLE_ID;
+      style.textContent = CSS;
+      document.head.appendChild(style);
+    }
+
+    mount.innerHTML = `
+      <div id="hud" role="region" aria-label="Interface de jeu">
+        <div class="status" id="hud-status" role="status" aria-live="polite">Connexion…</div>
+        <div class="corner">
+          <button type="button" id="btn-fullscreen" aria-label="Plein écran">⛶</button>
+        </div>
+        <div class="touch" aria-hidden="false">
+          <div class="joystick" id="joystick" role="application" aria-label="Joystick de déplacement">
+            <div class="stick" id="stick"></div>
+          </div>
+          <button type="button" class="action-btn" id="btn-action" aria-label="Compétence">A</button>
+        </div>
+        <div class="hint">Clavier : <b>Z Q S D</b> ou <b>W A S D</b> / flèches · <b>Espace</b> compétence · PWA installable</div>
+      </div>`;
+
+    this.statusEl = mount.querySelector('#hud-status')!;
+
+    mount.querySelector<HTMLButtonElement>('#btn-fullscreen')!.addEventListener('click', () => this.onFullscreen?.());
+    mount.querySelector<HTMLButtonElement>('#btn-action')!.addEventListener('pointerdown', (e) => {
+      e.preventDefault();
+      input.queueTouchAction();
+    });
+
+    this.wireJoystick(mount.querySelector<HTMLElement>('#joystick')!, mount.querySelector<HTMLElement>('#stick')!, input);
+  }
+
+  setStatus(text: string): void {
+    this.statusEl.textContent = text;
+  }
+
+  private wireJoystick(pad: HTMLElement, stick: HTMLElement, input: InputManager): void {
+    const radius = 48; // px max de course
+    let activeId: number | null = null;
+    let originX = 0;
+    let originY = 0;
+
+    const reset = (): void => {
+      stick.style.transform = 'translate(0,0)';
+      input.setTouchMove({ x: 0, z: 0 });
+    };
+
+    const update = (e: PointerEvent): void => {
+      if (activeId !== e.pointerId) return;
+      let dx = e.clientX - originX;
+      let dy = e.clientY - originY;
+      const len = Math.hypot(dx, dy);
+      if (len > radius) {
+        dx = (dx / len) * radius;
+        dy = (dy / len) * radius;
+      }
+      stick.style.transform = `translate(${dx}px, ${dy}px)`;
+      // y écran vers le bas -> inverser pour "avancer" = haut
+      const nx = dx / radius;
+      const nz = dy / radius;
+      const l = Math.hypot(nx, nz);
+      input.setTouchMove(l > 1 ? { x: nx / l, z: nz / l } : { x: nx, z: nz });
+    };
+
+    pad.addEventListener('pointerdown', (e) => {
+      e.preventDefault();
+      activeId = e.pointerId;
+      pad.setPointerCapture(e.pointerId);
+      const r = pad.getBoundingClientRect();
+      originX = r.left + r.width / 2;
+      originY = r.top + r.height / 2;
+      update(e);
+    });
+
+    pad.addEventListener('pointermove', update);
+    const end = (e: PointerEvent): void => {
+      if (activeId !== e.pointerId) return;
+      activeId = null;
+      reset();
+    };
+    pad.addEventListener('pointerup', end);
+    pad.addEventListener('pointercancel', end);
+    pad.addEventListener('lostpointercapture', end);
+  }
+}

@@ -1,0 +1,18 @@
+{
+  "name": "mmorpg",
+  "private": true,
+  "version": "0.1.0",
+  "description": "MMORPG web 3D (Babylon.js) simplifié et accessible — prototype MMO-lite navigateur + PWA.",
+  "type": "module",
+  "workspaces": [
+    "client",
+    "server"
+  ],
+  "scripts": {
+    "dev:client": "npm run dev -w client",
+    "dev:server": "npm run dev -w server",
+    "build": "npm run build -w client && npm run build -w server",
+    "gen:icons": "node scripts/gen-icons.mjs"
+  },
+  "license": "UNLICENSED"
+}

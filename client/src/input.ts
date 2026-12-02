@@ -1,0 +1,126 @@
+// Gestion d'entrées accessible & remappable.
+// - Clavier : support QWERTY + AZERTY + flèches (event.code ET event.key), pas de timing serré.
+// - Tactile : joystick virtuel (pointer events) + bouton d'action, cibles ≥44px.
+// - Souris/desktop : bouger au clavier ; (clic-sol à ajouter). Compétence via touche remappable.
+
+export type MoveInput = { x: number; z: number }; // -1..1, normalisé
+
+export type KeyAction = 'forward' | 'back' | 'left' | 'right' | 'action';
+
+// Remapping-ready : clés physiques (event.code) ET lettres (event.key), insensible à la casse.
+export type Keymap = Record<KeyAction, string[]>;
+
+export const DEFAULT_KEYMAP: Keymap = {
+  // ZQSD (AZERTY) + WASD (QWERTY) + flèches ; 'KeyZ'/'KeyW' couvrent les deux layouts physiques.
+  forward: ['KeyW', 'KeyZ', 'ArrowUp', 'w', 'z', 'arrowup'],
+  back: ['KeyS', 'ArrowDown', 's', 'arrowdown'],
+  left: ['KeyA', 'KeyQ', 'ArrowLeft', 'a', 'q', 'arrowleft'],
+  right: ['KeyD', 'ArrowRight', 'd', 'arrowright'],
+  action: ['Space', 'Enter', ' ', 'space', 'enter'],
+};
+
+export class InputManager {
+  keymap: Keymap = structuredClone(DEFAULT_KEYMAP);
+
+  private pressedCodes = new Set<string>();
+  private pressedKeys = new Set<string>(); // event.key normalisé
+  private actionQueued = false;
+
+  // Joystick tactile : vecteur -1..1
+  touchMove: MoveInput = { x: 0, z: 0 };
+  // Bouton d'action tactile
+  private touchActionQueued = false;
+
+  readonly touchEnabled: boolean;
+
+  constructor(target: Window = window) {
+    this.touchEnabled =
+      'ontouchstart' in target || (navigator.maxTouchPoints ?? 0) > 0 || matchMedia('(pointer: coarse)').matches;
+
+    target.addEventListener('keydown', this.onKeyDown, { passive: false });
+    target.addEventListener('keyup', this.onKeyUp);
+    target.addEventListener('blur', this.clear);
+  }
+
+  dispose(target: Window = window): void {
+    target.removeEventListener('keydown', this.onKeyDown);
+    target.removeEventListener('keyup', this.onKeyUp);
+    target.removeEventListener('blur', this.clear);
+  }
+
+  // --- Clavier -------------------------------------------------------------
+  private onKeyDown = (e: KeyboardEvent): void => {
+    // On ne bloque pas les raccourcis navigateur avec modificateurs.
+    if (e.ctrlKey || e.metaKey || e.altKey) return;
+    this.pressedCodes.add(e.code);
+    this.pressedKeys.add(e.key.toLowerCase());
+    if (this.matches('action', e.code, e.key)) {
+      this.actionQueued = true;
+      // Empêche le scroll Space sans bloquer le reste.
+      if (e.code === 'Space' || e.key === ' ') e.preventDefault();
+    }
+    if (e.code.startsWith('Arrow')) e.preventDefault();
+  };
+
+  private onKeyUp = (e: KeyboardEvent): void => {
+    this.pressedCodes.delete(e.code);
+    this.pressedKeys.delete(e.key.toLowerCase());
+  };
+
+  private clear = (): void => {
+    this.pressedCodes.clear();
+    this.pressedKeys.clear();
+  };
+
+  private matches(action: KeyAction, code: string, key: string): boolean {
+    const keys = this.keymap[action];
+    return keys.includes(code) || keys.includes(key.toLowerCase());
+  }
+
+  private isDown(action: KeyAction): boolean {
+    const keys = this.keymap[action];
+    for (const k of keys) {
+      if (this.pressedCodes.has(k)) return true;
+      if (this.pressedKeys.has(k.toLowerCase())) return true;
+    }
+    return false;
+  }
+
+  // --- Lecture -------------------------------------------------------------
+  getMove(): MoveInput {
+    let x = 0;
+    let z = 0;
+
+    if (this.isDown('forward')) z -= 1;
+    if (this.isDown('back')) z += 1;
+    if (this.isDown('left')) x -= 1;
+    if (this.isDown('right')) x += 1;
+
+    // Combine clavier + joystick tactile (additif, borné).
+    x += this.touchMove.x;
+    z += this.touchMove.z;
+
+    const len = Math.hypot(x, z);
+    if (len > 1) {
+      x /= len;
+      z /= len;
+    }
+    return { x, z };
+  }
+
+  consumeAction(): boolean {
+    const queued = this.actionQueued || this.touchActionQueued;
+    this.actionQueued = false;
+    this.touchActionQueued = false;
+    return queued;
+  }
+
+  // --- Tactile (appelé par le HUD) ----------------------------------------
+  setTouchMove(v: MoveInput): void {
+    this.touchMove = v;
+  }
+
+  queueTouchAction(): void {
+    this.touchActionQueued = true;
+  }
+}
