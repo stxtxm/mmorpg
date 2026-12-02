@@ -9,6 +9,7 @@
 import { WebSocketServer, WebSocket } from 'ws';
 import type { ClientToServer, ServerPlayer, ServerToClient } from './protocol.js';
 import { applyMove, finite, clamp, clampWorld, facingRot, SPEED, WORLD_RADIUS, TICK_HZ } from './movement.js';
+import { RateLimiter } from './ratelimit.js';
 
 const PORT = Number(process.env.PORT ?? 2567);
 const MAX_NAME = 24;
@@ -50,13 +51,17 @@ wss.on('connection', (ws: WebSocket) => {
   ws.on('message', (data) => onMessage(player, data.toString()));
   ws.on('close', () => {
     players.delete(id);
+    inputLimiter.reset(id);
     broadcast({ t: 'leave', id });
     console.log(`[server] - ${id} (${players.size} en ligne)`);
   });
   ws.on('error', () => { /* 'close' suivra */ });
 });
 
+const inputLimiter = new RateLimiter(120, 1000); // 120 msg/s/connexion max
+
 function onMessage(player: Player, raw: string): void {
+  if (!inputLimiter.allow(player.id)) return; // anti-spam
   let msg: ClientToServer;
   try { msg = JSON.parse(raw) as ClientToServer; } catch { return; }
   if (!msg || typeof msg !== 'object' || typeof (msg as { t?: unknown }).t !== 'string') return;
