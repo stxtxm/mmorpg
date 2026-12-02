@@ -6,6 +6,10 @@ on:
     paths:
       - 'server/cloudflare/**'
       - '.github/workflows/deploy-cloudflare.yml'
+  pull_request:
+    paths:
+      - 'server/cloudflare/**'
+      - '.github/workflows/deploy-cloudflare.yml'
   workflow_dispatch:
 
 permissions:
@@ -18,14 +22,17 @@ jobs:
     defaults:
       run:
         working-directory: server/cloudflare
+    # `secrets` n'est PAS un contexte valide dans `if`. On mappe le secret -> `env`, puis `if: env...`.
+    env:
+      CF_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
       - uses: cloudflare/wrangler-action@v3
-        # Ne tente pas sans credentials (jamais de secret dans le repo). Step-level `if` peut lire `secrets`.
-        if: ${{ secrets.CLOUDFLARE_API_TOKEN != '' }}
+        # Ne tente pas sans credentials (jamais de secret dans le repo).
+        if: ${{ env.CF_TOKEN != '' }}
         with:
           apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
