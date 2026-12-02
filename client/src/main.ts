@@ -14,6 +14,10 @@ import {
   ShadowGenerator,
   FreeCamera,
   TransformNode,
+  MeshBuilder,
+  PBRMaterial,
+  PointLight,
+  type Mesh,
 } from '@babylonjs/core';
 
 import { InputManager } from './input';
@@ -90,6 +94,10 @@ let pending: PendingInput[] = [];
 let localPos = { x: 0, z: 0 };
 let localRot = 0;
 let prevTime = performance.now();
+let bossMesh: Mesh | null = null;
+let bossMarker: TransformNode | null = null;
+let bossLight: PointLight | null = null;
+let bossInfo: { name: string; hp: number; maxHp: number; level: number; tier: number; marker: string } | null = null;
 
 const wsUrl =
   (import.meta.env.VITE_WS_URL as string | undefined) ??
@@ -246,9 +254,11 @@ function onServerMessage(raw: string, selfDesign: CharacterDesign): void {
       const now = performance.now(); let selfAck = -1;
       for (const p of msg.players) { if (p.id === selfId) selfAck = p.ackSeq ?? selfAck; else upsertRemote(p, selfDesign, now); }
       if (selfAck >= 0) { const me = msg.players.find((p) => p.id === selfId); if (me) { const r = reconcile({ x: me.x, z: me.z }, selfAck, pending, speed, worldRadius); predicted = r.pos; pending = r.pending; self?.targetPos.set(predicted.x, 0, predicted.z); } }
+      applyBoss(msg.boss ?? null);
       break;
     }
     case 'pong': break;
+    case 'bossDefeated': hud?.setStatus(`Boss vaincu ! (tier ${msg.tier}) — un monstre plus fort apparaît…`); break;
   }
 }
 
@@ -261,6 +271,24 @@ function upsertRemote(p: ServerPlayer, selfDesign: CharacterDesign, now = perfor
     a = { root: ch.root, char: ch, targetPos: ch.root.position.clone(), targetRot: 0, name: p.name, buf: [] }; remotes.set(p.id, a);
   }
   a.name = p.name; if (a.buf) pushSnapshot(a.buf, { time: now, x: p.x, z: p.z, rot: p.rot });
+}
+
+function applyBoss(b: null | { id: string; name: string; x: number; z: number; hp: number; maxHp: number; level: number; tier: number; marker: string }): void {
+  if (!scene) return;
+  if (!b || b.hp <= 0) { bossInfo = null; bossMesh?.setEnabled(false); bossMarker?.setEnabled(false); bossLight?.setEnabled(false); return; }
+  bossInfo = { name: b.name, hp: b.hp, maxHp: b.maxHp, level: b.level, tier: b.tier, marker: b.marker };
+  if (!bossMesh) {
+    bossMesh = MeshBuilder.CreateCapsule('boss', { height: 4, radius: 1.4, tessellation: 12 }, scene);
+    const m = new PBRMaterial('bossMat', scene); m.albedoColor = new Color3(0.5, 0.1, 0.12); m.roughness = 0.5; m.emissiveColor = new Color3(0.2, 0.02, 0.02); bossMesh.material = m;
+    bossMarker = new TransformNode('bossMarker', scene);
+    bossLight = new PointLight('bossLight', new Vector3(0, 3, 0), scene); bossLight.diffuse = new Color3(1, 0.3, 0.3); bossLight.intensity = 1.2; bossLight.range = 18;
+    shadows?.addShadowCaster(bossMesh);
+  }
+  bossMesh.setEnabled(true); bossMesh.position.set(b.x, 2, b.z);
+  bossMarker?.setEnabled(true); if (bossMarker) bossMarker.position.set(b.x, 0, b.z);
+  if (bossLight) { bossLight.setEnabled(true); bossLight.position.set(b.x, 3, b.z); }
+  // barre HP + nom + marqueur accessible (texte + symbole + couleur + lumière, pas couleur seule)
+  hud?.setBoss(bossInfo);
 }
 
 // ---------------------------------------------------------------------------

@@ -1,0 +1,24 @@
+// Combat pur minimal serveur (miroir client/src/combat.ts). Serveur autoritaire.
+export type AbilityId = 'basic' | 'skill' | 'dodge';
+
+export const ABILITY: Record<AbilityId, { range: number; cooldownMs: number; damage: number; aoe?: number; iframesMs?: number; knockback?: number }> = {
+  basic: { range: 2.8, cooldownMs: 450, damage: 10, knockback: 0.4 },
+  skill: { range: 4.5, cooldownMs: 4000, damage: 22, aoe: 2.2, knockback: 0.8 },
+  dodge: { range: 0, cooldownMs: 1500, damage: 0, iframesMs: 450 },
+};
+
+export interface Boss {
+  id: string; name: string; x: number; z: number; hp: number; maxHp: number; level: number; tier: number;
+  marker: string; range: number; damage: number; state: 'idle' | 'aggro' | 'attacking' | 'dead'; contributors: Record<string, number>;
+  lastAttack: number;
+}
+
+export const BOSS_MARKER = '☠';
+
+export function makeBoss(tier = 1, worldRadius = 50, spawnAngle = Math.PI * 0.25): Boss {
+  const t = Math.max(1, tier); const level = 5 + (t - 1) * 3; const maxHp = Math.round(400 * Math.pow(1.6, t - 1)); const r = worldRadius * 0.45;
+  return { id: `boss-t${t}`, name: t === 1 ? 'Boss — Titan de la clairière' : `Boss — Titan tier ${t}`, x: Math.cos(spawnAngle) * r, z: Math.sin(spawnAngle) * r, hp: maxHp, maxHp, level, tier: t, marker: BOSS_MARKER, range: 3.5, damage: 12 + (t - 1) * 5, state: 'idle', contributors: {}, lastAttack: 0 };
+}
+
+export function dist(ax: number, az: number, bx: number, bz: number): number { return Math.hypot(ax - bx, az - bz); }
+export function leaderboard(b: Boss): Array<{ id: string; damage: number }> { return Object.entries(b.contributors).map(([id, damage]) => ({ id, damage })).sort((a, b) => b.damage - a.damage); }

@@ -10,16 +10,19 @@ import { WebSocketServer, WebSocket } from 'ws';
 import type { ClientToServer, ServerPlayer, ServerToClient } from './protocol.js';
 import { applyMove, finite, clamp, clampWorld, facingRot, SPEED, WORLD_RADIUS, TICK_HZ } from './movement.js';
 import { RateLimiter } from './ratelimit.js';
+import { ABILITY, makeBoss, dist, leaderboard, type Boss, type AbilityId } from './combat.js';
 
 const PORT = Number(process.env.PORT ?? 2567);
 const MAX_NAME = 24;
 
 interface Input { dx: number; dz: number; }
-interface Player extends ServerPlayer { ackSeq: number; input: Input; ws: WebSocket; }
+interface Player extends ServerPlayer { ackSeq: number; input: Input; ws: WebSocket; hp: number; maxHp: number; level: number; iframesUntil: number; lastAttack: number; }
 
 const players = new Map<string, Player>();
 let nextId = 1;
 let tick = 0;
+let boss: Boss | null = null;
+function ensureBoss(): Boss { if (!boss) boss = makeBoss(1, WORLD_RADIUS); if (boss.hp <= 0) boss = makeBoss(boss.tier + 1, WORLD_RADIUS); return boss; }
 
 // perMessageDeflate=false : priorité latence (petits messages fréquents). skipUTF8Validation pour la perf.
 const wss = new WebSocketServer({ port: PORT, perMessageDeflate: false, skipUTF8Validation: true });
@@ -39,6 +42,7 @@ wss.on('connection', (ws: WebSocket) => {
     z: randPos(),
     rot: 0,
     ackSeq: 0,
+    hp: 100, maxHp: 100, level: 1, iframesUntil: 0, lastAttack: 0,
     input: { dx: 0, dz: 0 },
     ws,
   };
@@ -79,6 +83,7 @@ function onMessage(player: Player, raw: string): void {
       if (seq > player.ackSeq) player.ackSeq = seq;
       break;
     }
+    case 'attack': onAttack(player, msg.ability); break;
     case 'ping':
       send(player.ws, { t: 'pong', ts: finite(msg.ts) });
       break;
@@ -98,19 +103,55 @@ function tickStep(): void {
       p.z = clampWorld(after.z, WORLD_RADIUS);
     }
   }
+  updateBoss(dt); // boss co-op
   tick += 1;
   const playersSnap = snapshot(); // JSON une seule fois
-  const data = JSON.stringify({ t: 'state', players: playersSnap, tick, serverTime: Date.now() } satisfies ServerToClient);
+  const data = JSON.stringify({ t: 'state', players: playersSnap, tick, serverTime: Date.now(), boss: boss ? bossView() : null } satisfies ServerToClient);
   for (const p of players.values()) if (p.ws.readyState === WebSocket.OPEN) p.ws.send(data);
 }
 
 setInterval(tickStep, 1000 / TICK_HZ);
 
+// --- combat serveur autoritaire + boss co-op ---
+function onAttack(p: Player, abilityRaw: unknown): void {
+  const now = Date.now();
+  const ability = (['basic', 'skill', 'dodge'].includes(abilityRaw as string) ? abilityRaw : 'basic') as AbilityId;
+  if (ability === 'dodge') { if (now >= p.lastAttack) { p.iframesUntil = now + (ABILITY.dodge.iframesMs ?? 450); p.lastAttack = now + ABILITY.dodge.cooldownMs; } return; }
+  if (now < p.lastAttack) return;
+  const ab = ABILITY[ability]; p.lastAttack = now + ab.cooldownMs;
+  const b = ensureBoss();
+  if (b.hp > 0 && dist(p.x, p.z, b.x, b.z) <= ab.range + b.range + (ab.aoe ?? 0)) {
+    const mitigation = 1 / (1 + Math.max(0, b.level - 1) * 0.02);
+    const amount = Math.max(1, Math.round(ab.damage * (1 + Math.max(0, p.level - 1) * 0.04) * mitigation));
+    b.hp = Math.max(0, b.hp - amount); b.contributors[p.id] = (b.contributors[p.id] ?? 0) + amount; b.state = b.hp === 0 ? 'dead' : 'aggro';
+    if (ab.knockback) { const d = dist(p.x, p.z, b.x, b.z) || 1; b.x += ((b.x - p.x) / d) * ab.knockback; b.z += ((b.z - p.z) / d) * ab.knockback; }
+    if (b.hp === 0) {
+      const lb = leaderboard(b);
+      for (const pl of players.values()) if (pl.ws.readyState === WebSocket.OPEN) pl.ws.send(JSON.stringify({ t: 'bossDefeated', tier: b.tier, leaderboard: lb } satisfies ServerToClient));
+      boss = makeBoss(b.tier + 1, WORLD_RADIUS);
+    }
+  }
+}
+
+function updateBoss(dt: number): void {
+  const b = ensureBoss(); if (b.hp <= 0 || players.size === 0) return;
+  let best: Player | null = null; let bestD = Infinity;
+  for (const p of players.values()) { const d = dist(p.x, p.z, b.x, b.z); if (d < bestD) { bestD = d; best = p; } }
+  b.state = best && bestD < b.range * 4 ? 'aggro' : 'idle';
+  if (best) {
+    const speed = 2.2 * dt; const d = bestD || 1;
+    if (bestD > b.range) { b.x += ((best.x - b.x) / d) * speed; b.z += ((best.z - b.z) / d) * speed; }
+    const now = Date.now();
+    if (bestD <= b.range + 0.3 && now - b.lastAttack > 1000) { b.lastAttack = now; b.state = 'attacking'; if (best.iframesUntil <= now) best.hp = Math.max(0, best.hp - b.damage); }
+  }
+}
+
 // ---------------------------------------------------------------------------
 // Helpers
 // ---------------------------------------------------------------------------
 function snapshot(): ServerPlayer[] { return [...players.values()].map(pub); }
-function pub(p: Player): ServerPlayer { return { id: p.id, name: p.name, x: p.x, z: p.z, rot: p.rot, ackSeq: p.ackSeq }; }
+function pub(p: Player): ServerPlayer { return { id: p.id, name: p.name, x: p.x, z: p.z, rot: p.rot, ackSeq: p.ackSeq, hp: p.hp, maxHp: p.maxHp, level: p.level, iframesUntil: p.iframesUntil }; }
+function bossView(): import('./protocol.js').ServerBoss { const b = ensureBoss(); const { lastAttack, ...rest } = b; void lastAttack; return rest; }
 
 function send(ws: WebSocket, msg: ServerToClient): void {
   if (ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify(msg));
