@@ -1,0 +1,14 @@
+name = "mmorpg-socket"
+main = "src/index.ts"
+compatibility_date = "2026-11-01"
+
+# Un Durable Object "GameRoom" = autorité d'un monde/room.
+[[durable_objects.bindings]]
+name = "GAME"
+class_name = "GameRoom"
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["GameRoom"]
+
+# Pas de secrets ici. Credentials CF : wrangler login / CLOUDFLARE_API_TOKEN (hors repo).
