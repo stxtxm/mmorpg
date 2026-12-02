@@ -12,7 +12,17 @@
     "dev:client": "npm run dev -w client",
     "dev:server": "npm run dev -w server",
     "build": "npm run build -w client && npm run build -w server",
-    "gen:icons": "node scripts/gen-icons.mjs"
+    "gen:icons": "node scripts/gen-icons.mjs",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "test:server": "node tests/server-ws.mjs",
+    "test:server-ci": "npm run build -w server && node scripts/test-server-ci.mjs",
+    "typecheck": "npx tsc --noEmit -p client/tsconfig.json && npx tsc --noEmit -p server/tsconfig.json",
+    "check": "npm run typecheck && npm run build",
+    "ci": "npm run typecheck && npm run build && npm test && npm run test:server-ci"
   },
-  "license": "UNLICENSED"
+  "license": "UNLICENSED",
+  "devDependencies": {
+    "vitest": "^5.1.2"
+  }
 }

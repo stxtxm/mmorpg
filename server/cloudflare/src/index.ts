@@ -1,16 +1,15 @@
-// Cloudflare Worker + Durable Objects — socket MMO-lite AUTORITAIRE, même protocole que server/ (Node/ws).
+// Cloudflare Worker + Durable Objects — socket MMO-lite AUTORITAIRE, MÊME protocole que server/ (Node/ws).
 // WebSocket hibernation + alarm tick 20 Hz. Un DO "GameRoom" = un monde/room partagé.
+// Sync : ackSeq + serverTime ; movement pur IDENTIQUE client/Node (test de parité). 
 // Déploiement : wrangler deploy (cf. wrangler.toml). Sécrets/vars CF : PAS dans le repo.
 
 import { DurableObject } from 'cloudflare:workers';
+import { applyMove, clamp, facingRot, finite, SPEED, WORLD_RADIUS, TICK_HZ } from './movement.js';
 
 export interface Env {
   GAME: DurableObjectNamespace<GameRoom>;
 }
 
-const TICK_HZ = 20;
-const SPEED = 6;
-const WORLD_RADIUS = 50;
 const MAX_NAME = 24;
 
 interface Attach {
@@ -21,6 +20,7 @@ interface Attach {
   rot: number;
   dx: number;
   dz: number;
+  ackSeq: number; // dernier `seq` accusé/servi
 }
 
 type ClientToServer =
@@ -28,10 +28,6 @@ type ClientToServer =
   | { t: 'input'; dx: number; dz: number; seq: number }
   | { t: 'ping'; ts: number };
 
-// ---------------------------------------------------------------------------
-// Entrypoint Worker : route toutes les connexions WS vers UN Durable Object monde.
-// (Pas d'auth ici ; hardening : rate-limit, origins, tokens, rooms par zone.)
-// ---------------------------------------------------------------------------
 export default {
   async fetch(request: Request, env: Env): Promise<Response> {
     if (request.headers.get('Upgrade') !== 'websocket') {
@@ -44,9 +40,6 @@ export default {
   },
 };
 
-// ---------------------------------------------------------------------------
-// Durable Object : autorité du monde.
-// ---------------------------------------------------------------------------
 export class GameRoom extends DurableObject<Env> {
   private tick = 0;
 
@@ -71,9 +64,9 @@ export class GameRoom extends DurableObject<Env> {
       rot: 0,
       dx: 0,
       dz: 0,
+      ackSeq: 0,
     };
 
-    // Hibernation : pas de stockage mémoire non reconstructible.
     this.ctx.acceptWebSocket(server);
     server.serializeAttachment(attach);
 
@@ -84,6 +77,7 @@ export class GameRoom extends DurableObject<Env> {
         players: this.snapshot(),
         worldRadius: WORLD_RADIUS,
         speed: SPEED,
+        serverTime: Date.now(),
       }),
     );
     this.broadcast({ t: 'join', player: pub(attach) }, server);
@@ -105,21 +99,22 @@ export class GameRoom extends DurableObject<Env> {
     const a = ws.deserializeAttachment() as Attach;
 
     switch (msg.t) {
-      case 'hello': {
+      case 'hello':
         a.name = sanitizeName(msg.name);
         ws.serializeAttachment(a);
         break;
-      }
-      case 'input': {
+      case 'input':
         a.dx = clamp(finite(msg.dx), -1, 1);
         a.dz = clamp(finite(msg.dz), -1, 1);
+        {
+          const seq = finite(msg.seq);
+          if (seq > a.ackSeq) a.ackSeq = seq;
+        }
         ws.serializeAttachment(a);
         break;
-      }
-      case 'ping': {
+      case 'ping':
         ws.send(JSON.stringify({ t: 'pong', ts: finite(msg.ts) }));
         break;
-      }
     }
   }
 
@@ -134,25 +129,24 @@ export class GameRoom extends DurableObject<Env> {
 
   async alarm(): Promise<void> {
     const sockets = this.ctx.getWebSockets();
-    if (sockets.length === 0) return; // pas de tick sans joueurs ; réarmé à la prochaine connexion
+    if (sockets.length === 0) return;
 
     const dt = 1 / TICK_HZ;
     for (const ws of sockets) {
       const a = ws.deserializeAttachment() as Attach;
-      const len = Math.hypot(a.dx, a.dz);
-      if (len > 0.001) {
-        const mag = Math.min(len, 1);
-        const nx = a.dx / len;
-        const nz = a.dz / len;
-        a.x = clamp(a.x + nx * mag * SPEED * dt, -WORLD_RADIUS, WORLD_RADIUS);
-        a.z = clamp(a.z + nz * mag * SPEED * dt, -WORLD_RADIUS, WORLD_RADIUS);
-        a.rot = Math.atan2(nx, nz);
+      const before = { x: a.x, z: a.z };
+      const after = applyMove(before, a.dx, a.dz, dt, SPEED, WORLD_RADIUS);
+      if (after.x !== before.x || after.z !== before.z) {
+        const r = facingRot(a.dx, a.dz);
+        if (!Number.isNaN(r)) a.rot = r;
+        a.x = after.x;
+        a.z = after.z;
         ws.serializeAttachment(a);
       }
     }
 
     this.tick += 1;
-    const data = JSON.stringify({ t: 'state', players: this.snapshot(), tick: this.tick });
+    const data = JSON.stringify({ t: 'state', players: this.snapshot(), tick: this.tick, serverTime: Date.now() });
     for (const ws of sockets) {
       try { ws.send(data); } catch { /* socket fermé */ }
     }
@@ -189,14 +183,12 @@ export class GameRoom extends DurableObject<Env> {
 // ---------------------------------------------------------------------------
 // Helpers (miroir du serveur Node)
 // ---------------------------------------------------------------------------
-function pub(a: Attach): { id: string; name: string; x: number; z: number; rot: number } {
-  return { id: a.id, name: a.name, x: a.x, z: a.z, rot: a.rot };
+function pub(a: Attach): { id: string; name: string; x: number; z: number; rot: number; ackSeq: number } {
+  return { id: a.id, name: a.name, x: a.x, z: a.z, rot: a.rot, ackSeq: a.ackSeq };
 }
 function sanitizeName(name: unknown): string {
   if (typeof name !== 'string') return 'Joueur';
   const cleaned = name.replace(/[\u0000-\u001F\u007F]/g, '').trim().slice(0, MAX_NAME);
   return cleaned.length > 0 ? cleaned : 'Joueur';
 }
-function finite(v: unknown): number { return typeof v === 'number' && Number.isFinite(v) ? v : 0; }
-function clamp(v: number, lo: number, hi: number): number { return v < lo ? lo : v > hi ? hi : v; }
 function randPos(): number { return (Math.random() * 2 - 1) * (WORLD_RADIUS * 0.5); }

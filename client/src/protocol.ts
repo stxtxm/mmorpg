@@ -14,11 +14,12 @@ export type ServerPlayer = {
   x: number;
   z: number;
   rot: number; // radians, orientation sur le plan XZ
+  ackSeq?: number; // dernier `seq` input accusé/servi (sync/réconciliation)
 };
 
 export type ServerToClient =
-  | { t: 'welcome'; id: string; players: ServerPlayer[]; worldRadius: number; speed: number }
+  | { t: 'welcome'; id: string; players: ServerPlayer[]; worldRadius: number; speed: number; serverTime?: number }
   | { t: 'join'; player: ServerPlayer }
   | { t: 'leave'; id: string }
-  | { t: 'state'; players: ServerPlayer[]; tick: number }
+  | { t: 'state'; players: ServerPlayer[]; tick: number; serverTime?: number }
   | { t: 'pong'; ts: number };

@@ -7,7 +7,12 @@ import { VitePWA } from 'vite-plugin-pwa';
 export default defineConfig({
   base: './',
   server: { host: true, port: 5173 },
-  build: { target: 'es2022', sourcemap: true },
+  build: {
+    target: 'es2022',
+    sourcemap: true,
+    cssCodeSplit: true,
+    chunkSizeWarningLimit: 900
+  },
   plugins: [
     VitePWA({
       registerType: 'autoUpdate',
