@@ -105,3 +105,9 @@ Serveur→client : `welcome{id,players,worldRadius,speed}`, `join`, `leave`, `st
 ## Licence
 
 UNLICENSED (prototype).
+
+## Déploiement réel (appliqué)
+
+- **Code source** : GitHub `stxtxm/mmorpg` (`main`) + **copie source** sur NAS `/home/timo/dev/mmorpg`. **Rien ne tourne en local sur le NAS**, **juste le code** (pas de `node_modules`, `dist`, service `systemd`, port ouvert, `cloudflared`). Credentials Cloudflare hors repo.
+- **Socket (serveur)** : **Cloudflare Worker + Durable Objects** `mmorpg-socket`, code `server/cloudflare/`, **`wss://mmorpg-socket.sitizstorm.workers.dev`**. Déployé `wrangler deploy` (auth CF sur NAS, `~/.config/.wrangler`, **aucun secret dans le repo**). Même protocole que `server/` Node. **Aucun serveur local sur le NAS.**
+- **Frontend** : **GitHub Pages** `https://stxtxm.github.io/mmorpg/` (branche `gh-pages`, `https_enforced`), construit `VITE_WS_URL=wss://mmorpg-socket.sitizstorm.workers.dev`. `wss` + page HTTPS = **pas de mixed content**. Repo `origin` = `https://github.com/stxtxm/mmorpg.git`.
