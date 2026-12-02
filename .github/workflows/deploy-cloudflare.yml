@@ -15,8 +15,6 @@ jobs:
   deploy:
     name: wrangler deploy
     runs-on: ubuntu-latest
-    # Ne tente pas sans credentials (jamais de secret dans le repo).
-    if: ${{ secrets.CLOUDFLARE_API_TOKEN != '' }}
     defaults:
       run:
         working-directory: server/cloudflare
@@ -26,6 +24,8 @@ jobs:
         with:
           node-version: '22'
       - uses: cloudflare/wrangler-action@v3
+        # Ne tente pas sans credentials (jamais de secret dans le repo). Step-level `if` peut lire `secrets`.
+        if: ${{ secrets.CLOUDFLARE_API_TOKEN != '' }}
         with:
           apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
