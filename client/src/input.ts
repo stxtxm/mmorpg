@@ -1,21 +1,26 @@
 // Gestion d'entrées accessible & remappable.
-// - Clavier : support QWERTY + AZERTY + flèches (event.code ET event.key), pas de timing serré.
+// - Clavier : **ZQSD (AZERTY, France)** + flèches. Matching sur la LETTRE PRODUITE (event.key),
+//   pas la touche physique QWERTY (event.code) -> fonctionne sur clavier AZERTY. WASD retiré.
+//   event.code réservé aux touches sans lettre (flèches, Espace, Entrée). Pas de timing serré.
 // - Tactile : joystick virtuel (pointer events) + bouton d'action, cibles ≥44px.
 // - Souris/desktop : bouger au clavier ; (clic-sol à ajouter). Compétence via touche remappable.
+//
+// Orientation (vérifié Babylon LEFT-HANDED + caméra top-down) : écran-haut=-Z, écran-droite=-X.
+// Le horizontal est inversé pour que écran-droite == droite. Vertical déjà correct.
 
-export type MoveInput = { x: number; z: number }; // -1..1, normalisé
+export type MoveInput = { x: number; z: number }; // -1..1, normalisé (x=écran-droite, z=écran-bas)
 
 export type KeyAction = 'forward' | 'back' | 'left' | 'right' | 'action';
 
-// Remapping-ready : clés physiques (event.code) ET lettres (event.key), insensible à la casse.
+// Remapping-ready : lettres (event.key) + codes (event.code) pour touches sans lettre, insensible à la casse.
 export type Keymap = Record<KeyAction, string[]>;
 
 export const DEFAULT_KEYMAP: Keymap = {
-  // ZQSD (AZERTY) + WASD (QWERTY) + flèches ; 'KeyZ'/'KeyW' couvrent les deux layouts physiques.
-  forward: ['KeyW', 'KeyZ', 'ArrowUp', 'w', 'z', 'arrowup'],
-  back: ['KeyS', 'ArrowDown', 's', 'arrowdown'],
-  left: ['KeyA', 'KeyQ', 'ArrowLeft', 'a', 'q', 'arrowleft'],
-  right: ['KeyD', 'ArrowRight', 'd', 'arrowright'],
+  // ZQSD AZERTY (lettres) + flèches. (WASD retiré.)
+  forward: ['z', 'ArrowUp'],
+  back: ['s', 'ArrowDown'],
+  left: ['q', 'ArrowLeft'],
+  right: ['d', 'ArrowRight'],
   action: ['Space', 'Enter', ' ', 'space', 'enter'],
 };
 
@@ -74,14 +79,18 @@ export class InputManager {
 
   private matches(action: KeyAction, code: string, key: string): boolean {
     const keys = this.keymap[action];
-    return keys.includes(code) || keys.includes(key.toLowerCase());
+    const c = code.toLowerCase();
+    const k = key.toLowerCase();
+    return keys.includes(code) || keys.includes(c) || keys.includes(k) || keys.some((x) => x.toLowerCase() === k || x.toLowerCase() === c);
   }
 
   private isDown(action: KeyAction): boolean {
     const keys = this.keymap[action];
     for (const k of keys) {
-      if (this.pressedCodes.has(k)) return true;
-      if (this.pressedKeys.has(k.toLowerCase())) return true;
+      const lk = k.toLowerCase();
+      // lettre produite (AZERTY-safe) + code physique (flèches/touches sans lettre)
+      if (this.pressedKeys.has(lk)) return true;
+      if (this.pressedCodes.has(k) || this.pressedCodes.has(lk)) return true;
     }
     return false;
   }
@@ -91,13 +100,17 @@ export class InputManager {
     let x = 0;
     let z = 0;
 
+    // Vertical (écran-haut=-Z) : déjà correct.
     if (this.isDown('forward')) z -= 1;
     if (this.isDown('back')) z += 1;
-    if (this.isDown('left')) x -= 1;
-    if (this.isDown('right')) x += 1;
 
-    // Combine clavier + joystick tactile (additif, borné).
-    x += this.touchMove.x;
+    // Horizontal INVERSÉ : Babylon left-handed + caméra top-down -> écran-droite = monde -X.
+    // écran-gauche => monde +X ; écran-droite => monde -X.
+    if (this.isDown('left')) x += 1;
+    if (this.isDown('right')) x -= 1;
+
+    // Combine clavier + joystick tactile (additif, borné). Horizontal joystick inversé aussi.
+    x -= this.touchMove.x;
     z += this.touchMove.z;
 
     const len = Math.hypot(x, z);

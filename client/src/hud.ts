@@ -78,7 +78,7 @@ export class Hud {
           </div>
           <button type="button" class="action-btn" id="btn-action" aria-label="Compétence">A</button>
         </div>
-        <div class="hint">Clavier : <b>Z Q S D</b> ou <b>W A S D</b> / flèches · <b>Espace</b> compétence · PWA installable</div>
+        <div class="hint">Clavier : <b>Z Q S D</b> (AZERTY) / flèches · <b>Espace</b> compétence · PWA installable</div>
       </div>`;
 
     this.statusEl = mount.querySelector('#hud-status')!;

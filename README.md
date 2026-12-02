@@ -47,7 +47,7 @@ npm run start -w server   # node server/dist/index.js  (PORT=2567)
 
 **Desktop clavier** (symétriques, **remappables** dans `client/src/input.ts` → `DEFAULT_KEYMAP`, pas de timing serré) :
 
-- Déplacer : **Z Q S D** (AZERTY) ou **W A S D** (QWERTY) ou **flèches**.
+- Déplacer : **Z Q S D** (AZERTY, France) ou **flèches**. (WASD retiré.) Matching `event.key` (AZERTY-safe), remappable.
 - Compétence : **Espace** / **Entrée**. (Modificateurs navigateur non bloqués.)
 - Focus clavier visible ; zoom navigateur **non** bloqué.
 

@@ -205,7 +205,7 @@ function connect(): void {
     window.clearTimeout(connectTimeout);
     online = true;
     send({ t: 'hello', name: selfName });
-    hud.setStatus('Connecté. Déplace-toi avec ZQSD / WASD / flèches.');
+    hud.setStatus('Connecté. Déplace-toi avec ZQSD / flèches.');
   });
 
   ws.addEventListener('message', (ev) => onServerMessage(ev.data));
