@@ -19,6 +19,7 @@ export interface MenuStats {
   timeOfDay: string;
   screen?: string;      // taille d'écran + pixel ratio (comparer les mesures entre appareils)
   gpu?: string;         // renderer WebGL exposé par le navigateur
+  adaptive?: string;    // état de la qualité adaptative + dernier relevé
   combatLog: string[];  // dernières lignes du journal de combat (plus récentes d'abord)
 }
 
@@ -211,6 +212,10 @@ export class Menu {
           <label for="m-vignette"><span class="label">Vignette<small>Bords assombris, focus au centre.</small></span></label>
           <input id="m-vignette" type="checkbox" ${s.vignette ? 'checked' : ''}>
         </div>
+        <div class="row">
+          <label for="m-adaptive"><span class="label">Qualité adaptative<small>Allège d'un cran si les FPS restent bas en jeu (ne remonte pas toute seule).</small></span></label>
+          <input id="m-adaptive" type="checkbox" ${s.adaptive ? 'checked' : ''}>
+        </div>
       </fieldset>
       <fieldset>
         <legend>Caméra &amp; confort</legend>
@@ -295,6 +300,7 @@ export class Menu {
           <div class="stat"><b>${navigator.hardwareConcurrency ?? '?'}</b><span>Cœurs CPU</span></div>
           <div class="stat"><b>${Math.round(window.devicePixelRatio * 100) / 100}</b><span>Pixel ratio</span></div>
           <div class="stat"><b>${escapeHtml(st.screen ?? '—')}</b><span>Écran</span></div>
+          <div class="stat"><b>${escapeHtml(st.adaptive ?? '—')}</b><span>Adaptatif</span></div>
           <div class="stat"><b title="${escapeHtml(st.gpu ?? '')}">${escapeHtml(st.gpu ?? '—')}</b><span>GPU</span></div>
         </div>
       </fieldset>`;
@@ -324,6 +330,7 @@ export class Menu {
     q<HTMLInputElement>('#m-shadows')?.addEventListener('change', (e) => this.emit({ ...this.opts.settings, shadows: (e.target as HTMLInputElement).checked }));
     q<HTMLInputElement>('#m-bloom')?.addEventListener('change', (e) => this.emit({ ...this.opts.settings, bloom: (e.target as HTMLInputElement).checked }));
     q<HTMLInputElement>('#m-vignette')?.addEventListener('change', (e) => this.emit({ ...this.opts.settings, vignette: (e.target as HTMLInputElement).checked }));
+    q<HTMLInputElement>('#m-adaptive')?.addEventListener('change', (e) => this.emit({ ...this.opts.settings, adaptive: (e.target as HTMLInputElement).checked }));
     q<HTMLInputElement>('#m-motion')?.addEventListener('change', (e) => this.emit({ ...this.opts.settings, reducedMotion: (e.target as HTMLInputElement).checked }));
     q<HTMLInputElement>('#m-fps')?.addEventListener('change', (e) => this.emit({ ...this.opts.settings, showFps: (e.target as HTMLInputElement).checked }));
     q<HTMLInputElement>('#m-daynight')?.addEventListener('change', (e) => this.emit({ ...this.opts.settings, dayNight: (e.target as HTMLInputElement).checked }));

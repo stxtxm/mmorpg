@@ -1,6 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import {
   summarizeFrames, recommendQuality, describeSample, MIN_MS, shouldRemeasure, RESIZE_RATIO,
+  adaptiveDowngrade, ADAPT_FPS, ADAPT_MIN_MS, ADAPT_COOLDOWN_MS,
   FPS_HIGH, FPS_MEDIUM, P95_HIGH_MS, P95_MEDIUM_MS,
 } from '../client/src/perf';
 import { hardwareScaling, defaultQualityFrom, QUALITY_PRESETS } from '../client/src/settings';
@@ -84,6 +85,53 @@ describe('mesure de performance', () => {
     expect(shouldRemeasure(px, px / 2)).toBe(true); // rotation / petite fenêtre
     expect(shouldRemeasure(0, px)).toBe(false); // pas de base de comparaison
     expect(shouldRemeasure(px, 0)).toBe(false);
+  });
+});
+
+describe('qualité adaptative en jeu', () => {
+  const steady = (ms: number, n = 120): ReturnType<typeof summarizeFrames> => summarizeFrames(new Array<number>(n).fill(ms));
+  const NOW = 100000;
+  const fresh = { now: NOW, lastChangeAt: 0 }; // répit écoulé
+
+  it('allège quand le FPS reste sous le palier courant', () => {
+    expect(adaptiveDowngrade({ quality: 'high', sample: steady(25), ...fresh })).toBe('medium'); // 40 fps < 48
+    expect(adaptiveDowngrade({ quality: 'medium', sample: steady(40), ...fresh })).toBe('low'); // 25 fps < 30
+  });
+
+  it('allège sur les à-coups même si la moyenne est bonne', () => {
+    // 320 frames sur ~4,8 s : moyenne bonne (66 fps) mais 6 % de frames à 90 ms.
+    const stuttery = summarizeFrames([...new Array<number>(300).fill(10), ...new Array<number>(20).fill(90)]);
+    expect(stuttery.avgFps).toBeGreaterThan(ADAPT_FPS.high);
+    expect(stuttery.p95Ms).toBeGreaterThan(P95_HIGH_MS);
+    expect(adaptiveDowngrade({ quality: 'high', sample: stuttery, ...fresh })).toBe('medium');
+  });
+
+  it('ne touche à rien quand le palier est tenu', () => {
+    expect(adaptiveDowngrade({ quality: 'high', sample: steady(16), ...fresh })).toBeNull();
+    expect(adaptiveDowngrade({ quality: 'medium', sample: steady(28), ...fresh })).toBeNull(); // ~36 fps
+  });
+
+  it('ne descend jamais sous « basse » et ne remonte pas toute seule', () => {
+    expect(adaptiveDowngrade({ quality: 'low', sample: steady(500), ...fresh })).toBeNull();
+    // 5 fps en haute : une seule marche à la fois (haute -> moyenne)
+    expect(adaptiveDowngrade({ quality: 'high', sample: steady(200), ...fresh })).toBe('medium');
+  });
+
+  it('allège aussi quand la machine est si lente qu’elle produit peu de frames', () => {
+    // 4 frames sur 3 s = ~1,3 fps : peu de frames, mais la durée suffit à conclure.
+    const crawl = summarizeFrames([600, 800, 800, 800]);
+    expect(crawl.frames).toBeLessThan(10);
+    expect(crawl.totalMs).toBeGreaterThanOrEqual(ADAPT_MIN_MS);
+    expect(adaptiveDowngrade({ quality: 'high', sample: crawl, ...fresh })).toBe('medium');
+  });
+
+  it('respecte le répit et le manque de données', () => {
+    const slow = steady(40);
+    expect(adaptiveDowngrade({ quality: 'high', sample: slow, now: NOW, lastChangeAt: NOW - ADAPT_COOLDOWN_MS + 1 })).toBeNull();
+    const short = steady(10, 5);
+    expect(short.totalMs).toBeLessThan(ADAPT_MIN_MS);
+    expect(adaptiveDowngrade({ quality: 'high', sample: short, ...fresh })).toBeNull();
+    expect(adaptiveDowngrade({ quality: 'high', sample: summarizeFrames([]), ...fresh })).toBeNull();
   });
 });
 
