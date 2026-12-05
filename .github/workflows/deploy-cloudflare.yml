@@ -32,11 +32,13 @@ jobs:
           node-version: '22'
       # Sans secret, le déploiement est sauté : on le rend VISIBLE (sinon la CI reste verte
       # alors que le socket déployé garde l'ancien code).
-      - name: Secret Cloudflare absent
+      # Un déploiement sauté ne doit JAMAIS ressembler à un succès : le job échoue.
+      - name: Secret Cloudflare manquant
         if: ${{ env.CF_TOKEN == '' }}
-        # Scalaire bloc obligatoire : un ": " dans un run non quoté casse le YAML.
         run: |
-          echo "::warning::CLOUDFLARE_API_TOKEN absent, le socket Cloudflare n'a PAS ete redeploye. Renseigne les secrets CLOUDFLARE_API_TOKEN et CLOUDFLARE_ACCOUNT_ID, ou lance 'npx wrangler deploy' dans server/cloudflare."
+          echo "::error title=Deploiement Cloudflare saute::CLOUDFLARE_API_TOKEN absent, le socket n'a PAS ete deploye."
+          echo "Remede : ajouter le secret CLOUDFLARE_API_TOKEN (Settings > Secrets and variables > Actions), ou lancer 'npx wrangler deploy' dans server/cloudflare."
+          exit 1
       - name: Installer les dependances du worker
         if: ${{ env.CF_TOKEN != '' }}
         run: npm ci
