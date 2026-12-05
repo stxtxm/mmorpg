@@ -395,6 +395,9 @@ function applySettings(next: GameSettings, rebuild = true): void {
   hud?.setFps(engine?.getFps() ?? 0, settings.showFps);
 
   if (rebuild && (previousQuality !== settings.quality || previousShadows !== settings.shadows)) buildWorld();
+  // Le menu garde une copie des réglages : sans ça, son prochain changement de
+  // contrôle réappliquerait la qualité d'avant une mesure/adaptation automatique.
+  menu?.syncSettings(settings, previousQuality !== settings.quality);
 }
 
 function leaveWorld(): void {
