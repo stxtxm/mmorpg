@@ -29,6 +29,28 @@ jobs:
       - run: npm test
       - run: npm run test:server-ci
 
+  # Un YAML de workflow invalide est rejeté par GitHub SANS créer de job : le run
+  # apparaît en échec avec zéro job, et rien d'autre ne le signale. On le vérifie ici.
+  workflows:
+    name: workflows YAML valides
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: pip install --quiet pyyaml
+      - run: |
+          python3 - <<'PY'
+          import glob, sys, yaml
+          bad = 0
+          for f in sorted(glob.glob('.github/workflows/*.yml') + glob.glob('.github/workflows/*.yaml')):
+              try:
+                  yaml.safe_load(open(f, encoding='utf-8'))
+                  print('ok  ', f)
+              except Exception as e:
+                  bad = 1
+                  print('KO  ', f, e)
+          sys.exit(bad)
+          PY
+
   cloudflare:
     name: typecheck Cloudflare worker
     runs-on: ubuntu-latest
