@@ -10,7 +10,8 @@ import { WebSocketServer, WebSocket } from 'ws';
 import type { ClientToServer, ServerPlayer, ServerToClient } from './protocol.js';
 import { applyMove, finite, clamp, clampWorld, facingRot, SPEED, WORLD_RADIUS, TICK_HZ } from './movement.js';
 import { RateLimiter } from './ratelimit.js';
-import { ABILITY, makeBoss, dist, leaderboard, type Boss, type AbilityId } from './combat.js';
+import { ABILITY, makeBoss, dist, leaderboard, rollHit, type Boss, type AbilityId } from './combat.js';
+import type { DamageEvent } from './protocol.js';
 
 const PORT = Number(process.env.PORT ?? 2567);
 const MAX_NAME = 24;
@@ -121,9 +122,11 @@ function onAttack(p: Player, abilityRaw: unknown): void {
   const ab = ABILITY[ability]; p.lastAttack = now + ab.cooldownMs;
   const b = ensureBoss();
   if (b.hp > 0 && dist(p.x, p.z, b.x, b.z) <= ab.range + b.range + (ab.aoe ?? 0)) {
-    const mitigation = 1 / (1 + Math.max(0, b.level - 1) * 0.02);
-    const amount = Math.max(1, Math.round(ab.damage * (1 + Math.max(0, p.level - 1) * 0.04) * mitigation));
+    const hit = rollHit(ability, p.level, b.level, Math.random());
+    const amount = hit.amount;
     b.hp = Math.max(0, b.hp - amount); b.contributors[p.id] = (b.contributors[p.id] ?? 0) + amount; b.state = b.hp === 0 ? 'dead' : 'aggro';
+    // Événement de dégât : le client affiche le nombre exact, l'auteur et le critique.
+    broadcast({ t: 'damage', events: [damageEvent(p.id, 'boss', amount, hit.crit, ability, b.x, b.z)] });
     if (ab.knockback) { const d = dist(p.x, p.z, b.x, b.z) || 1; b.x += ((b.x - p.x) / d) * ab.knockback; b.z += ((b.z - p.z) / d) * ab.knockback; }
     if (b.hp === 0) {
       const lb = leaderboard(b);
@@ -142,13 +145,23 @@ function updateBoss(dt: number): void {
     const speed = 2.2 * dt; const d = bestD || 1;
     if (bestD > b.range) { b.x += ((best.x - b.x) / d) * speed; b.z += ((best.z - b.z) / d) * speed; }
     const now = Date.now();
-    if (bestD <= b.range + 0.3 && now - b.lastAttack > 1000) { b.lastAttack = now; b.state = 'attacking'; if (best.iframesUntil <= now) best.hp = Math.max(0, best.hp - b.damage); }
+    if (bestD <= b.range + 0.3 && now - b.lastAttack > 1000) {
+      b.lastAttack = now; b.state = 'attacking';
+      if (best.iframesUntil <= now) {
+        const amount = Math.min(best.hp, b.damage);
+        best.hp = Math.max(0, best.hp - b.damage);
+        broadcast({ t: 'damage', events: [damageEvent('boss', best.id, amount, false, 'boss', best.x, best.z)] });
+      }
+    }
   }
 }
 
 // ---------------------------------------------------------------------------
 // Helpers
 // ---------------------------------------------------------------------------
+function damageEvent(attacker: string, target: string, amount: number, crit: boolean, ability: DamageEvent['ability'], x: number, z: number): DamageEvent {
+  return { attacker, target, amount, crit, ability, x, z };
+}
 function snapshot(): ServerPlayer[] { return [...players.values()].map(pub); }
 function pub(p: Player): ServerPlayer { return { id: p.id, name: p.name, x: p.x, z: p.z, rot: p.rot, ackSeq: p.ackSeq, hp: p.hp, maxHp: p.maxHp, level: p.level, iframesUntil: p.iframesUntil }; }
 function bossView(): import('./protocol.js').ServerBoss { const b = ensureBoss(); const { lastAttack, ...rest } = b; void lastAttack; return rest; }

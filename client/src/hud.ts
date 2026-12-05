@@ -71,6 +71,7 @@ const CSS = `
 }
 #hud .float[data-kind="hit"]{color:#ffd24d}
 #hud .float[data-kind="hurt"]{color:#ff6b5e;font-size:18px}
+  #hud .float[data-kind="crit"]{color:#fff;background:#e8590c;border-radius:6px;padding:1px 6px;font-size:20px;font-weight:800;box-shadow:0 0 10px rgba(232,89,12,.8)}
 @keyframes floatUp{
   0%{opacity:0;transform:translate(-50%,-50%) scale(.7)}
   18%{opacity:1;transform:translate(-50%,-64%) scale(1.12)}
@@ -112,7 +113,7 @@ export interface HudOptions {
 }
 
 export type ConnectionState = 'connecting' | 'online' | 'offline';
-export type FloatKind = 'hit' | 'hurt';
+export type FloatKind = 'hit' | 'hurt' | 'crit';
 
 const SIGILS: Record<AbilityId, string> = { basic: '⚔', skill: '✦', dodge: '⇢' };
 const DEFAULT_KEYS: Record<AbilityId, string> = { basic: 'Espace', skill: 'E', dodge: 'F' };

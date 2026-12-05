@@ -22,6 +22,8 @@ let boss = null;
 let phase = 'sync'; // sync -> approach -> attack -> done
 let bossHpBefore = null;
 let lastAttackSent = 0;
+let bossDamage = null; // dernier événement de dégât reçu sur le boss
+let hurtDamage = null; // dernier dégât reçu par le joueur (boss)
 
 const ATTACK_RANGE = 5; // < portée attaque (2.8) + portée boss (3.5)
 
@@ -68,6 +70,14 @@ ws.on('message', (d) => {
     return;
   }
 
+  if (m.t === 'damage') {
+    for (const e of m.events ?? []) {
+      if (e.target === 'boss') bossDamage = e;
+      if (e.target === id) hurtDamage = e;
+    }
+    return;
+  }
+
   if (m.t !== 'state') return;
 
   gotState = true;
@@ -102,9 +112,11 @@ ws.on('message', (d) => {
 
   if (phase === 'attack') {
     if (!boss) return;
-    if (boss.hp < bossHpBefore) {
+    if (boss.hp < bossHpBefore && bossDamage) {
       phase = 'done';
-      succeed(`boss touché ${bossHpBefore} -> ${boss.hp} PV`);
+      const crit = bossDamage.crit ? ' crit' : '';
+      const hurt = hurtDamage ? ` ; boss -> joueur -${hurtDamage.amount}` : '';
+      succeed(`boss touché ${bossHpBefore} -> ${boss.hp} PV ; événement damage ${bossDamage.attacker} -> boss -${bossDamage.amount}${crit}${hurt}`);
       return;
     }
     // le boss bouge : on se replace si besoin, sinon on continue à frapper

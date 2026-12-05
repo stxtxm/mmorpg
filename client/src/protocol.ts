@@ -19,6 +19,18 @@ export type ServerPlayer = {
   hp?: number; maxHp?: number; level?: number; iframesUntil?: number; // combat
 };
 
+// Événement de dégât AUTORITAIRE : le client n'a plus à deviner qui a frappé quoi.
+// `target` vaut `'boss'` ou l'id d'un joueur ; `attacker` vaut `'boss'` ou l'id d'un joueur.
+export type DamageEvent = {
+  attacker: string;
+  target: string;
+  amount: number;
+  crit: boolean;
+  ability: 'basic' | 'skill' | 'dodge' | 'boss';
+  x: number;
+  z: number;
+};
+
 export interface ServerBoss { id: string; name: string; x: number; z: number; hp: number; maxHp: number; level: number; tier: number; marker: string; range: number; damage: number; state: 'idle' | 'aggro' | 'attacking' | 'dead'; contributors: Record<string, number>; }
 
 export type ServerToClient =
@@ -26,5 +38,6 @@ export type ServerToClient =
   | { t: 'join'; player: ServerPlayer }
   | { t: 'leave'; id: string }
   | { t: 'state'; players: ServerPlayer[]; tick: number; serverTime?: number; boss?: ServerBoss | null }
+  | { t: 'damage'; events: DamageEvent[] }
   | { t: 'bossDefeated'; tier: number; leaderboard: Array<{ id: string; damage: number }> }
   | { t: 'pong'; ts: number };
