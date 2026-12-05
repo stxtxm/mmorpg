@@ -104,7 +104,7 @@ Serveur→client : `welcome{id,players,worldRadius,speed}`, `join`, `leave`, `st
 - **Combat** : `Espace` attaque · `E` compétence · `F` esquive (boutons tactiles + cooldowns dans le HUD) ; PV du joueur, dégâts flottants et **journal de combat** (5 derniers coups dans le HUD, historique complet dans le menu → Infos : auteur, cible, montant, capacité, critiques). Serveur autoritaire.
 - **Boss** : attaques **télégraphiées** — zone au sol annoncée 0,75 s avant l'impact, résolue par le serveur (être dans la zone et pas en esquive au moment fatal). On évite au timing avec `F` ou en sortant de la zone, au lieu de seulement fuir.
 - **Mort / réapparition** : à 0 PV le joueur passe K.O. (écran + compte à rebours), ne bouge plus et n'est plus ciblé par le boss ; il réapparaît 5 s plus tard à un autre endroit, PV pleins et brève invulnérabilité. Entièrement décidé par le serveur.
-- **Perf** : le menu (Infos) affiche FPS + frame p95 et propose « Mesurer les FPS et adapter la qualité » (3 s de mesure réelle → preset basse/moyenne/haute).
+- **Perf** : une mesure réelle de 3 s est faite automatiquement à l'entrée dans le monde (et refaite si la fenêtre change de ≥ 35 % de pixels), puis à la demande via « Mesurer les FPS et adapter la qualité ». Le preset (basse/moyenne/haute) décide aussi de la **densité de rendu sur HiDPI** (`dprCap`). Le menu (Infos) affiche FPS, frame p95, taille d'écran, DPR, cœurs et renderer GPU.
 - **Rendu** : textures procédurales (sol, enduit, tuiles, bois, pierre), herbe/feuillage animés par le vent, ciel jour/nuit avec étoiles, lune et lanternes.
 - 4 vulnérabilités npm « moderate » signalées à l'install (transitives) ; `npm audit` pour détail. `npm audit fix --force` non appliqué (risque de casser).
 

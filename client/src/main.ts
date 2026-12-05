@@ -29,11 +29,11 @@ import { InputManager } from './input';
 import { Hud } from './hud';
 import { Launch } from './launch';
 import { Menu } from './menu';
-import { summarizeFrames, recommendQuality, describeSample, qualityLabel, MEASURE_MS } from './perf';
+import { summarizeFrames, recommendQuality, describeSample, qualityLabel, shouldRemeasure, MEASURE_MS } from './perf';
 import { addEntry, formatEntry, recentEntries, type CombatLogEntry } from './combatlog';
 import { buildWoWWorld, type World } from './world';
 import { createCharacter, parseDesign, type Character, type CharacterDesign } from './character';
-import { QUALITY_PRESETS, loadSettings, saveSettings, sanitizeSettings, type GameSettings } from './settings';
+import { QUALITY_PRESETS, hardwareScaling, loadSettings, saveSettings, sanitizeSettings, type GameSettings } from './settings';
 import { ABILITIES, BOSS_TELEGRAPH_MS, type AbilityId } from './combat';
 import { skyStateAt, DAY_CYCLE_SECONDS } from './daynight';
 import type { ClientToServer, ServerBoss, ServerPlayer, ServerToClient } from './protocol';
@@ -195,7 +195,7 @@ async function enterWorld(design: CharacterDesign, name: string): Promise<void> 
     adaptToDeviceRatio: true,
     antialias: q.antialias,
   });
-  engine.setHardwareScalingLevel(q.scale);
+  engine.setHardwareScalingLevel(hardwareScaling(settings.quality, window.devicePixelRatio || 1));
 
   scene = new Scene(engine);
   scene.clearColor = new Color4(0.05, 0.08, 0.16, 1);
@@ -269,8 +269,22 @@ async function enterWorld(design: CharacterDesign, name: string): Promise<void> 
   scene.onBeforeRenderObservable.add(onFrame);
   engine.runRenderLoop(() => scene?.render());
 
-  const onResize = (): void => engine?.resize();
-  const onOrient = (): void => { window.setTimeout(() => engine?.resize(), 200); };
+  // Redimensionnement : la résolution change le coût (le temps de frame suit le
+  // nombre de pixels). Au-delà de ±35 % de pixels rendus, on re-mesure au lieu de
+  // garder un preset choisi pour une autre taille.
+  const onResize = (): void => {
+    engine?.resize();
+    window.clearTimeout(resizeTimer);
+    resizeTimer = window.setTimeout(() => {
+      resizeTimer = 0;
+      if (!engine) return;
+      const px = engine.getRenderWidth() * engine.getRenderHeight();
+      const changed = shouldRemeasure(renderPixels, px);
+      renderPixels = px;
+      if (changed) measurePerformance();
+    }, 900);
+  };
+  const onOrient = (): void => { window.setTimeout(onResize, 200); };
   const onVisibility = (): void => { if (document.visibilityState === 'visible') { engine?.resize(); prevTime = performance.now(); } };
   const onEscape = (e: KeyboardEvent): void => {
     if (e.key !== 'Escape') return;
@@ -286,9 +300,17 @@ async function enterWorld(design: CharacterDesign, name: string): Promise<void> 
     () => window.removeEventListener('orientationchange', onOrient),
     () => document.removeEventListener('visibilitychange', onVisibility),
     () => window.removeEventListener('keydown', onEscape),
+    () => window.clearTimeout(resizeTimer),
+    () => window.clearTimeout(autoMeasureTimer),
   );
 
   applySettings(settings, false);
+  renderPixels = engine.getRenderWidth() * engine.getRenderHeight();
+  // Le preset par défaut n'est qu'une estimation (cœurs / pixels) : on la confirme
+  // par une mesure réelle une fois le monde affiché. Le bouton du menu refait la
+  // même mesure à la demande.
+  window.clearTimeout(autoMeasureTimer);
+  autoMeasureTimer = window.setTimeout(() => { autoMeasureTimer = 0; measurePerformance(); }, 2500);
   hud.setVitals(myHp, myMaxHp, myLevel);
   updateAbilityKeys();
   hud.setStatus('Connexion au serveur…', 'connecting');
@@ -353,7 +375,7 @@ function applySettings(next: GameSettings, rebuild = true): void {
   settings = sanitizeSettings(next);
   saveSettings(settings);
 
-  if (engine) engine.setHardwareScalingLevel(QUALITY_PRESETS[settings.quality].scale);
+  if (engine) engine.setHardwareScalingLevel(hardwareScaling(settings.quality, window.devicePixelRatio || 1));
   if (scene) scene.shadowsEnabled = settings.shadows;
   if (pipeline) {
     pipeline.bloomEnabled = settings.bloom && settings.quality !== 'low';
@@ -371,6 +393,9 @@ function applySettings(next: GameSettings, rebuild = true): void {
 
 function leaveWorld(): void {
   inWorld = false;
+  window.clearTimeout(autoMeasureTimer);
+  window.clearTimeout(resizeTimer);
+  measuring = false;
   disconnect();
   for (const fn of teardown) { try { fn(); } catch { /* noop */ } }
   teardown = [];
@@ -541,6 +566,10 @@ const frameBuf: Array<{ t: number; ms: number }> = [];
 // ---------------------------------------------------------------------------
 let measuring = false;
 let lastMeasureText = '';
+let autoMeasureTimer = 0;
+let resizeTimer = 0;
+/** Pixels réellement rendus (backbuffer) : base de comparaison après un resize. */
+let renderPixels = 0;
 
 function measurePerformance(): void {
   if (measuring) return;
@@ -559,6 +588,8 @@ function measurePerformance(): void {
     const sample = summarizeFrames(frameMs.slice(1));
     const rec = recommendQuality(sample);
     const detail = describeSample(sample);
+    // Un changement de preset change la résolution de rendu : la nouvelle base
+    // de comparaison doit être relue après application (sinon on re-mesure en boucle).
     lastMeasureText = `${detail} → ${qualityLabel(rec)}`;
     measuring = false;
     statsTimer = 0; // on force un rafraîchissement immédiat du panneau Infos
@@ -570,8 +601,22 @@ function measurePerformance(): void {
     } else {
       hud?.setStatus(`Qualité conservée : ${qualityLabel(rec).toLowerCase()} (${detail}).`, online ? 'online' : 'offline');
     }
+    window.setTimeout(() => {
+      if (engine) renderPixels = engine.getRenderWidth() * engine.getRenderHeight();
+    }, 400);
   };
   requestAnimationFrame(step);
+}
+
+/** Nom du GPU tel que le navigateur l'expose (utile pour comparer les mesures). */
+function gpuLabel(): string {
+  try {
+    const info = (engine as unknown as { getGlInfo?: () => { renderer?: string } } | null)?.getGlInfo?.();
+    const r = info?.renderer ?? '';
+    return r ? r.slice(0, 30) : '—';
+  } catch {
+    return '—';
+  }
 }
 
 let statsTimer = 0;
@@ -592,6 +637,8 @@ function updateMenuStats(): void {
     boss: bossInfo ? bossInfo.name : null,
     quality: settings.quality,
     timeOfDay: currentSkyLabel,
+    screen: `${window.innerWidth}×${window.innerHeight} @${Math.round((window.devicePixelRatio || 1) * 100) / 100}`,
+    gpu: gpuLabel(),
   });
 }
 

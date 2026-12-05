@@ -29,11 +29,15 @@ export function summarizeFrames(frameMs: number[]): PerfSample {
   };
 }
 
-// Seuils : viser 60 fps stable (avec marge), tolérer 30 fps, en dessous on allège.
-export const FPS_HIGH = 52;
-export const FPS_MEDIUM = 34;
-export const P95_HIGH_MS = 26;
-export const P95_MEDIUM_MS = 45;
+// Seuils calés sur les budgets de frame : 60 Hz (16,7 ms) et 30 Hz (33 ms).
+// - haute : il faut tenir le 60 Hz AVEC de la marge (55 fps) et des à-coups sous
+//   22 ms (1,3 budget) ; à 52 fps on voyait déjà des saccades à l'écran.
+// - moyenne : au moins 40 fps (25 ms) avec un p95 sous 40 ms, sinon on est déjà
+//   sous le seuil des 30 Hz par moments -> basse.
+export const FPS_HIGH = 55;
+export const FPS_MEDIUM = 40;
+export const P95_HIGH_MS = 22;
+export const P95_MEDIUM_MS = 40;
 /** En dessous, l'échantillon ne couvre pas assez de temps pour conclure (chargement, onglet caché…). */
 export const MIN_MS = 1500;
 
@@ -53,6 +57,19 @@ export function recommendQuality(sample: PerfSample): Quality {
 
 /** Taille de fenêtre de mesure conseillée (ms). */
 export const MEASURE_MS = 3000;
+
+/**
+ * Faut-il refaire une mesure après un changement de taille ?
+ * Le coût suit le nombre de pixels rendus : à taille changée de ±35 % (fenêtre
+ * redimensionnée, plein écran, rotation, écran HiDPI différent) l'ancien preset
+ * n'est plus pertinent.
+ */
+export const RESIZE_RATIO = 1.35;
+export function shouldRemeasure(beforePixels: number, afterPixels: number, ratio = RESIZE_RATIO): boolean {
+  if (!(beforePixels > 0) || !(afterPixels > 0)) return false;
+  const r = afterPixels / beforePixels;
+  return r >= ratio || r <= 1 / ratio;
+}
 
 export function qualityLabel(q: Quality): string {
   return q === 'high' ? 'Haute' : q === 'medium' ? 'Moyenne' : 'Basse';

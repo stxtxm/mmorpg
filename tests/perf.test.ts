@@ -1,8 +1,9 @@
 import { describe, it, expect } from 'vitest';
 import {
-  summarizeFrames, recommendQuality, describeSample, MIN_MS,
+  summarizeFrames, recommendQuality, describeSample, MIN_MS, shouldRemeasure, RESIZE_RATIO,
   FPS_HIGH, FPS_MEDIUM, P95_HIGH_MS, P95_MEDIUM_MS,
 } from '../client/src/perf';
+import { hardwareScaling, defaultQualityFrom, QUALITY_PRESETS } from '../client/src/settings';
 
 const frames = (ms: number, n: number): number[] => new Array(n).fill(ms);
 
@@ -64,5 +65,45 @@ describe('mesure de performance', () => {
   it('describeSample : résumé lisible', () => {
     expect(describeSample(summarizeFrames([]))).toMatch(/aucune/);
     expect(describeSample(summarizeFrames(frames(16, 30)))).toMatch(/fps/);
+  });
+
+  it('seuils calés sur les budgets 60 Hz / 30 Hz', () => {
+    // 55 fps ≈ 18 ms : sous le budget 60 Hz (16,7 ms) avec un peu de marge.
+    expect(FPS_HIGH).toBeGreaterThanOrEqual(54);
+    expect(P95_HIGH_MS).toBeLessThan(1000 / 45);
+    // 40 fps ≈ 25 ms : encore au-dessus des 30 Hz (33 ms).
+    expect(FPS_MEDIUM).toBeGreaterThanOrEqual(1000 / 28);
+    expect(P95_MEDIUM_MS).toBeLessThan(1000 / 24);
+  });
+
+  it('shouldRemeasure : seulement si la taille change vraiment', () => {
+    const px = 1280 * 800;
+    expect(shouldRemeasure(px, px)).toBe(false);
+    expect(shouldRemeasure(px, px * 1.1)).toBe(false); // petite variation : on garde
+    expect(shouldRemeasure(px, px * RESIZE_RATIO)).toBe(true); // passage en plein écran
+    expect(shouldRemeasure(px, px / 2)).toBe(true); // rotation / petite fenêtre
+    expect(shouldRemeasure(0, px)).toBe(false); // pas de base de comparaison
+    expect(shouldRemeasure(px, 0)).toBe(false);
+  });
+});
+
+describe('résolution et preset initial', () => {
+  it('hardwareScaling : 1× à DPR 1, plafonné sur HiDPI', () => {
+    expect(hardwareScaling('high', 1)).toBeCloseTo(1, 5);
+    expect(hardwareScaling('high', 3)).toBeCloseTo(1 / QUALITY_PRESETS.high.dprCap, 5);
+    expect(hardwareScaling('low', 3)).toBeCloseTo(QUALITY_PRESETS.low.scale, 5); // cap 1
+    expect(hardwareScaling('medium', 1.35)).toBeCloseTo(QUALITY_PRESETS.medium.scale / 1.35, 5);
+    expect(hardwareScaling('high', Number.NaN)).toBeCloseTo(1, 5); // DPR invalide
+  });
+
+  it('defaultQualityFrom : les gros écrans baissent d’un cran', () => {
+    const pc = (w: number, h: number, dpr: number, cores = 8) => ({ cores, coarsePointer: false, width: w, height: h, dpr });
+    expect(defaultQualityFrom(pc(1280, 800, 1))).toBe('high');
+    expect(defaultQualityFrom(pc(1920, 1080, 1))).toBe('medium');
+    expect(defaultQualityFrom(pc(2560, 1440, 1))).toBe('low');
+    expect(defaultQualityFrom({ ...pc(1280, 800, 1), cores: 4 })).toBe('low');
+    expect(defaultQualityFrom({ ...pc(1280, 800, 1), coarsePointer: true })).toBe('low');
+    // Écran HiDPI : 2× plus de pixels -> on ne part pas en haute.
+    expect(defaultQualityFrom(pc(1280, 800, 2, 16))).not.toBe('high');
   });
 });

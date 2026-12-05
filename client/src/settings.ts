@@ -16,6 +16,7 @@ export interface GameSettings {
 
 export interface QualityPreset {
   scale: number;          // hardware scaling level (1 = natif, plus grand = plus flou/rapide)
+  dprCap: number;         // plafond de densité de rendu : sur écran HiDPI on rend en dessous du natif
   antialias: boolean;
   subdivisions: number;   // subdivisions du terrain
   trees: number;
@@ -31,25 +32,78 @@ export interface QualityPreset {
 }
 
 // Presets ajustés après MESURE dans le navigateur (voir docs/PERF_SYNC.md) :
-// - le coût est dominé par les pixels (hardware scaling) puis le bloom ;
+// - le coût est dominé par les pixels rendus (hardware scaling) puis le bloom ;
 // - la shadow map 2048 coûtait très cher pour un gain visuel faible -> 1536 ;
 // - l'herbe est plafonnée (coût CPU par instance + vent à 30 Hz).
+// `dprCap` : mesuré, un écran HiDPI rendait jusqu'ici à 1× CSS (flou) ; on rend
+// maintenant entre 1× et `dprCap`× la taille CSS selon le preset, pour que la
+// netteté coûte ce que le preset peut se permettre.
 export const QUALITY_PRESETS: Record<Quality, QualityPreset> = {
-  low: { scale: 1.6, antialias: false, subdivisions: 32, trees: 22, rocks: 12, grass: 140, flowers: 40, shadowMap: 512, bloom: false, bloomScale: 0.4, glow: false, clouds: 4, mountains: 8 },
-  medium: { scale: 1.15, antialias: true, subdivisions: 56, trees: 48, rocks: 24, grass: 420, flowers: 120, shadowMap: 1024, bloom: true, bloomScale: 0.5, glow: true, clouds: 7, mountains: 12 },
-  high: { scale: 1, antialias: true, subdivisions: 72, trees: 72, rocks: 34, grass: 640, flowers: 200, shadowMap: 1536, bloom: true, bloomScale: 0.65, glow: true, clouds: 10, mountains: 16 },
+  low: { scale: 1.6, dprCap: 1, antialias: false, subdivisions: 32, trees: 22, rocks: 12, grass: 140, flowers: 40, shadowMap: 512, bloom: false, bloomScale: 0.4, glow: false, clouds: 4, mountains: 8 },
+  medium: { scale: 1.15, dprCap: 1.35, antialias: true, subdivisions: 56, trees: 48, rocks: 24, grass: 420, flowers: 120, shadowMap: 1024, bloom: true, bloomScale: 0.5, glow: true, clouds: 7, mountains: 12 },
+  high: { scale: 1, dprCap: 1.5, antialias: true, subdivisions: 72, trees: 72, rocks: 34, grass: 640, flowers: 200, shadowMap: 1536, bloom: true, bloomScale: 0.65, glow: true, clouds: 10, mountains: 16 },
 };
+
+/**
+ * Niveau de hardware scaling à passer à Babylon pour un preset donné.
+ * `dpr` = window.devicePixelRatio. À 1× (écran classique) on retombe sur
+ * `scale` ; sur HiDPI on rend plus fin, mais plafonné par le preset.
+ */
+export function hardwareScaling(quality: Quality, dpr: number): number {
+  const p = QUALITY_PRESETS[quality];
+  const safe = Number.isFinite(dpr) && dpr > 0 ? dpr : 1;
+  const effective = Math.min(Math.max(safe, 1), p.dprCap);
+  return p.scale / effective;
+}
 
 const KEY = 'mmorpg.settings.v1';
 
-/** Qualité par défaut selon l'appareil (mobile/perf faible -> low). */
-export function defaultQuality(): Quality {
-  if (typeof navigator === 'undefined') return 'medium';
+export interface DeviceProfile {
+  cores: number;
+  coarsePointer: boolean;
+  width: number;  // fenêtre, en px CSS
+  height: number;
+  dpr: number;
+}
+
+/** Profil de l'appareil tel qu'observable avant de créer le moteur. */
+export function deviceProfile(): DeviceProfile {
+  if (typeof window === 'undefined' || typeof navigator === 'undefined') {
+    return { cores: 4, coarsePointer: false, width: 1280, height: 800, dpr: 1 };
+  }
   const coarse = typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches;
-  const cores = navigator.hardwareConcurrency ?? 4;
-  if (coarse || cores <= 4) return 'low';
-  if (cores >= 8) return 'high';
-  return 'medium';
+  return {
+    cores: navigator.hardwareConcurrency ?? 4,
+    coarsePointer: coarse,
+    width: window.innerWidth || 1280,
+    height: window.innerHeight || 800,
+    dpr: window.devicePixelRatio || 1,
+  };
+}
+
+/**
+ * Qualité initiale, avant toute mesure réelle. On estime les **pixels rendus** par
+ * chaque preset (taille CSS × (DPR plafonné)² / scale²) : mesuré, le temps de frame
+ * suit le nombre de mégapixels rendus bien plus que la complexité de la scène.
+ * Le DPR compte donc doublement : un écran HiDPI rend jusqu'à 2,25× plus de pixels.
+ */
+export function defaultQualityFrom(p: DeviceProfile): Quality {
+  if (p.coarsePointer || p.cores <= 4) return 'low';
+  const dpr = Math.max(Number.isFinite(p.dpr) ? p.dpr : 1, 1);
+  const cssMp = (p.width * p.height) / 1e6;
+  const renderMp = (q: Quality): number => {
+    const preset = QUALITY_PRESETS[q];
+    const eff = Math.min(dpr, preset.dprCap);
+    return (cssMp * eff * eff) / (preset.scale * preset.scale);
+  };
+  if (p.cores >= 8 && renderMp('high') <= 1.6) return 'high';
+  if (renderMp('medium') <= 2.4) return 'medium';
+  return 'low';
+}
+
+/** Qualité par défaut selon l'appareil (mobile/perf faible/grand écran -> plus bas). */
+export function defaultQuality(): Quality {
+  return defaultQualityFrom(deviceProfile());
 }
 
 export function defaultSettings(): GameSettings {
