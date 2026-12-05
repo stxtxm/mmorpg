@@ -11,6 +11,7 @@ export interface GameSettings {
   cameraDistance: number; // rayon caméra (unités monde), 10..26
   reducedMotion: boolean;
   showFps: boolean;
+  dayNight: boolean;      // cycle jour/nuit
 }
 
 export interface QualityPreset {
@@ -58,6 +59,7 @@ export function defaultSettings(): GameSettings {
     cameraDistance: 20,
     reducedMotion: reduced,
     showFps: false,
+    dayNight: true,
   };
 }
 
@@ -75,6 +77,7 @@ export function sanitizeSettings(raw: unknown): GameSettings {
     cameraDistance: clampCam(cam),
     reducedMotion: typeof r.reducedMotion === 'boolean' ? r.reducedMotion : base.reducedMotion,
     showFps: typeof r.showFps === 'boolean' ? r.showFps : base.showFps,
+    dayNight: typeof r.dayNight === 'boolean' ? r.dayNight : base.dayNight,
   };
 }
 

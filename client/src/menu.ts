@@ -14,6 +14,7 @@ export interface MenuStats {
   z: number;
   boss: string | null;
   quality: Quality;
+  timeOfDay: string;
 }
 
 export interface MenuOptions {
@@ -76,13 +77,15 @@ const ACTION_LABELS: Record<KeyAction, string> = {
   back: 'Reculer',
   left: 'Gauche',
   right: 'Droite',
-  action: 'Compétence',
+  action: 'Attaque',
+  skill: 'Compétence',
+  dodge: 'Esquive',
 };
 
 export class Menu {
   private root: HTMLElement;
   private tab: 'game' | 'display' | 'controls' | 'info' = 'game';
-  private stats: MenuStats = { fps: 0, ping: -1, online: false, players: 0, x: 0, z: 0, boss: null, quality: 'medium' };
+  private stats: MenuStats = { fps: 0, ping: -1, online: false, players: 0, x: 0, z: 0, boss: null, quality: 'medium', timeOfDay: 'Jour' };
   private capturing: KeyAction | null = null;
   private keyCaptureHandler: ((e: KeyboardEvent) => void) | null = null;
   private wasFocused: HTMLElement | null = null;
@@ -209,6 +212,10 @@ export class Menu {
           <label for="m-fps"><span class="label">Afficher les FPS</span></label>
           <input id="m-fps" type="checkbox" ${s.showFps ? 'checked' : ''}>
         </div>
+        <div class="row">
+          <label for="m-daynight"><span class="label">Cycle jour / nuit<small>~4 min, étoiles, lune, lanternes.</small></span></label>
+          <input id="m-daynight" type="checkbox" ${s.dayNight ? 'checked' : ''}>
+        </div>
       </fieldset>`;
   }
 
@@ -249,6 +256,7 @@ export class Menu {
           <div class="stat"><b>${st.players}</b><span>Joueurs</span></div>
           <div class="stat"><b>${st.x.toFixed(1)} / ${st.z.toFixed(1)}</b><span>Position X / Z</span></div>
           <div class="stat"><b>${escapeHtml(st.boss ?? 'aucun')}</b><span>Boss</span></div>
+          <div class="stat"><b>${escapeHtml(st.timeOfDay)}</b><span>Moment</span></div>
         </div>
       </fieldset>
       <fieldset>
@@ -278,6 +286,7 @@ export class Menu {
     q<HTMLInputElement>('#m-vignette')?.addEventListener('change', (e) => this.emit({ ...this.opts.settings, vignette: (e.target as HTMLInputElement).checked }));
     q<HTMLInputElement>('#m-motion')?.addEventListener('change', (e) => this.emit({ ...this.opts.settings, reducedMotion: (e.target as HTMLInputElement).checked }));
     q<HTMLInputElement>('#m-fps')?.addEventListener('change', (e) => this.emit({ ...this.opts.settings, showFps: (e.target as HTMLInputElement).checked }));
+    q<HTMLInputElement>('#m-daynight')?.addEventListener('change', (e) => this.emit({ ...this.opts.settings, dayNight: (e.target as HTMLInputElement).checked }));
     q<HTMLInputElement>('#m-cam')?.addEventListener('input', (e) => {
       const value = clampCam(Number((e.target as HTMLInputElement).value));
       const label = q<HTMLElement>('#m-cam-val');

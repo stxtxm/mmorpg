@@ -1,7 +1,9 @@
 // Monde 3D stylisé type World of Warcraft (procédural, AUCUN asset externe requis).
-// Terrain heightmap + vertex colors lissées, eau animée, ciel dégradé + soleil + nuages + montagnes,
-// végétation INSTANCIÉE (perf), village détaillé (maisons à colombages, clôtures, puits, lanternes),
-// torches animées. La qualité (low/medium/high) pilote densité, subdivisions et ombres.
+// Terrain heightmap + textures procédurales (sol, plâtre, tuiles, bois, pierre), eau animée,
+// ciel dégradé + étoiles + soleil/lune + nuages + montagnes, végétation INSTANCIÉE animée par le vent,
+// village détaillé (colombages, clôture, puits, lanternes, torches).
+// La qualité (low/medium/high) pilote densité, subdivisions et ombres ; le cycle jour/nuit est piloté
+// depuis l'extérieur via `applySky(state)` (calcul pur dans daynight.ts).
 
 import {
   Scene,
@@ -18,6 +20,7 @@ import {
   type Mesh,
 } from '@babylonjs/core';
 import { QUALITY_PRESETS, type Quality } from './settings';
+import type { SkyState } from './daynight';
 
 export interface WorldOptions {
   radius?: number;
@@ -32,10 +35,15 @@ export interface World {
   rootMeshes: AbstractMesh[];
   radius: number;
   waterLevel: number;
-  /** Animation d'ambiance (eau, nuages, flammes, lanterne). */
+  /** Animation d'ambiance (eau, nuages, vent, flammes, lanternes). */
   update(dt: number, nowMs: number): void;
+  /** Applique le cycle jour/nuit (ciel, astres, teintes, lanternes). */
+  applySky(state: SkyState): void;
   dispose(): void;
 }
+
+/** Un mesh qui ondule au vent (herbe, feuillage). */
+interface WindTarget { m: AbstractMesh; phase: number; amp: number; freq: number; }
 
 // --- bruit procédural déterministe (hash) ---
 function hash2(x: number, y: number, seed: number): number {
@@ -80,10 +88,12 @@ export function buildWoWWorld(scene: Scene, opts: WorldOptions = {}): World {
   const q = QUALITY_PRESETS[quality];
   const reducedMotion = opts.reducedMotion ?? false;
   const rootMeshes: AbstractMesh[] = [];
-  const waterLevel = -0.35;
   const animated: Array<(dt: number, nowMs: number) => void> = [];
+  const wind: WindTarget[] = [];
+  const nightRef = { v: 0 };
+  const waterLevel = -0.35;
 
-  // --- TERRAIN procédural (heightmap + vertex colors lissées) ---
+  // --- TERRAIN procédural (heightmap + vertex colors + texture de détail) ---
   const ground = MeshBuilder.CreateGround('terrain', { width: radius * 2.4, height: radius * 2.4, subdivisions: q.subdivisions }, scene);
   const pos = ground.getVerticesData(VertexBuffer.PositionKind)!;
   const colors: number[] = [];
@@ -112,9 +122,13 @@ export function buildWoWWorld(scene: Scene, opts: WorldOptions = {}): World {
   ground.setVerticesData(VertexBuffer.ColorKind, colors);
   ground.createNormals(true);
   const groundMat = new StandardMaterial('terrainMat', scene);
+  const groundTex = groundDetailTexture(scene, 'groundDetail', seed);
+  groundTex.uScale = (radius * 2.4) / 5;
+  groundTex.vScale = (radius * 2.4) / 5;
+  groundMat.diffuseTexture = groundTex;
   groundMat.diffuseColor = Color3.White();
-  groundMat.specularColor = new Color3(0.03, 0.03, 0.03);
-  groundMat.ambientColor = new Color3(0.2, 0.24, 0.2);
+  groundMat.specularColor = new Color3(0.04, 0.04, 0.04);
+  groundMat.ambientColor = new Color3(0.22, 0.26, 0.22);
   groundMat.freeze();
   ground.material = groundMat;
   ground.receiveShadows = true;
@@ -143,7 +157,7 @@ export function buildWoWWorld(scene: Scene, opts: WorldOptions = {}): World {
     });
   }
 
-  // --- CIEL : dôme dégradé + soleil + nuages + montagnes lointaines ---
+  // --- CIEL : dôme dégradé + étoiles + soleil/lune + nuages ---
   const sky = MeshBuilder.CreateSphere('sky', { diameter: radius * 9, segments: 24, sideOrientation: 1 }, scene);
   const skyMat = new StandardMaterial('skyMat', scene);
   skyMat.emissiveTexture = skyGradientTexture(scene, new Color3(0.18, 0.34, 0.68), new Color3(0.62, 0.76, 0.9), new Color3(0.86, 0.83, 0.74));
@@ -160,15 +174,43 @@ export function buildWoWWorld(scene: Scene, opts: WorldOptions = {}): World {
   sky.applyFog = false;
   rootMeshes.push(sky);
 
-  const sunTex = radialTexture(scene, 'sunTex', [255, 244, 214], [255, 236, 180, 0]);
-  const sun = MeshBuilder.CreatePlane('sun', { size: radius * 2.6 }, scene);
-  sun.material = emissivePlaneMaterial(scene, 'sunMat', sunTex);
-  sun.position.set(-radius * 1.6, radius * 3.2, -radius * 2.2);
-  sun.billboardMode = 7; // BILLBOARDMODE_ALL
-  sun.isPickable = false;
-  sun.applyFog = false;
-  sun.infiniteDistance = false;
-  rootMeshes.push(sun);
+  // étoiles : calotte interne, opacité pilotée par le cycle
+  const starTex = starsTexture(scene, seed);
+  const starMat = new StandardMaterial('starMat', scene);
+  starMat.emissiveTexture = starTex;
+  starMat.emissiveColor = Color3.White();
+  starMat.opacityTexture = starTex;
+  starMat.diffuseColor = Color3.Black();
+  starMat.specularColor = Color3.Black();
+  starMat.disableLighting = true;
+  starMat.backFaceCulling = false;
+  starMat.alpha = 0;
+  const stars = MeshBuilder.CreateSphere('stars', { diameter: radius * 8.6, segments: 16, sideOrientation: 1 }, scene);
+  stars.material = starMat;
+  stars.infiniteDistance = true;
+  stars.isPickable = false;
+  stars.applyFog = false;
+  stars.setEnabled(false);
+  rootMeshes.push(stars);
+
+  const sunMat = emissivePlaneMaterial(scene, 'sunMat', radialTexture(scene, 'sunTex', [255, 244, 214], [255, 236, 180, 0]));
+  const sunDisc = MeshBuilder.CreatePlane('sun', { size: radius * 2.6 }, scene);
+  sunDisc.material = sunMat;
+  sunDisc.position.set(-radius * 1.6, radius * 3.2, -radius * 2.2);
+  sunDisc.billboardMode = 7; // BILLBOARDMODE_ALL
+  sunDisc.isPickable = false;
+  sunDisc.applyFog = false;
+  rootMeshes.push(sunDisc);
+
+  const moonMat = emissivePlaneMaterial(scene, 'moonMat', radialTexture(scene, 'moonTex', [232, 238, 255], [210, 220, 255, 0]));
+  moonMat.alpha = 0;
+  const moonDisc = MeshBuilder.CreatePlane('moon', { size: radius * 1.5 }, scene);
+  moonDisc.material = moonMat;
+  moonDisc.billboardMode = 7;
+  moonDisc.isPickable = false;
+  moonDisc.applyFog = false;
+  moonDisc.setEnabled(false);
+  rootMeshes.push(moonDisc);
 
   const cloudTex = radialTexture(scene, 'cloudTex', [255, 255, 255], [255, 255, 255, 0]);
   const cloudMat = new StandardMaterial('cloudMat', scene);
@@ -212,9 +254,13 @@ export function buildWoWWorld(scene: Scene, opts: WorldOptions = {}): World {
     rootMeshes.push(m);
   }
 
-  // --- CHEMINS (pierre/sable) dans la clairière ---
+  // --- CHEMINS (terre battue) dans la clairière ---
   const pathMat = new StandardMaterial('pathMat', scene);
-  pathMat.diffuseColor = new Color3(0.42, 0.38, 0.28);
+  const pathTex = groundDetailTexture(scene, 'pathDetail', seed + 5);
+  pathTex.uScale = 6;
+  pathTex.vScale = 24;
+  pathMat.diffuseTexture = pathTex;
+  pathMat.diffuseColor = new Color3(0.5, 0.45, 0.33);
   pathMat.specularColor = new Color3(0.02, 0.02, 0.02);
   pathMat.freeze();
   for (const [w, d, x, z] of [[2.6, radius * 1.5, 0, 0], [radius * 1.5, 2.6, 0, 0]] as const) {
@@ -226,16 +272,57 @@ export function buildWoWWorld(scene: Scene, opts: WorldOptions = {}): World {
     rootMeshes.push(p);
   }
 
-  // --- VÉGÉTATION instanciée (perf) ---
-  rootMeshes.push(...scatterTrees(scene, radius, seed, q.trees, shadows));
+  // --- VÉGÉTATION instanciée (perf) + vent ---
+  rootMeshes.push(...scatterTrees(scene, radius, seed, q.trees, shadows, wind));
   rootMeshes.push(...scatterRocks(scene, radius, seed, q.rocks, shadows));
-  rootMeshes.push(...scatterGrass(scene, radius, seed, q.grass));
+  rootMeshes.push(...scatterGrass(scene, radius, seed, q.grass, wind));
   rootMeshes.push(...scatterFlowers(scene, radius, seed, q.flowers));
 
   // --- VILLAGE ---
-  const village = buildVillage(scene, shadows, radius, reducedMotion);
+  const village = buildVillage(scene, shadows, radius, reducedMotion, nightRef);
   rootMeshes.push(...village.meshes);
   animated.push(...village.updaters);
+
+  // --- VENT : ondule l'herbe/le feuillage (30 Hz, plafonné pour la perf) ---
+  if (!reducedMotion && wind.length > 0) {
+    let acc = 0;
+    animated.push((dt, now) => {
+      acc += dt;
+      if (acc < 1 / 30) return;
+      acc = 0;
+      const t = now / 1000;
+      for (const w of wind) {
+        const s = Math.sin(t * w.freq + w.phase);
+        w.m.rotation.z = s * w.amp;
+        w.m.rotation.x = Math.cos(t * w.freq * 0.7 + w.phase) * w.amp * 0.45;
+      }
+    });
+  }
+
+  const applySky = (state: SkyState): void => {
+    nightRef.v = state.night;
+    skyMat.emissiveColor.set(state.skyTint[0], state.skyTint[1], state.skyTint[2]);
+
+    stars.setEnabled(state.stars > 0.02);
+    starMat.alpha = state.stars * 0.95;
+
+    const far = radius * 4;
+    const sx = -state.sunDirection[0], sy = -state.sunDirection[1], sz = -state.sunDirection[2];
+    sunDisc.setEnabled(state.sunIntensity > 0.12);
+    sunDisc.position.set(sx * far, sy * far, sz * far);
+    sunMat.emissiveColor.set(state.sunColor[0], state.sunColor[1], state.sunColor[2]);
+
+    moonDisc.setEnabled(state.moon > 0.02);
+    moonMat.alpha = state.moon;
+    moonDisc.position.set(-sx * far, -sy * far, -sz * far);
+
+    const skyLight = 0.12 + 0.88 * state.day;
+    cloudMat.emissiveColor.set(0.95 * skyLight + 0.05, 0.97 * skyLight + 0.05, skyLight);
+    // les montagnes restent lisibles de nuit (silhouettes)
+    mountainMat.emissiveColor.set(0.16 * (0.35 + state.day) + 0.03, 0.2 * (0.35 + state.day) + 0.04, 0.3 * (0.35 + state.day) + 0.06);
+    // l'eau s'assombrit la nuit
+    waterMat.emissiveColor.set(0.01 + 0.05 * state.night, 0.04 + 0.03 * state.night, 0.07 + 0.03 * state.night);
+  };
 
   const dispose = (): void => {
     for (const m of rootMeshes) m.dispose(false, true);
@@ -247,13 +334,192 @@ export function buildWoWWorld(scene: Scene, opts: WorldOptions = {}): World {
     radius,
     waterLevel,
     update(dt: number, nowMs: number) { for (const fn of animated) fn(dt, nowMs); },
+    applySky,
     dispose,
   };
 }
 
 // ---------------------------------------------------------------------------
-// Textures procédurales
+// Textures procédurales (aucun asset externe, reproductibles)
 // ---------------------------------------------------------------------------
+function newTexture(scene: Scene, name: string, size: number, alpha = false): { tex: DynamicTexture; ctx: CanvasRenderingContext2D } {
+  const tex = new DynamicTexture(name, { width: size, height: size }, scene, true);
+  const ctx = tex.getContext() as CanvasRenderingContext2D;
+  tex.hasAlpha = alpha;
+  if (alpha) ctx.clearRect(0, 0, size, size);
+  return { tex, ctx };
+}
+
+/** Sol : grain fin + taches d'usure (texture quasi neutre, les vertex colors donnent la teinte). */
+function groundDetailTexture(scene: Scene, name: string, seed: number): DynamicTexture {
+  const size = 256;
+  const { tex, ctx } = newTexture(scene, name, size);
+  const img = ctx.createImageData(size, size);
+  for (let y = 0; y < size; y++) {
+    for (let x = 0; x < size; x++) {
+      const i = (y * size + x) * 4;
+      const grain = (hash2(x * 1.7, y * 1.7, seed) - 0.5) * 34;
+      const clump = (smoothNoise(x / 18 + 30, y / 18 + 30, seed) - 0.5) * 26;
+      const v = 242 + grain + clump;
+      img.data[i] = img.data[i + 1] = img.data[i + 2] = Math.max(150, Math.min(255, v));
+      img.data[i + 3] = 255;
+    }
+  }
+  ctx.putImageData(img, 0, 0);
+  // petites taches sombres (cailloux/feuilles) en tourbillon déterministe
+  for (let i = 0; i < 46; i++) {
+    const x = hash2(i, 1, seed + 3) * size;
+    const y = hash2(i, 2, seed + 3) * size;
+    const r = 1 + hash2(i, 3, seed + 3) * 2.4;
+    ctx.fillStyle = `rgba(90, 96, 70, ${0.25 + hash2(i, 4, seed) * 0.3})`;
+    ctx.beginPath();
+    ctx.arc(x, y, r, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  tex.update();
+  return tex;
+}
+
+/** Murs : enduit clair avec nuances et fissures légères. */
+function plasterTexture(scene: Scene, seed: number): DynamicTexture {
+  const size = 256;
+  const { tex, ctx } = newTexture(scene, 'plasterTex', size);
+  const img = ctx.createImageData(size, size);
+  for (let y = 0; y < size; y++) {
+    for (let x = 0; x < size; x++) {
+      const i = (y * size + x) * 4;
+      const grain = (hash2(x * 2.3, y * 2.3, seed) - 0.5) * 16;
+      const patch = (smoothNoise(x / 24 + 7, y / 24 + 7, seed) - 0.5) * 30;
+      const v = 238 + grain + patch;
+      img.data[i] = Math.min(255, Math.max(190, v));
+      img.data[i + 1] = Math.min(255, Math.max(186, v - 2));
+      img.data[i + 2] = Math.min(255, Math.max(176, v - 8));
+      img.data[i + 3] = 255;
+    }
+  }
+  ctx.putImageData(img, 0, 0);
+  // fissures discrètes
+  ctx.strokeStyle = 'rgba(150, 142, 126, 0.55)';
+  ctx.lineWidth = 1;
+  for (let c = 0; c < 6; c++) {
+    let x = hash2(c, 11, seed) * size;
+    let y = hash2(c, 12, seed) * size;
+    ctx.beginPath();
+    ctx.moveTo(x, y);
+    for (let s = 0; s < 5; s++) {
+      x += (hash2(c * 7 + s, 13, seed) - 0.5) * 26;
+      y += (hash2(c * 7 + s, 14, seed) - 0.5) * 26;
+      ctx.lineTo(x, y);
+    }
+    ctx.stroke();
+  }
+  tex.update();
+  return tex;
+}
+
+/** Toit : rangées de tuiles avec joints sombres. */
+function roofTilesTexture(scene: Scene, seed: number): DynamicTexture {
+  const size = 256;
+  const { tex, ctx } = newTexture(scene, 'roofTex', size);
+  ctx.fillStyle = '#f0e6e0';
+  ctx.fillRect(0, 0, size, size);
+  const rows = 8;
+  const rowH = size / rows;
+  const cols = 7;
+  const colW = size / cols;
+  for (let r = 0; r < rows; r++) {
+    const offset = r % 2 === 0 ? 0 : colW / 2;
+    for (let c = -1; c <= cols; c++) {
+      const x = c * colW + offset;
+      const y = r * rowH;
+      const tone = 224 + hash2(r, c, seed) * 26;
+      ctx.fillStyle = `rgb(${tone}, ${tone - 8}, ${tone - 14})`;
+      ctx.beginPath();
+      ctx.moveTo(x + 1, y + rowH - 2);
+      ctx.lineTo(x + 1, y + rowH * 0.35);
+      ctx.quadraticCurveTo(x + colW / 2, y - rowH * 0.12, x + colW - 1, y + rowH * 0.35);
+      ctx.lineTo(x + colW - 1, y + rowH - 2);
+      ctx.closePath();
+      ctx.fill();
+    }
+    ctx.fillStyle = 'rgba(60, 34, 28, 0.35)';
+    ctx.fillRect(0, r * rowH + rowH - 2, size, 2);
+  }
+  tex.update();
+  return tex;
+}
+
+/** Bois : veinage vertical. */
+function woodGrainTexture(scene: Scene, seed: number): DynamicTexture {
+  const size = 128;
+  const { tex, ctx } = newTexture(scene, 'woodTex', size);
+  ctx.fillStyle = '#e8dccb';
+  ctx.fillRect(0, 0, size, size);
+  for (let x = 0; x < size; x++) {
+    const n = smoothNoise(x / 3.5, 12, seed);
+    const dark = 0.45 + n * 0.5;
+    const v = 120 + n * 90;
+    ctx.fillStyle = `rgba(${Math.round(v * dark + 40)}, ${Math.round(v * dark * 0.72 + 24)}, ${Math.round(v * dark * 0.5 + 14)}, 0.85)`;
+    ctx.fillRect(x, 0, 1, size);
+  }
+  for (let i = 0; i < 8; i++) {
+    const x = hash2(i, 21, seed) * size;
+    ctx.strokeStyle = 'rgba(70, 46, 24, 0.35)';
+    ctx.beginPath();
+    ctx.moveTo(x, 0);
+    ctx.bezierCurveTo(x + 6, size * 0.33, x - 6, size * 0.66, x + 2, size);
+    ctx.stroke();
+  }
+  tex.update();
+  return tex;
+}
+
+/** Pierre : blocs irréguliers avec mortier. */
+function stoneBlocksTexture(scene: Scene, seed: number): DynamicTexture {
+  const size = 256;
+  const { tex, ctx } = newTexture(scene, 'stoneTex', size);
+  ctx.fillStyle = '#5d6066';
+  ctx.fillRect(0, 0, size, size);
+  const rows = 6;
+  const rowH = size / rows;
+  for (let r = 0; r < rows; r++) {
+    const offset = r % 2 === 0 ? 0 : 22;
+    let x = -offset;
+    while (x < size) {
+      const w = 30 + hash2(r, x, seed) * 26;
+      const tone = 150 + hash2(r * 3, x, seed) * 46;
+      ctx.fillStyle = `rgb(${tone}, ${tone + 2}, ${tone + 6})`;
+      ctx.fillRect(x + 2, r * rowH + 2, w - 4, rowH - 4);
+      // grain
+      for (let g = 0; g < 6; g++) {
+        ctx.fillStyle = `rgba(90, 94, 100, ${0.08 + hash2(g, x + r, seed) * 0.12})`;
+        ctx.fillRect(x + 4 + hash2(g, r, seed) * (w - 10), r * rowH + 4 + hash2(g, x, seed) * (rowH - 10), 6, 3);
+      }
+      x += w;
+    }
+  }
+  tex.update();
+  return tex;
+}
+
+/** Étoiles : points blancs sur fond transparent. */
+function starsTexture(scene: Scene, seed: number): DynamicTexture {
+  const size = 512;
+  const { tex, ctx } = newTexture(scene, 'starsTex', size, true);
+  for (let i = 0; i < 260; i++) {
+    const x = hash2(i, 41, seed) * size;
+    const y = hash2(i, 42, seed) * size;
+    const r = 0.5 + hash2(i, 43, seed) * 1.5;
+    const a = 0.55 + hash2(i, 44, seed) * 0.45;
+    ctx.fillStyle = `rgba(255, 255, 255, ${a})`;
+    ctx.beginPath();
+    ctx.arc(x, y, r, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  tex.update();
+  return tex;
+}
+
 function skyGradientTexture(scene: Scene, top: Color3, mid: Color3, bottom: Color3): DynamicTexture {
   const size = 256;
   const tex = new DynamicTexture('skyGradient', { width: size, height: size }, scene, false);
@@ -295,16 +561,15 @@ function emissivePlaneMaterial(scene: Scene, name: string, tex: DynamicTexture):
   m.specularColor = Color3.Black();
   m.disableLighting = true;
   m.backFaceCulling = false;
-  m.freeze();
   return m;
 }
 
 // ---------------------------------------------------------------------------
 // Végétation
 // ---------------------------------------------------------------------------
-function scatterTrees(scene: Scene, radius: number, seed: number, count: number, shadows?: ShadowGenerator): AbstractMesh[] {
+function scatterTrees(scene: Scene, radius: number, seed: number, count: number, shadows: ShadowGenerator | undefined, wind: WindTarget[]): AbstractMesh[] {
   const out: AbstractMesh[] = [];
-  const bark = new PBRMaterial('barkMat', scene); bark.albedoColor = new Color3(0.29, 0.19, 0.11); bark.roughness = 1; bark.freeze();
+  const bark = new PBRMaterial('barkMat', scene); bark.albedoTexture = woodGrainTexture(scene, seed); bark.albedoColor = new Color3(0.7, 0.62, 0.52); bark.roughness = 1; bark.freeze();
   const leafA = new PBRMaterial('leafMatA', scene); leafA.albedoColor = new Color3(0.2, 0.46, 0.2); leafA.roughness = 0.9; leafA.freeze();
   const leafB = new PBRMaterial('leafMatB', scene); leafB.albedoColor = new Color3(0.28, 0.56, 0.22); leafB.roughness = 0.9; leafB.freeze();
 
@@ -330,6 +595,7 @@ function scatterTrees(scene: Scene, radius: number, seed: number, count: number,
     const s = 0.75 + hash2(i, 3, seed) * 0.65;
     const ang = hash2(i, 4, seed) * Math.PI * 2;
     const pine = hash2(i, 5, seed) > 0.45;
+    const phase = hash2(i, 6, seed) * Math.PI * 2;
 
     const t = trunkSrc.createInstance(`treeT${n}`);
     t.position.set(x, y + 1.2 * s, z); t.scaling.set(s, s, s); t.rotation.y = ang;
@@ -338,8 +604,10 @@ function scatterTrees(scene: Scene, radius: number, seed: number, count: number,
       const c1 = coneLow.createInstance(`treeC1_${n}`); c1.position.set(x, y + 2.0 * s, z); c1.scaling.set(s, s, s); c1.rotation.y = ang; out.push(c1);
       const c2 = coneMid.createInstance(`treeC2_${n}`); c2.position.set(x, y + 3.1 * s, z); c2.scaling.set(s, s, s); c2.rotation.y = ang + 0.4; out.push(c2);
       const c3 = coneTop.createInstance(`treeC3_${n}`); c3.position.set(x, y + 4.1 * s, z); c3.scaling.set(s, s, s); c3.rotation.y = ang + 0.8; out.push(c3);
+      wind.push({ m: c1, phase, amp: 0.022, freq: 0.85 }, { m: c2, phase: phase + 0.5, amp: 0.028, freq: 0.9 }, { m: c3, phase: phase + 1, amp: 0.035, freq: 0.95 });
     } else {
       const c = ballSrc.createInstance(`treeC_${n}`); c.position.set(x, y + 3.0 * s, z); c.scaling.set(s * 1.15, s * 0.95, s * 1.15); c.rotation.y = ang; out.push(c);
+      wind.push({ m: c, phase, amp: 0.024, freq: 0.8 });
     }
     n++;
   }
@@ -349,7 +617,11 @@ function scatterTrees(scene: Scene, radius: number, seed: number, count: number,
 
 function scatterRocks(scene: Scene, radius: number, seed: number, count: number, shadows?: ShadowGenerator): AbstractMesh[] {
   const rock = MeshBuilder.CreateSphere('rockSrc', { diameter: 1, segments: 7 }, scene);
-  const mat = new PBRMaterial('rockMat', scene); mat.albedoColor = new Color3(0.42, 0.43, 0.46); mat.roughness = 1; mat.freeze();
+  const mat = new PBRMaterial('rockMat', scene);
+  mat.albedoTexture = stoneBlocksTexture(scene, seed + 2);
+  mat.albedoColor = new Color3(0.9, 0.9, 0.92);
+  mat.roughness = 1;
+  mat.freeze();
   rock.material = mat; rock.isVisible = false;
   const out: AbstractMesh[] = [rock];
   let n = 0;
@@ -369,12 +641,14 @@ function scatterRocks(scene: Scene, radius: number, seed: number, count: number,
   return out;
 }
 
-function scatterGrass(scene: Scene, radius: number, seed: number, count: number): AbstractMesh[] {
+function scatterGrass(scene: Scene, radius: number, seed: number, count: number, wind: WindTarget[]): AbstractMesh[] {
   if (count <= 0) return [];
-  const blade = MeshBuilder.CreateCylinder('grassSrc', { height: 0.42, diameterTop: 0.01, diameterBottom: 0.14, tessellation: 4 }, scene);
-  const mat = new PBRMaterial('grassMat', scene); mat.albedoColor = new Color3(0.24, 0.46, 0.18); mat.roughness = 1; mat.freeze();
+  // touffe de 3 brins (une seule géométrie, instanciée)
+  const blade = MeshBuilder.CreateCylinder('grassSrc', { height: 0.5, diameterTop: 0.008, diameterBottom: 0.12, tessellation: 3 }, scene);
+  const mat = new PBRMaterial('grassMat', scene); mat.albedoColor = new Color3(0.26, 0.5, 0.2); mat.roughness = 1; mat.freeze();
   blade.material = mat; blade.isVisible = false;
   const out: AbstractMesh[] = [blade];
+  const animated = Math.min(count, 520); // plafond pour la perf
   for (let i = 0; i < count; i++) {
     const a = hash2(i, 21, seed) * Math.PI * 2;
     const r = 4 + hash2(i, 22, seed) * (radius - 6);
@@ -383,11 +657,14 @@ function scatterGrass(scene: Scene, radius: number, seed: number, count: number)
     const y = terrainHeight(x, z, seed, radius);
     const s = 0.7 + hash2(i, 23, seed) * 1.1;
     const inst = blade.createInstance(`grass${i}`);
-    inst.position.set(x, y + 0.2 * s, z);
+    inst.position.set(x, y + 0.24 * s, z);
     inst.scaling.set(s, s, s);
     inst.rotation.y = hash2(i, 24, seed) * Math.PI * 2;
     inst.doNotSyncBoundingInfo = true;
     out.push(inst);
+    if (i < animated) {
+      wind.push({ m: inst, phase: hash2(i, 26, seed) * Math.PI * 2, amp: 0.16 + hash2(i, 27, seed) * 0.12, freq: 1.5 + hash2(i, 28, seed) * 0.9 });
+    }
   }
   return out;
 }
@@ -430,17 +707,41 @@ function scatterFlowers(scene: Scene, radius: number, seed: number, count: numbe
 // ---------------------------------------------------------------------------
 // Village
 // ---------------------------------------------------------------------------
-function buildVillage(scene: Scene, shadows: ShadowGenerator | undefined, radius: number, reducedMotion: boolean): {
+function buildVillage(scene: Scene, shadows: ShadowGenerator | undefined, radius: number, reducedMotion: boolean, nightRef: { v: number }): {
   meshes: AbstractMesh[]; lights: PointLight[]; updaters: Array<(dt: number, nowMs: number) => void>;
 } {
   const meshes: AbstractMesh[] = [];
   const lights: PointLight[] = [];
   const updaters: Array<(dt: number, nowMs: number) => void> = [];
 
-  const wallMat = new PBRMaterial('wallMat', scene); wallMat.albedoColor = new Color3(0.87, 0.8, 0.64); wallMat.roughness = 0.92; wallMat.freeze();
-  const roofMat = new PBRMaterial('roofMat', scene); roofMat.albedoColor = new Color3(0.46, 0.19, 0.13); roofMat.roughness = 0.78; roofMat.freeze();
-  const woodMat = new PBRMaterial('woodMat', scene); woodMat.albedoColor = new Color3(0.4, 0.28, 0.16); woodMat.roughness = 1; woodMat.freeze();
-  const stoneMat = new PBRMaterial('stoneMat', scene); stoneMat.albedoColor = new Color3(0.5, 0.5, 0.52); stoneMat.roughness = 1; stoneMat.freeze();
+  const seed = 1337;
+  const plaster = plasterTexture(scene, seed);
+  plaster.uScale = 2; plaster.vScale = 1.6;
+  const roofTex = roofTilesTexture(scene, seed);
+  roofTex.uScale = 3; roofTex.vScale = 2;
+  const woodTex = woodGrainTexture(scene, seed + 11);
+  const stoneTex = stoneBlocksTexture(scene, seed + 7);
+
+  const wallMat = new PBRMaterial('wallMat', scene);
+  wallMat.albedoTexture = plaster;
+  wallMat.albedoColor = new Color3(0.98, 0.94, 0.86);
+  wallMat.roughness = 0.92;
+  wallMat.freeze();
+  const roofMat = new PBRMaterial('roofMat', scene);
+  roofMat.albedoTexture = roofTex;
+  roofMat.albedoColor = new Color3(0.92, 0.78, 0.72);
+  roofMat.roughness = 0.78;
+  roofMat.freeze();
+  const woodMat = new PBRMaterial('woodMat', scene);
+  woodMat.albedoTexture = woodTex;
+  woodMat.albedoColor = new Color3(0.78, 0.62, 0.48);
+  woodMat.roughness = 1;
+  woodMat.freeze();
+  const stoneMat = new PBRMaterial('stoneMat', scene);
+  stoneMat.albedoTexture = stoneTex;
+  stoneMat.albedoColor = new Color3(0.95, 0.95, 0.97);
+  stoneMat.roughness = 1;
+  stoneMat.freeze();
   const windowMat = new PBRMaterial('windowMat', scene); windowMat.albedoColor = new Color3(1, 0.82, 0.45); windowMat.emissiveColor = new Color3(1, 0.72, 0.32); windowMat.roughness = 1; windowMat.freeze();
 
   const houses: Array<[number, number, number]> = [[8, 8, 0.3], [-8, 8, -0.3], [8, -8, 2.6], [-8, -8, 3.4], [0, 10.5, 3.1], [10.5, 0, -1.5]];
@@ -530,7 +831,7 @@ function buildVillage(scene: Scene, shadows: ShadowGenerator | undefined, radius
   const wellRoof = MeshBuilder.CreateCylinder('wellRoof', { height: 0.6, diameterBottom: 2.1, diameterTop: 0, tessellation: 4 }, scene);
   wellRoof.position.set(-3, 2.4, -3); wellRoof.rotation.y = Math.PI / 4; wellRoof.material = roofMat; meshes.push(wellRoof);
 
-  // lanternes + torches (lumière + flamme accessible : pas couleur seule)
+  // lanternes + torches (lumière + flamme lisible : pas une info par la couleur seule)
   const flameTex = radialTexture(scene, 'flameTex', [255, 226, 140], [255, 120, 20, 0]);
   const flameMat = new StandardMaterial('flameMat', scene);
   flameMat.emissiveTexture = flameTex; flameMat.opacityTexture = flameTex;
@@ -565,24 +866,24 @@ function buildVillage(scene: Scene, shadows: ShadowGenerator | undefined, radius
     meshes.push(flame); flames.push(flame);
   });
 
+  // lanternes : intensité qui monte la nuit (nightRef) + scintillement
+  updaters.push((_dt, now) => {
+    for (let i = 0; i < lights.length; i++) {
+      const flicker = reducedMotion ? 1 : 0.9 + Math.sin(now / 180 + i) * 0.12;
+      lights[i].intensity = (0.32 + nightRef.v * 1.15) * flicker;
+    }
+  });
   if (!reducedMotion) {
-    let t = 0;
-    updaters.push((dt, now) => {
-      t += dt;
+    updaters.push((_dt, now) => {
       flames.forEach((f, i) => {
         const s = 0.92 + Math.sin(now / 120 + i) * 0.1 + Math.sin(now / 47 + i * 2) * 0.05;
         f.scaling.set(s, s * 1.15, s);
       });
-      for (let i = 0; i < lights.length; i++) {
-        lights[i].intensity = 0.5 + Math.sin(now / 180 + i) * 0.08;
-      }
-      void t;
     });
   } else {
     for (const f of flames) f.scaling.set(1, 1.1, 1);
   }
 
-  // limite : on ne dépasse pas le monde
   void radius;
   return { meshes, lights, updaters };
 }

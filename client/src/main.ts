@@ -20,6 +20,7 @@ import {
   GlowLayer,
   DefaultRenderingPipeline,
   ImageProcessingConfiguration,
+  Matrix,
   type Mesh,
 } from '@babylonjs/core';
 
@@ -30,7 +31,8 @@ import { Menu } from './menu';
 import { buildWoWWorld, type World } from './world';
 import { createCharacter, parseDesign, type Character, type CharacterDesign } from './character';
 import { QUALITY_PRESETS, loadSettings, saveSettings, sanitizeSettings, type GameSettings } from './settings';
-import { ABILITIES } from './combat';
+import { ABILITIES, type AbilityId } from './combat';
+import { skyStateAt, DAY_CYCLE_SECONDS } from './daynight';
 import type { ClientToServer, ServerBoss, ServerPlayer, ServerToClient } from './protocol';
 import {
   applyMove, reconcile, pushSnapshot, sampleSnapshot, interpRenderTime, type PendingInput, type Snapshot,
@@ -134,8 +136,21 @@ let bossPos = new Vector3(0, 0, 0);
 let bossRange = 3.5;
 
 // combat (le serveur reste autoritaire : on ne fait qu'envoyer l'intention)
-let nextAttackAt = 0;
+const cooldowns: Record<AbilityId, number> = { basic: 0, skill: 0, dodge: 0 };
 let swingUntil = 0;
+let dodgeUntil = 0;
+let lastAttackAt = 0;
+let bossFlashUntil = 0;
+
+// PV du joueur (vérité serveur)
+let myHp = 100;
+let myMaxHp = 100;
+let myLevel = 1;
+
+// cycle jour/nuit
+let hemiLight: HemisphericLight | null = null;
+let cycleT = 0.28;
+let currentSkyLabel = 'Jour';
 
 // ---------------------------------------------------------------------------
 // URL du socket
@@ -185,16 +200,16 @@ async function enterWorld(design: CharacterDesign, name: string): Promise<void> 
     onResume: () => menu?.close(),
     onLeaveWorld: () => leaveWorld(),
     onChange: (next) => applySettings(next),
-    onKeymap: (k) => input?.setKeymap(k),
+    onKeymap: (k) => { input?.setKeymap(k); updateAbilityKeys(); },
     onReconnect: () => { attempts = 0; connect(); },
     onFullscreen: () => toggleFullscreen(),
   });
 
   // lumières : ciel + soleil chaud + ombres
-  const hemi = new HemisphericLight('hemi', new Vector3(0.2, 1, 0.1), scene);
-  hemi.intensity = 0.85;
-  hemi.groundColor = new Color3(0.26, 0.3, 0.24);
-  hemi.diffuse = new Color3(0.78, 0.86, 1);
+  hemiLight = new HemisphericLight('hemi', new Vector3(0.2, 1, 0.1), scene);
+  hemiLight.intensity = 0.85;
+  hemiLight.groundColor = new Color3(0.26, 0.3, 0.24);
+  hemiLight.diffuse = new Color3(0.78, 0.86, 1);
   sun = new DirectionalLight('sun', new Vector3(-0.55, -1, -0.4), scene);
   sun.position = new Vector3(60, 90, 40);
   sun.intensity = 1.15;
@@ -259,8 +274,25 @@ async function enterWorld(design: CharacterDesign, name: string): Promise<void> 
   );
 
   applySettings(settings, false);
+  hud.setVitals(myHp, myMaxHp, myLevel);
+  updateAbilityKeys();
   hud.setStatus('Connexion au serveur…', 'connecting');
   connect();
+}
+
+/** Libellés de touches sur la barre de compétences (mis à jour après remap). */
+function abilityKeyLabel(action: 'action' | 'skill' | 'dodge', fallback: string): string {
+  const k = input?.keymap[action]?.[0];
+  if (!k) return fallback;
+  if (k === 'Space') return 'Espace';
+  return k.length === 1 ? k.toUpperCase() : k;
+}
+function updateAbilityKeys(): void {
+  hud?.setAbilityKeys({
+    basic: abilityKeyLabel('action', 'Espace'),
+    skill: abilityKeyLabel('skill', 'E'),
+    dodge: abilityKeyLabel('dodge', 'F'),
+  });
 }
 
 /** (Re)construit le monde pour la qualité courante et réinstalle les ombres. */
@@ -356,6 +388,9 @@ function leaveWorld(): void {
   engine = null;
   selfId = null;
   pending = [];
+  myHp = 100; myMaxHp = 100; myLevel = 1;
+  cooldowns.basic = 0; cooldowns.skill = 0; cooldowns.dodge = 0;
+  cycleT = 0.28; currentSkyLabel = 'Jour'; bossFlashUntil = 0; hemiLight = null;
   prevTime = performance.now();
   showLaunch();
 }
@@ -374,8 +409,16 @@ function onFrame(): void {
   const move = menuOpen ? { x: 0, z: 0 } : input.getMove();
   const moving = Math.hypot(move.x, move.z) > 0.001;
 
-  // Attaque : Espace clavier ou bouton A tactile -> intention envoyée au serveur autoritaire.
-  if (input.consumeAction() && !menuOpen) tryAttack(now);
+  // Compétences : Espace / E / F (clavier) ou boutons tactiles -> intention envoyée au serveur autoritaire.
+  const ability = input.consumeAbility();
+  if (menuOpen) input.clearQueuedAbility();
+  else if (ability) tryAbility(ability, now);
+
+  hud.setCooldowns({
+    basic: Math.max(0, cooldowns.basic - now),
+    skill: Math.max(0, cooldowns.skill - now),
+    dodge: Math.max(0, cooldowns.dodge - now),
+  });
 
   if (online) {
     if (now - lastSend > 1000 / SEND_HZ) {
@@ -424,13 +467,25 @@ function onFrame(): void {
   camera.position = Vector3.Lerp(camera.position, target.add(off), settings.reducedMotion ? 1 : Math.min(1, dt * 6));
   camera.setTarget(target.add(new Vector3(0, 1.2, 0)));
 
+  // esquive : petit retrait du buste
+  self.char.body.rotation.x = now < dodgeUntil ? -0.32 : 0;
+
   // ambiance
   world?.update(dt, now);
 
-  // boss : flottement + anneau
+  // cycle jour/nuit
+  if (settings.dayNight) cycleT = (cycleT + dt / DAY_CYCLE_SECONDS) % 1;
+  applyTimeOfDay(cycleT);
+
+  // boss : flottement + anneau + impact quand il encaisse
   if (bossMesh?.isEnabled()) {
     bossMesh.position.y = 2.1 + Math.sin(now / 620) * 0.12;
-    if (bossRing) { bossRing.rotation.y = now / 2600; bossRing.scaling.setAll(1 + Math.sin(now / 900) * 0.03); }
+    const impact = now < bossFlashUntil ? 1 - (bossFlashUntil - now) / 140 : 0;
+    bossMesh.scaling.setAll(1 + impact * 0.07);
+    if (bossRing) {
+      bossRing.rotation.y = now / 2600;
+      bossRing.scaling.setAll(1 + Math.sin(now / 900) * 0.03 + impact * 0.12);
+    }
   }
 
   if (settings.showFps) hud.setFps(engine.getFps(), true);
@@ -453,7 +508,40 @@ function updateMenuStats(): void {
     z: predicted.z,
     boss: bossInfo ? bossInfo.name : null,
     quality: settings.quality,
+    timeOfDay: currentSkyLabel,
   });
+}
+
+// ---------------------------------------------------------------------------
+// Cycle jour/nuit (l'état du ciel est pur : skyStateAt -> on ne fait qu'appliquer)
+// ---------------------------------------------------------------------------
+function applyTimeOfDay(t: number): void {
+  const s = skyStateAt(t);
+  currentSkyLabel = s.label;
+  world?.applySky(s);
+  if (sun) {
+    sun.direction.set(s.sunDirection[0], s.sunDirection[1], s.sunDirection[2]);
+    sun.intensity = s.sunIntensity;
+    sun.diffuse.set(s.sunColor[0], s.sunColor[1], s.sunColor[2]);
+  }
+  if (hemiLight) {
+    hemiLight.intensity = s.hemiIntensity;
+    hemiLight.diffuse.set(s.hemiDiffuse[0], s.hemiDiffuse[1], s.hemiDiffuse[2]);
+    hemiLight.groundColor.set(s.hemiGround[0], s.hemiGround[1], s.hemiGround[2]);
+  }
+  if (scene) {
+    scene.fogColor.set(s.fogColor[0], s.fogColor[1], s.fogColor[2]);
+    scene.clearColor.set(s.fogColor[0] * 0.3, s.fogColor[1] * 0.38, s.fogColor[2] * 0.62, 1);
+  }
+}
+
+/** Projette un point du monde à l'écran et y fait apparaître un nombre flottant. */
+const identityMatrix = Matrix.Identity();
+function spawnWorldFloat(worldPos: Vector3, text: string, kind: 'hit' | 'hurt'): void {
+  if (!scene || !camera || !engine || !hud) return;
+  const viewport = camera.viewport.toGlobal(engine.getRenderWidth(), engine.getRenderHeight());
+  const p = Vector3.Project(worldPos, identityMatrix, scene.getTransformMatrix(), viewport);
+  hud.spawnFloat(p.x, p.y, text, kind);
 }
 
 function smoothActor(a: Actor, dt: number, rate: number): void {
@@ -573,6 +661,10 @@ function onServerMessage(raw: string): void {
         predicted = { x: me.x, z: me.z };
         self?.targetPos.set(me.x, 0, me.z);
         self?.root.position.set(me.x, 0, me.z);
+        myHp = me.hp ?? myHp;
+        myMaxHp = me.maxHp ?? myMaxHp;
+        myLevel = me.level ?? myLevel;
+        hud?.setVitals(myHp, myMaxHp, myLevel);
       }
       pending = [];
       for (const p of msg.players) upsertRemote(p);
@@ -592,15 +684,34 @@ function onServerMessage(raw: string): void {
         if (p.id === selfId) selfAck = p.ackSeq ?? selfAck;
         else upsertRemote(p, now);
       }
-      if (selfAck >= 0) {
-        const me = msg.players.find((p) => p.id === selfId);
-        if (me) {
+      const me = msg.players.find((p) => p.id === selfId);
+      if (me) {
+        if (selfAck >= 0) {
           const r = reconcile({ x: me.x, z: me.z }, selfAck, pending, SPEED_DEFAULT, worldRadius);
           predicted = r.pos;
           pending = r.pending;
         }
+        // PV : le serveur est la seule vérité ; on affiche les dégâts SUBIS.
+        const hp = me.hp ?? myHp;
+        const maxHp = me.maxHp ?? myMaxHp;
+        const level = me.level ?? myLevel;
+        if (hp < myHp) {
+          spawnWorldFloat(new Vector3(predicted.x, 2.6, predicted.z), `-${Math.round(myHp - hp)}`, 'hurt');
+          hud?.flashHurt();
+        }
+        if (hp !== myHp || maxHp !== myMaxHp || level !== myLevel) {
+          myHp = hp; myMaxHp = maxHp; myLevel = level;
+          hud?.setVitals(myHp, myMaxHp, myLevel);
+        }
       }
+
+      // Boss : on déduit les dégâts du delta de PV (attribués au joueur s'il vient de frapper).
+      const prevBossHp = bossInfo?.hp ?? null;
       applyBoss(msg.boss ?? null);
+      if (prevBossHp !== null && bossInfo && bossInfo.hp < prevBossHp && now - lastAttackAt < 800) {
+        spawnWorldFloat(bossPos.add(new Vector3(0, 4.8, 0)), `-${prevBossHp - bossInfo.hp}`, 'hit');
+        bossFlashUntil = now + 140;
+      }
       break;
     }
     case 'pong': pingMs = Math.max(0, performance.now() - lastPingSentAt); break;
@@ -625,22 +736,25 @@ function upsertRemote(p: ServerPlayer, now = performance.now()): void {
 // ---------------------------------------------------------------------------
 // Combat (client léger : intention + feedback ; dégâts et PV = serveur)
 // ---------------------------------------------------------------------------
-function tryAttack(now: number): void {
-  if (now < nextAttackAt) return;
-  const basic = ABILITIES.basic;
+function tryAbility(id: AbilityId, now: number): void {
+  if (now < cooldowns[id]) return;
+  const ability = ABILITIES[id];
 
-  if (bossInfo) {
+  // L'esquive ne cible personne ; les attaques exigent la portée (attaque + boss).
+  if (id !== 'dodge' && bossInfo) {
     const d = Math.hypot(predicted.x - bossPos.x, predicted.z - bossPos.z);
-    if (d > basic.range + bossRange + 0.5) {
-      hud?.setStatus('Trop loin pour frapper — approche-toi du boss.', online ? 'online' : 'offline');
-      swingUntil = now + 160; // petit geste quand même, pour que l'appui ait un retour
+    if (d > ability.range + bossRange + 0.5) {
+      hud?.setStatus(`Trop loin pour ${id === 'skill' ? 'la compétence' : 'frapper'} — approche-toi du boss.`, online ? 'online' : 'offline');
+      swingUntil = now + 160; // retour visuel même hors de portée
       return;
     }
   }
 
-  send({ t: 'attack', ability: 'basic' });
-  nextAttackAt = now + basic.cooldownMs;
-  swingUntil = now + 240;
+  send({ t: 'attack', ability: id });
+  cooldowns[id] = now + ability.cooldownMs;
+  swingUntil = now + (id === 'skill' ? 320 : 240);
+  if (id === 'dodge') dodgeUntil = now + (ability.iframesMs ?? 450);
+  else lastAttackAt = now;
 }
 
 // ---------------------------------------------------------------------------
