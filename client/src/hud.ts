@@ -131,6 +131,7 @@ export class Hud {
   private keyEls: Partial<Record<AbilityId, HTMLElement>> = {};
   private lastPaint = 0;
   private lastCd: Partial<Record<AbilityId, number>> = {};
+  private lastKoSec = -1;
   private opts: HudOptions;
   private mount: HTMLElement;
 
@@ -277,6 +278,34 @@ export class Hud {
     el.addEventListener('animationend', () => el.remove(), { once: true });
     // filet de sécurité si l'animation est désactivée (reduced motion / moteur)
     window.setTimeout(() => el.remove(), 1600);
+  }
+
+  /**
+   * Écran K.O. : `remainingMs` = temps avant réapparition, `null` quand le joueur est vivant.
+   * Non interactif (`pointer-events:none`) : le menu et le plein écran restent utilisables.
+   */
+  setDead(remainingMs: number | null): void {
+    let el = document.getElementById('hud-ko');
+    if (remainingMs === null) {
+      el?.remove();
+      this.lastKoSec = -1;
+      return;
+    }
+    if (!el) {
+      el = document.createElement('div');
+      el.id = 'hud-ko';
+      el.setAttribute('role', 'status');
+      el.setAttribute('aria-live', 'assertive');
+      el.style.cssText = 'position:fixed;inset:0;z-index:25;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:6px;background:rgba(30,4,6,.55);color:#fff;font-family:system-ui,sans-serif;text-align:center;pointer-events:none';
+      document.body.appendChild(el);
+      this.lastKoSec = -1;
+    }
+    const sec = Math.ceil(Math.max(0, remainingMs) / 1000);
+    if (sec === this.lastKoSec) return; // on ne repeint qu'au changement de seconde
+    this.lastKoSec = sec;
+    el.innerHTML =
+      '<div style="font-size:54px;font-weight:800;letter-spacing:4px;color:#ff6b5e">K.O.</div>' +
+      `<div style="font-size:18px">Réapparition dans ${sec} s</div>`;
   }
 
   /** Flash rouge quand le joueur encaisse. */

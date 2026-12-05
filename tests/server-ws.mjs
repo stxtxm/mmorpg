@@ -9,7 +9,7 @@ const ws = new WebSocket(URL);
 const timeout = setTimeout(() => {
   console.error(`TIMEOUT (phase=${phase})`);
   process.exit(2);
-}, 30000);
+}, 60000);
 
 let id = null;
 let gotWelcome = false;
@@ -19,10 +19,13 @@ let lastAck = -1;
 
 let me = null;
 let boss = null;
-let phase = 'sync'; // sync -> approach -> attack -> done
+let phase = 'sync'; // sync -> approach -> attack -> death -> respawn -> done
 let bossHpBefore = null;
 let lastAttackSent = 0;
 let bossDamage = null; // dernier événement de dégât reçu sur le boss
+let combatDetail = '';
+let deathDetail = '';
+let deadPos = null;
 let hurtDamage = null; // dernier dégât reçu par le joueur (boss)
 
 const ATTACK_RANGE = 5; // < portée attaque (2.8) + portée boss (3.5)
@@ -30,7 +33,7 @@ const ATTACK_RANGE = 5; // < portée attaque (2.8) + portée boss (3.5)
 ws.on('open', () => {
   ws.send(JSON.stringify({ t: 'hello', name: 'CI' }));
   const iv = setInterval(() => {
-    if (phase === 'attack' || phase === 'done') {
+    if (phase !== 'sync' && phase !== 'approach') {
       ws.send(JSON.stringify({ t: 'input', dx: 0, dz: 0, seq: ++seq }));
       return;
     }
@@ -113,10 +116,11 @@ ws.on('message', (d) => {
   if (phase === 'attack') {
     if (!boss) return;
     if (boss.hp < bossHpBefore && bossDamage) {
-      phase = 'done';
       const crit = bossDamage.crit ? ' crit' : '';
       const hurt = hurtDamage ? ` ; boss -> joueur -${hurtDamage.amount}` : '';
-      succeed(`boss touché ${bossHpBefore} -> ${boss.hp} PV ; événement damage ${bossDamage.attacker} -> boss -${bossDamage.amount}${crit}${hurt}`);
+      combatDetail = `boss touché ${bossHpBefore} -> ${boss.hp} PV ; événement damage ${bossDamage.attacker} -> boss -${bossDamage.amount}${crit}${hurt}`;
+      // On reste planté pour laisser le boss tuer le joueur (mort/réapparition autoritaires).
+      phase = 'death';
       return;
     }
     // le boss bouge : on se replace si besoin, sinon on continue à frapper
@@ -124,6 +128,29 @@ ws.on('message', (d) => {
     if (dist > ATTACK_RANGE) { phase = 'approach'; return; }
     const now = Date.now();
     if (now - lastAttackSent > 520) sendAttack(); // > cooldown serveur 450 ms
+    return;
+  }
+
+  if (phase === 'death') {
+    if (me.dead === true) {
+      if (typeof me.respawnIn !== 'number' || me.respawnIn <= 0) fail(`mort sans respawnIn (${me.respawnIn})`);
+      if (me.hp !== 0) fail(`mort avec ${me.hp} PV`);
+      deadPos = { x: me.x, z: me.z };
+      deathDetail = `mort à ${me.hp} PV (respawn dans ${Math.round(me.respawnIn / 100) / 10}s)`;
+      phase = 'respawn';
+    }
+    return;
+  }
+
+  if (phase === 'respawn') {
+    if (me.dead === false && me.hp === me.maxHp) {
+      if (!deadPos) fail('réapparition sans mort préalable');
+      const moved = Math.hypot(me.x - deadPos.x, me.z - deadPos.z);
+      if (moved < 1) fail(`réapparu au même endroit (${moved.toFixed(2)} u)`);
+      phase = 'done';
+      succeed(`${combatDetail} ; ${deathDetail} ; réapparu ${me.hp}/${me.maxHp} PV à ${moved.toFixed(1)} u`);
+    }
+    return;
   }
 });
 

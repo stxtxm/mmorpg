@@ -17,6 +17,8 @@ export type ServerPlayer = {
   rot: number; // radians, orientation sur le plan XZ
   ackSeq?: number; // dernier `seq` input accusé/servi (sync/réconciliation)
   hp?: number; maxHp?: number; level?: number; iframesUntil?: number; // combat
+  dead?: boolean;      // PV à 0 : en attente de réapparition
+  respawnIn?: number;  // ms restantes avant réapparition (0 = vivant)
 };
 
 // Événement de dégât AUTORITAIRE : le client n'a plus à deviner qui a frappé quoi.

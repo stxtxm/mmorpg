@@ -25,6 +25,15 @@ export function rollHit(ability: AbilityId, attackerLevel: number, bossLevel: nu
   return { amount: Math.max(1, Math.round(base * (crit ? CRIT_MULT : 1))), crit };
 }
 
+// --- mort / réapparition (autorité serveur) --------------------------------
+export const RESPAWN_MS = 5000;
+
+/** Temps restant avant réapparition (0 = vivant ou réapparition imminente). */
+export function deadRemaining(deadUntil: number, now: number): number { return Math.max(0, deadUntil - now); }
+
+/** Faut-il faire réapparaître ce joueur maintenant ? */
+export function canRespawn(deadUntil: number, now: number): boolean { return deadUntil > 0 && now >= deadUntil; }
+
 export interface Boss {
   id: string; name: string; x: number; z: number; hp: number; maxHp: number; level: number; tier: number;
   marker: string; range: number; damage: number; state: 'idle' | 'aggro' | 'attacking' | 'dead'; contributors: Record<string, number>;
