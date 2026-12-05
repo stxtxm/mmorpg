@@ -34,7 +34,9 @@ jobs:
       # alors que le socket déployé garde l'ancien code).
       - name: Secret Cloudflare absent
         if: ${{ env.CF_TOKEN == '' }}
-        run: echo "::warning::CLOUDFLARE_API_TOKEN absent : le socket Cloudflare n'a PAS été redéployé. Renseigne les secrets CLOUDFLARE_API_TOKEN + CLOUDFLARE_ACCOUNT_ID, ou lance 'npx wrangler deploy' dans server/cloudflare."
+        # Scalaire bloc obligatoire : un ": " dans un run non quoté casse le YAML.
+        run: |
+          echo "::warning::CLOUDFLARE_API_TOKEN absent, le socket Cloudflare n'a PAS ete redeploye. Renseigne les secrets CLOUDFLARE_API_TOKEN et CLOUDFLARE_ACCOUNT_ID, ou lance 'npx wrangler deploy' dans server/cloudflare."
       - uses: cloudflare/wrangler-action@v3
         # Ne tente pas sans credentials (jamais de secret dans le repo).
         if: ${{ env.CF_TOKEN != '' }}
