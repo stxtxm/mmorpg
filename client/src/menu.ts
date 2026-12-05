@@ -7,6 +7,8 @@ import type { KeyAction, Keymap } from './input';
 
 export interface MenuStats {
   fps: number;
+  p95Ms: number;        // durée de frame au 95e percentile (à-coups)
+  lastMeasure: string;  // résultat de la dernière mesure de performance (vide = jamais mesuré)
   ping: number;
   online: boolean;
   players: number;
@@ -26,6 +28,7 @@ export interface MenuOptions {
   onKeymap(keymap: Keymap): void;
   onReconnect(): void;
   onFullscreen(): void;
+  onMeasure(): void;   // mesure le FPS réel et adapte la qualité
 }
 
 const STYLE_ID = 'menu-styles';
@@ -68,6 +71,9 @@ const CSS = `
 #game-menu .key-row button.capturing{background:#b7791f;border-color:#ffd24d}
 #game-menu button:focus-visible{outline:3px solid #ffd24d;outline-offset:2px}
 #game-menu .note{font-size:12px;opacity:.65;margin:8px 0 0;text-align:center}
+#game-menu .measure{width:100%;margin-top:4px;min-height:48px;border-radius:10px;border:none;background:#334155;
+  color:#fff;font-weight:600;font-size:15px;cursor:pointer}
+#game-menu .measure[disabled]{opacity:.6;cursor:progress}
 @media (min-width:640px){#game-menu .actions{grid-template-columns:1fr 1fr}}
 @media (prefers-reduced-motion:reduce){#game-menu *{transition:none!important;animation:none!important}}
 `;
@@ -85,7 +91,7 @@ const ACTION_LABELS: Record<KeyAction, string> = {
 export class Menu {
   private root: HTMLElement;
   private tab: 'game' | 'display' | 'controls' | 'info' = 'game';
-  private stats: MenuStats = { fps: 0, ping: -1, online: false, players: 0, x: 0, z: 0, boss: null, quality: 'medium', timeOfDay: 'Jour' };
+  private stats: MenuStats = { fps: 0, p95Ms: 0, lastMeasure: '', ping: -1, online: false, players: 0, x: 0, z: 0, boss: null, quality: 'medium', timeOfDay: 'Jour' };
   private capturing: KeyAction | null = null;
   private keyCaptureHandler: ((e: KeyboardEvent) => void) | null = null;
   private wasFocused: HTMLElement | null = null;
@@ -239,7 +245,14 @@ export class Menu {
   }
 
   private infoTab(): string {
-    return `<div id="menu-info"></div>`;
+    // Le bouton de mesure vit HORS de `#menu-info` : celui-ci est repeint ~2,5 fois/s
+    // (FPS live), et un bouton recréé à ce rythme raterait des clics.
+    return `<div id="menu-info"></div>
+      <fieldset>
+        <legend>Mesure de performance</legend>
+        <button type="button" id="m-measure" class="measure">Mesurer les FPS et adapter la qualité</button>
+        <p class="note">3 s de mesure réelle sur cet appareil, puis la qualité (basse/moyenne/haute) est choisie d'après le FPS moyen et les à-coups (p95).</p>
+      </fieldset>`;
   }
 
   private paintInfo(): void {
@@ -252,6 +265,8 @@ export class Menu {
         <div class="grid">
           <div class="stat"><b>${st.online ? 'En ligne' : 'Hors ligne'}</b><span>Connexion</span></div>
           <div class="stat"><b>${st.fps.toFixed(0)}</b><span>FPS</span></div>
+          <div class="stat"><b>${st.p95Ms > 0 ? `${st.p95Ms.toFixed(0)} ms` : '—'}</b><span>Frame p95</span></div>
+          <div class="stat"><b>${escapeHtml(st.lastMeasure || '—')}</b><span>Dernière mesure</span></div>
           <div class="stat"><b>${st.ping >= 0 ? `${st.ping.toFixed(0)} ms` : '—'}</b><span>Ping</span></div>
           <div class="stat"><b>${st.players}</b><span>Joueurs</span></div>
           <div class="stat"><b>${st.x.toFixed(1)} / ${st.z.toFixed(1)}</b><span>Position X / Z</span></div>
@@ -276,6 +291,15 @@ export class Menu {
     q<HTMLButtonElement>('#m-leave')?.addEventListener('click', () => { this.opts.onLeaveWorld(); });
     q<HTMLButtonElement>('#m-fullscreen')?.addEventListener('click', () => this.opts.onFullscreen());
     q<HTMLButtonElement>('#m-reconnect')?.addEventListener('click', () => { this.opts.onReconnect(); this.close(); });
+    q<HTMLButtonElement>('#m-measure')?.addEventListener('click', (e) => {
+      const btn = e.currentTarget as HTMLButtonElement;
+      if (btn.disabled) return;
+      btn.disabled = true;
+      btn.textContent = 'Mesure en cours…';
+      this.opts.onMeasure();
+      // Le bouton est recréé au prochain rendu ; on le réarme quoi qu'il arrive.
+      window.setTimeout(() => { btn.disabled = false; btn.textContent = 'Mesurer les FPS et adapter la qualité'; }, 4200);
+    });
 
     q<HTMLSelectElement>('#m-quality')?.addEventListener('change', (e) => {
       const value = (e.target as HTMLSelectElement).value as Quality;

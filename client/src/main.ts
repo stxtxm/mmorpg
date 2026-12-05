@@ -28,6 +28,7 @@ import { InputManager } from './input';
 import { Hud } from './hud';
 import { Launch } from './launch';
 import { Menu } from './menu';
+import { summarizeFrames, recommendQuality, describeSample, qualityLabel, MEASURE_MS } from './perf';
 import { buildWoWWorld, type World } from './world';
 import { createCharacter, parseDesign, type Character, type CharacterDesign } from './character';
 import { QUALITY_PRESETS, loadSettings, saveSettings, sanitizeSettings, type GameSettings } from './settings';
@@ -208,6 +209,7 @@ async function enterWorld(design: CharacterDesign, name: string): Promise<void> 
     onKeymap: (k) => { input?.setKeymap(k); updateAbilityKeys(); },
     onReconnect: () => { attempts = 0; connect(); },
     onFullscreen: () => toggleFullscreen(),
+    onMeasure: () => measurePerformance(),
   });
 
   // lumières : ciel + soleil chaud + ombres
@@ -236,7 +238,7 @@ async function enterWorld(design: CharacterDesign, name: string): Promise<void> 
   pipeline.bloomThreshold = 0.62;
   pipeline.bloomWeight = 0.42;
   pipeline.bloomKernel = 48;
-  pipeline.bloomScale = 0.6;
+  pipeline.bloomScale = q.bloomScale;
   pipeline.imageProcessingEnabled = true;
   pipeline.imageProcessing.toneMappingEnabled = true;
   pipeline.imageProcessing.toneMappingType = ImageProcessingConfiguration.TONEMAPPING_ACES;
@@ -347,6 +349,7 @@ function applySettings(next: GameSettings, rebuild = true): void {
   if (scene) scene.shadowsEnabled = settings.shadows;
   if (pipeline) {
     pipeline.bloomEnabled = settings.bloom && settings.quality !== 'low';
+    pipeline.bloomScale = QUALITY_PRESETS[settings.quality].bloomScale;
     pipeline.imageProcessing.vignetteEnabled = settings.vignette;
     pipeline.fxaaEnabled = settings.quality !== 'low';
   }
@@ -406,7 +409,8 @@ function leaveWorld(): void {
 function onFrame(): void {
   if (!scene || !engine || !self || !camera || !input || !hud) return;
   const now = performance.now();
-  const dt = Math.min((now - prevTime) / 1000, 0.05);
+  const rawFrameMs = now - prevTime; // durée réelle (non bornée) -> stats et mesure honnêtes
+  const dt = Math.min(rawFrameMs / 1000, 0.05);
   prevTime = now;
 
   // Menu ouvert ou joueur à terre : on n'envoie ni déplacement ni attaque (le monde continue de se synchroniser).
@@ -497,7 +501,53 @@ function onFrame(): void {
   if (settings.showFps) hud.setFps(engine.getFps(), true);
   else if (hud) hud.setFps(0, false);
 
+  // Fenêtre glissante des durées de frame sur les 3 dernières secondes (infos du menu).
+  frameBuf.push({ t: now, ms: rawFrameMs });
+  while (frameBuf.length > 0 && frameBuf[0].t < now - FRAME_WINDOW_MS) frameBuf.shift();
+
   updateMenuStats();
+}
+
+const FRAME_WINDOW_MS = 3000;
+const frameBuf: Array<{ t: number; ms: number }> = [];
+
+// ---------------------------------------------------------------------------
+// Mesure de performance RÉELLE (bouton du menu) : on échantillonne des durées
+// de frame puis on applique la qualité recommandée par ce que la machine fait.
+// ---------------------------------------------------------------------------
+let measuring = false;
+let lastMeasureText = '';
+
+function measurePerformance(): void {
+  if (measuring) return;
+  measuring = true;
+  const frameMs: number[] = [];
+  let last = performance.now();
+  const started = last;
+
+  const step = (): void => {
+    const now = performance.now();
+    frameMs.push(now - last);
+    last = now;
+    if (now - started < MEASURE_MS) { requestAnimationFrame(step); return; }
+
+    // La première frame inclut l'attente après le clic : on l'écarte.
+    const sample = summarizeFrames(frameMs.slice(1));
+    const rec = recommendQuality(sample);
+    const detail = describeSample(sample);
+    lastMeasureText = `${detail} → ${qualityLabel(rec)}`;
+    measuring = false;
+    statsTimer = 0; // on force un rafraîchissement immédiat du panneau Infos
+    updateMenuStats();
+
+    if (rec !== settings.quality) {
+      applySettings({ ...settings, quality: rec, shadows: rec !== 'low', bloom: QUALITY_PRESETS[rec].bloom });
+      hud?.setStatus(`Qualité adaptée : ${qualityLabel(rec).toLowerCase()} (${detail}).`, online ? 'online' : 'offline');
+    } else {
+      hud?.setStatus(`Qualité conservée : ${qualityLabel(rec).toLowerCase()} (${detail}).`, online ? 'online' : 'offline');
+    }
+  };
+  requestAnimationFrame(step);
 }
 
 let statsTimer = 0;
@@ -507,6 +557,8 @@ function updateMenuStats(): void {
   statsTimer = now;
   menu.updateStats({
     fps: engine?.getFps() ?? 0,
+    p95Ms: frameBuf.length > 1 ? summarizeFrames(frameBuf.map((f) => f.ms)).p95Ms : 0,
+    lastMeasure: lastMeasureText,
     ping: pingMs,
     online,
     players: remotes.size + (selfId ? 1 : 0),

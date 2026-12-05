@@ -24,15 +24,20 @@ export interface QualityPreset {
   flowers: number;
   shadowMap: number;      // taille de la shadow map
   bloom: boolean;
+  bloomScale: number;     // résolution du pass de bloom (mesuré : coûteux, ~25 % du frame)
   glow: boolean;
   clouds: number;
   mountains: number;
 }
 
+// Presets ajustés après MESURE dans le navigateur (voir docs/PERF_SYNC.md) :
+// - le coût est dominé par les pixels (hardware scaling) puis le bloom ;
+// - la shadow map 2048 coûtait très cher pour un gain visuel faible -> 1536 ;
+// - l'herbe est plafonnée (coût CPU par instance + vent à 30 Hz).
 export const QUALITY_PRESETS: Record<Quality, QualityPreset> = {
-  low: { scale: 1.6, antialias: false, subdivisions: 32, trees: 26, rocks: 14, grass: 160, flowers: 50, shadowMap: 512, bloom: false, glow: false, clouds: 4, mountains: 8 },
-  medium: { scale: 1.15, antialias: true, subdivisions: 56, trees: 54, rocks: 26, grass: 520, flowers: 140, shadowMap: 1024, bloom: true, glow: true, clouds: 7, mountains: 12 },
-  high: { scale: 1, antialias: true, subdivisions: 88, trees: 84, rocks: 38, grass: 900, flowers: 240, shadowMap: 2048, bloom: true, glow: true, clouds: 10, mountains: 16 },
+  low: { scale: 1.6, antialias: false, subdivisions: 32, trees: 22, rocks: 12, grass: 140, flowers: 40, shadowMap: 512, bloom: false, bloomScale: 0.4, glow: false, clouds: 4, mountains: 8 },
+  medium: { scale: 1.15, antialias: true, subdivisions: 56, trees: 48, rocks: 24, grass: 420, flowers: 120, shadowMap: 1024, bloom: true, bloomScale: 0.5, glow: true, clouds: 7, mountains: 12 },
+  high: { scale: 1, antialias: true, subdivisions: 72, trees: 72, rocks: 34, grass: 640, flowers: 200, shadowMap: 1536, bloom: true, bloomScale: 0.65, glow: true, clouds: 10, mountains: 16 },
 };
 
 const KEY = 'mmorpg.settings.v1';
