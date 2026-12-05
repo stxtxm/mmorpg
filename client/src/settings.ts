@@ -12,6 +12,7 @@ export interface GameSettings {
   reducedMotion: boolean;
   showFps: boolean;
   dayNight: boolean;      // cycle jour/nuit
+  adaptive: boolean;      // allège la qualité automatiquement si les FPS chutent en jeu
 }
 
 export interface QualityPreset {
@@ -119,6 +120,7 @@ export function defaultSettings(): GameSettings {
     reducedMotion: reduced,
     showFps: false,
     dayNight: true,
+    adaptive: true,
   };
 }
 
@@ -137,6 +139,7 @@ export function sanitizeSettings(raw: unknown): GameSettings {
     reducedMotion: typeof r.reducedMotion === 'boolean' ? r.reducedMotion : base.reducedMotion,
     showFps: typeof r.showFps === 'boolean' ? r.showFps : base.showFps,
     dayNight: typeof r.dayNight === 'boolean' ? r.dayNight : base.dayNight,
+    adaptive: typeof r.adaptive === 'boolean' ? r.adaptive : base.adaptive,
   };
 }
 

@@ -58,6 +58,47 @@ export function recommendQuality(sample: PerfSample): Quality {
 /** Taille de fenêtre de mesure conseillée (ms). */
 export const MEASURE_MS = 3000;
 
+// --- Qualité adaptative : surveillance pendant la partie ---------------------
+/** Fenêtre minimale pour conclure (évite de réagir à trois frames isolées). */
+export const ADAPT_MIN_MS = 2000;
+/** Délai après un changement de qualité : le rebuild du monde fausse la mesure. */
+export const ADAPT_COOLDOWN_MS = 10000;
+/**
+ * FPS sous lesquels on allège, par qualité courante. Volontairement plus bas que
+ * les seuils d'attribution (55/40) : c'est une marge anti-oscillation — on ne
+ * descend que si l'appareil rate franchement le palier en cours.
+ */
+export const ADAPT_FPS: Record<Quality, number> = { high: 48, medium: 30, low: 0 };
+/** Marge de p95 tolérée au-delà du budget du palier courant (ms). */
+export const ADAPT_P95_SLACK_MS = 20;
+
+export interface AdaptiveInput {
+  quality: Quality;      // palier appliqué actuellement
+  sample: PerfSample;    // mesure glissante des dernières secondes
+  now: number;           // performance.now()
+  lastChangeAt: number;  // dernier changement de qualité (manuel ou auto)
+}
+
+/**
+ * Palier inférieur à appliquer pendant la partie, ou `null` si tout va bien.
+ * Ne remonte JAMAIS automatiquement : remonter demanderait une mesure volontaire
+ * (bouton du menu), sinon on oscillerait entre deux paliers à chaque variation.
+ */
+export function adaptiveDowngrade(input: AdaptiveInput): Quality | null {
+  const { quality, sample, now, lastChangeAt } = input;
+  if (quality === 'low') return null; // déjà au plancher
+  // Peu de frames ne veut pas dire « pas de données » : sur une machine à 2 fps,
+  // 3 s ne contiennent que ~6 frames. C'est la DURÉE couverte qui compte (même
+  // raisonnement que recommendQuality), sinon on n'allège jamais les pires cas.
+  if (sample.frames < 3 || sample.totalMs < ADAPT_MIN_MS) return null;
+  if (now - lastChangeAt < ADAPT_COOLDOWN_MS) return null; // on laisse respirer
+  const budgetP95 = (quality === 'high' ? P95_HIGH_MS : P95_MEDIUM_MS) + ADAPT_P95_SLACK_MS;
+  const tooSlow = sample.avgFps < ADAPT_FPS[quality];
+  const stutters = sample.p95Ms > budgetP95;
+  if (!tooSlow && !stutters) return null;
+  return quality === 'high' ? 'medium' : 'low';
+}
+
 /**
  * Faut-il refaire une mesure après un changement de taille ?
  * Le coût suit le nombre de pixels rendus : à taille changée de ±35 % (fenêtre

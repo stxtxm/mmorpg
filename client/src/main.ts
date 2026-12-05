@@ -29,7 +29,7 @@ import { InputManager } from './input';
 import { Hud } from './hud';
 import { Launch } from './launch';
 import { Menu } from './menu';
-import { summarizeFrames, recommendQuality, describeSample, qualityLabel, shouldRemeasure, MEASURE_MS } from './perf';
+import { summarizeFrames, recommendQuality, describeSample, qualityLabel, shouldRemeasure, adaptiveDowngrade, MEASURE_MS } from './perf';
 import { addEntry, formatEntry, recentEntries, type CombatLogEntry } from './combatlog';
 import { buildWoWWorld, type World } from './world';
 import { createCharacter, parseDesign, type Character, type CharacterDesign } from './character';
@@ -306,6 +306,9 @@ async function enterWorld(design: CharacterDesign, name: string): Promise<void> 
 
   applySettings(settings, false);
   renderPixels = engine.getRenderWidth() * engine.getRenderHeight();
+  lastQualityChangeAt = performance.now(); // laisse le monde se stabiliser avant d'adapter
+  adaptCheckAt = 0;
+  adaptText = '—';
   // Le preset par défaut n'est qu'une estimation (cœurs / pixels) : on la confirme
   // par une mesure réelle une fois le monde affiché. Le bouton du menu refait la
   // même mesure à la demande.
@@ -374,6 +377,9 @@ function applySettings(next: GameSettings, rebuild = true): void {
   const previousShadows = settings.shadows;
   settings = sanitizeSettings(next);
   saveSettings(settings);
+  // Un changement de palier (menu, mesure ou adaptatif) remet le compteur de
+  // répit à zéro : pas de nouvelle décision avant ADAPT_COOLDOWN_MS.
+  if (previousQuality !== settings.quality) lastQualityChangeAt = performance.now();
 
   if (engine) engine.setHardwareScalingLevel(hardwareScaling(settings.quality, window.devicePixelRatio || 1));
   if (scene) scene.shadowsEnabled = settings.shadows;
@@ -554,6 +560,7 @@ function onFrame(): void {
   frameBuf.push({ t: now, ms: rawFrameMs });
   while (frameBuf.length > 0 && frameBuf[0].t < now - FRAME_WINDOW_MS) frameBuf.shift();
 
+  adaptiveTick(now);
   updateMenuStats();
 }
 
@@ -568,6 +575,31 @@ let measuring = false;
 let lastMeasureText = '';
 let autoMeasureTimer = 0;
 let resizeTimer = 0;
+let lastQualityChangeAt = 0;   // dernier changement de palier (manuel, mesure ou adaptatif)
+let adaptCheckAt = 0;          // throttle des contrôles adaptatifs
+let adaptText = '—';           // dernier relevé affiché dans le menu
+
+/**
+ * Qualité adaptative : on surveille le FPS GLISSANT pendant la partie et on
+ * allège d'un cran si l'appareil rate son palier (combat chargé, joueurs
+ * nombreux, onglet qui revient…). Jamais de remontée automatique.
+ */
+function adaptiveTick(now: number): void {
+  if (!settings.adaptive || !inWorld || measuring || document.hidden) return;
+  if (now - adaptCheckAt < 1000) return;       // un contrôle par seconde suffit
+  adaptCheckAt = now;
+  if (frameBuf.length < 3) return; // la fenêtre de 3 s suffit même à très bas FPS
+  const sample = summarizeFrames(frameBuf.map((f) => f.ms));
+  adaptText = `${Math.round(sample.avgFps)} fps · p95 ${Math.round(sample.p95Ms)} ms`;
+  const next = adaptiveDowngrade({ quality: settings.quality, sample, now, lastChangeAt: lastQualityChangeAt });
+  if (!next) return;
+  applySettings({ ...settings, quality: next, shadows: next !== 'low', bloom: QUALITY_PRESETS[next].bloom });
+  hud?.setStatus(`Qualité allégée automatiquement : ${qualityLabel(next).toLowerCase()} (${adaptText}).`, online ? 'online' : 'offline');
+  window.clearTimeout(resizeTimer);
+  window.setTimeout(() => {
+    if (engine) renderPixels = engine.getRenderWidth() * engine.getRenderHeight();
+  }, 400);
+}
 /** Pixels réellement rendus (backbuffer) : base de comparaison après un resize. */
 let renderPixels = 0;
 
@@ -639,6 +671,7 @@ function updateMenuStats(): void {
     timeOfDay: currentSkyLabel,
     screen: `${window.innerWidth}×${window.innerHeight} @${Math.round((window.devicePixelRatio || 1) * 100) / 100}`,
     gpu: gpuLabel(),
+    adaptive: settings.adaptive ? `actif · ${adaptText}` : 'désactivée',
   });
 }
 
