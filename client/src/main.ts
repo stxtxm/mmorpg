@@ -29,6 +29,7 @@ import { Hud } from './hud';
 import { Launch } from './launch';
 import { Menu } from './menu';
 import { summarizeFrames, recommendQuality, describeSample, qualityLabel, MEASURE_MS } from './perf';
+import { addEntry, formatEntry, recentEntries, type CombatLogEntry } from './combatlog';
 import { buildWoWWorld, type World } from './world';
 import { createCharacter, parseDesign, type Character, type CharacterDesign } from './character';
 import { QUALITY_PRESETS, loadSettings, saveSettings, sanitizeSettings, type GameSettings } from './settings';
@@ -152,6 +153,8 @@ let myMaxHp = 100;
 let myLevel = 1;
 // Mort : le serveur décide (PV à 0 -> réapparition après un délai), le client affiche et gèle l'input.
 let isDead = false;
+// Journal de combat (borné) : derniers coups, critiques et auteurs.
+let combatLog: CombatLogEntry[] = [];
 
 // cycle jour/nuit
 let hemiLight: HemisphericLight | null = null;
@@ -397,6 +400,7 @@ function leaveWorld(): void {
   selfId = null;
   pending = [];
   myHp = 100; myMaxHp = 100; myLevel = 1; isDead = false;
+  combatLog = [];
   cooldowns.basic = 0; cooldowns.skill = 0; cooldowns.dodge = 0;
   cycleT = 0.28; currentSkyLabel = 'Jour'; bossFlashUntil = 0; hemiLight = null;
   prevTime = performance.now();
@@ -559,6 +563,7 @@ function updateMenuStats(): void {
     fps: engine?.getFps() ?? 0,
     p95Ms: frameBuf.length > 1 ? summarizeFrames(frameBuf.map((f) => f.ms)).p95Ms : 0,
     lastMeasure: lastMeasureText,
+    combatLog: recentEntries(combatLog, 20).map(formatEntry),
     ping: pingMs,
     online,
     players: remotes.size + (selfId ? 1 : 0),
@@ -791,6 +796,18 @@ function onServerMessage(raw: string): void {
       serverDamageSeen = true;
       const now = performance.now();
       for (const e of msg.events) {
+        // Journal de combat : une ligne par coup (HUD + historique du menu).
+        const entry: CombatLogEntry = {
+          at: Date.now(),
+          attacker: actorName(e.attacker),
+          target: actorName(e.target),
+          amount: e.amount,
+          crit: e.crit,
+          ability: e.ability,
+        };
+        combatLog = addEntry(combatLog, entry);
+        hud?.pushCombatLine(formatEntry(entry), e.target === selfId ? 'in' : e.crit ? 'crit' : 'out');
+
         if (e.target === 'boss') {
           spawnWorldFloat(new Vector3(e.x, 5.2, e.z), e.crit ? `${e.amount} CRIT` : `-${e.amount}`, e.crit ? 'crit' : 'hit');
           bossFlashUntil = Math.max(bossFlashUntil, now + (e.crit ? 220 : 140));
@@ -807,6 +824,13 @@ function onServerMessage(raw: string): void {
     case 'pong': pingMs = Math.max(0, performance.now() - lastPingSentAt); break;
     case 'bossDefeated': hud?.setStatus(`Boss vaincu ! (tier ${msg.tier}) — un monstre plus fort apparaît…`, 'online'); break;
   }
+}
+
+/** Nom lisible d'un acteur (soi, boss, autre joueur) pour le journal de combat. */
+function actorName(id: string): string {
+  if (id === selfId) return 'Toi';
+  if (id === 'boss') return 'Boss';
+  return remotes.get(id)?.name ?? id.slice(0, 6);
 }
 
 function upsertRemote(p: ServerPlayer, now = performance.now()): void {

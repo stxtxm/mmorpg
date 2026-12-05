@@ -17,6 +17,7 @@ export interface MenuStats {
   boss: string | null;
   quality: Quality;
   timeOfDay: string;
+  combatLog: string[];  // dernières lignes du journal de combat (plus récentes d'abord)
 }
 
 export interface MenuOptions {
@@ -74,6 +75,11 @@ const CSS = `
 #game-menu .measure{width:100%;margin-top:4px;min-height:48px;border-radius:10px;border:none;background:#334155;
   color:#fff;font-weight:600;font-size:15px;cursor:pointer}
 #game-menu .measure[disabled]{opacity:.6;cursor:progress}
+#game-menu .combatlog{list-style:none;margin:0;padding:0;display:grid;gap:4px;max-height:220px;overflow:auto;
+  font-size:13px;font-variant-numeric:tabular-nums}
+#game-menu .combatlog li{background:rgba(255,255,255,.05);border-left:3px solid rgba(255,255,255,.25);
+  border-radius:6px;padding:4px 8px}
+#game-menu .combatlog li:first-child{border-left-color:#ffd24d}
 @media (min-width:640px){#game-menu .actions{grid-template-columns:1fr 1fr}}
 @media (prefers-reduced-motion:reduce){#game-menu *{transition:none!important;animation:none!important}}
 `;
@@ -91,7 +97,7 @@ const ACTION_LABELS: Record<KeyAction, string> = {
 export class Menu {
   private root: HTMLElement;
   private tab: 'game' | 'display' | 'controls' | 'info' = 'game';
-  private stats: MenuStats = { fps: 0, p95Ms: 0, lastMeasure: '', ping: -1, online: false, players: 0, x: 0, z: 0, boss: null, quality: 'medium', timeOfDay: 'Jour' };
+  private stats: MenuStats = { fps: 0, p95Ms: 0, lastMeasure: '', ping: -1, online: false, players: 0, x: 0, z: 0, boss: null, quality: 'medium', timeOfDay: 'Jour', combatLog: [] };
   private capturing: KeyAction | null = null;
   private keyCaptureHandler: ((e: KeyboardEvent) => void) | null = null;
   private wasFocused: HTMLElement | null = null;
@@ -273,6 +279,12 @@ export class Menu {
           <div class="stat"><b>${escapeHtml(st.boss ?? 'aucun')}</b><span>Boss</span></div>
           <div class="stat"><b>${escapeHtml(st.timeOfDay)}</b><span>Moment</span></div>
         </div>
+      </fieldset>
+      <fieldset>
+        <legend>Journal de combat</legend>
+        ${st.combatLog.length === 0
+          ? '<p class="note">Aucun coup pour le moment. Attaque le boss pour remplir le journal.</p>'
+          : `<ul class="combatlog">${st.combatLog.map((l) => `<li>${escapeHtml(l)}</li>`).join('')}</ul>`}
       </fieldset>
       <fieldset>
         <legend>Performance</legend>
