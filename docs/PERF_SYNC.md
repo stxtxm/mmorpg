@@ -9,7 +9,11 @@
 - **Pas d'allocations inutiles** dans la boucle (réutilise objets; `dt` borné; cap `MAX_PENDING`).
 - **Rendu en arrière-plan**: `visibilitychange` (ne rend pas en hidden implicitement), resize.
 - **Code-splitting**: Vite + **Babylon v9** chunking (app séparée + nombreux chunks shaders/loaders), `cssCodeSplit`, PWA precache borné. *Piste*: imports profonds Babylon / `@babylonjs/core` ESM pour réduire bundle (~7Mo actuellement), KTX2/Basis, instancing, LOD, `engine.maxFPS`.
-- **Mesure dans le navigateur** : bouton « Mesurer les FPS et adapter la qualité » (menu → Infos). Il échantillonne **3 s** de durées de frame, agrège FPS moyen + **p95** (`client/src/perf.ts`, pur et testé) et applique le preset recommandé (basse < 34 fps, moyenne ≥ 34, haute ≥ 52 fps et p95 ≤ 26 ms). Un échantillon couvrant moins de 1,5 s ne conclut pas.
+- **Mesure dans le navigateur** : elle est faite **automatiquement 2,5 s après l'entrée dans le monde**, et refaite à la demande via le bouton « Mesurer les FPS et adapter la qualité » (menu → Infos). Elle échantillonne **3 s** de durées de frame, agrège FPS moyen + **p95** (`client/src/perf.ts`, pur et testé) puis applique le preset recommandé. Un échantillon couvrant moins de 1,5 s ne conclut pas.
+- **Seuils (affinés)** : *haute* ≥ **55 fps** et p95 ≤ **22 ms** ; *moyenne* ≥ **40 fps** et p95 ≤ **40 ms** ; sinon *basse*. C'est calé sur les budgets de frame — 16,7 ms (60 Hz) et 33 ms (30 Hz) : à 52 fps on voyait déjà des saccades, et un p95 à 45 ms veut dire des frames à ~22 fps par moments.
+- **Redimensionnement** : le coût suivant les pixels rendus, un changement de **±35 % de pixels** (fenêtre, plein écran, rotation, écran HiDPI différent) déclenche une nouvelle mesure — l'ancien preset n'est plus pertinent.
+- **HiDPI** : la résolution de rendu suit `window.devicePixelRatio`, **plafonné par preset** (`dprCap` : 1× en basse, 1,35× en moyenne, 1,5× en haute). Avant ce correctif le canvas rendait à 1× CSS même sur un écran 3× (mesuré : buffer 390×844 pour `devicePixelRatio = 3`) : c'était flou, et les presets ignoraient le surcoût en pixels.
+- **Preset initial** (`defaultQualityFrom`) : estimé avant toute mesure par les mégapixels que le preset rendrait (taille CSS × DPR plafonné² / scale²) et par les indices matériel (cœurs, pointeur grossier), puis confirmé par la mesure automatique.
 - Le panneau Infos affiche aussi le **p95 des 3 dernières secondes** (durée réelle, non bornée par le pas de simulation).
 
 ### Mesures faites ici (headless Chrome + SwiftShader, 1280×800)
@@ -27,7 +31,20 @@
 
 Après réglage (bloom en `bloomScale` par preset, shadow map haute 2048→1536, densités réduites) : **moyenne 2,2 fps (+47 %), haute 1,6 fps (+60 %)** à réglages visuels équivalents.
 
-**Limite honnête** : aucun GPU réel n'a été utilisé ici ; les FPS d'un desktop/mobile correct restent à vérifier sur l'appareil (le bouton de mesure le fait en 3 s).
+### Mesures multi-tailles / multi-densités (headless Chrome + SwiftShader)
+Matrice complète (preset forcé, monde affiché, 3 s de frames par case). **Mégapixels = backbuffer réellement rendu**, `fps` = FPS moyen mesuré.
+
+| Écran (CSS) | DPR | Basse (MP → fps) | Moyenne (MP → fps) | Haute (MP → fps) |
+|---|---|---|---|---|
+| téléphone 390×844 | 3 | 0,13 → 10 | 0,45 → 5 | 0,74 → 2 |
+| tablette 768×1024 | 2 | 0,31 → 7 | 1,08 → 2 | 1,77 → < 1 |
+| portable 1280×800 | 1 | 0,40 → 5 | 0,77 → 1 | 1,02 → < 1 |
+| bureau 1920×1080 | 1 | 0,81 → 3 | 1,57 → 1 | 2,07 → < 1 |
+| 4K 2560×1440 | 1 | 1,44 → 2 | 2,79 → < 1 | 3,69 → < 1 |
+
+Ce que ça montre : le temps de frame suit surtout les **pixels rendus** (×2 de pixels ≈ ×2 de coût), le DPR comptant doublement sur HiDPI ; les densités de scène (herbe, ombres, bloom) ajoutent un coût fixe visible entre basse et moyenne. Conséquence appliquée : plafonds de DPR par preset, preset initial estimé par mégapixels, et re-mesure quand la taille change.
+
+**Limite honnête** : aucun GPU réel n'a été utilisé ici (SwiftShader rasterise en CPU, d'où des FPS absolus très bas). Ces chiffres servent à **comparer** tailles, densités et presets, pas à prédire le FPS d'un appareil. Pour un vrai appareil : menu → Infos → « Mesurer les FPS et adapter la qualité » (le panneau Performance affiche taille d'écran, DPR, cœurs et renderer GPU pour comparer les relevés).
 
 - `prefers-reduced-motion` respecté.
 - **Textures procédurales** générées au chargement (sol, enduit, tuiles, bois, pierre, étoiles) via `DynamicTexture` : aucun asset réseau, mémoire bornée (256² ou 512²), une seule fois par monde.

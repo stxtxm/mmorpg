@@ -17,6 +17,8 @@ export interface MenuStats {
   boss: string | null;
   quality: Quality;
   timeOfDay: string;
+  screen?: string;      // taille d'écran + pixel ratio (comparer les mesures entre appareils)
+  gpu?: string;         // renderer WebGL exposé par le navigateur
   combatLog: string[];  // dernières lignes du journal de combat (plus récentes d'abord)
 }
 
@@ -292,6 +294,8 @@ export class Menu {
           <div class="stat"><b>${qualityLabel(st.quality)}</b><span>Qualité</span></div>
           <div class="stat"><b>${navigator.hardwareConcurrency ?? '?'}</b><span>Cœurs CPU</span></div>
           <div class="stat"><b>${Math.round(window.devicePixelRatio * 100) / 100}</b><span>Pixel ratio</span></div>
+          <div class="stat"><b>${escapeHtml(st.screen ?? '—')}</b><span>Écran</span></div>
+          <div class="stat"><b title="${escapeHtml(st.gpu ?? '')}">${escapeHtml(st.gpu ?? '—')}</b><span>GPU</span></div>
         </div>
       </fieldset>`;
   }
