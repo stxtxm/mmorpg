@@ -239,14 +239,11 @@ async function enterWorld(design: CharacterDesign, name: string): Promise<void> 
   scene.activeCamera = camera;
   (camera as unknown as { _off: Vector3 })._off = CAM_OFFSET;
 
-  // post-process (bloom + AA + tone mapping + vignette)
+  // post-process (AA + tone mapping + vignette) — plus de bloom plein écran :
+  // les halos lumineux du monde le remplacent (voir world.setHalos).
   pipeline = new DefaultRenderingPipeline('pipeline', true, scene, [camera]);
   pipeline.samples = 1;
   pipeline.fxaaEnabled = settings.quality !== 'low';
-  pipeline.bloomThreshold = 0.62;
-  pipeline.bloomWeight = 0.42;
-  pipeline.bloomKernel = 48;
-  pipeline.bloomScale = q.bloomScale;
   pipeline.imageProcessingEnabled = true;
   pipeline.imageProcessing.toneMappingEnabled = true;
   pipeline.imageProcessing.toneMappingType = ImageProcessingConfiguration.TONEMAPPING_ACES;
@@ -384,8 +381,6 @@ function applySettings(next: GameSettings, rebuild = true): void {
   if (engine) engine.setHardwareScalingLevel(hardwareScaling(settings.quality, window.devicePixelRatio || 1));
   if (scene) scene.shadowsEnabled = settings.shadows;
   if (pipeline) {
-    pipeline.bloomEnabled = settings.bloom && settings.quality !== 'low';
-    pipeline.bloomScale = QUALITY_PRESETS[settings.quality].bloomScale;
     pipeline.imageProcessing.vignetteEnabled = settings.vignette;
     pipeline.fxaaEnabled = settings.quality !== 'low';
   }
@@ -395,6 +390,8 @@ function applySettings(next: GameSettings, rebuild = true): void {
   hud?.setFps(engine?.getFps() ?? 0, settings.showFps);
 
   if (rebuild && (previousQuality !== settings.quality || previousShadows !== settings.shadows)) buildWorld();
+  // Halos lumineux (après le rebuild : le monde recréé part sans halo visible).
+  world?.setHalos(settings.halos ? QUALITY_PRESETS[settings.quality].halo : 0);
   // Le menu garde une copie des réglages : sans ça, son prochain changement de
   // contrôle réappliquerait la qualité d'avant une mesure/adaptation automatique.
   menu?.syncSettings(settings, previousQuality !== settings.quality);
@@ -596,7 +593,7 @@ function adaptiveTick(now: number): void {
   adaptText = `${Math.round(sample.avgFps)} fps · p95 ${Math.round(sample.p95Ms)} ms`;
   const next = adaptiveDowngrade({ quality: settings.quality, sample, now, lastChangeAt: lastQualityChangeAt });
   if (!next) return;
-  applySettings({ ...settings, quality: next, shadows: next !== 'low', bloom: QUALITY_PRESETS[next].bloom });
+  applySettings({ ...settings, quality: next, shadows: next !== 'low', halos: QUALITY_PRESETS[next].halo > 0 });
   hud?.setStatus(`Qualité allégée automatiquement : ${qualityLabel(next).toLowerCase()} (${adaptText}).`, online ? 'online' : 'offline');
   window.clearTimeout(resizeTimer);
   window.setTimeout(() => {
@@ -631,7 +628,7 @@ function measurePerformance(): void {
     updateMenuStats();
 
     if (rec !== settings.quality) {
-      applySettings({ ...settings, quality: rec, shadows: rec !== 'low', bloom: QUALITY_PRESETS[rec].bloom });
+      applySettings({ ...settings, quality: rec, shadows: rec !== 'low', halos: QUALITY_PRESETS[rec].halo > 0 });
       hud?.setStatus(`Qualité adaptée : ${qualityLabel(rec).toLowerCase()} (${detail}).`, online ? 'online' : 'offline');
     } else {
       hud?.setStatus(`Qualité conservée : ${qualityLabel(rec).toLowerCase()} (${detail}).`, online ? 'online' : 'offline');
