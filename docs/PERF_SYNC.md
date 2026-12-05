@@ -9,6 +9,26 @@
 - **Pas d'allocations inutiles** dans la boucle (réutilise objets; `dt` borné; cap `MAX_PENDING`).
 - **Rendu en arrière-plan**: `visibilitychange` (ne rend pas en hidden implicitement), resize.
 - **Code-splitting**: Vite + **Babylon v9** chunking (app séparée + nombreux chunks shaders/loaders), `cssCodeSplit`, PWA precache borné. *Piste*: imports profonds Babylon / `@babylonjs/core` ESM pour réduire bundle (~7Mo actuellement), KTX2/Basis, instancing, LOD, `engine.maxFPS`.
+- **Mesure dans le navigateur** : bouton « Mesurer les FPS et adapter la qualité » (menu → Infos). Il échantillonne **3 s** de durées de frame, agrège FPS moyen + **p95** (`client/src/perf.ts`, pur et testé) et applique le preset recommandé (basse < 34 fps, moyenne ≥ 34, haute ≥ 52 fps et p95 ≤ 26 ms). Un échantillon couvrant moins de 1,5 s ne conclut pas.
+- Le panneau Infos affiche aussi le **p95 des 3 dernières secondes** (durée réelle, non bornée par le pas de simulation).
+
+### Mesures faites ici (headless Chrome + SwiftShader, 1280×800)
+À prendre comme **coûts relatifs** : SwiftShader rasterise en CPU, donc la mesure est dominée par les pixels — sur un vrai GPU les valeurs absolues sont bien meilleures, les rapports restent indicatifs.
+
+| Configuration (avant réglage) | FPS | Frame p50 |
+|---|---|---|
+| basse (scale 1,6, sans AA/bloom/ombres) | 5,3 | 186 ms |
+| moyenne (scale 1,15, AA, bloom 0,6, shadow 1024, 520 herbes) | 1,5 | 603 ms |
+| haute (scale 1, AA, bloom, shadow **2048**, 900 herbes, 88 subdiv.) | 1,0 | 1076 ms |
+| moyenne sans bloom | 2,3 | 443 ms (**−27 %** de frame) |
+| haute sans ombres | 1,6 | 671 ms (**−38 %**) |
+| moyenne sans vignette | 1,7 | 570 ms (−5 %) |
+| moyenne sans ombres | 1,6 | 639 ms (bruit de mesure) |
+
+Après réglage (bloom en `bloomScale` par preset, shadow map haute 2048→1536, densités réduites) : **moyenne 2,2 fps (+47 %), haute 1,6 fps (+60 %)** à réglages visuels équivalents.
+
+**Limite honnête** : aucun GPU réel n'a été utilisé ici ; les FPS d'un desktop/mobile correct restent à vérifier sur l'appareil (le bouton de mesure le fait en 3 s).
+
 - `prefers-reduced-motion` respecté.
 - **Textures procédurales** générées au chargement (sol, enduit, tuiles, bois, pierre, étoiles) via `DynamicTexture` : aucun asset réseau, mémoire bornée (256² ou 512²), une seule fois par monde.
 - **Vent** : instances d'herbe/feuillage animées en JS à **30 Hz** et plafonnées (520 pousses) — pas de shader custom, coût proportionnel au nombre de meshes, pas au nombre de pixels.
