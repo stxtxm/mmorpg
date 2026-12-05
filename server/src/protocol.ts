@@ -15,6 +15,8 @@ export type ServerPlayer = {
   rot: number;
   ackSeq?: number;
   hp?: number; maxHp?: number; level?: number; iframesUntil?: number;
+  dead?: boolean;      // PV à 0 : en attente de réapparition
+  respawnIn?: number;  // ms restantes avant réapparition (0 = vivant)
 };
 
 // Événement de dégât AUTORITAIRE : le client n'a plus à deviner qui a frappé quoi.

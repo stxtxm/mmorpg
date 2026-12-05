@@ -10,14 +10,14 @@ import { WebSocketServer, WebSocket } from 'ws';
 import type { ClientToServer, ServerPlayer, ServerToClient } from './protocol.js';
 import { applyMove, finite, clamp, clampWorld, facingRot, SPEED, WORLD_RADIUS, TICK_HZ } from './movement.js';
 import { RateLimiter } from './ratelimit.js';
-import { ABILITY, makeBoss, dist, leaderboard, rollHit, type Boss, type AbilityId } from './combat.js';
+import { ABILITY, makeBoss, dist, leaderboard, rollHit, canRespawn, RESPAWN_MS, type Boss, type AbilityId } from './combat.js';
 import type { DamageEvent } from './protocol.js';
 
 const PORT = Number(process.env.PORT ?? 2567);
 const MAX_NAME = 24;
 
 interface Input { dx: number; dz: number; }
-interface Player extends ServerPlayer { ackSeq: number; input: Input; ws: WebSocket; hp: number; maxHp: number; level: number; iframesUntil: number; lastAttack: number; }
+interface Player extends ServerPlayer { ackSeq: number; input: Input; ws: WebSocket; hp: number; maxHp: number; level: number; iframesUntil: number; lastAttack: number; deadUntil: number; }
 
 const players = new Map<string, Player>();
 let nextId = 1;
@@ -43,7 +43,7 @@ wss.on('connection', (ws: WebSocket) => {
     z: randPos(),
     rot: 0,
     ackSeq: 0,
-    hp: 100, maxHp: 100, level: 1, iframesUntil: 0, lastAttack: 0,
+    hp: 100, maxHp: 100, level: 1, iframesUntil: 0, lastAttack: 0, deadUntil: 0,
     input: { dx: 0, dz: 0 },
     ws,
   };
@@ -84,7 +84,10 @@ function onMessage(player: Player, raw: string): void {
       if (seq > player.ackSeq) player.ackSeq = seq;
       break;
     }
-    case 'attack': onAttack(player, msg.ability); break;
+    case 'attack':
+      if (player.deadUntil > 0) break; // un mort n'attaque pas
+      onAttack(player, msg.ability);
+      break;
     case 'ping':
       send(player.ws, { t: 'pong', ts: finite(msg.ts) });
       break;
@@ -93,7 +96,13 @@ function onMessage(player: Player, raw: string): void {
 
 function tickStep(): void {
   const dt = 1 / TICK_HZ;
+  const now = Date.now();
   for (const p of players.values()) {
+    // Mort : aucune entrée n'est appliquée ; on rend la main aux PV max au bout de RESPAWN_MS.
+    if (p.deadUntil > 0) {
+      if (canRespawn(p.deadUntil, now)) respawn(p, now);
+      continue;
+    }
     const before = { x: p.x, z: p.z };
     const after = applyMove(before, p.input.dx, p.input.dz, dt, SPEED, WORLD_RADIUS);
     const moved = after.x !== before.x || after.z !== before.z;
@@ -139,7 +148,8 @@ function onAttack(p: Player, abilityRaw: unknown): void {
 function updateBoss(dt: number): void {
   const b = ensureBoss(); if (b.hp <= 0 || players.size === 0) return;
   let best: Player | null = null; let bestD = Infinity;
-  for (const p of players.values()) { const d = dist(p.x, p.z, b.x, b.z); if (d < bestD) { bestD = d; best = p; } }
+  // Les joueurs à terre ne sont plus ciblés : le boss repart en chasse des vivants.
+  for (const p of players.values()) { if (p.deadUntil > 0) continue; const d = dist(p.x, p.z, b.x, b.z); if (d < bestD) { bestD = d; best = p; } }
   b.state = best && bestD < b.range * 4 ? 'aggro' : 'idle';
   if (best) {
     const speed = 2.2 * dt; const d = bestD || 1;
@@ -150,6 +160,7 @@ function updateBoss(dt: number): void {
       if (best.iframesUntil <= now) {
         const amount = Math.min(best.hp, b.damage);
         best.hp = Math.max(0, best.hp - b.damage);
+        if (best.hp === 0) best.deadUntil = now + RESPAWN_MS;
         broadcast({ t: 'damage', events: [damageEvent('boss', best.id, amount, false, 'boss', best.x, best.z)] });
       }
     }
@@ -163,7 +174,17 @@ function damageEvent(attacker: string, target: string, amount: number, crit: boo
   return { attacker, target, amount, crit, ability, x, z };
 }
 function snapshot(): ServerPlayer[] { return [...players.values()].map(pub); }
-function pub(p: Player): ServerPlayer { return { id: p.id, name: p.name, x: p.x, z: p.z, rot: p.rot, ackSeq: p.ackSeq, hp: p.hp, maxHp: p.maxHp, level: p.level, iframesUntil: p.iframesUntil }; }
+function pub(p: Player): ServerPlayer { return { id: p.id, name: p.name, x: p.x, z: p.z, rot: p.rot, ackSeq: p.ackSeq, hp: p.hp, maxHp: p.maxHp, level: p.level, iframesUntil: p.iframesUntil, dead: p.deadUntil > 0, respawnIn: Math.max(0, p.deadUntil - Date.now()) }; }
+
+/** Réapparition serveur : PV max, nouvelle position, brève invulnérabilité de sortie. */
+function respawn(p: Player, now: number): void {
+  p.hp = p.maxHp;
+  p.deadUntil = 0;
+  p.iframesUntil = now + 1500;
+  p.lastAttack = 0;
+  p.input.dx = 0; p.input.dz = 0;
+  p.x = randPos(); p.z = randPos();
+}
 function bossView(): import('./protocol.js').ServerBoss { const b = ensureBoss(); const { lastAttack, ...rest } = b; void lastAttack; return rest; }
 
 function send(ws: WebSocket, msg: ServerToClient): void {

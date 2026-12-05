@@ -149,6 +149,8 @@ let serverDamageSeen = false;
 let myHp = 100;
 let myMaxHp = 100;
 let myLevel = 1;
+// Mort : le serveur décide (PV à 0 -> réapparition après un délai), le client affiche et gèle l'input.
+let isDead = false;
 
 // cycle jour/nuit
 let hemiLight: HemisphericLight | null = null;
@@ -391,7 +393,7 @@ function leaveWorld(): void {
   engine = null;
   selfId = null;
   pending = [];
-  myHp = 100; myMaxHp = 100; myLevel = 1;
+  myHp = 100; myMaxHp = 100; myLevel = 1; isDead = false;
   cooldowns.basic = 0; cooldowns.skill = 0; cooldowns.dodge = 0;
   cycleT = 0.28; currentSkyLabel = 'Jour'; bossFlashUntil = 0; hemiLight = null;
   prevTime = performance.now();
@@ -407,14 +409,15 @@ function onFrame(): void {
   const dt = Math.min((now - prevTime) / 1000, 0.05);
   prevTime = now;
 
-  // Menu ouvert : on n'envoie ni déplacement ni attaque (le monde continue de se synchroniser).
+  // Menu ouvert ou joueur à terre : on n'envoie ni déplacement ni attaque (le monde continue de se synchroniser).
   const menuOpen = menu?.isOpen ?? false;
-  const move = menuOpen ? { x: 0, z: 0 } : input.getMove();
+  const blocked = menuOpen || isDead;
+  const move = blocked ? { x: 0, z: 0 } : input.getMove();
   const moving = Math.hypot(move.x, move.z) > 0.001;
 
   // Compétences : Espace / E / F (clavier) ou boutons tactiles -> intention envoyée au serveur autoritaire.
   const ability = input.consumeAbility();
-  if (menuOpen) input.clearQueuedAbility();
+  if (blocked) input.clearQueuedAbility();
   else if (ability) tryAbility(ability, now);
 
   hud.setCooldowns({
@@ -698,6 +701,19 @@ function onServerMessage(raw: string): void {
         const hp = me.hp ?? myHp;
         const maxHp = me.maxHp ?? myMaxHp;
         const level = me.level ?? myLevel;
+        // Mort / réapparition : info autoritaire du serveur.
+        const dead = me.dead ?? false;
+        if (dead !== isDead) {
+          isDead = dead;
+          if (!dead) {
+            // Réapparu : on recale la prédiction sur la position serveur et on purge l'attente.
+            predicted = { x: me.x, z: me.z };
+            pending = [];
+            self?.root.position.set(me.x, 0, me.z);
+            hud?.setStatus('De retour en jeu.', online ? 'online' : 'offline');
+          }
+        }
+        hud?.setDead(dead ? (me.respawnIn ?? 0) : null);
         if (!serverDamageSeen && hp < myHp) {
           spawnWorldFloat(new Vector3(predicted.x, 2.6, predicted.z), `-${Math.round(myHp - hp)}`, 'hurt');
           hud?.flashHurt();

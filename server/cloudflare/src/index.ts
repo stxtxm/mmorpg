@@ -5,7 +5,7 @@
 
 import { DurableObject } from 'cloudflare:workers';
 import { applyMove, clamp, facingRot, finite, SPEED, WORLD_RADIUS, TICK_HZ } from './movement.js';
-import { ABILITY, makeBoss, dist, leaderboard, rollHit, type Boss, type AbilityId } from './combat.js';
+import { ABILITY, makeBoss, dist, leaderboard, rollHit, canRespawn, RESPAWN_MS, type Boss, type AbilityId } from './combat.js';
 
 export interface Env {
   GAME: DurableObjectNamespace<GameRoom>;
@@ -23,6 +23,7 @@ interface Attach {
   dz: number;
   ackSeq: number; // dernier `seq` accusé/servi
   hp: number; maxHp: number; level: number; iframesUntil: number; lastAttack: number;
+  deadUntil: number; // 0 = vivant ; sinon timestamp de réapparition
 }
 
 // Événement de dégât AUTORITAIRE (même forme que server/src/protocol.ts).
@@ -80,7 +81,7 @@ export class GameRoom extends DurableObject<Env> {
       dx: 0,
       dz: 0,
       ackSeq: 0,
-      hp: 100, maxHp: 100, level: 1, iframesUntil: 0, lastAttack: 0,
+      hp: 100, maxHp: 100, level: 1, iframesUntil: 0, lastAttack: 0, deadUntil: 0,
     };
 
     this.ctx.acceptWebSocket(server);
@@ -130,6 +131,7 @@ export class GameRoom extends DurableObject<Env> {
         ws.serializeAttachment(a);
         break;
       case 'attack':
+        if (a.deadUntil > 0) break; // un mort n'attaque pas
         await this.onAttack(ws, a, msg.ability);
         break;
       case 'ping':
@@ -154,6 +156,11 @@ export class GameRoom extends DurableObject<Env> {
     const dt = 1 / TICK_HZ;
     for (const ws of sockets) {
       const a = ws.deserializeAttachment() as Attach;
+      // Mort : on ne bouge plus, et on réapparaît au bout de RESPAWN_MS.
+      if (a.deadUntil > 0) {
+        if (canRespawn(a.deadUntil, Date.now())) { respawnAttach(a, Date.now()); ws.serializeAttachment(a); }
+        continue;
+      }
       const before = { x: a.x, z: a.z };
       const after = applyMove(before, a.dx, a.dz, dt, SPEED, WORLD_RADIUS);
       if (after.x !== before.x || after.z !== before.z) {
@@ -216,7 +223,8 @@ export class GameRoom extends DurableObject<Env> {
     if (boss.hp <= 0 || sockets.length === 0) { await this.ctx.storage.put('boss', boss); return; }
     // cible = joueur le plus proche
     let best: Attach | null = null; let bestD = Infinity;
-    for (const ws of sockets) { const a = ws.deserializeAttachment() as Attach; const d = dist(a.x, a.z, boss.x, boss.z); if (d < bestD) { bestD = d; best = a; } }
+    // Les joueurs à terre ne sont plus ciblés : le boss repart en chasse des vivants.
+    for (const ws of sockets) { const a = ws.deserializeAttachment() as Attach; if (a.deadUntil > 0) continue; const d = dist(a.x, a.z, boss.x, boss.z); if (d < bestD) { bestD = d; best = a; } }
     boss.state = best && bestD < boss.range * 4 ? 'aggro' : 'idle';
     if (best) {
       const speed = 2.2 * dt; const d = bestD || 1;
@@ -231,6 +239,7 @@ export class GameRoom extends DurableObject<Env> {
           if (a.id === best.id && a.iframesUntil <= now) {
             const amount = Math.min(a.hp, boss.damage);
             a.hp = Math.max(0, a.hp - boss.damage);
+            if (a.hp === 0) a.deadUntil = now + RESPAWN_MS;
             ws.serializeAttachment(a);
             this.broadcast({ t: 'damage', events: [damageEvent('boss', a.id, amount, false, 'boss', a.x, a.z)] });
             break;
@@ -279,8 +288,18 @@ export class GameRoom extends DurableObject<Env> {
 function damageEvent(attacker: string, target: string, amount: number, crit: boolean, ability: DamageEvent['ability'], x: number, z: number): DamageEvent {
   return { attacker, target, amount, crit, ability, x, z };
 }
-function pub(a: Attach): { id: string; name: string; x: number; z: number; rot: number; ackSeq: number; hp: number; maxHp: number; level: number; iframesUntil: number } {
-  return { id: a.id, name: a.name, x: a.x, z: a.z, rot: a.rot, ackSeq: a.ackSeq, hp: a.hp, maxHp: a.maxHp, level: a.level, iframesUntil: a.iframesUntil };
+function pub(a: Attach): { id: string; name: string; x: number; z: number; rot: number; ackSeq: number; hp: number; maxHp: number; level: number; iframesUntil: number; dead: boolean; respawnIn: number } {
+  return { id: a.id, name: a.name, x: a.x, z: a.z, rot: a.rot, ackSeq: a.ackSeq, hp: a.hp, maxHp: a.maxHp, level: a.level, iframesUntil: a.iframesUntil, dead: a.deadUntil > 0, respawnIn: Math.max(0, a.deadUntil - Date.now()) };
+}
+
+/** Réapparition serveur : PV max, nouvelle position, brève invulnérabilité de sortie. */
+function respawnAttach(a: Attach, now: number): void {
+  a.hp = a.maxHp;
+  a.deadUntil = 0;
+  a.iframesUntil = now + 1500;
+  a.lastAttack = 0;
+  a.dx = 0; a.dz = 0;
+  a.x = randPos(); a.z = randPos();
 }
 function sanitizeName(name: unknown): string {
   if (typeof name !== 'string') return 'Joueur';
