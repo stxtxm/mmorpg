@@ -34,7 +34,7 @@ jobs:
       # alors que le socket déployé garde l'ancien code).
       # Un déploiement sauté ne doit JAMAIS ressembler à un succès : le job échoue.
       - name: Secret Cloudflare manquant
-        if: ${{ env.CF_TOKEN == '' }}
+        if: ${{ true }}  # TEST temporaire: force le chemin d'echec
         run: |
           echo "::error title=Deploiement Cloudflare saute::CLOUDFLARE_API_TOKEN absent, le socket n'a PAS ete deploye."
           echo "Remede : ajouter le secret CLOUDFLARE_API_TOKEN (Settings > Secrets and variables > Actions), ou lancer 'npx wrangler deploy' dans server/cloudflare."
