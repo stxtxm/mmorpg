@@ -10,7 +10,7 @@ import { WebSocketServer, WebSocket } from 'ws';
 import type { ClientToServer, ServerPlayer, ServerToClient } from './protocol.js';
 import { applyMove, finite, clamp, clampWorld, facingRot, SPEED, WORLD_RADIUS, TICK_HZ } from './movement.js';
 import { RateLimiter } from './ratelimit.js';
-import { ABILITY, makeBoss, dist, leaderboard, rollHit, canRespawn, RESPAWN_MS, type Boss, type AbilityId } from './combat.js';
+import { ABILITY, makeBoss, dist, leaderboard, rollHit, canRespawn, RESPAWN_MS, canStartStrike, hitsAtImpact, BOSS_WINDUP_MS, type Boss, type AbilityId } from './combat.js';
 import type { DamageEvent } from './protocol.js';
 
 const PORT = Number(process.env.PORT ?? 2567);
@@ -147,23 +147,38 @@ function onAttack(p: Player, abilityRaw: unknown): void {
 
 function updateBoss(dt: number): void {
   const b = ensureBoss(); if (b.hp <= 0 || players.size === 0) return;
+  const now = Date.now();
+
+  // 1) Coup ANNONCÉ : le boss s'immobilise pendant le télégraphe, l'impact se résout à l'échéance.
+  if (b.strike) {
+    if (now < b.strike.at) { b.state = 'windup'; return; }
+    const strike = b.strike;
+    b.strike = null;
+    b.state = 'aggro';
+    for (const p of players.values()) {
+      if (!hitsAtImpact(p, strike, now)) continue; // sorti de la zone, ou esquive (i-frames) au bon moment
+      const amount = Math.min(p.hp, strike.damage);
+      p.hp = Math.max(0, p.hp - strike.damage);
+      if (p.hp === 0) p.deadUntil = now + RESPAWN_MS;
+      broadcast({ t: 'damage', events: [damageEvent('boss', p.id, amount, false, 'boss', p.x, p.z)] });
+    }
+    return;
+  }
+
   let best: Player | null = null; let bestD = Infinity;
   // Les joueurs à terre ne sont plus ciblés : le boss repart en chasse des vivants.
   for (const p of players.values()) { if (p.deadUntil > 0) continue; const d = dist(p.x, p.z, b.x, b.z); if (d < bestD) { bestD = d; best = p; } }
   b.state = best && bestD < b.range * 4 ? 'aggro' : 'idle';
-  if (best) {
-    const speed = 2.2 * dt; const d = bestD || 1;
-    if (bestD > b.range) { b.x += ((best.x - b.x) / d) * speed; b.z += ((best.z - b.z) / d) * speed; }
-    const now = Date.now();
-    if (bestD <= b.range + 0.3 && now - b.lastAttack > 1000) {
-      b.lastAttack = now; b.state = 'attacking';
-      if (best.iframesUntil <= now) {
-        const amount = Math.min(best.hp, b.damage);
-        best.hp = Math.max(0, best.hp - b.damage);
-        if (best.hp === 0) best.deadUntil = now + RESPAWN_MS;
-        broadcast({ t: 'damage', events: [damageEvent('boss', best.id, amount, false, 'boss', best.x, best.z)] });
-      }
-    }
+  if (!best) return;
+
+  const speed = 2.2 * dt; const d = bestD || 1;
+  if (bestD > b.range) { b.x += ((best.x - b.x) / d) * speed; b.z += ((best.z - b.z) / d) * speed; }
+
+  // 2) À portée et cooldown écoulé : on PRÉVIENT (zone figée sous le boss, 750 ms de réaction).
+  if (bestD <= b.range + 0.3 && canStartStrike(now, b.lastAttack)) {
+    b.lastAttack = now;
+    b.strike = { at: now + BOSS_WINDUP_MS, x: b.x, z: b.z, radius: b.range + 0.4, damage: b.damage };
+    b.state = 'windup';
   }
 }
 
@@ -185,7 +200,13 @@ function respawn(p: Player, now: number): void {
   p.input.dx = 0; p.input.dz = 0;
   p.x = randPos(); p.z = randPos();
 }
-function bossView(): import('./protocol.js').ServerBoss { const b = ensureBoss(); const { lastAttack, ...rest } = b; void lastAttack; return rest; }
+function bossView(): import('./protocol.js').ServerBoss {
+  const b = ensureBoss();
+  const { lastAttack, strike, ...rest } = b;
+  void lastAttack;
+  // `windupIn` (ms restantes) plutôt qu'un timestamp : insensible au décalage d'horloge client.
+  return { ...rest, windupIn: strike ? Math.max(0, strike.at - Date.now()) : 0, windupRadius: strike ? strike.radius : 0 };
+}
 
 function send(ws: WebSocket, msg: ServerToClient): void {
   if (ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify(msg));

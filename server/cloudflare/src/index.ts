@@ -5,7 +5,7 @@
 
 import { DurableObject } from 'cloudflare:workers';
 import { applyMove, clamp, facingRot, finite, SPEED, WORLD_RADIUS, TICK_HZ } from './movement.js';
-import { ABILITY, makeBoss, dist, leaderboard, rollHit, canRespawn, RESPAWN_MS, type Boss, type AbilityId } from './combat.js';
+import { ABILITY, makeBoss, dist, leaderboard, rollHit, canRespawn, RESPAWN_MS, canStartStrike, hitsAtImpact, BOSS_WINDUP_MS, type Boss, type AbilityId } from './combat.js';
 
 export interface Env {
   GAME: DurableObjectNamespace<GameRoom>;
@@ -221,6 +221,27 @@ export class GameRoom extends DurableObject<Env> {
   private async updateBoss(sockets: WebSocket[], dt: number): Promise<void> {
     const boss = await this.ensureBoss();
     if (boss.hp <= 0 || sockets.length === 0) { await this.ctx.storage.put('boss', boss); return; }
+    const now = Date.now();
+
+    // 1) Coup ANNONCÉ : le boss s'immobilise pendant le télégraphe, l'impact se résout à l'échéance.
+    if (boss.strike) {
+      if (now < boss.strike.at) { boss.state = 'windup'; await this.ctx.storage.put('boss', boss); return; }
+      const strike = boss.strike;
+      boss.strike = null;
+      boss.state = 'aggro';
+      for (const ws of sockets) {
+        const a = ws.deserializeAttachment() as Attach;
+        if (!hitsAtImpact(a, strike, now)) continue; // sorti de la zone, ou esquive (i-frames) au bon moment
+        const amount = Math.min(a.hp, strike.damage);
+        a.hp = Math.max(0, a.hp - strike.damage);
+        if (a.hp === 0) a.deadUntil = now + RESPAWN_MS;
+        ws.serializeAttachment(a);
+        this.broadcast({ t: 'damage', events: [damageEvent('boss', a.id, amount, false, 'boss', a.x, a.z)] });
+      }
+      await this.ctx.storage.put('boss', boss);
+      return;
+    }
+
     // cible = joueur le plus proche
     let best: Attach | null = null; let bestD = Infinity;
     // Les joueurs à terre ne sont plus ciblés : le boss repart en chasse des vivants.
@@ -229,31 +250,30 @@ export class GameRoom extends DurableObject<Env> {
     if (best) {
       const speed = 2.2 * dt; const d = bestD || 1;
       if (bestD > boss.range) { boss.x += ((best.x - boss.x) / d) * speed; boss.z += ((best.z - boss.z) / d) * speed; }
-      // attaque
-      const now = Date.now();
-      if (bestD <= boss.range + 0.3 && now - boss.lastAttack > 1000) {
-        boss.lastAttack = now; boss.state = 'attacking';
-        // trouver le socket de la cible + appliquer dégâts (sauf i-frames)
-        for (const ws of sockets) {
-          const a = ws.deserializeAttachment() as Attach;
-          if (a.id === best.id && a.iframesUntil <= now) {
-            const amount = Math.min(a.hp, boss.damage);
-            a.hp = Math.max(0, a.hp - boss.damage);
-            if (a.hp === 0) a.deadUntil = now + RESPAWN_MS;
-            ws.serializeAttachment(a);
-            this.broadcast({ t: 'damage', events: [damageEvent('boss', a.id, amount, false, 'boss', a.x, a.z)] });
-            break;
-          }
-        }
+      // 2) À portée et cooldown écoulé : on PRÉVIENT (zone figée sous le boss, 750 ms de réaction).
+      if (bestD <= boss.range + 0.3 && canStartStrike(now, boss.lastAttack)) {
+        boss.lastAttack = now;
+        boss.strike = { at: now + BOSS_WINDUP_MS, x: boss.x, z: boss.z, radius: boss.range + 0.4, damage: boss.damage };
+        boss.state = 'windup';
       }
     }
     await this.ctx.storage.put('boss', boss);
   }
 
-  private bossView(): Boss { return this.boss!; }
+  private bossView(): Omit<Boss, 'lastAttack' | 'strike'> & { windupIn: number; windupRadius: number } {
+    const b = this.boss!;
+    const { lastAttack, strike, ...rest } = b;
+    void lastAttack;
+    // `windupIn` (ms restantes) plutôt qu'un timestamp : insensible au décalage d'horloge client.
+    return { ...rest, windupIn: strike ? Math.max(0, strike.at - Date.now()) : 0, windupRadius: strike ? strike.radius : 0 };
+  }
 
   private async ensureBoss(): Promise<Boss> {
-    if (!this.boss) { this.boss = (await this.ctx.storage.get<Boss>('boss')) ?? makeBoss(1, WORLD_RADIUS); if (this.boss.hp <= 0) this.boss = makeBoss(this.boss.tier + 1, WORLD_RADIUS); }
+    if (!this.boss) {
+      this.boss = (await this.ctx.storage.get<Boss>('boss')) ?? makeBoss(1, WORLD_RADIUS);
+      if (this.boss.strike === undefined) this.boss.strike = null; // boss déjà stocké avant les télégraphes
+      if (this.boss.hp <= 0) this.boss = makeBoss(this.boss.tier + 1, WORLD_RADIUS);
+    }
     return this.boss;
   }
 

@@ -16,6 +16,7 @@ import {
   TransformNode,
   MeshBuilder,
   PBRMaterial,
+  StandardMaterial,
   PointLight,
   GlowLayer,
   DefaultRenderingPipeline,
@@ -33,7 +34,7 @@ import { addEntry, formatEntry, recentEntries, type CombatLogEntry } from './com
 import { buildWoWWorld, type World } from './world';
 import { createCharacter, parseDesign, type Character, type CharacterDesign } from './character';
 import { QUALITY_PRESETS, loadSettings, saveSettings, sanitizeSettings, type GameSettings } from './settings';
-import { ABILITIES, type AbilityId } from './combat';
+import { ABILITIES, BOSS_TELEGRAPH_MS, type AbilityId } from './combat';
 import { skyStateAt, DAY_CYCLE_SECONDS } from './daynight';
 import type { ClientToServer, ServerBoss, ServerPlayer, ServerToClient } from './protocol';
 import {
@@ -142,6 +143,10 @@ const cooldowns: Record<AbilityId, number> = { basic: 0, skill: 0, dodge: 0 };
 let swingUntil = 0;
 let dodgeUntil = 0;
 let bossFlashUntil = 0;
+// Télégraphe de l'attaque du boss : disque au sol rempli jusqu'à l'impact.
+let bossTelegraph: Mesh | null = null;
+let telegraphUntil = 0;
+let telegraphRadius = 4;
 let lastAttackAt = 0;
 // Vrai dès qu'un `{t:'damage'}` est reçu : le serveur décrit alors les coups exactement.
 // Tant qu'il est faux (vieux Worker pas encore redéployé), on retombe sur l'estimation par delta de PV.
@@ -381,7 +386,8 @@ function leaveWorld(): void {
   bossMesh?.dispose();
   bossRing?.dispose();
   bossLight?.dispose();
-  bossMesh = null; bossRing = null; bossLight = null; bossInfo = null;
+  bossTelegraph?.dispose();
+  bossMesh = null; bossRing = null; bossLight = null; bossInfo = null; bossTelegraph = null; telegraphUntil = 0;
   world?.dispose();
   world = null;
   pipeline?.dispose();
@@ -495,10 +501,24 @@ function onFrame(): void {
   if (bossMesh?.isEnabled()) {
     bossMesh.position.y = 2.1 + Math.sin(now / 620) * 0.12;
     const impact = now < bossFlashUntil ? 1 - (bossFlashUntil - now) / 140 : 0;
-    bossMesh.scaling.setAll(1 + impact * 0.07);
+    // pendant le télégraphe il « charge » : léger battement, lisible même de loin
+    const charging = now < telegraphUntil ? 0.05 * Math.max(0, Math.sin(now / 55)) : 0;
+    bossMesh.scaling.setAll(1 + impact * 0.07 + charging);
     if (bossRing) {
       bossRing.rotation.y = now / 2600;
       bossRing.scaling.setAll(1 + Math.sin(now / 900) * 0.03 + impact * 0.12);
+    }
+  }
+
+  // télégraphe du boss : disque qui se remplit jusqu'à l'impact (animation fluide, pas à 20 Hz)
+  if (bossTelegraph?.isEnabled()) {
+    const remain = telegraphUntil - now;
+    if (remain <= 0) bossTelegraph.setEnabled(false);
+    else {
+      const progress = 1 - Math.min(1, remain / BOSS_TELEGRAPH_MS);
+      bossTelegraph.scaling.setAll(telegraphRadius * (0.92 + 0.08 * progress));
+      const mat = bossTelegraph.material as StandardMaterial | null;
+      if (mat) mat.alpha = 0.14 + 0.36 * progress;
     }
   }
 
@@ -596,6 +616,27 @@ function applyTimeOfDay(t: number): void {
     scene.fogColor.set(s.fogColor[0], s.fogColor[1], s.fogColor[2]);
     scene.clearColor.set(s.fogColor[0] * 0.3, s.fogColor[1] * 0.38, s.fogColor[2] * 0.62, 1);
   }
+}
+
+/** Disque au sol annonçant la zone de l'attaque du boss (créé une seule fois). */
+function ensureTelegraph(): void {
+  if (bossTelegraph || !scene) return;
+  const disc = MeshBuilder.CreateDisc('bossTelegraph', { radius: 1, tessellation: 64 }, scene);
+  disc.rotation.x = Math.PI / 2;
+  disc.isPickable = false;
+  // Légèrement au-dessus du sol : le relief bosselé ne doit pas rogner la zone.
+  disc.position.y = 0.35;
+  const mat = new StandardMaterial('bossTelegraphMat', scene);
+  mat.disableLighting = true;
+  mat.zOffset = -4; // lisible même en terrain inégal (polygon offset)
+  mat.backFaceCulling = false; // visible quel que soit le sens du disque
+  mat.diffuseColor = new Color3(0, 0, 0);
+  mat.specularColor = new Color3(0, 0, 0);
+  mat.emissiveColor = new Color3(1, 0.28, 0.1);
+  mat.alpha = 0.14;
+  disc.material = mat;
+  disc.setEnabled(false);
+  bossTelegraph = disc;
 }
 
 /** Projette un point du monde à l'écran et y fait apparaître un nombre flottant. */
@@ -882,11 +923,26 @@ function applyBoss(b: ServerBoss | null): void {
     bossRing?.setEnabled(false);
     bossLight?.setEnabled(false);
     hud?.setBoss(null);
+    bossTelegraph?.setEnabled(false);
     return;
   }
   bossInfo = { name: b.name, hp: b.hp, maxHp: b.maxHp, level: b.level, tier: b.tier, marker: b.marker };
   bossPos.set(b.x, 0, b.z);
   bossRange = b.range > 0 ? b.range : bossRange;
+
+  // Télégraphe : le serveur annonce le coup 750 ms avant l'impact, zone figée sous le boss.
+  const windupMs = b.state === 'windup' ? (b.windupIn ?? 0) : 0;
+  if (windupMs > 0) {
+    ensureTelegraph();
+    telegraphUntil = performance.now() + windupMs;
+    telegraphRadius = b.windupRadius && b.windupRadius > 0 ? b.windupRadius : bossRange + 0.4;
+    if (bossTelegraph) {
+      bossTelegraph.setEnabled(true);
+      bossTelegraph.position.set(b.x, 0.35, b.z);
+    }
+  } else {
+    bossTelegraph?.setEnabled(false);
+  }
 
   if (!bossMesh) {
     const body = MeshBuilder.CreateCapsule('boss', { height: 4.2, radius: 1.15, tessellation: 18 }, scene);
@@ -946,7 +1002,7 @@ function applyBoss(b: ServerBoss | null): void {
   bossRing?.setEnabled(true);
   if (bossRing) bossRing.position.set(bossPos.x, 0.1, bossPos.z);
   if (bossLight) { bossLight.setEnabled(true); bossLight.position.set(bossPos.x, 3, bossPos.z); }
-  hud?.setBoss(bossInfo);
+  if (bossInfo) hud?.setBoss({ ...bossInfo, windup: windupMs > 0 });
 }
 
 // ---------------------------------------------------------------------------
