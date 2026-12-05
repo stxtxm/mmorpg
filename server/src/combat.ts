@@ -38,7 +38,10 @@ export function canRespawn(deadUntil: number, now: number): boolean { return dea
 // Le boss prévient (zone au sol + délai), puis frappe. Mourir doit s'éviter au
 // timing (esquive = i-frames) ou en sortant de la zone, pas seulement en fuyant.
 export const BOSS_WINDUP_MS = 750;
-export const BOSS_STRIKE_COOLDOWN_MS = 1600;
+// Cadence d'attaque : doit rester nettement au-dessus du cooldown d'esquive
+// (ABILITY.dodge.cooldownMs = 1500) pour qu'un joueur puisse esquiver CHAQUE
+// attaque même avec un RTT élevé (l'esquive doit partir avant l'impact).
+export const BOSS_STRIKE_COOLDOWN_MS = 2200;
 
 /** Coup préparé : zone figée au moment du télégraphe (on peut en sortir). */
 export interface BossStrike {
