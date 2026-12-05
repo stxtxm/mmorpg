@@ -4,6 +4,7 @@
 
 import type { InputManager } from './input';
 import { ABILITIES, type AbilityId } from './combat';
+import { HUD_LOG_LINES } from './combatlog';
 
 const STYLE_ID = 'hud-styles';
 const ABILITY_ORDER: AbilityId[] = ['basic', 'skill', 'dodge'];
@@ -83,6 +84,21 @@ const CSS = `
   box-shadow:inset 0 0 120px 30px rgba(190,40,30,.75);transition:opacity .18s ease-out;
 }
 #hud .hurt[data-on="true"]{opacity:1;transition:none}
+/* --- journal de combat --- */
+#hud .log{
+  position:absolute;right:max(12px,env(safe-area-inset-right));bottom:max(100px,calc(env(safe-area-inset-bottom) + 92px));
+  width:min(270px,54vw);display:flex;flex-direction:column;gap:2px;align-items:flex-end;
+  font-size:12px;line-height:1.35;text-align:right;pointer-events:none;
+}
+#hud .log .line{
+  max-width:100%;background:rgba(8,12,24,.66);border-radius:6px;padding:2px 7px;
+  border-right:3px solid transparent;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;
+}
+#hud .log .line[data-kind="out"]{border-right-color:#ffd24d}
+#hud .log .line[data-kind="in"]{border-right-color:#ff6b5e;color:#ffd9d2}
+#hud .log .line[data-kind="crit"]{border-right-color:#e8590c;color:#ffd9c2;font-weight:700}
+/* Sur mobile le journal encombrerait l'écran : l'historique complet reste dans le menu. */
+@media (pointer:coarse){#hud .log{display:none}}
 /* --- tactile --- */
 #hud .touch{position:absolute;inset:0;pointer-events:none;display:none}
 #hud .joystick{
@@ -122,6 +138,7 @@ export class Hud {
   private statusEl: HTMLElement;
   private fpsEl: HTMLElement;
   private floatsEl: HTMLElement;
+  private logEl: HTMLElement;
   private hurtEl: HTMLElement;
   private hpFill: HTMLElement;
   private hpNum: HTMLElement;
@@ -178,6 +195,7 @@ export class Hud {
         </div>
 
         <div class="floats" id="hud-floats" aria-hidden="true"></div>
+        <div class="log" id="hud-log" role="log" aria-live="polite" aria-label="Journal de combat" aria-relevant="additions"></div>
         <div class="hurt" id="hud-hurt" aria-hidden="true"></div>
         <div class="hint">Z Q S D / flèches · <b>Espace</b> attaque · <b>E</b> compétence · <b>F</b> esquive · <b>Échap</b> menu</div>
       </div>`;
@@ -185,6 +203,7 @@ export class Hud {
     this.statusEl = mount.querySelector('#hud-status')!;
     this.fpsEl = mount.querySelector('#hud-fps')!;
     this.floatsEl = mount.querySelector('#hud-floats')!;
+    this.logEl = mount.querySelector('#hud-log')!;
     this.hurtEl = mount.querySelector('#hud-hurt')!;
     this.hpFill = mount.querySelector('#hud-hp-fill')!;
     this.hpNum = mount.querySelector('#hud-hp-num')!;
@@ -306,6 +325,19 @@ export class Hud {
     el.innerHTML =
       '<div style="font-size:54px;font-weight:800;letter-spacing:4px;color:#ff6b5e">K.O.</div>' +
       `<div style="font-size:18px">Réapparition dans ${sec} s</div>`;
+  }
+
+  /**
+   * Ajoute une ligne au journal de combat affiché (les plus anciennes sortent).
+   * `kind` : coup porté, coup subi, ou critique.
+   */
+  pushCombatLine(text: string, kind: 'out' | 'in' | 'crit'): void {
+    const line = document.createElement('div');
+    line.className = 'line';
+    line.dataset.kind = kind;
+    line.textContent = text;
+    this.logEl.appendChild(line);
+    while (this.logEl.childElementCount > HUD_LOG_LINES) this.logEl.firstElementChild?.remove();
   }
 
   /** Flash rouge quand le joueur encaisse. */
