@@ -34,6 +34,12 @@ import type { ClientToServer, ServerBoss, ServerPlayer, ServerToClient } from '.
 import {
   applyMove, reconcile, pushSnapshot, sampleSnapshot, interpRenderTime, type PendingInput, type Snapshot,
 } from './net/sync';
+import { registerSW } from 'virtual:pwa-register';
+
+// PWA : enregistrement via virtual:pwa-register (injectRegister désactivé dans vite.config).
+// registerType 'autoUpdate' -> reload auto quand un nouveau SW prend la main (corrige le
+// script injecté minimal qui laissait la page tourner sur l'ancien précache).
+registerSW({ immediate: true });
 
 const WORLD_RADIUS_DEFAULT = 50;
 const SPEED_DEFAULT = 6;
