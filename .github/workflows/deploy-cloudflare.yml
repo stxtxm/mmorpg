@@ -30,6 +30,11 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
+      # Sans secret, le déploiement est sauté : on le rend VISIBLE (sinon la CI reste verte
+      # alors que le socket déployé garde l'ancien code).
+      - name: Secret Cloudflare absent
+        if: ${{ env.CF_TOKEN == '' }}
+        run: echo "::warning::CLOUDFLARE_API_TOKEN absent : le socket Cloudflare n'a PAS été redéployé. Renseigne les secrets CLOUDFLARE_API_TOKEN + CLOUDFLARE_ACCOUNT_ID, ou lance 'npx wrangler deploy' dans server/cloudflare."
       - uses: cloudflare/wrangler-action@v3
         # Ne tente pas sans credentials (jamais de secret dans le repo).
         if: ${{ env.CF_TOKEN != '' }}
