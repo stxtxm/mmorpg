@@ -22,7 +22,7 @@ export type ServerPlayer = {
 export interface ServerBoss { id: string; name: string; x: number; z: number; hp: number; maxHp: number; level: number; tier: number; marker: string; range: number; damage: number; state: 'idle' | 'aggro' | 'attacking' | 'dead'; contributors: Record<string, number>; }
 
 export type ServerToClient =
-  | { t: 'welcome'; id: string; players: ServerPlayer[]; worldRadius: number; speed: number; serverTime?: number }
+  | { t: 'welcome'; id: string; players: ServerPlayer[]; worldRadius: number; speed: number; serverTime?: number; boss?: ServerBoss | null }
   | { t: 'join'; player: ServerPlayer }
   | { t: 'leave'; id: string }
   | { t: 'state'; players: ServerPlayer[]; tick: number; serverTime?: number; boss?: ServerBoss | null }

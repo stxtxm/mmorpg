@@ -1,5 +1,5 @@
 // MMORPG Web 3D — monde type WoW stylisé + personnages + PWA + sync serveur autoritaire.
-// LANCEMENT (écran + slots + design) -> monde procédural WoW -> sync + perf. Cf. README/docs.
+// LANCEMENT (écran + slots + design) -> monde procédural WoW -> sync + perf -> menu en jeu.
 // Vérifié tsc + build (pas de rendu visuel ici).
 
 import {
@@ -17,15 +17,20 @@ import {
   MeshBuilder,
   PBRMaterial,
   PointLight,
+  GlowLayer,
+  DefaultRenderingPipeline,
+  ImageProcessingConfiguration,
   type Mesh,
 } from '@babylonjs/core';
 
 import { InputManager } from './input';
 import { Hud } from './hud';
 import { Launch } from './launch';
-import { buildWoWWorld } from './world';
+import { Menu } from './menu';
+import { buildWoWWorld, type World } from './world';
 import { createCharacter, parseDesign, type Character, type CharacterDesign } from './character';
-import type { ClientToServer, ServerPlayer, ServerToClient } from './protocol';
+import { QUALITY_PRESETS, loadSettings, saveSettings, sanitizeSettings, type GameSettings } from './settings';
+import type { ClientToServer, ServerBoss, ServerPlayer, ServerToClient } from './protocol';
 import {
   applyMove, reconcile, pushSnapshot, sampleSnapshot, interpRenderTime, type PendingInput, type Snapshot,
 } from './net/sync';
@@ -34,32 +39,40 @@ const WORLD_RADIUS_DEFAULT = 50;
 const SPEED_DEFAULT = 6;
 const SEND_HZ = 30;
 const MAX_PENDING = 120;
-
-const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)').matches;
-const LIGHT_GRAPHICS = true; // on reste PWA + pas gourmand
-const lowPerf = LIGHT_GRAPHICS || (navigator.hardwareConcurrency ?? 4) <= 4 || matchMedia('(pointer: coarse)').matches;
+const HANDSHAKE_TIMEOUT_MS = 10_000; // cold start Durable Object : peut dépasser 1,5 s
+const MAX_RETRY_DELAY_MS = 8_000;
+const PING_INTERVAL_MS = 4_000;
 
 const canvas = document.getElementById('renderCanvas') as HTMLCanvasElement;
 const hudMount = document.getElementById('hud-root') as HTMLElement;
 
-// Canvas caché pendant le lancement.
-canvas.style.display = 'none';
+let settings: GameSettings = loadSettings();
 
 // ---------------------------------------------------------------------------
-// ÉCRAN DE LANCEMENT (amélioré : slots + design + aperçu + PWA)
+// ÉCRAN DE LANCEMENT
 // ---------------------------------------------------------------------------
-const launchMount = document.createElement('div');
-document.body.appendChild(launchMount);
+let launch: Launch | null = null;
+let launchHost: HTMLElement | null = null;
 
-let launch: Launch | null = new Launch(launchMount, (res) => {
+function showLaunch(): void {
+  canvas.style.display = 'none';
+  if (hudMount) hudMount.innerHTML = '';
+  if (!launchHost) {
+    launchHost = document.createElement('div');
+    document.body.appendChild(launchHost);
+  }
   launch?.dispose();
-  launch = null;
-  launchMount.remove();
-  void enterWorld(res.design, res.name);
-});
+  launch = new Launch(launchHost, (res) => {
+    launch?.dispose();
+    launch = null;
+    launchHost?.remove();
+    launchHost = null;
+    void enterWorld(res.design, res.name);
+  });
+}
 
 // ---------------------------------------------------------------------------
-// Monde + rendu
+// État monde + rendu
 // ---------------------------------------------------------------------------
 interface Actor {
   root: TransformNode;
@@ -72,17 +85,24 @@ interface Actor {
 
 let engine: Engine | null = null;
 let scene: Scene | null = null;
+let sun: DirectionalLight | null = null;
 let shadows: ShadowGenerator | null = null;
+let glow: GlowLayer | null = null;
+let pipeline: DefaultRenderingPipeline | null = null;
 let camera: FreeCamera | null = null;
 let hud: Hud | null = null;
+let menu: Menu | null = null;
 let input: InputManager | null = null;
+let world: World | null = null;
+let teardown: Array<() => void> = [];
 
 let self: Actor | null = null;
+let inWorld = false;
 const remotes = new Map<string, Actor>();
 
 let worldRadius = WORLD_RADIUS_DEFAULT;
-let speed = SPEED_DEFAULT;
 let selfId: string | null = null;
+let selfName = '';
 
 // sync state
 let online = false;
@@ -91,72 +111,246 @@ let seq = 0;
 let lastSend = 0;
 let predicted = { x: 0, z: 0 };
 let pending: PendingInput[] = [];
-let localPos = { x: 0, z: 0 };
-let localRot = 0;
 let prevTime = performance.now();
+let pingMs = -1;
+let attempts = 0;
+let retryTimer = 0;
+let handshakeTimer = 0;
+let pingTimer = 0;
+
+// boss
 let bossMesh: Mesh | null = null;
-let bossMarker: TransformNode | null = null;
+let bossRing: Mesh | null = null;
 let bossLight: PointLight | null = null;
 let bossInfo: { name: string; hp: number; maxHp: number; level: number; tier: number; marker: string } | null = null;
+let bossPos = new Vector3(0, 0, 0);
 
-const wsUrl =
-  (import.meta.env.VITE_WS_URL as string | undefined) ??
-  `${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.hostname}:2567`;
+// ---------------------------------------------------------------------------
+// URL du socket
+// ---------------------------------------------------------------------------
+function resolveWsUrl(): string {
+  const fromEnv = import.meta.env.VITE_WS_URL as string | undefined;
+  if (fromEnv && fromEnv.length > 0) return fromEnv;
+  const host = location.hostname;
+  const local = host === 'localhost' || host === '127.0.0.1' || host === '::1' || host === '[::1]';
+  // En dev/local : serveur Node. Partout ailleurs (Pages, LAN, PWA) : socket Cloudflare déployé.
+  return local ? 'ws://localhost:2567' : 'wss://mmorpg-socket.sitizstorm.workers.dev';
+}
 
+// ---------------------------------------------------------------------------
+// Entrée / sortie du monde
+// ---------------------------------------------------------------------------
 async function enterWorld(design: CharacterDesign, name: string): Promise<void> {
+  inWorld = true;
+  selfName = name;
   canvas.style.display = 'block';
+  attempts = 0;
 
-  // perf
-  engine = new Engine(canvas, true, { preserveDrawingBuffer: false, stencil: true, powerPreference: 'high-performance', adaptToDeviceRatio: true, antialias: !lowPerf });
-  engine.setHardwareScalingLevel(lowPerf ? 1.5 : 1);
-  engine.enableOfflineSupport = false;
+  const q = QUALITY_PRESETS[settings.quality];
+  engine = new Engine(canvas, q.antialias, {
+    preserveDrawingBuffer: false,
+    stencil: true,
+    powerPreference: 'high-performance',
+    adaptToDeviceRatio: true,
+    antialias: q.antialias,
+  });
+  engine.setHardwareScalingLevel(q.scale);
 
   scene = new Scene(engine);
-  scene.clearColor = new Color4(0.04, 0.06, 0.12, 1);
+  scene.clearColor = new Color4(0.05, 0.08, 0.16, 1);
   scene.performancePriority = ScenePerformancePriority.Intermediate;
   scene.skipPointerMovePicking = true;
   scene.fogMode = Scene.FOGMODE_EXP2;
-  scene.fogDensity = reducedMotion ? 0.004 : 0.006;
-  scene.fogColor = new Color3(0.45, 0.6, 0.78);
+  scene.fogDensity = settings.reducedMotion ? 0.0035 : 0.0055;
+  scene.fogColor = new Color3(0.55, 0.68, 0.82);
 
   input = new InputManager(window);
-  hud = new Hud(hudMount, input, { onFullscreen: toggleFullscreen });
+  hud = new Hud(hudMount, input, { onFullscreen: toggleFullscreen, onMenu: () => menu?.toggle() });
 
-  // lumières + ombres WoW
+  menu = new Menu(hudMount, {
+    settings,
+    keymap: input.keymap,
+    onResume: () => menu?.close(),
+    onLeaveWorld: () => leaveWorld(),
+    onChange: (next) => applySettings(next),
+    onKeymap: (k) => input?.setKeymap(k),
+    onReconnect: () => { attempts = 0; connect(); },
+    onFullscreen: () => toggleFullscreen(),
+  });
+
+  // lumières : ciel + soleil chaud + ombres
   const hemi = new HemisphericLight('hemi', new Vector3(0.2, 1, 0.1), scene);
-  hemi.intensity = 0.7; hemi.groundColor = new Color3(0.12, 0.14, 0.18);
-  const sun = new DirectionalLight('sun', new Vector3(-0.6, -1, -0.4), scene);
-  sun.position = new Vector3(40, 70, 30); sun.intensity = 1.15;
-  shadows = new ShadowGenerator(512, sun);
-  shadows.useBlurExponentialShadowMap = !reducedMotion && !lowPerf; shadows.blurKernel = 16;
-
-  // MONDE WoW procédural
-  buildWoWWorld(scene, { radius: worldRadius, reducedMotion, lowPerf, shadows });
+  hemi.intensity = 0.85;
+  hemi.groundColor = new Color3(0.26, 0.3, 0.24);
+  hemi.diffuse = new Color3(0.78, 0.86, 1);
+  sun = new DirectionalLight('sun', new Vector3(-0.55, -1, -0.4), scene);
+  sun.position = new Vector3(60, 90, 40);
+  sun.intensity = 1.15;
+  sun.diffuse = new Color3(1, 0.95, 0.82);
+  sun.specular = new Color3(1, 0.96, 0.85);
 
   // caméra top-down douce
-  const CAM_OFFSET = new Vector3(0, 18, 12);
-  camera = new FreeCamera('cam', new Vector3(0, 18, 12), scene);
-  camera.minZ = 0.1; camera.inputs.clear(); scene.activeCamera = camera;
+  const CAM_OFFSET = cameraOffset();
+  camera = new FreeCamera('cam', CAM_OFFSET.clone(), scene);
+  camera.minZ = 0.1;
+  camera.inputs.clear();
+  scene.activeCamera = camera;
   (camera as unknown as { _off: Vector3 })._off = CAM_OFFSET;
 
-  // SELF personnage stylisé + ombre
+  // post-process (bloom + AA + tone mapping + vignette)
+  pipeline = new DefaultRenderingPipeline('pipeline', true, scene, [camera]);
+  pipeline.samples = 1;
+  pipeline.fxaaEnabled = settings.quality !== 'low';
+  pipeline.bloomThreshold = 0.62;
+  pipeline.bloomWeight = 0.42;
+  pipeline.bloomKernel = 48;
+  pipeline.bloomScale = 0.6;
+  pipeline.imageProcessingEnabled = true;
+  pipeline.imageProcessing.toneMappingEnabled = true;
+  pipeline.imageProcessing.toneMappingType = ImageProcessingConfiguration.TONEMAPPING_ACES;
+  pipeline.imageProcessing.contrast = 1.14;
+  pipeline.imageProcessing.exposure = 1.06;
+  pipeline.imageProcessing.vignetteWeight = 1.6;
+  pipeline.imageProcessing.vignetteStretch = 0.4;
+  pipeline.imageProcessing.vignetteColor = new Color4(0, 0, 0, 0);
+
+  glow = new GlowLayer('glow', scene, { mainTextureFixedSize: 512, blurKernelSize: 32 });
+  glow.intensity = 0.5;
+
+  // personnage
   const char = createCharacter(scene, design, name);
-  char.root.getChildMeshes().forEach((m) => shadows?.addShadowCaster(m));
   self = { root: char.root, char, targetPos: new Vector3(0, 0, 0), targetRot: 0, name };
-  predicted = { x: 0, z: 0 }; localPos = { x: 0, z: 0 };
+  predicted = { x: 0, z: 0 };
 
-  // boucle
+  buildWorld();
+
   scene.onBeforeRenderObservable.add(onFrame);
-  engine.runRenderLoop(() => scene!.render());
+  engine.runRenderLoop(() => scene?.render());
 
-  window.addEventListener('resize', () => engine?.resize());
-  window.addEventListener('orientationchange', () => window.setTimeout(() => engine?.resize(), 200));
-  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') { engine?.resize(); prevTime = performance.now(); } });
+  const onResize = (): void => engine?.resize();
+  const onOrient = (): void => { window.setTimeout(() => engine?.resize(), 200); };
+  const onVisibility = (): void => { if (document.visibilityState === 'visible') { engine?.resize(); prevTime = performance.now(); } };
+  const onEscape = (e: KeyboardEvent): void => {
+    if (e.key !== 'Escape') return;
+    e.preventDefault();
+    menu?.toggle();
+  };
+  window.addEventListener('resize', onResize);
+  window.addEventListener('orientationchange', onOrient);
+  document.addEventListener('visibilitychange', onVisibility);
+  window.addEventListener('keydown', onEscape);
+  teardown.push(
+    () => window.removeEventListener('resize', onResize),
+    () => window.removeEventListener('orientationchange', onOrient),
+    () => document.removeEventListener('visibilitychange', onVisibility),
+    () => window.removeEventListener('keydown', onEscape),
+  );
 
-  hud.setStatus('Chargement du monde…');
-  connect(name, design);
+  applySettings(settings, false);
+  hud.setStatus('Connexion au serveur…', 'connecting');
+  connect();
 }
 
+/** (Re)construit le monde pour la qualité courante et réinstalle les ombres. */
+function buildWorld(): void {
+  if (!scene) return;
+  world?.dispose();
+  world = null;
+  shadows?.dispose();
+  shadows = null;
+
+  const q = QUALITY_PRESETS[settings.quality];
+  if (settings.shadows && sun && settings.quality !== 'low') {
+    shadows = new ShadowGenerator(q.shadowMap, sun);
+    shadows.useBlurExponentialShadowMap = !settings.reducedMotion;
+    shadows.blurKernel = 16;
+    shadows.bias = 0.0025;
+  }
+
+  world = buildWoWWorld(scene, {
+    radius: worldRadius,
+    reducedMotion: settings.reducedMotion,
+    lowPerf: settings.quality === 'low',
+    shadows: shadows ?? undefined,
+    quality: settings.quality,
+  });
+
+  if (shadows) {
+    self?.root.getChildMeshes().forEach((m) => shadows?.addShadowCaster(m));
+    for (const a of remotes.values()) a.root.getChildMeshes().forEach((m) => shadows?.addShadowCaster(m));
+    if (bossMesh) shadows.addShadowCaster(bossMesh);
+  }
+}
+
+function cameraOffset(): Vector3 {
+  // ~38° d'inclinaison : on voit le sol, les bâtiments ET l'horizon (plus « WoW » que la vue à plat).
+  const d = settings.cameraDistance;
+  return new Vector3(0, d * 0.62, d * 0.78);
+}
+
+function applySettings(next: GameSettings, rebuild = true): void {
+  const previousQuality = settings.quality;
+  const previousShadows = settings.shadows;
+  settings = sanitizeSettings(next);
+  saveSettings(settings);
+
+  if (engine) engine.setHardwareScalingLevel(QUALITY_PRESETS[settings.quality].scale);
+  if (scene) scene.shadowsEnabled = settings.shadows;
+  if (pipeline) {
+    pipeline.bloomEnabled = settings.bloom && settings.quality !== 'low';
+    pipeline.imageProcessing.vignetteEnabled = settings.vignette;
+    pipeline.fxaaEnabled = settings.quality !== 'low';
+  }
+  if (glow) glow.intensity = settings.quality === 'high' ? 0.6 : settings.quality === 'medium' ? 0.45 : 0;
+  if (camera) (camera as unknown as { _off: Vector3 })._off = cameraOffset();
+  scene && (scene.fogDensity = settings.reducedMotion ? 0.0035 : 0.0055);
+  hud?.setFps(engine?.getFps() ?? 0, settings.showFps);
+
+  if (rebuild && (previousQuality !== settings.quality || previousShadows !== settings.shadows)) buildWorld();
+}
+
+function leaveWorld(): void {
+  inWorld = false;
+  disconnect();
+  for (const fn of teardown) { try { fn(); } catch { /* noop */ } }
+  teardown = [];
+  menu?.close();
+  menu?.dispose();
+  menu = null;
+  hud?.dispose();
+  hud = null;
+  self?.char.dispose();
+  self = null;
+  for (const [, a] of remotes) a.char.dispose();
+  remotes.clear();
+  bossMesh?.dispose();
+  bossRing?.dispose();
+  bossLight?.dispose();
+  bossMesh = null; bossRing = null; bossLight = null; bossInfo = null;
+  world?.dispose();
+  world = null;
+  pipeline?.dispose();
+  pipeline = null;
+  glow?.dispose();
+  glow = null;
+  shadows = null;
+  input?.dispose(window);
+  input = null;
+  camera = null;
+  sun = null;
+  scene?.dispose();
+  scene = null;
+  engine?.dispose();
+  engine = null;
+  selfId = null;
+  pending = [];
+  prevTime = performance.now();
+  showLaunch();
+}
+
+// ---------------------------------------------------------------------------
+// Boucle
+// ---------------------------------------------------------------------------
 function onFrame(): void {
   if (!scene || !engine || !self || !camera || !input || !hud) return;
   const now = performance.now();
@@ -169,28 +363,34 @@ function onFrame(): void {
   if (online) {
     if (now - lastSend > 1000 / SEND_HZ) {
       const sendDt = lastSend === 0 ? 1 / SEND_HZ : Math.min((now - lastSend) / 1000, 0.1);
-      lastSend = now; seq += 1;
-      const pi: PendingInput = { seq, dx: move.x, dz: move.z, dt: sendDt };
-      if (moving) { predicted = applyMove(predicted, move.x, move.z, sendDt, speed, worldRadius); pending.push(pi); if (pending.length > MAX_PENDING) pending = pending.slice(-MAX_PENDING); }
+      lastSend = now;
+      seq += 1;
+      if (moving) {
+        predicted = applyMove(predicted, move.x, move.z, sendDt, SPEED_DEFAULT, worldRadius);
+        pending.push({ seq, dx: move.x, dz: move.z, dt: sendDt });
+        if (pending.length > MAX_PENDING) pending = pending.slice(-MAX_PENDING);
+      }
       send({ t: 'input', dx: move.x, dz: move.z, seq });
     }
-    self.targetPos.set(predicted.x, 0, predicted.z);
-  } else {
-    if (moving) {
-      localPos = applyMove(localPos, move.x, move.z, dt, speed, worldRadius);
-      const len = Math.hypot(move.x, move.z) || 1; localRot = Math.atan2(move.x / len, move.z / len);
-    }
-    self.targetPos.set(localPos.x, 0, localPos.z); self.targetRot = localRot;
+  } else if (moving) {
+    // mode solo local (la reconnexion continue en tâche de fond)
+    predicted = applyMove(predicted, move.x, move.z, dt, SPEED_DEFAULT, worldRadius);
   }
 
-  // self smoothing + anim
+  if (moving) {
+    const len = Math.hypot(move.x, move.z) || 1;
+    self.targetRot = Math.atan2(move.x / len, move.z / len);
+  }
+  self.targetPos.set(predicted.x, 0, predicted.z);
   smoothActor(self, dt, 14);
   self.char.update(dt, moving, now);
 
-  // remotes interpolation + anim
   const renderTime = interpRenderTime(now);
   for (const [, a] of remotes) {
-    if (a.buf) { const s = sampleSnapshot(a.buf, renderTime); if (s) { a.root.position.set(s.x, 0, s.z); a.targetRot = s.rot; } }
+    if (a.buf) {
+      const s = sampleSnapshot(a.buf, renderTime);
+      if (s) { a.root.position.set(s.x, 0, s.z); a.targetRot = s.rot; }
+    }
     smoothRot(a, dt, 12);
     a.char.update(dt, true, now);
   }
@@ -198,9 +398,39 @@ function onFrame(): void {
   // caméra
   const target = self.root.position;
   const off = (camera as unknown as { _off: Vector3 })._off;
-  camera.position = Vector3.Lerp(camera.position, target.add(off), reducedMotion ? 1 : Math.min(1, dt * 6));
+  camera.position = Vector3.Lerp(camera.position, target.add(off), settings.reducedMotion ? 1 : Math.min(1, dt * 6));
   camera.setTarget(target.add(new Vector3(0, 1.2, 0)));
 
+  // ambiance
+  world?.update(dt, now);
+
+  // boss : flottement + anneau
+  if (bossMesh?.isEnabled()) {
+    bossMesh.position.y = 2.1 + Math.sin(now / 620) * 0.12;
+    if (bossRing) { bossRing.rotation.y = now / 2600; bossRing.scaling.setAll(1 + Math.sin(now / 900) * 0.03); }
+  }
+
+  if (settings.showFps) hud.setFps(engine.getFps(), true);
+  else if (hud) hud.setFps(0, false);
+
+  updateMenuStats();
+}
+
+let statsTimer = 0;
+function updateMenuStats(): void {
+  const now = performance.now();
+  if (!menu?.isOpen || now - statsTimer < 400) return;
+  statsTimer = now;
+  menu.updateStats({
+    fps: engine?.getFps() ?? 0,
+    ping: pingMs,
+    online,
+    players: remotes.size + (selfId ? 1 : 0),
+    x: predicted.x,
+    z: predicted.z,
+    boss: bossInfo ? bossInfo.name : null,
+    quality: settings.quality,
+  });
 }
 
 function smoothActor(a: Actor, dt: number, rate: number): void {
@@ -209,90 +439,251 @@ function smoothActor(a: Actor, dt: number, rate: number): void {
   smoothRot(a, dt, rate);
 }
 function smoothRot(a: Actor, dt: number, rate: number): void {
-  let d = a.targetRot - a.root.rotation.y; while (d > Math.PI) d -= Math.PI * 2; while (d < -Math.PI) d += Math.PI * 2;
+  let d = a.targetRot - a.root.rotation.y;
+  while (d > Math.PI) d -= Math.PI * 2;
+  while (d < -Math.PI) d += Math.PI * 2;
   a.root.rotation.y += d * Math.min(1, dt * rate);
 }
 
 // ---------------------------------------------------------------------------
-// Réseau (inchangé : autoritaire + ackSeq + serverTime + réconciliation + interp)
+// Réseau : handshake tolérant + reconnexion automatique avec backoff
 // ---------------------------------------------------------------------------
-function send(msg: ClientToServer): void { if (ws && ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify(msg)); }
-
-function connect(name: string, design: CharacterDesign): void {
-  let connectTimeout = 0;
-  try { ws = new WebSocket(wsUrl); } catch { goOffline('Mode hors-ligne (solo).'); return; }
-  connectTimeout = window.setTimeout(() => { if (!online) { try { ws?.close(); } catch { /* noop */ } goOffline('Mode hors-ligne (solo).'); } }, 1500);
-
-  ws.addEventListener('open', () => { window.clearTimeout(connectTimeout); online = true; send({ t: 'hello', name }); hud?.setStatus('Connecté. Déplace-toi avec ZQSD / flèches.'); });
-  ws.addEventListener('message', (ev) => onServerMessage(ev.data as string, design));
-  ws.addEventListener('close', () => { window.clearTimeout(connectTimeout); if (online) goOffline('Déconnecté — hors-ligne.'); });
-  ws.addEventListener('error', () => { /* close suit */ });
+function send(msg: ClientToServer): void {
+  if (ws && ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify(msg));
 }
 
-function goOffline(msg: string): void {
-  online = false; pending = [];
-  for (const [, a] of remotes) a.root.dispose(false, true); remotes.clear();
-  localPos = { ...predicted }; hud?.setStatus(msg);
+function connect(): void {
+  if (!inWorld) return;
+  clearTimeout(retryTimer);
+  clearTimeout(handshakeTimer);
+  clearInterval(pingTimer);
+  if (ws) { try { ws.close(); } catch { /* noop */ } ws = null; }
+
+  online = false;
+  hud?.setStatus(attempts === 0 ? 'Connexion au serveur…' : `Reconnexion… (essai ${attempts + 1})`, 'connecting');
+
+  let socket: WebSocket;
+  try {
+    socket = new WebSocket(resolveWsUrl());
+  } catch {
+    scheduleRetry('Connexion impossible.');
+    return;
+  }
+  ws = socket;
+
+  handshakeTimer = window.setTimeout(() => {
+    if (ws === socket && !online) {
+      try { socket.close(); } catch { /* noop */ }
+      scheduleRetry('Serveur injoignable.');
+    }
+  }, HANDSHAKE_TIMEOUT_MS);
+
+  socket.addEventListener('open', () => {
+    if (ws !== socket) return;
+    send({ t: 'hello', name: selfName });
+    pingMs = -1;
+  });
+
+  socket.addEventListener('message', (ev) => {
+    if (ws !== socket) return;
+    onServerMessage(typeof ev.data === 'string' ? ev.data : String(ev.data));
+  });
+
+  socket.addEventListener('close', () => {
+    if (ws !== socket) return;
+    ws = null;
+    online = false;
+    clearInterval(pingTimer);
+    for (const [, a] of remotes) a.char.dispose();
+    remotes.clear();
+    hud?.setBoss(null);
+    bossInfo = null;
+    scheduleRetry('Connexion perdue.');
+  });
+
+  socket.addEventListener('error', () => { /* 'close' suit toujours */ });
 }
 
-function onServerMessage(raw: string, selfDesign: CharacterDesign): void {
-  let msg: ServerToClient; try { msg = JSON.parse(raw) as ServerToClient; } catch { return; }
+function scheduleRetry(reason: string): void {
+  if (!inWorld) return;
+  const delay = Math.min(1000 * Math.pow(2, Math.min(attempts, 3)), MAX_RETRY_DELAY_MS);
+  attempts += 1;
+  hud?.setStatus(`${reason} Mode solo — reconnexion dans ${Math.round(delay / 1000)} s (essai ${attempts}).`, 'offline');
+  clearTimeout(retryTimer);
+  retryTimer = window.setTimeout(() => connect(), delay);
+}
+
+function disconnect(): void {
+  clearTimeout(retryTimer);
+  clearTimeout(handshakeTimer);
+  clearInterval(pingTimer);
+  const socket = ws;
+  ws = null;
+  online = false;
+  if (socket) { try { socket.close(); } catch { /* noop */ } }
+}
+
+function startPing(): void {
+  clearInterval(pingTimer);
+  pingTimer = window.setInterval(() => {
+    if (!online) return;
+    lastPingSentAt = performance.now();
+    send({ t: 'ping', ts: lastPingSentAt });
+  }, PING_INTERVAL_MS);
+}
+let lastPingSentAt = 0;
+
+function onServerMessage(raw: string): void {
+  let msg: ServerToClient;
+  try { msg = JSON.parse(raw) as ServerToClient; } catch { return; }
   if (!scene) return;
+
   switch (msg.t) {
     case 'welcome': {
-      selfId = msg.id; speed = msg.speed; if (msg.worldRadius > 0) worldRadius = msg.worldRadius;
+      clearTimeout(handshakeTimer);
+      online = true;
+      attempts = 0;
+      selfId = msg.id;
+      if (msg.worldRadius > 0) worldRadius = msg.worldRadius;
       const me = msg.players.find((p) => p.id === selfId);
-      if (me) { predicted = { x: me.x, z: me.z }; self?.targetPos.set(me.x, 0, me.z); self?.root.position.set(me.x, 0, me.z); }
-      pending = []; for (const p of msg.players) upsertRemote(p, selfDesign);
-      const ids = new Set(msg.players.map((p) => p.id)); for (const [id, a] of remotes) if (!ids.has(id)) { a.root.dispose(false, true); remotes.delete(id); }
-      hud?.setStatus('Connecté. Monde chargé.');
+      if (me) {
+        predicted = { x: me.x, z: me.z };
+        self?.targetPos.set(me.x, 0, me.z);
+        self?.root.position.set(me.x, 0, me.z);
+      }
+      pending = [];
+      for (const p of msg.players) upsertRemote(p);
+      const ids = new Set(msg.players.map((p) => p.id));
+      for (const [id, a] of remotes) if (!ids.has(id)) { a.char.dispose(); remotes.delete(id); }
+      hud?.setStatus(`En ligne — ${msg.players.length} joueur(s). ZQSD / flèches pour bouger, Échap pour le menu.`, 'online');
+      if (msg.boss) applyBoss(msg.boss);
+      startPing();
       break;
     }
-    case 'join': upsertRemote(msg.player, selfDesign); break;
-    case 'leave': { const a = remotes.get(msg.id); if (a) { a.root.dispose(false, true); remotes.delete(msg.id); } break; }
+    case 'join': upsertRemote(msg.player); break;
+    case 'leave': { const a = remotes.get(msg.id); if (a) { a.char.dispose(); remotes.delete(msg.id); } break; }
     case 'state': {
-      const now = performance.now(); let selfAck = -1;
-      for (const p of msg.players) { if (p.id === selfId) selfAck = p.ackSeq ?? selfAck; else upsertRemote(p, selfDesign, now); }
-      if (selfAck >= 0) { const me = msg.players.find((p) => p.id === selfId); if (me) { const r = reconcile({ x: me.x, z: me.z }, selfAck, pending, speed, worldRadius); predicted = r.pos; pending = r.pending; self?.targetPos.set(predicted.x, 0, predicted.z); } }
+      const now = performance.now();
+      let selfAck = -1;
+      for (const p of msg.players) {
+        if (p.id === selfId) selfAck = p.ackSeq ?? selfAck;
+        else upsertRemote(p, now);
+      }
+      if (selfAck >= 0) {
+        const me = msg.players.find((p) => p.id === selfId);
+        if (me) {
+          const r = reconcile({ x: me.x, z: me.z }, selfAck, pending, SPEED_DEFAULT, worldRadius);
+          predicted = r.pos;
+          pending = r.pending;
+        }
+      }
       applyBoss(msg.boss ?? null);
       break;
     }
-    case 'pong': break;
-    case 'bossDefeated': hud?.setStatus(`Boss vaincu ! (tier ${msg.tier}) — un monstre plus fort apparaît…`); break;
+    case 'pong': pingMs = Math.max(0, performance.now() - lastPingSentAt); break;
+    case 'bossDefeated': hud?.setStatus(`Boss vaincu ! (tier ${msg.tier}) — un monstre plus fort apparaît…`, 'online'); break;
   }
 }
 
-function upsertRemote(p: ServerPlayer, selfDesign: CharacterDesign, now = performance.now()): void {
-  if (p.id === selfId || !scene) return;
+function upsertRemote(p: ServerPlayer, now = performance.now()): void {
+  if (p.id === selfId || !scene || !self) return;
   let a = remotes.get(p.id);
   if (!a) {
-    const design = parseDesign((p as { design?: string }).design) ?? { ...selfDesign };
-    const ch = createCharacter(scene, design, p.id); ch.root.getChildMeshes().forEach((m) => shadows?.addShadowCaster(m));
-    a = { root: ch.root, char: ch, targetPos: ch.root.position.clone(), targetRot: 0, name: p.name, buf: [] }; remotes.set(p.id, a);
+    const design = parseDesign((p as { design?: string }).design) ?? { ...self.char.design };
+    const ch = createCharacter(scene, design, p.id);
+    if (shadows) ch.root.getChildMeshes().forEach((m) => shadows?.addShadowCaster(m));
+    a = { root: ch.root, char: ch, targetPos: ch.root.position.clone(), targetRot: 0, name: p.name, buf: [] };
+    remotes.set(p.id, a);
   }
-  a.name = p.name; if (a.buf) pushSnapshot(a.buf, { time: now, x: p.x, z: p.z, rot: p.rot });
+  a.name = p.name;
+  if (a.buf) pushSnapshot(a.buf, { time: now, x: p.x, z: p.z, rot: p.rot });
 }
 
-function applyBoss(b: null | { id: string; name: string; x: number; z: number; hp: number; maxHp: number; level: number; tier: number; marker: string }): void {
+// ---------------------------------------------------------------------------
+// BOSS (rendu client ; la vérité reste serveur)
+// ---------------------------------------------------------------------------
+function applyBoss(b: ServerBoss | null): void {
   if (!scene) return;
-  if (!b || b.hp <= 0) { bossInfo = null; bossMesh?.setEnabled(false); bossMarker?.setEnabled(false); bossLight?.setEnabled(false); return; }
-  bossInfo = { name: b.name, hp: b.hp, maxHp: b.maxHp, level: b.level, tier: b.tier, marker: b.marker };
-  if (!bossMesh) {
-    bossMesh = MeshBuilder.CreateCapsule('boss', { height: 4, radius: 1.4, tessellation: 12 }, scene);
-    const m = new PBRMaterial('bossMat', scene); m.albedoColor = new Color3(0.5, 0.1, 0.12); m.roughness = 0.5; m.emissiveColor = new Color3(0.2, 0.02, 0.02); bossMesh.material = m;
-    bossMarker = new TransformNode('bossMarker', scene);
-    bossLight = new PointLight('bossLight', new Vector3(0, 3, 0), scene); bossLight.diffuse = new Color3(1, 0.3, 0.3); bossLight.intensity = 1.2; bossLight.range = 18;
-    shadows?.addShadowCaster(bossMesh);
+  if (!b || b.hp <= 0) {
+    bossInfo = null;
+    bossMesh?.setEnabled(false);
+    bossRing?.setEnabled(false);
+    bossLight?.setEnabled(false);
+    hud?.setBoss(null);
+    return;
   }
-  bossMesh.setEnabled(true); bossMesh.position.set(b.x, 2, b.z);
-  bossMarker?.setEnabled(true); if (bossMarker) bossMarker.position.set(b.x, 0, b.z);
-  if (bossLight) { bossLight.setEnabled(true); bossLight.position.set(b.x, 3, b.z); }
-  // barre HP + nom + marqueur accessible (texte + symbole + couleur + lumière, pas couleur seule)
+  bossInfo = { name: b.name, hp: b.hp, maxHp: b.maxHp, level: b.level, tier: b.tier, marker: b.marker };
+  bossPos.set(b.x, 0, b.z);
+
+  if (!bossMesh) {
+    const body = MeshBuilder.CreateCapsule('boss', { height: 4.2, radius: 1.15, tessellation: 18 }, scene);
+    const mat = new PBRMaterial('bossMat', scene);
+    mat.albedoColor = new Color3(0.28, 0.07, 0.1);
+    mat.roughness = 0.62;
+    mat.emissiveColor = new Color3(0.12, 0.015, 0.02);
+    body.material = mat;
+    bossMesh = body;
+
+    // piques qui DÉPASSENT du corps -> silhouette menaçante lisible de loin
+    const spikeMat = new PBRMaterial('bossSpikeMat', scene);
+    spikeMat.albedoColor = new Color3(0.12, 0.05, 0.06);
+    spikeMat.roughness = 0.8;
+    for (let i = 0; i < 9; i++) {
+      const spike = MeshBuilder.CreateCylinder(`bossSpike${i}`, { height: 1.3, diameterTop: 0, diameterBottom: 0.42, tessellation: 5 }, scene);
+      spike.parent = body;
+      const a = (i / 9) * Math.PI * 2;
+      const y = 0.5 + (i % 3) * 0.55;
+      spike.position.set(Math.cos(a) * 1.25, y, Math.sin(a) * 1.25);
+      spike.rotation.z = -Math.cos(a) * 1.2;
+      spike.rotation.x = Math.sin(a) * 1.2;
+      spike.material = spikeMat;
+    }
+    // yeux lumineux
+    const eyeMat = new PBRMaterial('bossEyeMat', scene);
+    eyeMat.albedoColor = new Color3(1, 0.35, 0.2);
+    eyeMat.emissiveColor = new Color3(1, 0.3, 0.15);
+    eyeMat.roughness = 1;
+    for (const sx of [-1, 1]) {
+      const eye = MeshBuilder.CreateSphere(`bossEye${sx}`, { diameter: 0.34, segments: 8 }, scene);
+      eye.parent = body;
+      eye.position.set(sx * 0.4, 0.85, 1.2);
+      eye.material = eyeMat;
+    }
+
+    // anneau au sol : marqueur lisible sans couleur seule
+    const ring = MeshBuilder.CreateTorus('bossRing', { diameter: 7.5, thickness: 0.18, tessellation: 40 }, scene);
+    const ringMat = new PBRMaterial('bossRingMat', scene);
+    ringMat.albedoColor = new Color3(0.9, 0.2, 0.2);
+    ringMat.emissiveColor = new Color3(0.8, 0.12, 0.12);
+    ringMat.roughness = 1;
+    ring.material = ringMat;
+    ring.isPickable = false;
+    bossRing = ring;
+
+    bossLight = new PointLight('bossLight', new Vector3(0, 3, 0), scene);
+    bossLight.diffuse = new Color3(1, 0.35, 0.3);
+    bossLight.intensity = 1.1;
+    bossLight.range = 20;
+
+    if (shadows) shadows.addShadowCaster(body);
+  }
+
+  bossMesh.setEnabled(true);
+  bossMesh.position.set(bossPos.x, 2.1, bossPos.z);
+  bossRing?.setEnabled(true);
+  if (bossRing) bossRing.position.set(bossPos.x, 0.1, bossPos.z);
+  if (bossLight) { bossLight.setEnabled(true); bossLight.position.set(bossPos.x, 3, bossPos.z); }
   hud?.setBoss(bossInfo);
 }
 
 // ---------------------------------------------------------------------------
 // PWA / plein écran
 // ---------------------------------------------------------------------------
-function toggleFullscreen(): void { if (!document.fullscreenElement) document.documentElement.requestFullscreen?.().catch(() => undefined); else document.exitFullscreen?.().catch(() => undefined); }
-window.addEventListener('beforeunload', () => { input?.dispose(window); try { ws?.close(); } catch { /* noop */ } engine?.dispose(); });
+function toggleFullscreen(): void {
+  if (!document.fullscreenElement) document.documentElement.requestFullscreen?.().catch(() => undefined);
+  else document.exitFullscreen?.().catch(() => undefined);
+}
+
+window.addEventListener('beforeunload', () => { disconnect(); engine?.dispose(); });
+
+showLaunch();

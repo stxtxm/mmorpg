@@ -8,7 +8,7 @@ MMORPG navigateur **3D**, style **WoW mais plus simple & accessible** (moins de 
 
 - **Client** : TypeScript + **Babylon.js** (`@babylonjs/core`, rendu PBR, WebGL2/WebGPU, perf, LOD/instancing ready) + **Vite**.
 - **PWA** : `vite-plugin-pwa` (manifest, service worker, precache, `fullscreen`, icônes, mises à jour auto, hors-ligne shell).
-- **Réseau** : **WebSocket** JSON, serveur **Node.js** + `ws`, **serveur autoritaire minimal** (tick 20 Hz, intégration déplacement, bornes monde, sanitisation). Repli **hors-ligne solo** si pas de serveur.
+- **Réseau** : **WebSocket** JSON, serveur **Node.js** + `ws`, **serveur autoritaire minimal** (tick 20 Hz, intégration déplacement, bornes monde, sanitisation). **Reconnexion automatique** (backoff 1→8 s) ; repli **solo temporaire** explicite si le serveur est injoignable, le client continue de retenter.
 - **Monorepo** : npm workspaces (`client/`, `server/`).
 
 ### Pourquoi Babylon.js ?
@@ -99,7 +99,8 @@ Serveur→client : `welcome{id,players,worldRadius,speed}`, `join`, `leave`, `st
 
 - `npm run build` : **client TS + Vite + PWA** ✓ et **serveur tsc** ✓.
 - Serveur WS démarré + client test : `welcome`, `state`, déplacement & orientation ✓.
-- Repli **hors-ligne solo** si WS indisponible.
+- **Reconnexion auto** (handshake 10 s, backoff 1→8 s, `hello` rejoué) ; repli solo **explicite et temporaire** si le socket est injoignable.
+- **Menu en jeu** (Échap / ☰) : retour à la sélection de personnages, qualité/ombres/bloom/vignette, distance caméra, animations réduites, remap clavier, infos live (FPS, ping, joueurs, position, boss). Réglages persistés en `localStorage`.
 - 4 vulnérabilités npm « moderate » signalées à l'install (transitives) ; `npm audit` pour détail. `npm audit fix --force` non appliqué (risque de casser).
 
 ## Licence

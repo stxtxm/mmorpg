@@ -1,4 +1,4 @@
-// HUD accessible + contrôles tactiles (joystick + bouton d'action).
+// HUD accessible + contrôles tactiles (joystick + bouton d'action) + accès menu.
 // Cibles tactiles ≥44px, labels ARIA, zone de statut aria-live, pas d'info uniquement au son.
 // Zoom navigateur NON bloqué ; seul le canvas a touch-action:none.
 
@@ -14,6 +14,8 @@ const CSS = `
   padding:6px 12px;font-size:14px;line-height:1.3;max-width:92vw;text-align:center;
   backdrop-filter:blur(6px);
 }
+#hud .status[data-state="offline"]{border-color:#c98a2b;box-shadow:0 0 0 1px rgba(201,138,43,.35) inset}
+#hud .status[data-state="online"]{border-color:#3f8f4f}
 #hud .touch{position:absolute;inset:0;pointer-events:none}
 #hud .joystick{
   pointer-events:auto;position:absolute;left:max(16px,env(safe-area-inset-left));bottom:max(16px,env(safe-area-inset-bottom));
@@ -40,6 +42,13 @@ const CSS = `
   min-width:44px;min-height:44px;border-radius:10px;border:1px solid rgba(255,255,255,.3);
   background:rgba(8,12,24,.78);color:#fff;font-size:16px;cursor:pointer;padding:6px 10px;
 }
+#hud .corner button:hover{background:rgba(30,44,80,.9)}
+#hud .fps{
+  position:absolute;top:max(8px,env(safe-area-inset-top));left:max(8px,env(safe-area-inset-left));
+  font-variant-numeric:tabular-nums;font-size:12px;background:rgba(8,12,24,.7);
+  border:1px solid rgba(255,255,255,.16);border-radius:8px;padding:4px 8px;
+}
+#hud .fps[hidden]{display:none}
 #hud .hint{
   position:absolute;left:50%;transform:translateX(-50%);bottom:8px;font-size:12px;opacity:.8;
   background:rgba(8,12,24,.6);padding:4px 10px;border-radius:8px;text-align:center;max-width:96vw;
@@ -48,16 +57,25 @@ const CSS = `
 #hud .touch{display:none}
 @media (pointer:coarse){#hud .touch{display:block}#hud .hint{display:none}}
 @media (prefers-reduced-motion:reduce){#hud .action-btn:active{transform:none}}
-/* focus visible accessible */
 #hud button:focus-visible{outline:3px solid #ffd24d;outline-offset:2px}
 `;
 
+export interface HudOptions {
+  onFullscreen?: () => void;
+  onMenu?: () => void;
+}
+
+export type ConnectionState = 'connecting' | 'online' | 'offline';
+
 export class Hud {
   private statusEl: HTMLElement;
-  private onFullscreen?: () => void;
+  private fpsEl: HTMLElement;
+  private opts: HudOptions;
+  private mount: HTMLElement;
 
-  constructor(mount: HTMLElement, input: InputManager, opts?: { onFullscreen?: () => void }) {
-    this.onFullscreen = opts?.onFullscreen;
+  constructor(mount: HTMLElement, input: InputManager, opts?: HudOptions) {
+    this.opts = opts ?? {};
+    this.mount = mount;
 
     if (!document.getElementById(STYLE_ID)) {
       const style = document.createElement('style');
@@ -69,7 +87,9 @@ export class Hud {
     mount.innerHTML = `
       <div id="hud" role="region" aria-label="Interface de jeu">
         <div class="status" id="hud-status" role="status" aria-live="polite">Connexion…</div>
+        <div class="fps" id="hud-fps" aria-hidden="true" hidden>-- FPS</div>
         <div class="corner">
+          <button type="button" id="btn-menu" aria-label="Menu du jeu">☰</button>
           <button type="button" id="btn-fullscreen" aria-label="Plein écran">⛶</button>
         </div>
         <div class="touch" aria-hidden="false">
@@ -78,12 +98,14 @@ export class Hud {
           </div>
           <button type="button" class="action-btn" id="btn-action" aria-label="Compétence">A</button>
         </div>
-        <div class="hint">Clavier : <b>Z Q S D</b> (AZERTY) / flèches · <b>Espace</b> compétence · PWA installable</div>
+        <div class="hint">Clavier : <b>Z Q S D</b> (AZERTY) / flèches · <b>Espace</b> compétence · <b>Échap</b> menu</div>
       </div>`;
 
     this.statusEl = mount.querySelector('#hud-status')!;
+    this.fpsEl = mount.querySelector('#hud-fps')!;
 
-    mount.querySelector<HTMLButtonElement>('#btn-fullscreen')!.addEventListener('click', () => this.onFullscreen?.());
+    mount.querySelector<HTMLButtonElement>('#btn-fullscreen')!.addEventListener('click', () => this.opts.onFullscreen?.());
+    mount.querySelector<HTMLButtonElement>('#btn-menu')!.addEventListener('click', () => this.opts.onMenu?.());
     mount.querySelector<HTMLButtonElement>('#btn-action')!.addEventListener('pointerdown', (e) => {
       e.preventDefault();
       input.queueTouchAction();
@@ -92,8 +114,19 @@ export class Hud {
     this.wireJoystick(mount.querySelector<HTMLElement>('#joystick')!, mount.querySelector<HTMLElement>('#stick')!, input);
   }
 
-  setStatus(text: string): void {
+  setStatus(text: string, state?: ConnectionState): void {
     this.statusEl.textContent = text;
+    if (state) this.statusEl.dataset.state = state;
+  }
+
+  setFps(fps: number, visible: boolean): void {
+    this.fpsEl.hidden = !visible;
+    if (visible) this.fpsEl.textContent = `${fps.toFixed(0)} FPS`;
+  }
+
+  dispose(): void {
+    document.getElementById('hud-boss')?.remove();
+    this.mount.innerHTML = '';
   }
 
   /** Barre BOSS accessible (nom + marqueur texte + symbole + HP + niveau, pas couleur seule). null = cacher. */

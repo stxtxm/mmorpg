@@ -16,7 +16,7 @@
 - **Snapshot unique/tick** JSON une fois; `perMessageDeflate:false`, `skipUTF8Validation`; pas de re-stringify par client. `ping/pong`.
 - **Serveur autoritaire**; `applyMove` **pur partagé + testé**; tick `TICK_HZ=20`, `SPEED=6`, `WORLD_RADIUS=50`, bornes; sanitisation (NaN/Infinity/JSON/nom).
 - `state` inclut `tick`, `serverTime`; joueur `ackSeq`.
-- **Repli hors-ligne solo** si pas de serveur; reconnect `close`→offline.
+- **Repli solo explicite** + **reconnexion automatique** (`close`/timeout → backoff → `hello`), statut lisible dans le HUD.
 
 ## Synchronisation — `client/src/net/sync.ts` (pur, testé)
 - **Prédiction client (self)** : applique `applyMove` localement (sur envoi), **réconciliation** `reconcile()` : remet sur état **autoritaire serveur**, **jette les `seq <= ackSeq`**, **rejoue les inputs non accusés**. `pending` borné.
@@ -27,7 +27,8 @@
 - **Convergence vers le serveur**, **pas parité bit-exacte** de prédiction : le serveur applique le **dernier `input` à chaque tick** (`dt=1/20`) ; le client prédit par envoi (`dt=sendDt`). La réconciliation **corrige** vers l'autoritaire, mais un micro-jitter est possible. `applyMove` est **identique** (testé) ; le câblage (cadence) n'est pas une garantie visuelle.
 - **`ackSeq`=reçu/servi**, pas un replay par-`seq` strict appliqué côté serveur.
 - **Perf rendu non mesurée dans un vrai navigateur** ici ; pas de profilage GPU. Bundle Babylon **~7Mo** (precache 16Mio). *CI vérifie build+tests, pas FPS.*
-- **Pas de reconnexion robuste**, pas de rewind/lag-compensation combat (pas encore de combat), pas de delta-compression, pas de rooms/zones. 
+- **Reconnexion simple** (handshake 10 s, backoff 1→8 s, `hello` rejoué) mais **pas de reprise exacte d'état** ni de resync de position forcé ; pas de rewind/lag-compensation, pas de delta-compression, pas de rooms/zones.
+- **Perf graphique** : la qualité (basse/moyenne/haute) pilote densité/subdivisions/ombres ; FPS réels dépendants du GPU, non mesurés en CI (seul le build est vérifié). 
 - **Scaling serveur** : 1 room monde, pas de sharding.
 
 ## Pistes (roadmap)

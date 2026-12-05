@@ -24,8 +24,29 @@ export const DEFAULT_KEYMAP: Keymap = {
   action: ['Space', 'Enter', ' ', 'space', 'enter'],
 };
 
+const KEYMAP_KEY = 'mmorpg.keymap.v1';
+
+/** Charge le keymap persistant (remap), en gardant des valeurs sûres. */
+export function loadKeymap(): Keymap {
+  try {
+    const raw = localStorage.getItem(KEYMAP_KEY);
+    if (!raw) return structuredClone(DEFAULT_KEYMAP);
+    const parsed = JSON.parse(raw) as Partial<Keymap>;
+    const out = structuredClone(DEFAULT_KEYMAP);
+    for (const action of Object.keys(DEFAULT_KEYMAP) as KeyAction[]) {
+      const v = parsed[action];
+      if (Array.isArray(v) && v.length > 0 && v.every((k) => typeof k === 'string' && k.length > 0)) out[action] = v.slice(0, 4);
+    }
+    return out;
+  } catch { return structuredClone(DEFAULT_KEYMAP); }
+}
+
+export function saveKeymap(k: Keymap): void {
+  try { localStorage.setItem(KEYMAP_KEY, JSON.stringify(k)); } catch { /* quota / mode privé */ }
+}
+
 export class InputManager {
-  keymap: Keymap = structuredClone(DEFAULT_KEYMAP);
+  keymap: Keymap = loadKeymap();
 
   private pressedCodes = new Set<string>();
   private pressedKeys = new Set<string>(); // event.key normalisé
@@ -126,6 +147,12 @@ export class InputManager {
     this.actionQueued = false;
     this.touchActionQueued = false;
     return queued;
+  }
+
+  /** Applique un keymap remappé (menu) + persiste. */
+  setKeymap(k: Keymap): void {
+    this.keymap = structuredClone(k);
+    saveKeymap(this.keymap);
   }
 
   // --- Tactile (appelé par le HUD) ----------------------------------------

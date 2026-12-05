@@ -1,17 +1,22 @@
 name: Deploy Cloudflare socket (NAS self-hosted)
 
-# Auto-deploy après merge sur master, SANS secret GitHub :
-# runner SELF-HOSTED sur le NAS, qui a déjà `wrangler` + auth CF (~/.config/.wrangler).
-# NB : nécessite un runner GitHub Actions enregistré sur le NAS (label 'nas'), cf. docs/DEPLOY_AUTO.md.
-# Contraste avec "rien ne tourne sur le NAS" : ici un runner = un service. Choix explicite pour ne pas mettre le secret CF dans GitHub.
+# Déploiement CF DEPUIS LE NAS, sans secret GitHub (auth wrangler locale).
+#
+# ⚠️ UNIQUEMENT MANUEL (workflow_dispatch) : le runner `nas` n'existe pas en permanence
+# (cf. AGENTS.md « rien ne tourne sur le NAS »). Déclenché sur push, le job restait
+# en file 24 h puis était annulé -> CI rouge. Pour auto-déployer après merge :
+#   - soit enregistrer un runner self-hosted label `nas` (docs/DEPLOY_AUTO.md),
+#   - soit mettre CLOUDFLARE_API_TOKEN + CLOUDFLARE_ACCOUNT_ID en secrets
+#     (utilisé par deploy-cloudflare.yml).
+# Cf. docs/DEPLOY_AUTO.md.
 
 on:
-  push:
-    branches: [master]
-    paths:
-      - 'server/cloudflare/**'
-      - '.github/workflows/deploy-cloudflare-nas.yml'
   workflow_dispatch:
+    inputs:
+      confirm:
+        description: "Tape 'deploy' pour confirmer le déploiement depuis le NAS"
+        required: true
+        default: ""
 
 permissions:
   contents: read
@@ -20,6 +25,7 @@ jobs:
   deploy:
     name: wrangler deploy (NAS)
     runs-on: [self-hosted, nas]
+    if: ${{ inputs.confirm == 'deploy' }}
     defaults:
       run:
         working-directory: server/cloudflare
@@ -27,8 +33,7 @@ jobs:
       - uses: actions/checkout@v4
       - name: deploy CF (auth locale NAS)
         run: |
-          command -v cloudflared >/dev/null 2>&1 || true
-          npm install
+          npm ci
           npx wrangler deploy
         env:
           # pas de CLOUDFLARE_API_TOKEN : auth via ~/.config/.wrangler sur le NAS
