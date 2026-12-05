@@ -16,7 +16,9 @@ export default defineConfig({
   plugins: [
     VitePWA({
       registerType: 'autoUpdate',
-      injectRegister: 'auto',
+      // Pas d'injection auto : on enregistre via virtual:pwa-register dans main.ts
+      // pour bénéficier du vrai autoUpdate (reload quand un nouveau SW prend la main).
+      injectRegister: null,
       includeAssets: [
         'icons/icon.svg',
         'icons/icon-192.png',
