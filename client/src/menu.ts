@@ -1,0 +1,336 @@
+// Menu DANS le jeu : reprendre, retour à la sélection de personnages, réglages affichage/caméra,
+// remap clavier, infos live (FPS, ping, joueurs, position, boss). Overlay DOM accessible (ARIA, focus).
+
+import type { GameSettings, Quality } from './settings';
+import { clampCam } from './settings';
+import type { KeyAction, Keymap } from './input';
+
+export interface MenuStats {
+  fps: number;
+  ping: number;
+  online: boolean;
+  players: number;
+  x: number;
+  z: number;
+  boss: string | null;
+  quality: Quality;
+}
+
+export interface MenuOptions {
+  settings: GameSettings;
+  keymap: Keymap;
+  onResume(): void;
+  onLeaveWorld(): void;
+  onChange(settings: GameSettings): void;
+  onKeymap(keymap: Keymap): void;
+  onReconnect(): void;
+  onFullscreen(): void;
+}
+
+const STYLE_ID = 'menu-styles';
+const CSS = `
+#game-menu{position:fixed;inset:0;z-index:40;display:flex;align-items:flex-start;justify-content:center;
+  background:radial-gradient(120% 120% at 50% 0%, rgba(12,18,36,.94) 0%, rgba(4,6,14,.97) 100%);
+  color:#f4f6fb;font-family:system-ui,sans-serif;overflow:auto;
+  padding:max(16px,env(safe-area-inset-top)) 12px max(16px,env(safe-area-inset-bottom))}
+#game-menu[hidden]{display:none}
+#game-menu .panel{width:min(760px,100%);margin:auto;background:rgba(9,14,28,.96);border:1px solid rgba(255,255,255,.16);
+  border-radius:16px;padding:16px;box-shadow:0 24px 60px rgba(0,0,0,.55)}
+#game-menu h2{margin:0 0 4px;font-size:22px;text-align:center}
+#game-menu .sub{text-align:center;opacity:.75;font-size:13px;margin:0 0 12px}
+#game-menu .tabs{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:12px;justify-content:center}
+#game-menu .tabs button{min-height:44px;border-radius:10px;border:1px solid rgba(255,255,255,.22);
+  background:rgba(255,255,255,.06);color:#fff;padding:8px 14px;cursor:pointer;font-size:14px}
+#game-menu .tabs button[aria-selected="true"]{background:#2e6bff;border-color:#2e6bff;font-weight:700}
+#game-menu fieldset{border:1px solid rgba(255,255,255,.14);border-radius:12px;padding:10px 12px;margin:0 0 12px}
+#game-menu legend{padding:0 6px;font-size:13px;opacity:.85;letter-spacing:.02em;text-transform:uppercase}
+#game-menu .row{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:6px 0;flex-wrap:wrap}
+#game-menu .row > span.label{font-size:14px}
+#game-menu .row small{display:block;opacity:.65;font-size:12px;font-weight:400}
+#game-menu select,#game-menu input[type=range]{min-height:44px;border-radius:8px;background:#0b1020;color:#fff;
+  border:1px solid rgba(255,255,255,.28);padding:6px 8px;font-size:14px}
+#game-menu input[type=range]{min-width:180px;padding:0}
+#game-menu input[type=checkbox]{width:22px;height:22px;accent-color:#2e6bff}
+#game-menu .grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:8px}
+#game-menu .stat{background:rgba(255,255,255,.05);border:1px solid rgba(255,255,255,.12);border-radius:10px;padding:8px 10px}
+#game-menu .stat b{display:block;font-size:18px}
+#game-menu .stat span{font-size:12px;opacity:.7}
+#game-menu .actions{display:grid;gap:8px;grid-template-columns:1fr}
+#game-menu .actions button{min-height:48px;border-radius:10px;border:none;font-size:15px;font-weight:600;cursor:pointer;color:#fff}
+#game-menu .primary{background:#2e7d32}
+#game-menu .danger{background:#a5342c}
+#game-menu .neutral{background:#334155}
+#game-menu .keys{display:grid;gap:6px}
+#game-menu .key-row{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:4px 0}
+#game-menu .key-row button{min-height:40px;min-width:96px;border-radius:8px;border:1px solid rgba(255,255,255,.28);
+  background:rgba(255,255,255,.07);color:#fff;cursor:pointer;font-size:13px}
+#game-menu .key-row button.capturing{background:#b7791f;border-color:#ffd24d}
+#game-menu button:focus-visible{outline:3px solid #ffd24d;outline-offset:2px}
+#game-menu .note{font-size:12px;opacity:.65;margin:8px 0 0;text-align:center}
+@media (min-width:640px){#game-menu .actions{grid-template-columns:1fr 1fr}}
+@media (prefers-reduced-motion:reduce){#game-menu *{transition:none!important;animation:none!important}}
+`;
+
+const ACTION_LABELS: Record<KeyAction, string> = {
+  forward: 'Avancer',
+  back: 'Reculer',
+  left: 'Gauche',
+  right: 'Droite',
+  action: 'Compétence',
+};
+
+export class Menu {
+  private root: HTMLElement;
+  private tab: 'game' | 'display' | 'controls' | 'info' = 'game';
+  private stats: MenuStats = { fps: 0, ping: -1, online: false, players: 0, x: 0, z: 0, boss: null, quality: 'medium' };
+  private capturing: KeyAction | null = null;
+  private keyCaptureHandler: ((e: KeyboardEvent) => void) | null = null;
+  private wasFocused: HTMLElement | null = null;
+
+  constructor(mount: HTMLElement, private opts: MenuOptions) {
+    if (!document.getElementById(STYLE_ID)) {
+      const s = document.createElement('style'); s.id = STYLE_ID; s.textContent = CSS; document.head.appendChild(s);
+    }
+    this.root = document.createElement('div');
+    this.root.id = 'game-menu';
+    this.root.setAttribute('role', 'dialog');
+    this.root.setAttribute('aria-modal', 'true');
+    this.root.setAttribute('aria-label', 'Menu du jeu');
+    this.root.hidden = true;
+    mount.appendChild(this.root);
+  }
+
+  get isOpen(): boolean { return !this.root.hidden; }
+
+  open(): void {
+    if (!this.root.hidden) return;
+    this.wasFocused = document.activeElement as HTMLElement | null;
+    this.root.hidden = false;
+    this.render();
+    this.root.querySelector<HTMLButtonElement>('.tabs button')?.focus();
+  }
+
+  close(): void {
+    if (this.root.hidden) return;
+    this.stopCapture();
+    this.root.hidden = true;
+    this.root.innerHTML = '';
+    this.wasFocused?.focus?.();
+  }
+
+  toggle(): void { if (this.isOpen) this.close(); else this.open(); }
+
+  updateStats(stats: MenuStats): void {
+    this.stats = stats;
+    if (this.isOpen && this.tab === 'info') this.paintInfo();
+  }
+
+  dispose(): void { this.stopCapture(); this.root.remove(); }
+
+  // ---------------------------------------------------------------------
+  private render(): void {
+    const s = this.opts.settings;
+    this.root.innerHTML = `
+      <div class="panel">
+        <h2>Menu</h2>
+        <p class="sub">Échap ou ☰ pour fermer · la partie continue en arrière-plan</p>
+        <div class="tabs" role="tablist" aria-label="Sections du menu">
+          <button role="tab" data-tab="game" aria-selected="${this.tab === 'game'}">Jeu</button>
+          <button role="tab" data-tab="display" aria-selected="${this.tab === 'display'}">Affichage</button>
+          <button role="tab" data-tab="controls" aria-selected="${this.tab === 'controls'}">Commandes</button>
+          <button role="tab" data-tab="info" aria-selected="${this.tab === 'info'}">Infos</button>
+        </div>
+        <div id="menu-body"></div>
+      </div>`;
+
+    this.root.querySelectorAll<HTMLButtonElement>('[data-tab]').forEach((b) => {
+      b.addEventListener('click', () => { this.tab = b.dataset.tab as typeof this.tab; this.render(); });
+    });
+
+    const body = this.root.querySelector<HTMLElement>('#menu-body')!;
+    if (this.tab === 'game') body.innerHTML = this.gameTab();
+    else if (this.tab === 'display') body.innerHTML = this.displayTab(s);
+    else if (this.tab === 'controls') body.innerHTML = this.controlsTab();
+    else body.innerHTML = this.infoTab();
+
+    this.wire(s);
+  }
+
+  private gameTab(): string {
+    return `
+      <fieldset>
+        <legend>Partie</legend>
+        <div class="actions">
+          <button class="primary" id="m-resume" type="button">Reprendre la partie</button>
+          <button class="neutral" id="m-fullscreen" type="button">Basculer plein écran</button>
+          <button class="neutral" id="m-reconnect" type="button">Se reconnecter au serveur</button>
+          <button class="danger" id="m-leave" type="button">Retour à la sélection de personnages</button>
+        </div>
+        <p class="note">Le retour à la sélection ferme la session en cours. Le personnage reste enregistré dans son slot.</p>
+      </fieldset>`;
+  }
+
+  private displayTab(s: GameSettings): string {
+    return `
+      <fieldset>
+        <legend>Graphismes</legend>
+        <div class="row">
+          <span class="label">Qualité<small>Densité, ombres et effets. Reconstruit le monde.</small></span>
+          <select id="m-quality">
+            <option value="low" ${s.quality === 'low' ? 'selected' : ''}>Basse</option>
+            <option value="medium" ${s.quality === 'medium' ? 'selected' : ''}>Moyenne</option>
+            <option value="high" ${s.quality === 'high' ? 'selected' : ''}>Haute</option>
+          </select>
+        </div>
+        <div class="row">
+          <label for="m-shadows"><span class="label">Ombres<small>Plus joli, plus coûteux.</small></span></label>
+          <input id="m-shadows" type="checkbox" ${s.shadows ? 'checked' : ''}>
+        </div>
+        <div class="row">
+          <label for="m-bloom"><span class="label">Halo / bloom<small>Lueur sur les lumières.</small></span></label>
+          <input id="m-bloom" type="checkbox" ${s.bloom ? 'checked' : ''}>
+        </div>
+        <div class="row">
+          <label for="m-vignette"><span class="label">Vignette<small>Bords assombris, focus au centre.</small></span></label>
+          <input id="m-vignette" type="checkbox" ${s.vignette ? 'checked' : ''}>
+        </div>
+      </fieldset>
+      <fieldset>
+        <legend>Caméra &amp; confort</legend>
+        <div class="row">
+          <label for="m-cam"><span class="label">Distance caméra<small><span id="m-cam-val">${Math.round(s.cameraDistance)}</span> unités</small></span></label>
+          <input id="m-cam" type="range" min="10" max="26" step="1" value="${Math.round(s.cameraDistance)}">
+        </div>
+        <div class="row">
+          <label for="m-motion"><span class="label">Réduire les animations<small>Eau, nuages, flammes.</small></span></label>
+          <input id="m-motion" type="checkbox" ${s.reducedMotion ? 'checked' : ''}>
+        </div>
+        <div class="row">
+          <label for="m-fps"><span class="label">Afficher les FPS</span></label>
+          <input id="m-fps" type="checkbox" ${s.showFps ? 'checked' : ''}>
+        </div>
+      </fieldset>`;
+  }
+
+  private controlsTab(): string {
+    const rows = (Object.keys(ACTION_LABELS) as KeyAction[]).map((a) => {
+      const keys = this.opts.keymap[a] ?? [];
+      const label = keys.map((k) => (k.length === 1 ? k.toUpperCase() : k)).join(' / ');
+      return `<div class="key-row"><span>${ACTION_LABELS[a]}</span>
+        <button type="button" data-key-action="${a}" class="${this.capturing === a ? 'capturing' : ''}">${escapeHtml(label)}</button></div>`;
+    }).join('');
+    return `
+      <fieldset>
+        <legend>Clavier (remappable)</legend>
+        <div class="keys">${rows}</div>
+        <p class="note">Clique sur une action puis appuie sur la touche voulue. Les flèches et Espace restent toujours actifs.</p>
+      </fieldset>
+      <fieldset>
+        <legend>Rappel</legend>
+        <p class="note">ZQSD (AZERTY) / flèches pour bouger · Espace pour la compétence · joystick + bouton sur mobile.</p>
+      </fieldset>`;
+  }
+
+  private infoTab(): string {
+    return `<div id="menu-info"></div>`;
+  }
+
+  private paintInfo(): void {
+    const host = this.root.querySelector<HTMLElement>('#menu-info');
+    if (!host) return;
+    const st = this.stats;
+    host.innerHTML = `
+      <fieldset>
+        <legend>Session</legend>
+        <div class="grid">
+          <div class="stat"><b>${st.online ? 'En ligne' : 'Hors ligne'}</b><span>Connexion</span></div>
+          <div class="stat"><b>${st.fps.toFixed(0)}</b><span>FPS</span></div>
+          <div class="stat"><b>${st.ping >= 0 ? `${st.ping.toFixed(0)} ms` : '—'}</b><span>Ping</span></div>
+          <div class="stat"><b>${st.players}</b><span>Joueurs</span></div>
+          <div class="stat"><b>${st.x.toFixed(1)} / ${st.z.toFixed(1)}</b><span>Position X / Z</span></div>
+          <div class="stat"><b>${escapeHtml(st.boss ?? 'aucun')}</b><span>Boss</span></div>
+        </div>
+      </fieldset>
+      <fieldset>
+        <legend>Performance</legend>
+        <div class="grid">
+          <div class="stat"><b>${qualityLabel(st.quality)}</b><span>Qualité</span></div>
+          <div class="stat"><b>${navigator.hardwareConcurrency ?? '?'}</b><span>Cœurs CPU</span></div>
+          <div class="stat"><b>${Math.round(window.devicePixelRatio * 100) / 100}</b><span>Pixel ratio</span></div>
+        </div>
+      </fieldset>`;
+  }
+
+  private wire(s: GameSettings): void {
+    const q = <T extends HTMLElement>(sel: string): T | null => this.root.querySelector<T>(sel);
+
+    q<HTMLButtonElement>('#m-resume')?.addEventListener('click', () => { this.close(); this.opts.onResume(); });
+    q<HTMLButtonElement>('#m-leave')?.addEventListener('click', () => { this.opts.onLeaveWorld(); });
+    q<HTMLButtonElement>('#m-fullscreen')?.addEventListener('click', () => this.opts.onFullscreen());
+    q<HTMLButtonElement>('#m-reconnect')?.addEventListener('click', () => { this.opts.onReconnect(); this.close(); });
+
+    q<HTMLSelectElement>('#m-quality')?.addEventListener('change', (e) => {
+      const value = (e.target as HTMLSelectElement).value as Quality;
+      this.emit({ ...this.opts.settings, quality: value });
+    });
+    q<HTMLInputElement>('#m-shadows')?.addEventListener('change', (e) => this.emit({ ...this.opts.settings, shadows: (e.target as HTMLInputElement).checked }));
+    q<HTMLInputElement>('#m-bloom')?.addEventListener('change', (e) => this.emit({ ...this.opts.settings, bloom: (e.target as HTMLInputElement).checked }));
+    q<HTMLInputElement>('#m-vignette')?.addEventListener('change', (e) => this.emit({ ...this.opts.settings, vignette: (e.target as HTMLInputElement).checked }));
+    q<HTMLInputElement>('#m-motion')?.addEventListener('change', (e) => this.emit({ ...this.opts.settings, reducedMotion: (e.target as HTMLInputElement).checked }));
+    q<HTMLInputElement>('#m-fps')?.addEventListener('change', (e) => this.emit({ ...this.opts.settings, showFps: (e.target as HTMLInputElement).checked }));
+    q<HTMLInputElement>('#m-cam')?.addEventListener('input', (e) => {
+      const value = clampCam(Number((e.target as HTMLInputElement).value));
+      const label = q<HTMLElement>('#m-cam-val');
+      if (label) label.textContent = String(Math.round(value));
+      this.emit({ ...this.opts.settings, cameraDistance: value }, false);
+    });
+    void s;
+
+    this.root.querySelectorAll<HTMLButtonElement>('[data-key-action]').forEach((b) => {
+      b.addEventListener('click', () => this.startCapture(b.dataset.keyAction as KeyAction));
+    });
+
+    if (this.tab === 'info') this.paintInfo();
+  }
+
+  private emit(next: GameSettings, rerender = true): void {
+    this.opts.settings = next;
+    this.opts.onChange(next);
+    if (rerender && this.tab === 'display') this.render();
+  }
+
+  private startCapture(action: KeyAction): void {
+    this.stopCapture();
+    this.capturing = action;
+    const btn = this.root.querySelector<HTMLButtonElement>(`[data-key-action="${action}"]`);
+    btn?.classList.add('capturing');
+    if (btn) btn.textContent = 'Appuie…';
+    this.keyCaptureHandler = (e: KeyboardEvent) => {
+      e.preventDefault();
+      e.stopPropagation();
+      const raw = e.key.toLowerCase();
+      if (raw === 'escape') { this.stopCapture(); this.render(); return; }
+      const value = e.key.length === 1 ? raw : e.code;
+      const next: Keymap = { ...this.opts.keymap, [action]: [value] };
+      this.opts.keymap = next;
+      this.opts.onKeymap(next);
+      this.stopCapture();
+      this.render();
+    };
+    window.addEventListener('keydown', this.keyCaptureHandler, true);
+  }
+
+  private stopCapture(): void {
+    if (this.keyCaptureHandler) window.removeEventListener('keydown', this.keyCaptureHandler, true);
+    this.keyCaptureHandler = null;
+    this.capturing = null;
+  }
+}
+
+function qualityLabel(q: Quality): string {
+  return q === 'low' ? 'Basse' : q === 'high' ? 'Haute' : 'Moyenne';
+}
+
+function escapeHtml(s: string): string {
+  return s.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c] ?? c));
+}

@@ -30,9 +30,16 @@ jobs:
         env:
           VITE_WS_URL: ${{ vars.VITE_WS_URL || 'wss://mmorpg-socket.sitizstorm.workers.dev' }}
         run: npm run build -w client
+      # Artefact officiel consommé par actions/deploy-pages
       - uses: actions/upload-pages-artifact@v3
         with:
           path: client/dist
+      # Copie brute pour la synchronisation de la branche gh-pages
+      - uses: actions/upload-artifact@v4
+        with:
+          name: site-dist
+          path: client/dist
+          retention-days: 3
 
   deploy:
     name: deploy GitHub Pages
@@ -47,3 +54,29 @@ jobs:
     steps:
       - id: deploy
         uses: actions/deploy-pages@v4
+
+  gh-pages:
+    name: sync branche gh-pages
+    needs: [build, deploy]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: site-dist
+          path: site
+      - name: push gh-pages
+        working-directory: site
+        run: |
+          set -euo pipefail
+          touch .nojekyll
+          git init -q
+          git checkout -q -b gh-pages
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          git commit -q -m "Deploy gh-pages ${GITHUB_SHA}"
+          git push -f "https://x-access-token:${GITHUB_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" gh-pages
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
