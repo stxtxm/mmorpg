@@ -77,6 +77,9 @@ export interface Boss {
 
 export const BOSS_MARKER = '☠'; // symbole + texte + barre HP + lumière au sol
 
+/** Durée du télégraphe du boss (miroir des modules combat du serveur) : le temps de réagir. */
+export const BOSS_TELEGRAPH_MS = 750;
+
 export function makeBoss(tier = 1, worldRadius = 50, spawnAngle = Math.PI * 0.25): Boss {
   const t = Math.max(1, tier);
   // niveau MOYEN, lisible par tous ; monstre plus fort quand tier monte

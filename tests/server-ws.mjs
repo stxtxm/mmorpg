@@ -23,6 +23,8 @@ let phase = 'sync'; // sync -> approach -> attack -> death -> respawn -> done
 let bossHpBefore = null;
 let lastAttackSent = 0;
 let bossDamage = null; // dernier événement de dégât reçu sur le boss
+let sawWindup = false; // télégraphe observé avant l'impact ?
+let windupInSeen = null;
 let combatDetail = '';
 let deathDetail = '';
 let deadPos = null;
@@ -95,6 +97,12 @@ ws.on('message', (d) => {
   if (ack > lastAck) { lastAck = ack; ackAdvanced = true; }
 
   boss = m.boss ?? null;
+  if (boss && boss.state === 'windup') {
+    sawWindup = true;
+    windupInSeen = boss.windupIn;
+    if (typeof boss.windupIn !== 'number' || boss.windupIn <= 0) fail(`windup sans windupIn (${boss.windupIn})`);
+    if (typeof boss.windupRadius !== 'number' || boss.windupRadius <= 0) fail(`windup sans windupRadius (${boss.windupRadius})`);
+  }
 
   if (phase === 'sync' && gotWelcome && gotState && ackAdvanced && lastAck >= 1) {
     phase = boss && boss.hp > 0 ? 'approach' : 'done';
@@ -145,10 +153,11 @@ ws.on('message', (d) => {
   if (phase === 'respawn') {
     if (me.dead === false && me.hp === me.maxHp) {
       if (!deadPos) fail('réapparition sans mort préalable');
+      if (!sawWindup) fail('aucun télégraphe (windup) observé : le boss frappe encore instantanément');
       const moved = Math.hypot(me.x - deadPos.x, me.z - deadPos.z);
       if (moved < 1) fail(`réapparu au même endroit (${moved.toFixed(2)} u)`);
       phase = 'done';
-      succeed(`${combatDetail} ; ${deathDetail} ; réapparu ${me.hp}/${me.maxHp} PV à ${moved.toFixed(1)} u`);
+      succeed(`${combatDetail} ; télégraphe vu (windupIn=${windupInSeen}ms) ; ${deathDetail} ; réapparu ${me.hp}/${me.maxHp} PV à ${moved.toFixed(1)} u`);
     }
     return;
   }

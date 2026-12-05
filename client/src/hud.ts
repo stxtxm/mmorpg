@@ -352,7 +352,7 @@ export class Hud {
   }
 
   /** Barre BOSS accessible (nom + marqueur texte + symbole + HP + niveau, pas couleur seule). null = cacher. */
-  setBoss(b: { name: string; hp: number; maxHp: number; level: number; tier: number; marker: string } | null): void {
+  setBoss(b: { name: string; hp: number; maxHp: number; level: number; tier: number; marker: string; windup?: boolean } | null): void {
     let el = document.getElementById('hud-boss');
     if (!b) { el?.remove(); return; }
     if (!el) { el = document.createElement('div'); el.id = 'hud-boss'; el.setAttribute('role', 'status'); el.setAttribute('aria-live', 'polite'); document.body.appendChild(el); }
@@ -360,10 +360,22 @@ export class Hud {
     el.innerHTML =
       `<div class="boss-name">${b.marker} <strong>${escapeText(b.name)}</strong> · Niv. ${b.level} · Tier ${b.tier}</div>` +
       `<div class="boss-bar" role="progressbar" aria-label="PV boss" aria-valuenow="${b.hp}" aria-valuemin="0" aria-valuemax="${b.maxHp}">` +
-      `<div class="boss-fill" style="width:${pct}%"></div></div><div class="boss-num">${b.hp}/${b.maxHp}</div>`;
+      `<div class="boss-fill" style="width:${pct}%"></div></div><div class="boss-num">${b.hp}/${b.maxHp}</div>` +
+      // Pas d'information uniquement par la couleur : le télégraphe est aussi ANNONCÉ en texte.
+      (b.windup ? '<div class="boss-windup">⚠ Attaque imminente — esquive (F) ou sors de la zone</div>' : '');
     el.style.cssText = 'position:fixed;top:56px;left:50%;transform:translateX(-50%);z-index:20;min-width:240px;max-width:92vw;background:rgba(8,12,24,.85);border:2px solid #e74c3c;border-radius:10px;padding:6px 12px;color:#fff;font-family:system-ui,sans-serif;text-align:center';
     const styleId = 'hud-boss-style';
-    if (!document.getElementById(styleId)) { const st = document.createElement('style'); st.id = styleId; st.textContent = '#hud-boss .boss-bar{height:12px;background:#333;border-radius:6px;overflow:hidden;margin:4px 0}#hud-boss .boss-fill{height:100%;background:#e74c3c;transition:width .15s}#hud-boss .boss-num{font-size:12px;opacity:.85}'; document.head.appendChild(st); }
+    if (!document.getElementById(styleId)) {
+      const st = document.createElement('style');
+      st.id = styleId;
+      st.textContent = '#hud-boss .boss-bar{height:12px;background:#333;border-radius:6px;overflow:hidden;margin:4px 0}'
+        + '#hud-boss .boss-fill{height:100%;background:#e74c3c;transition:width .15s}'
+        + '#hud-boss .boss-num{font-size:12px;opacity:.85}'
+        + '#hud-boss .boss-windup{margin-top:4px;font-size:12px;font-weight:700;color:#ffd9c2;background:#e8590c;border-radius:6px;padding:2px 6px}'
+        + '@media (prefers-reduced-motion:no-preference){#hud-boss .boss-windup{animation:windupPulse .35s ease-in-out infinite alternate}}'
+        + '@keyframes windupPulse{from{opacity:.75}to{opacity:1}}';
+      document.head.appendChild(st);
+    }
   }
 
   private wireJoystick(pad: HTMLElement, stick: HTMLElement, input: InputManager): void {
