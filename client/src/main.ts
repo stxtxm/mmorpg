@@ -140,6 +140,10 @@ const cooldowns: Record<AbilityId, number> = { basic: 0, skill: 0, dodge: 0 };
 let swingUntil = 0;
 let dodgeUntil = 0;
 let bossFlashUntil = 0;
+let lastAttackAt = 0;
+// Vrai dès qu'un `{t:'damage'}` est reçu : le serveur décrit alors les coups exactement.
+// Tant qu'il est faux (vieux Worker pas encore redéployé), on retombe sur l'estimation par delta de PV.
+let serverDamageSeen = false;
 
 // PV du joueur (vérité serveur)
 let myHp = 100;
@@ -694,17 +698,29 @@ function onServerMessage(raw: string): void {
         const hp = me.hp ?? myHp;
         const maxHp = me.maxHp ?? myMaxHp;
         const level = me.level ?? myLevel;
+        if (!serverDamageSeen && hp < myHp) {
+          spawnWorldFloat(new Vector3(predicted.x, 2.6, predicted.z), `-${Math.round(myHp - hp)}`, 'hurt');
+          hud?.flashHurt();
+        }
         if (hp !== myHp || maxHp !== myMaxHp || level !== myLevel) {
           myHp = hp; myMaxHp = maxHp; myLevel = level;
           hud?.setVitals(myHp, myMaxHp, myLevel);
         }
       }
 
+      const prevBossHp = bossInfo?.hp ?? null;
       applyBoss(msg.boss ?? null);
+      // Repli (serveur sans `damage`) : dégâts déduits du delta de PV, attribués au joueur
+      // s'il vient de frapper. Approximatif, mais on ne perd pas le retour visuel.
+      if (!serverDamageSeen && prevBossHp !== null && bossInfo && bossInfo.hp < prevBossHp && now - lastAttackAt < 800) {
+        spawnWorldFloat(bossPos.add(new Vector3(0, 4.8, 0)), `-${prevBossHp - bossInfo.hp}`, 'hit');
+        bossFlashUntil = now + 140;
+      }
       break;
     }
     case 'damage': {
       // Le serveur dit QUI frappe QUI, combien, et si c'est un critique : plus d'estimation côté client.
+      serverDamageSeen = true;
       const now = performance.now();
       for (const e of msg.events) {
         if (e.target === 'boss') {
@@ -760,6 +776,7 @@ function tryAbility(id: AbilityId, now: number): void {
   cooldowns[id] = now + ability.cooldownMs;
   swingUntil = now + (id === 'skill' ? 320 : 240);
   if (id === 'dodge') dodgeUntil = now + (ability.iframesMs ?? 450);
+  else lastAttackAt = now;
 }
 
 // ---------------------------------------------------------------------------

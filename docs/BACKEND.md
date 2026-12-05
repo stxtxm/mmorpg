@@ -12,7 +12,7 @@ On reste **PWA + Babylon**. Socket **autoritaire** déjà solide (protocole + `a
 - **Sanitisation** (JSON invalide, `NaN`/`Infinity`, magnitude plafonnée, nom nettoyé/borné). 
 - **Rate-limit** par connexion (`RateLimiter`, fenêtre glissante, testé) sur Node. 
 - `ping/pong`, arrêt propre, **hors-ligne**. 
-- **Combat serveur autoritaire** (dégâts, portée, cooldowns, i-frames, boss co-op + escalade) et **événements de dégâts** (`{t:'damage'}` : auteur, cible, montant, coup critique) : le client affiche, il ne calcule pas. 
+- **Combat serveur autoritaire** (dégâts, portée, cooldowns, i-frames, boss co-op + escalade) et **événements de dégâts** (`{t:'damage'}` : auteur, cible, montant, coup critique) : le client affiche, il ne calcule pas. Tant qu'aucun `damage` n'est reçu (vieux Worker non redéployé), le client retombe sur l'ancienne estimation par delta de PV.
 
 ## Cloudflare (prod socket)
 Worker + **Durable Object `GameRoom`**, **hibernation**, `serializeAttachment`, `storage.setAlarm`, `getWebSockets`, `ackSeq`, sanitisation, `wss`. **DO storage** dispo (persistance) — pas encore utilisé. 
