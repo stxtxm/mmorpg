@@ -138,6 +138,19 @@ export class Menu {
 
   toggle(): void { if (this.isOpen) this.close(); else this.open(); }
 
+  /**
+   * Réglages modifiés HORS du menu (mesure auto, qualité adaptative, resize) : on
+   * remplace la copie locale, sinon le prochain `emit` d'un contrôle du menu
+   * réappliquerait des valeurs périmées (ex. décocher une case remettait la
+   * qualité d'avant la mesure automatique).
+   */
+  syncSettings(settings: GameSettings, qualityChanged = false): void {
+    this.opts.settings = settings;
+    // Pas de re-rendu sur un simple changement de valeur (drag du curseur caméra),
+    // seulement quand la qualité change : les listes doivent la refléter.
+    if (qualityChanged && this.isOpen && this.tab === 'display') this.render();
+  }
+
   updateStats(stats: MenuStats): void {
     this.stats = stats;
     if (this.isOpen && this.tab === 'info') this.paintInfo();
