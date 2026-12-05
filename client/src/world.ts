@@ -581,6 +581,20 @@ function emissivePlaneMaterial(scene: Scene, name: string, tex: DynamicTexture):
   return m;
 }
 
+/**
+ * Matériau additif en dégradé radial (halo/éclat), réutilisable hors du village.
+ * C'est le remplaçant ciblé de l'ancien `GlowLayer` : le coût suit le nombre de
+ * plans lumineux, pas la surface de l'écran.
+ */
+export function glowMaterial(
+  scene: Scene,
+  name: string,
+  inner: [number, number, number] = [255, 216, 150],
+  outer: [number, number, number, number] = [255, 148, 56, 0],
+): StandardMaterial {
+  return emissivePlaneMaterial(scene, name, radialTexture(scene, `${name}Tex`, inner, outer));
+}
+
 // ---------------------------------------------------------------------------
 // Végétation
 // ---------------------------------------------------------------------------
@@ -762,6 +776,41 @@ function buildVillage(scene: Scene, shadows: ShadowGenerator | undefined, radius
   stoneMat.freeze();
   const windowMat = new PBRMaterial('windowMat', scene); windowMat.albedoColor = new Color3(1, 0.82, 0.45); windowMat.emissiveColor = new Color3(1, 0.72, 0.32); windowMat.roughness = 1; windowMat.freeze();
 
+  // Halos : un simple plan additif à dégradé radial par source lumineuse. Ça
+  // remplace le bloom/GlowLayer plein écran (extraction + flou sur toute l'image),
+  // pour un coût proportionnel au nombre de sources, pas aux pixels.
+  const haloTex = radialTexture(scene, 'haloTex', [255, 216, 150], [255, 148, 56, 0]);
+  const haloMat = emissivePlaneMaterial(scene, 'haloMat', haloTex);
+  // Éclat : même principe, plus petit et plus blanc (cœur du point lumineux).
+  const glintTex = radialTexture(scene, 'glintTex', [255, 248, 226], [255, 170, 80, 0]);
+  const glintMat = emissivePlaneMaterial(scene, 'glintMat', glintTex);
+  // Fenêtres : teinte plus ambre que les lampes (l'intérieur éclairé, pas une torche).
+  const windowGlowMat = emissivePlaneMaterial(scene, 'windowGlowMat', radialTexture(scene, 'windowGlowTex', [255, 206, 132], [255, 132, 40, 0]));
+  const halos: Mesh[] = [];
+  /** Halo (et éclat optionnel) à une position ; `ox`/`oz` décale l'éclat vers l'extérieur. */
+  const addHalo = (x: number, y: number, z: number, size: number, glint = 0, ox = 0, oz = 0, mat: StandardMaterial = haloMat): void => {
+    const halo = MeshBuilder.CreatePlane(`halo${halos.length}`, { size }, scene);
+    halo.position.set(x, y, z);
+    halo.billboardMode = 7;
+    halo.material = mat;
+    halo.isPickable = false;
+    halo.applyFog = false;
+    halo.visibility = 0; // réglé par setHalos (jour/nuit + preset)
+    meshes.push(halo);
+    halos.push(halo);
+    if (glint > 0) {
+      const core = MeshBuilder.CreatePlane(`glint${halos.length}`, { size: size * glint }, scene);
+      core.position.set(x + ox * 0.04, y, z + oz * 0.04); // devant le halo : pas de scintillement de profondeur
+      core.billboardMode = 7;
+      core.material = glintMat;
+      core.isPickable = false;
+      core.applyFog = false;
+      core.visibility = 0;
+      meshes.push(core);
+      halos.push(core);
+    }
+  };
+
   const houses: Array<[number, number, number]> = [[8, 8, 0.3], [-8, 8, -0.3], [8, -8, 2.6], [-8, -8, 3.4], [0, 10.5, 3.1], [10.5, 0, -1.5]];
   for (const [x, z, rot] of houses) {
     const w = 3.4, h = 2.5, d = 3.2;
@@ -809,6 +858,8 @@ function buildVillage(scene: Scene, shadows: ShadowGenerator | undefined, radius
       win.rotation.y = rot;
       win.material = windowMat;
       meshes.push(win);
+      // Halo + éclat : la fenêtre éclairée se lit de loin, sans pass plein écran.
+      addHalo(win.position.x, win.position.y, win.position.z, 1.7, 0.4, ds, dc, windowGlowMat);
     }
 
     if (shadows) { shadows.addShadowCaster(bodyBox); shadows.addShadowCaster(roof); }
@@ -857,23 +908,6 @@ function buildVillage(scene: Scene, shadows: ShadowGenerator | undefined, radius
   flameMat.diffuseColor = Color3.Black(); flameMat.disableLighting = true; flameMat.freeze();
   const flames: Mesh[] = [];
 
-  // Halos : un simple plan additif à dégradé radial par source lumineuse. Ça
-  // remplace le bloom plein écran (extraction + plusieurs passes de flou sur
-  // toute l'image), pour un coût proportionnel au nombre de lampes, pas aux pixels.
-  const haloTex = radialTexture(scene, 'haloTex', [255, 216, 150], [255, 148, 56, 0]);
-  const haloMat = emissivePlaneMaterial(scene, 'haloMat', haloTex);
-  const halos: Mesh[] = [];
-  const addHalo = (x: number, y: number, z: number, size: number): void => {
-    const halo = MeshBuilder.CreatePlane(`halo${halos.length}`, { size }, scene);
-    halo.position.set(x, y, z);
-    halo.billboardMode = 7;
-    halo.material = haloMat;
-    halo.isPickable = false;
-    halo.applyFog = false;
-    halo.visibility = 0; // réglé par setHalos (jour/nuit + preset)
-    meshes.push(halo);
-    halos.push(halo);
-  };
   const lampPositions: Array<[number, number]> = [[4.5, 4.5], [-4.5, 4.5], [4.5, -4.5]];
   lampPositions.forEach(([x, z], i) => {
     const pole = MeshBuilder.CreateCylinder(`lampPole${i}`, { height: 2.2, diameter: 0.11, tessellation: 6 }, scene);

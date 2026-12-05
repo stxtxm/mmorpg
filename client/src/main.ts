@@ -18,7 +18,6 @@ import {
   PBRMaterial,
   StandardMaterial,
   PointLight,
-  GlowLayer,
   DefaultRenderingPipeline,
   ImageProcessingConfiguration,
   Matrix,
@@ -31,7 +30,7 @@ import { Launch } from './launch';
 import { Menu } from './menu';
 import { summarizeFrames, recommendQuality, describeSample, qualityLabel, shouldRemeasure, adaptiveDowngrade, MEASURE_MS } from './perf';
 import { addEntry, formatEntry, recentEntries, type CombatLogEntry } from './combatlog';
-import { buildWoWWorld, type World } from './world';
+import { buildWoWWorld, glowMaterial, type World } from './world';
 import { createCharacter, parseDesign, type Character, type CharacterDesign } from './character';
 import { QUALITY_PRESETS, hardwareScaling, loadSettings, saveSettings, sanitizeSettings, type GameSettings } from './settings';
 import { ABILITIES, BOSS_TELEGRAPH_MS, type AbilityId } from './combat';
@@ -99,7 +98,6 @@ let engine: Engine | null = null;
 let scene: Scene | null = null;
 let sun: DirectionalLight | null = null;
 let shadows: ShadowGenerator | null = null;
-let glow: GlowLayer | null = null;
 let pipeline: DefaultRenderingPipeline | null = null;
 let camera: FreeCamera | null = null;
 let hud: Hud | null = null;
@@ -143,6 +141,10 @@ const cooldowns: Record<AbilityId, number> = { basic: 0, skill: 0, dodge: 0 };
 let swingUntil = 0;
 let dodgeUntil = 0;
 let bossFlashUntil = 0;
+// Halo + éclat sur les yeux du boss (remplacent le GlowLayer plein écran).
+let bossEyeHalos: Mesh[] = [];
+let bossEyeCores: Mesh[] = [];
+let bossGlowMats: StandardMaterial[] = [];
 // Télégraphe de l'attaque du boss : disque au sol rempli jusqu'à l'impact.
 let bossTelegraph: Mesh | null = null;
 let telegraphUntil = 0;
@@ -252,9 +254,6 @@ async function enterWorld(design: CharacterDesign, name: string): Promise<void> 
   pipeline.imageProcessing.vignetteWeight = 1.6;
   pipeline.imageProcessing.vignetteStretch = 0.4;
   pipeline.imageProcessing.vignetteColor = new Color4(0, 0, 0, 0);
-
-  glow = new GlowLayer('glow', scene, { mainTextureFixedSize: 512, blurKernelSize: 32 });
-  glow.intensity = 0.5;
 
   // personnage
   const char = createCharacter(scene, design, name);
@@ -384,7 +383,6 @@ function applySettings(next: GameSettings, rebuild = true): void {
     pipeline.imageProcessing.vignetteEnabled = settings.vignette;
     pipeline.fxaaEnabled = settings.quality !== 'low';
   }
-  if (glow) glow.intensity = settings.quality === 'high' ? 0.6 : settings.quality === 'medium' ? 0.45 : 0;
   if (camera) (camera as unknown as { _off: Vector3 })._off = cameraOffset();
   scene && (scene.fogDensity = settings.reducedMotion ? 0.0035 : 0.0055);
   hud?.setFps(engine?.getFps() ?? 0, settings.showFps);
@@ -418,13 +416,16 @@ function leaveWorld(): void {
   bossRing?.dispose();
   bossLight?.dispose();
   bossTelegraph?.dispose();
+  // Matériaux des halos du boss : ils ne sont pas attachés au mesh, on les libère à part.
+  for (const m of bossGlowMats) m.dispose(true, true);
+  bossGlowMats = [];
+  bossEyeHalos = [];
+  bossEyeCores = [];
   bossMesh = null; bossRing = null; bossLight = null; bossInfo = null; bossTelegraph = null; telegraphUntil = 0;
   world?.dispose();
   world = null;
   pipeline?.dispose();
   pipeline = null;
-  glow?.dispose();
-  glow = null;
   shadows = null;
   input?.dispose(window);
   input = null;
@@ -539,6 +540,14 @@ function onFrame(): void {
       bossRing.rotation.y = now / 2600;
       bossRing.scaling.setAll(1 + Math.sin(now / 900) * 0.03 + impact * 0.12);
     }
+    // Halo + éclat des yeux : discrets au repos, ils montent pendant le télégraphe
+    // et flashent à l'impact — lisibles de loin sans pass plein écran.
+    const glowBase = settings.halos ? QUALITY_PRESETS[settings.quality].halo : 0;
+    const windup = now < telegraphUntil ? 0.35 + 0.3 * Math.max(0, Math.sin(now / 70)) : 0;
+    const eyeVis = Math.min(1, glowBase * (0.55 + 0.9 * impact + windup));
+    for (const h of bossEyeHalos) h.visibility = eyeVis;
+    const coreScale = 1 + impact * 0.9 + (now < telegraphUntil ? 0.25 : 0);
+    for (const c of bossEyeCores) { c.visibility = eyeVis; c.scaling.setAll(coreScale); }
   }
 
   // télégraphe du boss : disque qui se remplit jusqu'à l'impact (animation fluide, pas à 20 Hz)
@@ -1047,16 +1056,40 @@ function applyBoss(b: ServerBoss | null): void {
       spike.rotation.x = Math.sin(a) * 1.2;
       spike.material = spikeMat;
     }
-    // yeux lumineux
+    // yeux lumineux : sphère émissive + halo + éclat additifs (remplacent le GlowLayer)
     const eyeMat = new PBRMaterial('bossEyeMat', scene);
     eyeMat.albedoColor = new Color3(1, 0.35, 0.2);
     eyeMat.emissiveColor = new Color3(1, 0.3, 0.15);
     eyeMat.roughness = 1;
+    // Halo rougeoyant (comme l'œil) + éclat blanc plus petit au centre.
+    const eyeHaloMat = glowMaterial(scene, 'bossEyeHalo', [255, 138, 78], [255, 60, 24, 0]);
+    const eyeCoreMat = glowMaterial(scene, 'bossEyeCore', [255, 248, 226], [255, 160, 70, 0]);
+    bossGlowMats.push(eyeHaloMat, eyeCoreMat);
     for (const sx of [-1, 1]) {
       const eye = MeshBuilder.CreateSphere(`bossEye${sx}`, { diameter: 0.34, segments: 8 }, scene);
       eye.parent = body;
       eye.position.set(sx * 0.4, 0.85, 1.2);
       eye.material = eyeMat;
+
+      const halo = MeshBuilder.CreatePlane(`bossEyeHalo${sx}`, { size: 1.25 }, scene);
+      halo.parent = body;
+      halo.position.set(sx * 0.4, 0.85, 1.34);
+      halo.billboardMode = 7;
+      halo.material = eyeHaloMat;
+      halo.isPickable = false;
+      halo.applyFog = false;
+      halo.visibility = 0; // réglé chaque frame (preset + télégraphe + impact)
+      bossEyeHalos.push(halo);
+
+      const core = MeshBuilder.CreatePlane(`bossEyeCore${sx}`, { size: 0.42 }, scene);
+      core.parent = body;
+      core.position.set(sx * 0.4, 0.85, 1.4);
+      core.billboardMode = 7;
+      core.material = eyeCoreMat;
+      core.isPickable = false;
+      core.applyFog = false;
+      core.visibility = 0;
+      bossEyeCores.push(core);
     }
 
     // anneau au sol : marqueur lisible sans couleur seule
