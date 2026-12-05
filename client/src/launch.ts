@@ -112,7 +112,7 @@ export class Launch {
         </section>
 
         <button class="play" id="play" type="button">Jouer ce personnage</button>
-        <p class="note">Contrôles : clavier ZQSD (AZERTY) / WASD / flèches + Espace · mobile joystick + bouton · PWA installable · hors-ligne shell.</p>
+        <p class="note">Contrôles : clavier ZQSD (AZERTY) / flèches · Espace pour attaquer · Échap pour le menu · mobile joystick + bouton · PWA installable.</p>
       </div>`;
 
     // slots

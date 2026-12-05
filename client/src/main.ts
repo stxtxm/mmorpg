@@ -30,6 +30,7 @@ import { Menu } from './menu';
 import { buildWoWWorld, type World } from './world';
 import { createCharacter, parseDesign, type Character, type CharacterDesign } from './character';
 import { QUALITY_PRESETS, loadSettings, saveSettings, sanitizeSettings, type GameSettings } from './settings';
+import { ABILITIES } from './combat';
 import type { ClientToServer, ServerBoss, ServerPlayer, ServerToClient } from './protocol';
 import {
   applyMove, reconcile, pushSnapshot, sampleSnapshot, interpRenderTime, type PendingInput, type Snapshot,
@@ -130,6 +131,11 @@ let bossRing: Mesh | null = null;
 let bossLight: PointLight | null = null;
 let bossInfo: { name: string; hp: number; maxHp: number; level: number; tier: number; marker: string } | null = null;
 let bossPos = new Vector3(0, 0, 0);
+let bossRange = 3.5;
+
+// combat (le serveur reste autoritaire : on ne fait qu'envoyer l'intention)
+let nextAttackAt = 0;
+let swingUntil = 0;
 
 // ---------------------------------------------------------------------------
 // URL du socket
@@ -363,8 +369,13 @@ function onFrame(): void {
   const dt = Math.min((now - prevTime) / 1000, 0.05);
   prevTime = now;
 
-  const move = input.getMove();
+  // Menu ouvert : on n'envoie ni déplacement ni attaque (le monde continue de se synchroniser).
+  const menuOpen = menu?.isOpen ?? false;
+  const move = menuOpen ? { x: 0, z: 0 } : input.getMove();
   const moving = Math.hypot(move.x, move.z) > 0.001;
+
+  // Attaque : Espace clavier ou bouton A tactile -> intention envoyée au serveur autoritaire.
+  if (input.consumeAction() && !menuOpen) tryAttack(now);
 
   if (online) {
     if (now - lastSend > 1000 / SEND_HZ) {
@@ -390,6 +401,12 @@ function onFrame(): void {
   self.targetPos.set(predicted.x, 0, predicted.z);
   smoothActor(self, dt, 14);
   self.char.update(dt, moving, now);
+
+  // Feedback visuel du coup (le personnage est animé après update -> on écrase le bras droit).
+  if (now < swingUntil) {
+    const t = 1 - (swingUntil - now) / 240; // 0 -> 1
+    self.char.armR.rotation.x = -1.5 + t * 2.2;
+  }
 
   const renderTime = interpRenderTime(now);
   for (const [, a] of remotes) {
@@ -606,6 +623,27 @@ function upsertRemote(p: ServerPlayer, now = performance.now()): void {
 }
 
 // ---------------------------------------------------------------------------
+// Combat (client léger : intention + feedback ; dégâts et PV = serveur)
+// ---------------------------------------------------------------------------
+function tryAttack(now: number): void {
+  if (now < nextAttackAt) return;
+  const basic = ABILITIES.basic;
+
+  if (bossInfo) {
+    const d = Math.hypot(predicted.x - bossPos.x, predicted.z - bossPos.z);
+    if (d > basic.range + bossRange + 0.5) {
+      hud?.setStatus('Trop loin pour frapper — approche-toi du boss.', online ? 'online' : 'offline');
+      swingUntil = now + 160; // petit geste quand même, pour que l'appui ait un retour
+      return;
+    }
+  }
+
+  send({ t: 'attack', ability: 'basic' });
+  nextAttackAt = now + basic.cooldownMs;
+  swingUntil = now + 240;
+}
+
+// ---------------------------------------------------------------------------
 // BOSS (rendu client ; la vérité reste serveur)
 // ---------------------------------------------------------------------------
 function applyBoss(b: ServerBoss | null): void {
@@ -620,6 +658,7 @@ function applyBoss(b: ServerBoss | null): void {
   }
   bossInfo = { name: b.name, hp: b.hp, maxHp: b.maxHp, level: b.level, tier: b.tier, marker: b.marker };
   bossPos.set(b.x, 0, b.z);
+  bossRange = b.range > 0 ? b.range : bossRange;
 
   if (!bossMesh) {
     const body = MeshBuilder.CreateCapsule('boss', { height: 4.2, radius: 1.15, tessellation: 18 }, scene);
