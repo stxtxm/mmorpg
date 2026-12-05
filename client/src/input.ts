@@ -8,9 +8,11 @@
 // Orientation (vérifié Babylon LEFT-HANDED + caméra top-down) : écran-haut=-Z, écran-droite=-X.
 // Le horizontal est inversé pour que écran-droite == droite. Vertical déjà correct.
 
+import type { AbilityId } from './combat';
+
 export type MoveInput = { x: number; z: number }; // -1..1, normalisé (x=écran-droite, z=écran-bas)
 
-export type KeyAction = 'forward' | 'back' | 'left' | 'right' | 'action';
+export type KeyAction = 'forward' | 'back' | 'left' | 'right' | 'action' | 'skill' | 'dodge';
 
 // Remapping-ready : lettres (event.key) + codes (event.code) pour touches sans lettre, insensible à la casse.
 export type Keymap = Record<KeyAction, string[]>;
@@ -21,7 +23,16 @@ export const DEFAULT_KEYMAP: Keymap = {
   back: ['s', 'ArrowDown'],
   left: ['q', 'ArrowLeft'],
   right: ['d', 'ArrowRight'],
-  action: ['Space', 'Enter', ' ', 'space', 'enter'],
+  action: ['Space', 'Enter', ' ', 'space', 'enter'], // attaque de base
+  skill: ['e'],   // compétence (cooldown long)
+  dodge: ['f'],   // esquive (i-frames)
+};
+
+/** Action clavier -> capacité envoyée au serveur. */
+export const ABILITY_BY_ACTION: Record<Exclude<KeyAction, 'forward' | 'back' | 'left' | 'right'>, AbilityId> = {
+  action: 'basic',
+  skill: 'skill',
+  dodge: 'dodge',
 };
 
 const KEYMAP_KEY = 'mmorpg.keymap.v1';
@@ -50,12 +61,10 @@ export class InputManager {
 
   private pressedCodes = new Set<string>();
   private pressedKeys = new Set<string>(); // event.key normalisé
-  private actionQueued = false;
+  private queuedAbilities: AbilityId[] = [];
 
   // Joystick tactile : vecteur -1..1
   touchMove: MoveInput = { x: 0, z: 0 };
-  // Bouton d'action tactile
-  private touchActionQueued = false;
 
   readonly touchEnabled: boolean;
 
@@ -80,8 +89,13 @@ export class InputManager {
     if (e.ctrlKey || e.metaKey || e.altKey) return;
     this.pressedCodes.add(e.code);
     this.pressedKeys.add(e.key.toLowerCase());
+    // Une frappe = une intention (pas de répétition auto tant que la touche reste enfoncée).
+    if (!e.repeat) {
+      for (const action of ['action', 'skill', 'dodge'] as const) {
+        if (this.matches(action, e.code, e.key)) this.queueAbility(ABILITY_BY_ACTION[action]);
+      }
+    }
     if (this.matches('action', e.code, e.key)) {
-      this.actionQueued = true;
       // Empêche le scroll Space sans bloquer le reste.
       if (e.code === 'Space' || e.key === ' ') e.preventDefault();
     }
@@ -142,11 +156,18 @@ export class InputManager {
     return { x, z };
   }
 
-  consumeAction(): boolean {
-    const queued = this.actionQueued || this.touchActionQueued;
-    this.actionQueued = false;
-    this.touchActionQueued = false;
-    return queued;
+  /** Capacité demandée depuis le dernier appel (priorité : attaque > compétence > esquive), sinon null. */
+  consumeAbility(): AbilityId | null {
+    if (this.queuedAbilities.length === 0) return null;
+    const priority: AbilityId[] = ['basic', 'skill', 'dodge'];
+    const next = priority.find((a) => this.queuedAbilities.includes(a)) ?? this.queuedAbilities[0];
+    this.queuedAbilities = [];
+    return next;
+  }
+
+  /** Vide la file d'intentions (ex. menu ouvert). */
+  clearQueuedAbility(): void {
+    this.queuedAbilities = [];
   }
 
   /** Applique un keymap remappé (menu) + persiste. */
@@ -160,7 +181,12 @@ export class InputManager {
     this.touchMove = v;
   }
 
-  queueTouchAction(): void {
-    this.touchActionQueued = true;
+  queueTouchAbility(ability: AbilityId): void {
+    this.queueAbility(ability);
+  }
+
+  private queueAbility(ability: AbilityId): void {
+    if (this.queuedAbilities.length >= 4) this.queuedAbilities.shift();
+    this.queuedAbilities.push(ability);
   }
 }

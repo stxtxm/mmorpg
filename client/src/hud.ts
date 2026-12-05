@@ -1,10 +1,12 @@
-// HUD accessible + contrôles tactiles (joystick + bouton d'action) + accès menu.
-// Cibles tactiles ≥44px, labels ARIA, zone de statut aria-live, pas d'info uniquement au son.
+// HUD accessible : statut, PV, barre de compétences (cooldowns), joystick tactile, menu.
+// Cibles tactiles ≥44px, labels ARIA, zone de statut aria-live, pas d'info uniquement par la couleur.
 // Zoom navigateur NON bloqué ; seul le canvas a touch-action:none.
 
 import type { InputManager } from './input';
+import { ABILITIES, type AbilityId } from './combat';
 
 const STYLE_ID = 'hud-styles';
+const ABILITY_ORDER: AbilityId[] = ['basic', 'skill', 'dodge'];
 
 const CSS = `
 #hud{position:fixed;inset:0;pointer-events:none;font-family:system-ui,sans-serif;color:#f4f6fb;z-index:10}
@@ -16,24 +18,12 @@ const CSS = `
 }
 #hud .status[data-state="offline"]{border-color:#c98a2b;box-shadow:0 0 0 1px rgba(201,138,43,.35) inset}
 #hud .status[data-state="online"]{border-color:#3f8f4f}
-#hud .touch{position:absolute;inset:0;pointer-events:none}
-#hud .joystick{
-  pointer-events:auto;position:absolute;left:max(16px,env(safe-area-inset-left));bottom:max(16px,env(safe-area-inset-bottom));
-  width:128px;height:128px;border-radius:50%;
-  background:rgba(255,255,255,.10);border:2px solid rgba(255,255,255,.35);
-  touch-action:none;
+#hud .fps{
+  position:absolute;top:max(8px,env(safe-area-inset-top));left:max(8px,env(safe-area-inset-left));
+  font-variant-numeric:tabular-nums;font-size:12px;background:rgba(8,12,24,.7);
+  border:1px solid rgba(255,255,255,.16);border-radius:8px;padding:4px 8px;
 }
-#hud .joystick .stick{
-  position:absolute;left:50%;top:50%;width:56px;height:56px;margin:-28px 0 0 -28px;border-radius:50%;
-  background:rgba(120,170,255,.85);border:2px solid rgba(255,255,255,.9);
-}
-#hud .action-btn{
-  pointer-events:auto;position:absolute;right:max(20px,env(safe-area-inset-right));bottom:max(24px,env(safe-area-inset-bottom));
-  width:88px;height:88px;border-radius:50%;
-  background:#c0392b;border:3px solid #fff;color:#fff;font-size:26px;font-weight:700;
-  touch-action:none;cursor:pointer;
-}
-#hud .action-btn:active{background:#e74c3c;transform:scale(.96)}
+#hud .fps[hidden]{display:none}
 #hud .corner{
   pointer-events:auto;position:absolute;top:max(8px,env(safe-area-inset-top));right:max(8px,env(safe-area-inset-right));
   display:flex;gap:8px;
@@ -42,21 +32,77 @@ const CSS = `
   min-width:44px;min-height:44px;border-radius:10px;border:1px solid rgba(255,255,255,.3);
   background:rgba(8,12,24,.78);color:#fff;font-size:16px;cursor:pointer;padding:6px 10px;
 }
-#hud .corner button:hover{background:rgba(30,44,80,.9)}
-#hud .fps{
-  position:absolute;top:max(8px,env(safe-area-inset-top));left:max(8px,env(safe-area-inset-left));
-  font-variant-numeric:tabular-nums;font-size:12px;background:rgba(8,12,24,.7);
-  border:1px solid rgba(255,255,255,.16);border-radius:8px;padding:4px 8px;
+/* --- PV joueur --- */
+#hud .vitals{
+  position:absolute;left:max(12px,env(safe-area-inset-left));bottom:max(12px,env(safe-area-inset-bottom));
+  width:min(240px,44vw);
 }
-#hud .fps[hidden]{display:none}
+#hud .vitals .who{font-size:12px;opacity:.85;margin-bottom:2px;display:flex;justify-content:space-between;gap:8px}
+#hud .hp-bar{height:14px;border-radius:7px;background:rgba(8,12,24,.8);border:1px solid rgba(255,255,255,.28);overflow:hidden}
+#hud .hp-fill{height:100%;width:100%;background:linear-gradient(90deg,#3fa34d,#6fdc7a);transition:width .12s linear}
+#hud .hp-fill[data-low="true"]{background:linear-gradient(90deg,#b5342b,#e8695c)}
+/* --- Compétences --- */
+#hud .abilities{
+  position:absolute;right:max(12px,env(safe-area-inset-right));bottom:max(12px,env(safe-area-inset-bottom));
+  display:flex;gap:10px;align-items:flex-end;pointer-events:auto;
+}
+#hud .ability{
+  position:relative;width:68px;height:68px;border-radius:50%;border:2px solid rgba(255,255,255,.55);
+  background:radial-gradient(circle at 35% 30%, rgba(90,120,200,.55), rgba(12,18,34,.9));
+  color:#fff;cursor:pointer;padding:0;overflow:hidden;touch-action:none;
+}
+#hud .ability[data-ability="basic"]{border-color:#d9d2c4}
+#hud .ability[data-ability="skill"]{border-color:#7aa7ff}
+#hud .ability[data-ability="dodge"]{border-color:#8fd6a6}
+#hud .ability:active{transform:scale(.96)}
+#hud .ability .sigil{font-size:22px;line-height:1;font-weight:700}
+#hud .ability .key{position:absolute;left:0;right:0;bottom:5px;font-size:10px;opacity:.85;letter-spacing:.04em}
+#hud .ability .cd{
+  position:absolute;left:0;right:0;bottom:0;height:0%;background:rgba(6,10,20,.78);
+  display:flex;align-items:center;justify-content:center;font-size:12px;font-weight:700;
+  color:#ffd24d;font-variant-numeric:tabular-nums;pointer-events:none;overflow:hidden;
+}
+#hud .ability[aria-disabled="true"]{filter:saturate(.5)}
+/* --- dégâts flottants --- */
+#hud .floats{position:absolute;inset:0;overflow:hidden;pointer-events:none}
+#hud .float{
+  position:absolute;transform:translate(-50%,-50%);font-weight:800;font-size:20px;text-shadow:0 2px 6px rgba(0,0,0,.85);
+  animation:floatUp .95s ease-out forwards;white-space:nowrap;
+}
+#hud .float[data-kind="hit"]{color:#ffd24d}
+#hud .float[data-kind="hurt"]{color:#ff6b5e;font-size:18px}
+@keyframes floatUp{
+  0%{opacity:0;transform:translate(-50%,-50%) scale(.7)}
+  18%{opacity:1;transform:translate(-50%,-64%) scale(1.12)}
+  100%{opacity:0;transform:translate(-50%,-150%) scale(1)}
+}
+/* --- flash de dégâts reçus --- */
+#hud .hurt{
+  position:absolute;inset:0;pointer-events:none;opacity:0;
+  box-shadow:inset 0 0 120px 30px rgba(190,40,30,.75);transition:opacity .18s ease-out;
+}
+#hud .hurt[data-on="true"]{opacity:1;transition:none}
+/* --- tactile --- */
+#hud .touch{position:absolute;inset:0;pointer-events:none;display:none}
+#hud .joystick{
+  pointer-events:auto;position:absolute;left:max(16px,env(safe-area-inset-left));bottom:max(96px,calc(env(safe-area-inset-bottom) + 84px));
+  width:128px;height:128px;border-radius:50%;
+  background:rgba(255,255,255,.10);border:2px solid rgba(255,255,255,.35);
+  touch-action:none;
+}
+#hud .joystick .stick{
+  position:absolute;left:50%;top:50%;width:56px;height:56px;margin:-28px 0 0 -28px;border-radius:50%;
+  background:rgba(120,170,255,.85);border:2px solid rgba(255,255,255,.9);
+}
 #hud .hint{
   position:absolute;left:50%;transform:translateX(-50%);bottom:8px;font-size:12px;opacity:.8;
   background:rgba(8,12,24,.6);padding:4px 10px;border-radius:8px;text-align:center;max-width:96vw;
 }
-/* Tactile : on n'affiche les contrôles tactiles que sur pointeur coarse / écran tactile. */
-#hud .touch{display:none}
-@media (pointer:coarse){#hud .touch{display:block}#hud .hint{display:none}}
-@media (prefers-reduced-motion:reduce){#hud .action-btn:active{transform:none}}
+@media (pointer:coarse){#hud .touch{display:block}#hud .hint{display:none}#hud .ability{width:76px;height:76px}}
+@media (prefers-reduced-motion:reduce){
+  #hud .ability:active{transform:none}
+  #hud .float{animation-duration:.5s}
+}
 #hud button:focus-visible{outline:3px solid #ffd24d;outline-offset:2px}
 `;
 
@@ -66,10 +112,24 @@ export interface HudOptions {
 }
 
 export type ConnectionState = 'connecting' | 'online' | 'offline';
+export type FloatKind = 'hit' | 'hurt';
+
+const SIGILS: Record<AbilityId, string> = { basic: '⚔', skill: '✦', dodge: '⇢' };
+const DEFAULT_KEYS: Record<AbilityId, string> = { basic: 'Espace', skill: 'E', dodge: 'F' };
 
 export class Hud {
   private statusEl: HTMLElement;
   private fpsEl: HTMLElement;
+  private floatsEl: HTMLElement;
+  private hurtEl: HTMLElement;
+  private hpFill: HTMLElement;
+  private hpNum: HTMLElement;
+  private levelEl: HTMLElement;
+  private cdEls: Partial<Record<AbilityId, HTMLElement>> = {};
+  private btns: Partial<Record<AbilityId, HTMLButtonElement>> = {};
+  private keyEls: Partial<Record<AbilityId, HTMLElement>> = {};
+  private lastPaint = 0;
+  private lastCd: Partial<Record<AbilityId, number>> = {};
   private opts: HudOptions;
   private mount: HTMLElement;
 
@@ -92,24 +152,55 @@ export class Hud {
           <button type="button" id="btn-menu" aria-label="Menu du jeu">☰</button>
           <button type="button" id="btn-fullscreen" aria-label="Plein écran">⛶</button>
         </div>
-        <div class="touch" aria-hidden="false">
+
+        <div class="vitals">
+          <div class="who"><span id="hud-level">Niv. 1</span><span id="hud-hp-num">100 / 100</span></div>
+          <div class="hp-bar" role="progressbar" aria-label="Points de vie" aria-valuemin="0" aria-valuemax="100" aria-valuenow="100" id="hud-hpbar">
+            <div class="hp-fill" id="hud-hp-fill"></div>
+          </div>
+        </div>
+
+        <div class="abilities" role="group" aria-label="Compétences">
+          ${ABILITY_ORDER.map((id) => `
+            <button type="button" class="ability" data-ability="${id}" aria-label="${escapeText(ABILITIES[id].label)}" aria-keyshortcuts="Space">
+              <span class="sigil" aria-hidden="true">${SIGILS[id]}</span>
+              <span class="key">${DEFAULT_KEYS[id]}</span>
+              <span class="cd" aria-hidden="true" data-cd="${id}"></span>
+            </button>`).join('')}
+        </div>
+
+        <div class="touch">
           <div class="joystick" id="joystick" role="application" aria-label="Joystick de déplacement">
             <div class="stick" id="stick"></div>
           </div>
-          <button type="button" class="action-btn" id="btn-action" aria-label="Attaquer">A</button>
         </div>
-        <div class="hint">Clavier : <b>Z Q S D</b> (AZERTY) / flèches · <b>Espace</b> attaque · <b>Échap</b> menu</div>
+
+        <div class="floats" id="hud-floats" aria-hidden="true"></div>
+        <div class="hurt" id="hud-hurt" aria-hidden="true"></div>
+        <div class="hint">Z Q S D / flèches · <b>Espace</b> attaque · <b>E</b> compétence · <b>F</b> esquive · <b>Échap</b> menu</div>
       </div>`;
 
     this.statusEl = mount.querySelector('#hud-status')!;
     this.fpsEl = mount.querySelector('#hud-fps')!;
+    this.floatsEl = mount.querySelector('#hud-floats')!;
+    this.hurtEl = mount.querySelector('#hud-hurt')!;
+    this.hpFill = mount.querySelector('#hud-hp-fill')!;
+    this.hpNum = mount.querySelector('#hud-hp-num')!;
+    this.levelEl = mount.querySelector('#hud-level')!;
 
     mount.querySelector<HTMLButtonElement>('#btn-fullscreen')!.addEventListener('click', () => this.opts.onFullscreen?.());
     mount.querySelector<HTMLButtonElement>('#btn-menu')!.addEventListener('click', () => this.opts.onMenu?.());
-    mount.querySelector<HTMLButtonElement>('#btn-action')!.addEventListener('pointerdown', (e) => {
-      e.preventDefault();
-      input.queueTouchAction();
-    });
+
+    for (const id of ABILITY_ORDER) {
+      const btn = mount.querySelector<HTMLButtonElement>(`[data-ability="${id}"]`)!;
+      this.btns[id] = btn;
+      this.cdEls[id] = btn.querySelector<HTMLElement>('.cd')!;
+      this.keyEls[id] = btn.querySelector<HTMLElement>('.key')!;
+      btn.addEventListener('pointerdown', (e) => {
+        e.preventDefault();
+        input.queueTouchAbility(id);
+      });
+    }
 
     this.wireJoystick(mount.querySelector<HTMLElement>('#joystick')!, mount.querySelector<HTMLElement>('#stick')!, input);
   }
@@ -122,6 +213,75 @@ export class Hud {
   setFps(fps: number, visible: boolean): void {
     this.fpsEl.hidden = !visible;
     if (visible) this.fpsEl.textContent = `${fps.toFixed(0)} FPS`;
+  }
+
+  /** PV du joueur (vérité serveur) ; `hp` peut être 0. */
+  setVitals(hp: number, maxHp: number, level: number): void {
+    const max = Math.max(1, maxHp);
+    const pct = Math.max(0, Math.min(100, (hp / max) * 100));
+    this.hpFill.style.width = `${pct}%`;
+    this.hpFill.dataset.low = hp / max <= 0.3 ? 'true' : 'false';
+    this.hpNum.textContent = `${Math.max(0, Math.round(hp))} / ${Math.round(max)}`;
+    this.levelEl.textContent = `Niv. ${level}`;
+    const bar = this.mount.querySelector<HTMLElement>('#hud-hpbar');
+    if (bar) {
+      bar.setAttribute('aria-valuenow', String(Math.round(hp)));
+      bar.setAttribute('aria-valuemax', String(Math.round(max)));
+      bar.setAttribute('aria-valuetext', `${Math.round(hp)} sur ${Math.round(max)} points de vie`);
+    }
+  }
+
+  /** Cooldowns restants (ms) par compétence — rafraîchi au maximum ~20 Hz. */
+  setCooldowns(remaining: Record<AbilityId, number>): void {
+    const now = performance.now();
+    if (now - this.lastPaint < 50) return;
+    this.lastPaint = now;
+    for (const id of ABILITY_ORDER) {
+      const ms = Math.max(0, remaining[id]);
+      const last = this.lastCd[id];
+      // Ne repeint que si ça bouge vraiment (et toujours quand le cooldown retombe à 0).
+      const needs = ms === 0 ? (last ?? 0) !== 0 : last === undefined || Math.abs(last - ms) >= 90;
+      if (!needs) continue;
+      this.lastCd[id] = ms;
+      const total = ABILITIES[id].cooldownMs || 1;
+      const pct = Math.min(100, (ms / total) * 100);
+      const cd = this.cdEls[id];
+      if (cd) {
+        cd.style.height = `${pct}%`;
+        cd.textContent = ms > 120 ? (ms / 1000).toFixed(1) : '';
+      }
+      this.btns[id]?.setAttribute('aria-disabled', ms > 0 ? 'true' : 'false');
+    }
+  }
+
+  /** Libellés de touches affichés sur les boutons (mis à jour après remap). */
+  setAbilityKeys(labels: Record<AbilityId, string>): void {
+    for (const id of ABILITY_ORDER) {
+      const el = this.keyEls[id];
+      if (el) el.textContent = labels[id] ?? DEFAULT_KEYS[id];
+      const label = el?.textContent ?? '';
+      this.btns[id]?.setAttribute('aria-keyshortcuts', label);
+    }
+  }
+
+  /** Texte flottant à une position écran (px) : dégâts infligés/subis. */
+  spawnFloat(x: number, y: number, text: string, kind: FloatKind): void {
+    const el = document.createElement('div');
+    el.className = 'float';
+    el.dataset.kind = kind;
+    el.textContent = text;
+    el.style.left = `${x}px`;
+    el.style.top = `${y}px`;
+    this.floatsEl.appendChild(el);
+    el.addEventListener('animationend', () => el.remove(), { once: true });
+    // filet de sécurité si l'animation est désactivée (reduced motion / moteur)
+    window.setTimeout(() => el.remove(), 1600);
+  }
+
+  /** Flash rouge quand le joueur encaisse. */
+  flashHurt(): void {
+    this.hurtEl.dataset.on = 'true';
+    window.setTimeout(() => { this.hurtEl.dataset.on = 'false'; }, 140);
   }
 
   dispose(): void {

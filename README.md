@@ -100,7 +100,9 @@ Serveur→client : `welcome{id,players,worldRadius,speed}`, `join`, `leave`, `st
 - `npm run build` : **client TS + Vite + PWA** ✓ et **serveur tsc** ✓.
 - Serveur WS démarré + client test : `welcome`, `state`, déplacement & orientation ✓.
 - **Reconnexion auto** (handshake 10 s, backoff 1→8 s, `hello` rejoué) ; repli solo **explicite et temporaire** si le socket est injoignable.
-- **Menu en jeu** (Échap / ☰) : retour à la sélection de personnages, qualité/ombres/bloom/vignette, distance caméra, animations réduites, remap clavier, infos live (FPS, ping, joueurs, position, boss). Réglages persistés en `localStorage`.
+- **Menu en jeu** (Échap / ☰) : retour à la sélection de personnages, qualité/ombres/bloom/vignette, distance caméra, animations réduites, **cycle jour/nuit**, remap clavier, infos live (FPS, ping, joueurs, position, boss, moment de la journée). Réglages persistés en `localStorage`.
+- **Combat** : `Espace` attaque · `E` compétence · `F` esquive (boutons tactiles + cooldowns dans le HUD) ; PV du joueur et dégâts flottants. Serveur autoritaire.
+- **Rendu** : textures procédurales (sol, enduit, tuiles, bois, pierre), herbe/feuillage animés par le vent, ciel jour/nuit avec étoiles, lune et lanternes.
 - 4 vulnérabilités npm « moderate » signalées à l'install (transitives) ; `npm audit` pour détail. `npm audit fix --force` non appliqué (risque de casser).
 
 ## Licence
