@@ -139,7 +139,6 @@ let bossRange = 3.5;
 const cooldowns: Record<AbilityId, number> = { basic: 0, skill: 0, dodge: 0 };
 let swingUntil = 0;
 let dodgeUntil = 0;
-let lastAttackAt = 0;
 let bossFlashUntil = 0;
 
 // PV du joueur (vérité serveur)
@@ -537,7 +536,7 @@ function applyTimeOfDay(t: number): void {
 
 /** Projette un point du monde à l'écran et y fait apparaître un nombre flottant. */
 const identityMatrix = Matrix.Identity();
-function spawnWorldFloat(worldPos: Vector3, text: string, kind: 'hit' | 'hurt'): void {
+function spawnWorldFloat(worldPos: Vector3, text: string, kind: 'hit' | 'hurt' | 'crit'): void {
   if (!scene || !camera || !engine || !hud) return;
   const viewport = camera.viewport.toGlobal(engine.getRenderWidth(), engine.getRenderHeight());
   const p = Vector3.Project(worldPos, identityMatrix, scene.getTransformMatrix(), viewport);
@@ -691,26 +690,33 @@ function onServerMessage(raw: string): void {
           predicted = r.pos;
           pending = r.pending;
         }
-        // PV : le serveur est la seule vérité ; on affiche les dégâts SUBIS.
+        // PV : le serveur est la seule vérité. Les nombres de dégâts viennent de `damage`.
         const hp = me.hp ?? myHp;
         const maxHp = me.maxHp ?? myMaxHp;
         const level = me.level ?? myLevel;
-        if (hp < myHp) {
-          spawnWorldFloat(new Vector3(predicted.x, 2.6, predicted.z), `-${Math.round(myHp - hp)}`, 'hurt');
-          hud?.flashHurt();
-        }
         if (hp !== myHp || maxHp !== myMaxHp || level !== myLevel) {
           myHp = hp; myMaxHp = maxHp; myLevel = level;
           hud?.setVitals(myHp, myMaxHp, myLevel);
         }
       }
 
-      // Boss : on déduit les dégâts du delta de PV (attribués au joueur s'il vient de frapper).
-      const prevBossHp = bossInfo?.hp ?? null;
       applyBoss(msg.boss ?? null);
-      if (prevBossHp !== null && bossInfo && bossInfo.hp < prevBossHp && now - lastAttackAt < 800) {
-        spawnWorldFloat(bossPos.add(new Vector3(0, 4.8, 0)), `-${prevBossHp - bossInfo.hp}`, 'hit');
-        bossFlashUntil = now + 140;
+      break;
+    }
+    case 'damage': {
+      // Le serveur dit QUI frappe QUI, combien, et si c'est un critique : plus d'estimation côté client.
+      const now = performance.now();
+      for (const e of msg.events) {
+        if (e.target === 'boss') {
+          spawnWorldFloat(new Vector3(e.x, 5.2, e.z), e.crit ? `${e.amount} CRIT` : `-${e.amount}`, e.crit ? 'crit' : 'hit');
+          bossFlashUntil = Math.max(bossFlashUntil, now + (e.crit ? 220 : 140));
+        } else if (e.target === selfId) {
+          spawnWorldFloat(new Vector3(predicted.x, 2.6, predicted.z), `-${e.amount}`, 'hurt');
+          hud?.flashHurt();
+        } else {
+          // Dégâts subis par un autre joueur : visible au-dessus de sa position autoritaire.
+          spawnWorldFloat(new Vector3(e.x, 2.6, e.z), `-${e.amount}`, 'hurt');
+        }
       }
       break;
     }
@@ -754,7 +760,6 @@ function tryAbility(id: AbilityId, now: number): void {
   cooldowns[id] = now + ability.cooldownMs;
   swingUntil = now + (id === 'skill' ? 320 : 240);
   if (id === 'dodge') dodgeUntil = now + (ability.iframesMs ?? 450);
-  else lastAttackAt = now;
 }
 
 // ---------------------------------------------------------------------------

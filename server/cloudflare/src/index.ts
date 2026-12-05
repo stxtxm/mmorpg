@@ -5,7 +5,7 @@
 
 import { DurableObject } from 'cloudflare:workers';
 import { applyMove, clamp, facingRot, finite, SPEED, WORLD_RADIUS, TICK_HZ } from './movement.js';
-import { ABILITY, makeBoss, dist, leaderboard, type Boss, type AbilityId } from './combat.js';
+import { ABILITY, makeBoss, dist, leaderboard, rollHit, type Boss, type AbilityId } from './combat.js';
 
 export interface Env {
   GAME: DurableObjectNamespace<GameRoom>;
@@ -24,6 +24,17 @@ interface Attach {
   ackSeq: number; // dernier `seq` accusé/servi
   hp: number; maxHp: number; level: number; iframesUntil: number; lastAttack: number;
 }
+
+// Événement de dégât AUTORITAIRE (même forme que server/src/protocol.ts).
+type DamageEvent = {
+  attacker: string;
+  target: string;
+  amount: number;
+  crit: boolean;
+  ability: 'basic' | 'skill' | 'dodge' | 'boss';
+  x: number;
+  z: number;
+};
 
 type ClientToServer =
   | { t: 'hello'; name: string }
@@ -181,9 +192,11 @@ export class GameRoom extends DurableObject<Env> {
 
     const boss = await this.ensureBoss();
     if (boss.hp > 0 && dist(a.x, a.z, boss.x, boss.z) <= ab.range + boss.range + (ab.aoe ?? 0)) {
-      const mitigation = 1 / (1 + Math.max(0, boss.level - 1) * 0.02);
-      const amount = Math.max(1, Math.round(ab.damage * (1 + Math.max(0, a.level - 1) * 0.04) * mitigation));
+      const hit = rollHit(ability, a.level, boss.level, Math.random());
+      const amount = hit.amount;
       boss.hp = Math.max(0, boss.hp - amount);
+      // Événement de dégât : le client affiche le nombre exact, l'auteur et le critique.
+      this.broadcast({ t: 'damage', events: [damageEvent(a.id, 'boss', amount, hit.crit, ability, boss.x, boss.z)] });
       boss.contributors[a.id] = (boss.contributors[a.id] ?? 0) + amount;
       boss.state = boss.hp === 0 ? 'dead' : 'aggro';
       // recul léger
@@ -213,7 +226,16 @@ export class GameRoom extends DurableObject<Env> {
       if (bestD <= boss.range + 0.3 && now - boss.lastAttack > 1000) {
         boss.lastAttack = now; boss.state = 'attacking';
         // trouver le socket de la cible + appliquer dégâts (sauf i-frames)
-        for (const ws of sockets) { const a = ws.deserializeAttachment() as Attach; if (a.id === best.id && a.iframesUntil <= now) { a.hp = Math.max(0, a.hp - boss.damage); ws.serializeAttachment(a); break; } }
+        for (const ws of sockets) {
+          const a = ws.deserializeAttachment() as Attach;
+          if (a.id === best.id && a.iframesUntil <= now) {
+            const amount = Math.min(a.hp, boss.damage);
+            a.hp = Math.max(0, a.hp - boss.damage);
+            ws.serializeAttachment(a);
+            this.broadcast({ t: 'damage', events: [damageEvent('boss', a.id, amount, false, 'boss', a.x, a.z)] });
+            break;
+          }
+        }
       }
     }
     await this.ctx.storage.put('boss', boss);
@@ -254,6 +276,9 @@ export class GameRoom extends DurableObject<Env> {
 // ---------------------------------------------------------------------------
 // Helpers (miroir du serveur Node)
 // ---------------------------------------------------------------------------
+function damageEvent(attacker: string, target: string, amount: number, crit: boolean, ability: DamageEvent['ability'], x: number, z: number): DamageEvent {
+  return { attacker, target, amount, crit, ability, x, z };
+}
 function pub(a: Attach): { id: string; name: string; x: number; z: number; rot: number; ackSeq: number; hp: number; maxHp: number; level: number; iframesUntil: number } {
   return { id: a.id, name: a.name, x: a.x, z: a.z, rot: a.rot, ackSeq: a.ackSeq, hp: a.hp, maxHp: a.maxHp, level: a.level, iframesUntil: a.iframesUntil };
 }

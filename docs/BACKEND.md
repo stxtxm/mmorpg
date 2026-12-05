@@ -12,6 +12,7 @@ On reste **PWA + Babylon**. Socket **autoritaire** déjà solide (protocole + `a
 - **Sanitisation** (JSON invalide, `NaN`/`Infinity`, magnitude plafonnée, nom nettoyé/borné). 
 - **Rate-limit** par connexion (`RateLimiter`, fenêtre glissante, testé) sur Node. 
 - `ping/pong`, arrêt propre, **hors-ligne**. 
+- **Combat serveur autoritaire** (dégâts, portée, cooldowns, i-frames, boss co-op + escalade) et **événements de dégâts** (`{t:'damage'}` : auteur, cible, montant, coup critique) : le client affiche, il ne calcule pas. 
 
 ## Cloudflare (prod socket)
 Worker + **Durable Object `GameRoom`**, **hibernation**, `serializeAttachment`, `storage.setAlarm`, `getWebSockets`, `ackSeq`, sanitisation, `wss`. **DO storage** dispo (persistance) — pas encore utilisé. 
@@ -20,7 +21,7 @@ Worker + **Durable Object `GameRoom`**, **hibernation**, `serializeAttachment`, 
 - **Persistance** comptes/inventaire/progression (**DO `ctx.storage`** ou Postgres ; Node SQLite→Postgres). 
 - **Rooms/zones/sharding** par zone (DO par room + handoff), **matchmaking**. 
 - **Auth/sessions** + **reconnexion + reprise d'état** + **anti-triche** serveur. 
-- **Combat serveur** + **lag compensation** + **rewind**. 
+- **Lag compensation** + **rewind** (le combat est déjà autoritaire côté serveur). 
 - **Rate-limit** sur CF + `Origin`, **scaling**, **métriques/observabilité**, **backpressure**, **CDN**. 
 - **Guildes/économie/chat** social. 
 

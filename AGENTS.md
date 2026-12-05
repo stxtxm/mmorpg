@@ -44,7 +44,8 @@ npm run gen:icons
 Serveur CF : `cd server/cloudflare && npm ci && npx wrangler deploy` (auth CF hors repo).
 
 ## Sync (ne pas casser le contrat) — voir docs/PERF_SYNC.md
-- WS JSON. Client→serveur `hello`,`input{dx,dz,seq}`,`ping`. Serveur→client `welcome`,`join`,`leave`,`state`,`pong`.
+- WS JSON. Client→serveur `hello`,`input{dx,dz,seq}`,`attack{ability}`,`ping`. Serveur→client `welcome`,`join`,`leave`,`state`,`damage`,`bossDefeated`,`pong`.
+- `damage` = `{t:'damage',events:[{attacker,target,amount,crit,ability,x,z}]}` : dégâts décidés **serveur** (`rollHit`, critiques inclus) ; `target` = `'boss'` ou id joueur. Le client ne fait qu'afficher.
 - Serveur **autoritaire**, tick **20 Hz**, `SPEED=6`, `WORLD_RADIUS=50`, bornes, sanitisation.
 - `state` : `{t:'state',players,tick,serverTime}` ; joueur `{id,name,x,z,rot,ackSeq}`.
 - **`applyMove` identique** client/serveur Node/CF (**test de parité**). Client prédit + réconcilie ; remote interpolée.

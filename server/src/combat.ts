@@ -7,6 +7,24 @@ export const ABILITY: Record<AbilityId, { range: number; cooldownMs: number; dam
   dodge: { range: 0, cooldownMs: 1500, damage: 0, iframesMs: 450 },
 };
 
+// Coups critiques : décidés SERVEUR (le client ne fait que les afficher).
+export const CRIT_CHANCE = 0.15;
+export const CRIT_MULT = 1.6;
+
+export interface HitResult { amount: number; crit: boolean; }
+
+/**
+ * Dégâts d'une capacité sur le boss : scaling de niveau, mitigation par niveau du boss, coup critique.
+ * `critRoll` ∈ [0,1) est injecté pour rester PUR et testable.
+ */
+export function rollHit(ability: AbilityId, attackerLevel: number, bossLevel: number, critRoll: number): HitResult {
+  const ab = ABILITY[ability];
+  const mitigation = 1 / (1 + Math.max(0, bossLevel - 1) * 0.02);
+  const base = ab.damage * (1 + Math.max(0, attackerLevel - 1) * 0.04) * mitigation;
+  const crit = critRoll < CRIT_CHANCE;
+  return { amount: Math.max(1, Math.round(base * (crit ? CRIT_MULT : 1))), crit };
+}
+
 export interface Boss {
   id: string; name: string; x: number; z: number; hp: number; maxHp: number; level: number; tier: number;
   marker: string; range: number; damage: number; state: 'idle' | 'aggro' | 'attacking' | 'dead'; contributors: Record<string, number>;
