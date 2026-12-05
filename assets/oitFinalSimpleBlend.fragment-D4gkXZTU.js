@@ -1,0 +1,3 @@
+import{Rt as e}from"./index-CgjnY89F.js";var t=`oitFinalSimpleBlendPixelShader`,n=`precision highp float;uniform sampler2D uFrontColor;void main() {ivec2 fragCoord=ivec2(gl_FragCoord.xy);vec4 frontColor=texelFetch(uFrontColor,fragCoord,0);glFragColor=frontColor;}
+`;e.ShadersStore[t]||(e.ShadersStore[t]=n);var r={name:t,shader:n};export{r as oitFinalSimpleBlendPixelShader};
+//# sourceMappingURL=oitFinalSimpleBlend.fragment-D4gkXZTU.js.map
