@@ -96,9 +96,9 @@ export class Hud {
           <div class="joystick" id="joystick" role="application" aria-label="Joystick de déplacement">
             <div class="stick" id="stick"></div>
           </div>
-          <button type="button" class="action-btn" id="btn-action" aria-label="Compétence">A</button>
+          <button type="button" class="action-btn" id="btn-action" aria-label="Attaquer">A</button>
         </div>
-        <div class="hint">Clavier : <b>Z Q S D</b> (AZERTY) / flèches · <b>Espace</b> compétence · <b>Échap</b> menu</div>
+        <div class="hint">Clavier : <b>Z Q S D</b> (AZERTY) / flèches · <b>Espace</b> attaque · <b>Échap</b> menu</div>
       </div>`;
 
     this.statusEl = mount.querySelector('#hud-status')!;
