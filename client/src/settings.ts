@@ -25,8 +25,7 @@ export interface QualityPreset {
   grass: number;
   flowers: number;
   shadowMap: number;      // taille de la shadow map
-  halo: number;           // intensité des halos lumineux (0 = aucun) — coût par lampe, pas par pixel
-  glow: boolean;
+  halo: number;           // intensité des halos lumineux (0 = aucun) — coût par source, pas par pixel
   clouds: number;
   mountains: number;
 }
@@ -39,9 +38,9 @@ export interface QualityPreset {
 // maintenant entre 1× et `dprCap`× la taille CSS selon le preset, pour que la
 // netteté coûte ce que le preset peut se permettre.
 export const QUALITY_PRESETS: Record<Quality, QualityPreset> = {
-  low: { scale: 1.6, dprCap: 1, antialias: false, subdivisions: 32, trees: 22, rocks: 12, grass: 140, flowers: 40, shadowMap: 512, halo: 0.5, glow: false, clouds: 4, mountains: 8 },
-  medium: { scale: 1.15, dprCap: 1.35, antialias: true, subdivisions: 56, trees: 48, rocks: 24, grass: 420, flowers: 120, shadowMap: 1024, halo: 0.85, glow: true, clouds: 7, mountains: 12 },
-  high: { scale: 1, dprCap: 1.5, antialias: true, subdivisions: 72, trees: 72, rocks: 34, grass: 640, flowers: 200, shadowMap: 1536, halo: 1.25, glow: true, clouds: 10, mountains: 16 },
+  low: { scale: 1.6, dprCap: 1, antialias: false, subdivisions: 32, trees: 22, rocks: 12, grass: 140, flowers: 40, shadowMap: 512, halo: 0.5, clouds: 4, mountains: 8 },
+  medium: { scale: 1.15, dprCap: 1.35, antialias: true, subdivisions: 56, trees: 48, rocks: 24, grass: 420, flowers: 120, shadowMap: 1024, halo: 0.85, clouds: 7, mountains: 12 },
+  high: { scale: 1, dprCap: 1.5, antialias: true, subdivisions: 72, trees: 72, rocks: 34, grass: 640, flowers: 200, shadowMap: 1536, halo: 1.25, clouds: 10, mountains: 16 },
 };
 
 /**

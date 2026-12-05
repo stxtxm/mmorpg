@@ -45,16 +45,34 @@ Matrice complète (preset forcé, monde affiché, 3 s de frames par case). **Mé
 
 Ce que ça montre : le temps de frame suit surtout les **pixels rendus** (×2 de pixels ≈ ×2 de coût), le DPR comptant doublement sur HiDPI ; les densités de scène (herbe, ombres, effets) ajoutent un coût fixe visible entre basse et moyenne. Conséquence appliquée : plafonds de DPR par preset, preset initial estimé par mégapixels, et re-mesure quand la taille change.
 
-### Bloom plein écran remplacé par des halos par lanterne (1280×800, DPR 1)
-Le bloom du `DefaultRenderingPipeline` coûtait une extraction de hautes lumières + plusieurs passes de flou sur **toute l'image**. Il est remplacé par un simple plan additif à dégradé radial (`world.setHalos`) posé sur chaque source lumineuse (3 lanternes + 2 torches) : coût proportionnel au **nombre de lampes**, pas aux pixels ; l'intensité suit le cycle jour/nuit et le preset (`halo` : 0,5 basse / 0,85 moyenne / 1,25 haute).
+### Plus aucun pass plein écran : halos ciblés (1280×800, DPR 1)
+Deux effets plein écran ont été retirés : le **bloom** du `DefaultRenderingPipeline` (extraction de hautes lumières + plusieurs passes de flou sur toute l'image) et le **`GlowLayer`** (rendu des objets émissifs dans une texture plein écran, puis flou). À la place, chaque source lumineuse porte un simple **plan à dégradé radial** (`world.setHalos`) : 3 lanternes, 2 torches, **12 fenêtres** (halo + éclat ambré) et les **yeux du boss** (halo rougeoyant + éclat, qui montent pendant le télégraphe et flashent à l'impact). Le coût suit le **nombre de sources**, pas la surface de l'écran ; l'intensité suit le cycle jour/nuit et le preset (`halo` : 0,5 basse / 0,85 moyenne / 1,25 haute, réglage « Halos lumineux »).
 
-| Config (2 mesures) | Avant (bloom plein écran) | Après (halos) |
+| Config (2 mesures) | Ancien build (bloom + GlowLayer) | Build actuel (halos ciblés) |
 |---|---|---|
-| haute, 1,02 MP | 0,33 / 0,28 fps | **1,80 / 1,77 fps** (× ~5,5) |
-| moyenne, 0,77 MP | 2,38 / 1,11 fps | **2,94 / 2,60 fps** (+ ~60 %) |
-| haute, halos coupés | — | 1,81 / 0,99 fps (halos = bruit de mesure) |
+| haute, 1,02 MP, effet **activé** | 1,59 / 1,61 fps (≈ 625 ms/frame) | **2,83 / 2,78 fps** (≈ 357 ms/frame) |
+| haute, effet **coupé** | 2,12 / 2,06 fps | 2,66 / 2,81 fps |
+| moyenne, 0,77 MP, effet **activé** | 2,29 / 2,29 fps | **3,57 / 3,46 fps** |
+| moyenne, effet **coupé** | 2,69 / 2,70 fps | 3,58 / 3,79 fps |
 
-Le halo est visible surtout la nuit (capture avant/après : les lanternes éclairent le chemin alentour sans coût de post-process). **Limite** : rendu logiciel ici, ratios indicatifs ; et les halos ne remplacent pas un vrai éclairage (pas de lumière projetée sur les personnages).
+Lecture :
+- **bloom seul** (ancien build, on/off) : 2,09 → 1,60 fps en haute, soit ≈ 23 % de FPS et ~150 ms par frame à 1 MP.
+- **GlowLayer seul** (ancien build effet coupé 2,09 vs nouveau build halos coupés 2,74) : ≈ +31 % de FPS une fois retiré.
+- **les deux supprimés** : 1,60 → 2,80 fps, soit **×1,75** (+75 %) et 625 → 357 ms de frame (**−43 %**).
+- **les halos ciblés eux-mêmes** : coût dans le bruit (2,83 vs 2,74 fps, < 3 %, sous la variabilité de mesure) — quelques plans transparents contre des passes plein écran.
+
+Site public (`https://stxtxm.github.io/mmorpg/`, build halos déployé, pages fraîches, preset forcé) :
+
+| Preset | Halos activés (2 sessions × 2 mesures) |
+|---|---|
+| moyenne, 0,77 MP | 2,71 / 2,67 fps · 2,53 / 2,56 fps |
+| haute, 1,02 MP | 2,05 / 1,92 fps · 2,07 / 1,96 fps |
+
+**Méthode et limites honnêtes** :
+- Le bloom n'est **plus sur le site public** (retiré en PR #20) ; ses chiffres viennent du build du commit `e1a406d` (parent de la PR), servi localement, même machine, même harnais, même viewport.
+- La mesure auto de 2,5 s **rétrograde la qualité** et, dans l'ancien build, **coupait aussi le réglage bloom** : les premières mesures « bloom » tournaient en réalité sans bloom. Le harnais force maintenant le preset via le menu, réactive le réglage s'il a été coupé, et **vérifie la valeur persistée** avant de mesurer. Les anciens chiffres (0,33/0,28 → 1,80/1,77 fps) étaient faussés par ce bug et sont retirés.
+- Sur le site public, la comparaison halos on/off n'est **pas exploitable** : les cases « halos coupés » sortent parfois *plus lentes* (1,01–1,74 fps en haute) à cause du réseau/service worker sur des pages fraîches. Seules les valeurs « halos activés » sont publiées.
+- Rendu **logiciel** (SwiftShader) : les FPS absolus ne prédisent aucun appareil ; les ratios servent à comparer les effets. Les halos ne remplacent pas un vrai éclairage (aucune lumière projetée sur les personnages).
 
 **Limite honnête** : aucun GPU réel n'a été utilisé ici (SwiftShader rasterise en CPU, d'où des FPS absolus très bas). Ces chiffres servent à **comparer** tailles, densités et presets, pas à prédire le FPS d'un appareil. Pour un vrai appareil : menu → Infos → « Mesurer les FPS et adapter la qualité » (le panneau Performance affiche taille d'écran, DPR, cœurs et renderer GPU pour comparer les relevés).
 
