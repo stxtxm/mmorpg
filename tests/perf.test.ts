@@ -4,7 +4,7 @@ import {
   adaptiveDowngrade, ADAPT_FPS, ADAPT_MIN_MS, ADAPT_COOLDOWN_MS,
   FPS_HIGH, FPS_MEDIUM, P95_HIGH_MS, P95_MEDIUM_MS,
 } from '../client/src/perf';
-import { hardwareScaling, defaultQualityFrom, QUALITY_PRESETS } from '../client/src/settings';
+import { hardwareScaling, defaultQualityFrom, sanitizeSettings, defaultSettings, QUALITY_PRESETS } from '../client/src/settings';
 
 const frames = (ms: number, n: number): number[] => new Array(n).fill(ms);
 
@@ -132,6 +132,23 @@ describe('qualité adaptative en jeu', () => {
     expect(short.totalMs).toBeLessThan(ADAPT_MIN_MS);
     expect(adaptiveDowngrade({ quality: 'high', sample: short, ...fresh })).toBeNull();
     expect(adaptiveDowngrade({ quality: 'high', sample: summarizeFrames([]), ...fresh })).toBeNull();
+  });
+});
+
+describe('halos lumineux (remplacement du bloom plein écran)', () => {
+  it('chaque preset définit une intensité de halo, la haute au-dessus de la moyenne', () => {
+    expect(QUALITY_PRESETS.low.halo).toBeGreaterThan(0);
+    expect(QUALITY_PRESETS.medium.halo).toBeGreaterThan(QUALITY_PRESETS.low.halo);
+    expect(QUALITY_PRESETS.high.halo).toBeGreaterThan(QUALITY_PRESETS.medium.halo);
+  });
+
+  it('reprend l’ancien réglage « bloom » sans le perdre', () => {
+    expect(sanitizeSettings({ bloom: false }).halos).toBe(false);
+    expect(sanitizeSettings({ bloom: true }).halos).toBe(true);
+    // le nouveau nom est prioritaire
+    expect(sanitizeSettings({ halos: true, bloom: false }).halos).toBe(true);
+    expect(sanitizeSettings({ halos: false, bloom: true }).halos).toBe(false);
+    expect(sanitizeSettings({}).halos).toBe(defaultSettings().halos);
   });
 });
 

@@ -39,6 +39,8 @@ export interface World {
   update(dt: number, nowMs: number): void;
   /** Applique le cycle jour/nuit (ciel, astres, teintes, lanternes). */
   applySky(state: SkyState): void;
+  /** Intensité des halos lumineux (remplace le bloom plein écran) : 0 = aucun. */
+  setHalos(intensity: number): void;
   dispose(): void;
 }
 
@@ -283,6 +285,19 @@ export function buildWoWWorld(scene: Scene, opts: WorldOptions = {}): World {
   rootMeshes.push(...village.meshes);
   animated.push(...village.updaters);
 
+  // --- HALOS lumineux (remplacent le bloom plein écran) ---
+  let haloBoost = 0;
+  const applyHalos = (): void => {
+    // Discrets de jour, francs la nuit : c'est là que les lanternes comptent.
+    const base = 0.16 + 0.62 * nightRef.v;
+    for (const h of village.halos) {
+      const v = clamp01(base * haloBoost);
+      h.setEnabled(v > 0.02);
+      h.visibility = v;
+    }
+  };
+  const setHalos = (intensity: number): void => { haloBoost = Math.max(0, intensity); applyHalos(); };
+
   // --- VENT : ondule l'herbe/le feuillage (30 Hz, plafonné pour la perf) ---
   if (!reducedMotion && wind.length > 0) {
     let acc = 0;
@@ -301,6 +316,7 @@ export function buildWoWWorld(scene: Scene, opts: WorldOptions = {}): World {
 
   const applySky = (state: SkyState): void => {
     nightRef.v = state.night;
+    applyHalos(); // les halos suivent le cycle jour/nuit
     skyMat.emissiveColor.set(state.skyTint[0], state.skyTint[1], state.skyTint[2]);
 
     stars.setEnabled(state.stars > 0.02);
@@ -335,6 +351,7 @@ export function buildWoWWorld(scene: Scene, opts: WorldOptions = {}): World {
     waterLevel,
     update(dt: number, nowMs: number) { for (const fn of animated) fn(dt, nowMs); },
     applySky,
+    setHalos,
     dispose,
   };
 }
@@ -709,6 +726,7 @@ function scatterFlowers(scene: Scene, radius: number, seed: number, count: numbe
 // ---------------------------------------------------------------------------
 function buildVillage(scene: Scene, shadows: ShadowGenerator | undefined, radius: number, reducedMotion: boolean, nightRef: { v: number }): {
   meshes: AbstractMesh[]; lights: PointLight[]; updaters: Array<(dt: number, nowMs: number) => void>;
+  halos: Mesh[];
 } {
   const meshes: AbstractMesh[] = [];
   const lights: PointLight[] = [];
@@ -838,6 +856,24 @@ function buildVillage(scene: Scene, shadows: ShadowGenerator | undefined, radius
   flameMat.emissiveColor = Color3.White();
   flameMat.diffuseColor = Color3.Black(); flameMat.disableLighting = true; flameMat.freeze();
   const flames: Mesh[] = [];
+
+  // Halos : un simple plan additif à dégradé radial par source lumineuse. Ça
+  // remplace le bloom plein écran (extraction + plusieurs passes de flou sur
+  // toute l'image), pour un coût proportionnel au nombre de lampes, pas aux pixels.
+  const haloTex = radialTexture(scene, 'haloTex', [255, 216, 150], [255, 148, 56, 0]);
+  const haloMat = emissivePlaneMaterial(scene, 'haloMat', haloTex);
+  const halos: Mesh[] = [];
+  const addHalo = (x: number, y: number, z: number, size: number): void => {
+    const halo = MeshBuilder.CreatePlane(`halo${halos.length}`, { size }, scene);
+    halo.position.set(x, y, z);
+    halo.billboardMode = 7;
+    halo.material = haloMat;
+    halo.isPickable = false;
+    halo.applyFog = false;
+    halo.visibility = 0; // réglé par setHalos (jour/nuit + preset)
+    meshes.push(halo);
+    halos.push(halo);
+  };
   const lampPositions: Array<[number, number]> = [[4.5, 4.5], [-4.5, 4.5], [4.5, -4.5]];
   lampPositions.forEach(([x, z], i) => {
     const pole = MeshBuilder.CreateCylinder(`lampPole${i}`, { height: 2.2, diameter: 0.11, tessellation: 6 }, scene);
@@ -855,6 +891,7 @@ function buildVillage(scene: Scene, shadows: ShadowGenerator | undefined, radius
       light.intensity = 0.55; light.range = 12;
       lights.push(light);
     }
+    addHalo(x + 0.55, 2.15, z, 2.1);
   });
 
   const torchPositions: Array<[number, number]> = [[0, 6.2], [6.2, 0]];
@@ -864,6 +901,7 @@ function buildVillage(scene: Scene, shadows: ShadowGenerator | undefined, radius
     const flame = MeshBuilder.CreatePlane(`torchFlame${i}`, { size: 0.75 }, scene);
     flame.position.set(x, 1.65, z); flame.billboardMode = 7; flame.material = flameMat; flame.isPickable = false;
     meshes.push(flame); flames.push(flame);
+    addHalo(x, 1.65, z, 2.5);
   });
 
   // lanternes : intensité qui monte la nuit (nightRef) + scintillement
@@ -885,7 +923,7 @@ function buildVillage(scene: Scene, shadows: ShadowGenerator | undefined, radius
   }
 
   void radius;
-  return { meshes, lights, updaters };
+  return { meshes, lights, updaters, halos };
 }
 
 function waterDiscMat(scene: Scene): StandardMaterial {

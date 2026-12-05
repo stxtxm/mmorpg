@@ -218,8 +218,8 @@ export class Menu {
           <input id="m-shadows" type="checkbox" ${s.shadows ? 'checked' : ''}>
         </div>
         <div class="row">
-          <label for="m-bloom"><span class="label">Halo / bloom<small>Lueur sur les lumières.</small></span></label>
-          <input id="m-bloom" type="checkbox" ${s.bloom ? 'checked' : ''}>
+          <label for="m-bloom"><span class="label">Halos lumineux<small>Lueur autour des lanternes (coût par lampe, pas de bloom plein écran).</small></span></label>
+          <input id="m-bloom" type="checkbox" ${s.halos ? 'checked' : ''}>
         </div>
         <div class="row">
           <label for="m-vignette"><span class="label">Vignette<small>Bords assombris, focus au centre.</small></span></label>
@@ -341,7 +341,7 @@ export class Menu {
       this.emit({ ...this.opts.settings, quality: value });
     });
     q<HTMLInputElement>('#m-shadows')?.addEventListener('change', (e) => this.emit({ ...this.opts.settings, shadows: (e.target as HTMLInputElement).checked }));
-    q<HTMLInputElement>('#m-bloom')?.addEventListener('change', (e) => this.emit({ ...this.opts.settings, bloom: (e.target as HTMLInputElement).checked }));
+    q<HTMLInputElement>('#m-bloom')?.addEventListener('change', (e) => this.emit({ ...this.opts.settings, halos: (e.target as HTMLInputElement).checked }));
     q<HTMLInputElement>('#m-vignette')?.addEventListener('change', (e) => this.emit({ ...this.opts.settings, vignette: (e.target as HTMLInputElement).checked }));
     q<HTMLInputElement>('#m-adaptive')?.addEventListener('change', (e) => this.emit({ ...this.opts.settings, adaptive: (e.target as HTMLInputElement).checked }));
     q<HTMLInputElement>('#m-motion')?.addEventListener('change', (e) => this.emit({ ...this.opts.settings, reducedMotion: (e.target as HTMLInputElement).checked }));

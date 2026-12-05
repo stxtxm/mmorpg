@@ -43,7 +43,18 @@ Matrice complète (preset forcé, monde affiché, 3 s de frames par case). **Mé
 | bureau 1920×1080 | 1 | 0,81 → 3 | 1,57 → 1 | 2,07 → < 1 |
 | 4K 2560×1440 | 1 | 1,44 → 2 | 2,79 → < 1 | 3,69 → < 1 |
 
-Ce que ça montre : le temps de frame suit surtout les **pixels rendus** (×2 de pixels ≈ ×2 de coût), le DPR comptant doublement sur HiDPI ; les densités de scène (herbe, ombres, bloom) ajoutent un coût fixe visible entre basse et moyenne. Conséquence appliquée : plafonds de DPR par preset, preset initial estimé par mégapixels, et re-mesure quand la taille change.
+Ce que ça montre : le temps de frame suit surtout les **pixels rendus** (×2 de pixels ≈ ×2 de coût), le DPR comptant doublement sur HiDPI ; les densités de scène (herbe, ombres, effets) ajoutent un coût fixe visible entre basse et moyenne. Conséquence appliquée : plafonds de DPR par preset, preset initial estimé par mégapixels, et re-mesure quand la taille change.
+
+### Bloom plein écran remplacé par des halos par lanterne (1280×800, DPR 1)
+Le bloom du `DefaultRenderingPipeline` coûtait une extraction de hautes lumières + plusieurs passes de flou sur **toute l'image**. Il est remplacé par un simple plan additif à dégradé radial (`world.setHalos`) posé sur chaque source lumineuse (3 lanternes + 2 torches) : coût proportionnel au **nombre de lampes**, pas aux pixels ; l'intensité suit le cycle jour/nuit et le preset (`halo` : 0,5 basse / 0,85 moyenne / 1,25 haute).
+
+| Config (2 mesures) | Avant (bloom plein écran) | Après (halos) |
+|---|---|---|
+| haute, 1,02 MP | 0,33 / 0,28 fps | **1,80 / 1,77 fps** (× ~5,5) |
+| moyenne, 0,77 MP | 2,38 / 1,11 fps | **2,94 / 2,60 fps** (+ ~60 %) |
+| haute, halos coupés | — | 1,81 / 0,99 fps (halos = bruit de mesure) |
+
+Le halo est visible surtout la nuit (capture avant/après : les lanternes éclairent le chemin alentour sans coût de post-process). **Limite** : rendu logiciel ici, ratios indicatifs ; et les halos ne remplacent pas un vrai éclairage (pas de lumière projetée sur les personnages).
 
 **Limite honnête** : aucun GPU réel n'a été utilisé ici (SwiftShader rasterise en CPU, d'où des FPS absolus très bas). Ces chiffres servent à **comparer** tailles, densités et presets, pas à prédire le FPS d'un appareil. Pour un vrai appareil : menu → Infos → « Mesurer les FPS et adapter la qualité » (le panneau Performance affiche taille d'écran, DPR, cœurs et renderer GPU pour comparer les relevés).
 

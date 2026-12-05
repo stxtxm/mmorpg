@@ -6,7 +6,7 @@ export type Quality = 'low' | 'medium' | 'high';
 export interface GameSettings {
   quality: Quality;
   shadows: boolean;
-  bloom: boolean;
+  halos: boolean;         // halos lumineux autour des lanternes (remplace le bloom plein écran)
   vignette: boolean;
   cameraDistance: number; // rayon caméra (unités monde), 10..26
   reducedMotion: boolean;
@@ -25,24 +25,23 @@ export interface QualityPreset {
   grass: number;
   flowers: number;
   shadowMap: number;      // taille de la shadow map
-  bloom: boolean;
-  bloomScale: number;     // résolution du pass de bloom (mesuré : coûteux, ~25 % du frame)
+  halo: number;           // intensité des halos lumineux (0 = aucun) — coût par lampe, pas par pixel
   glow: boolean;
   clouds: number;
   mountains: number;
 }
 
 // Presets ajustés après MESURE dans le navigateur (voir docs/PERF_SYNC.md) :
-// - le coût est dominé par les pixels rendus (hardware scaling) puis le bloom ;
+// - le coût est dominé par les pixels rendus (hardware scaling), puis les ombres ;
 // - la shadow map 2048 coûtait très cher pour un gain visuel faible -> 1536 ;
 // - l'herbe est plafonnée (coût CPU par instance + vent à 30 Hz).
 // `dprCap` : mesuré, un écran HiDPI rendait jusqu'ici à 1× CSS (flou) ; on rend
 // maintenant entre 1× et `dprCap`× la taille CSS selon le preset, pour que la
 // netteté coûte ce que le preset peut se permettre.
 export const QUALITY_PRESETS: Record<Quality, QualityPreset> = {
-  low: { scale: 1.6, dprCap: 1, antialias: false, subdivisions: 32, trees: 22, rocks: 12, grass: 140, flowers: 40, shadowMap: 512, bloom: false, bloomScale: 0.4, glow: false, clouds: 4, mountains: 8 },
-  medium: { scale: 1.15, dprCap: 1.35, antialias: true, subdivisions: 56, trees: 48, rocks: 24, grass: 420, flowers: 120, shadowMap: 1024, bloom: true, bloomScale: 0.5, glow: true, clouds: 7, mountains: 12 },
-  high: { scale: 1, dprCap: 1.5, antialias: true, subdivisions: 72, trees: 72, rocks: 34, grass: 640, flowers: 200, shadowMap: 1536, bloom: true, bloomScale: 0.65, glow: true, clouds: 10, mountains: 16 },
+  low: { scale: 1.6, dprCap: 1, antialias: false, subdivisions: 32, trees: 22, rocks: 12, grass: 140, flowers: 40, shadowMap: 512, halo: 0.5, glow: false, clouds: 4, mountains: 8 },
+  medium: { scale: 1.15, dprCap: 1.35, antialias: true, subdivisions: 56, trees: 48, rocks: 24, grass: 420, flowers: 120, shadowMap: 1024, halo: 0.85, glow: true, clouds: 7, mountains: 12 },
+  high: { scale: 1, dprCap: 1.5, antialias: true, subdivisions: 72, trees: 72, rocks: 34, grass: 640, flowers: 200, shadowMap: 1536, halo: 1.25, glow: true, clouds: 10, mountains: 16 },
 };
 
 /**
@@ -114,7 +113,7 @@ export function defaultSettings(): GameSettings {
   return {
     quality,
     shadows: quality !== 'low',
-    bloom: p.bloom,
+    halos: p.halo > 0,
     vignette: true,
     cameraDistance: 20,
     reducedMotion: reduced,
@@ -127,13 +126,14 @@ export function defaultSettings(): GameSettings {
 export function sanitizeSettings(raw: unknown): GameSettings {
   const base = defaultSettings();
   if (!raw || typeof raw !== 'object') return base;
-  const r = raw as Partial<GameSettings>;
+  // `bloom` (ancien nom, avant les halos) reste lu pour ne pas perdre le réglage.
+  const r = raw as Partial<GameSettings> & { bloom?: boolean };
   const quality: Quality = r.quality === 'low' || r.quality === 'medium' || r.quality === 'high' ? r.quality : base.quality;
   const cam = typeof r.cameraDistance === 'number' && Number.isFinite(r.cameraDistance) ? r.cameraDistance : base.cameraDistance;
   return {
     quality,
     shadows: typeof r.shadows === 'boolean' ? r.shadows : base.shadows,
-    bloom: typeof r.bloom === 'boolean' ? r.bloom : base.bloom,
+    halos: typeof r.halos === 'boolean' ? r.halos : typeof r.bloom === 'boolean' ? r.bloom : base.halos,
     vignette: typeof r.vignette === 'boolean' ? r.vignette : base.vignette,
     cameraDistance: clampCam(cam),
     reducedMotion: typeof r.reducedMotion === 'boolean' ? r.reducedMotion : base.reducedMotion,
