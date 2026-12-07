@@ -50,4 +50,5 @@ Gratuits via le provider Zen d'opencode, **aucune clé API requise** (réservé 
 - Si une branch protection sur `master` exige des reviews/checks que `GITHUB_TOKEN` ne satisfait pas, `gh pr merge` échouera : dans ce cas, utiliser `AI_BOT_PAT` ou revérifier la protection.
 - Les bots sont headless WS : ils ne testent ni le rendu Babylon ni la PWA. Une phase Playwright est prévue plus tard.
 - opencode en `run` non interactif : si un modèle gratuit est retiré du roster, mettre à jour `OPENCODE_MODEL`.
+- **Installation** : les workflows utilisent le script officiel (`curl -fsSL https://opencode.ai/install | bash`), PAS `npm i -g opencode-ai` — le package npm (1.19.6) hang indéfiniment sur `opencode run`.
 - Coût : les modèles `*-free` sont gratuits mais le roster tourne ; surveiller les runs `ai-*` qui échouent avec une erreur de modèle.

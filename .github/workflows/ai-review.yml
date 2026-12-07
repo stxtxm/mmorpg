@@ -39,7 +39,10 @@ jobs:
           cache: 'npm'
       - run: npm ci
       - name: installer opencode
-        run: npm install -g opencode-ai
+        # PAS npm (opencode-ai@1.19.6 hang en `run`) : script officiel -> v2.x
+        run: |
+          curl -fsSL https://opencode.ai/install | bash
+          echo "$HOME/.opencode/bin" >> "$GITHUB_PATH"
       - name: checkout de la PR
         run: gh pr checkout "$PR_NUMBER"
       - name: review par opencode
