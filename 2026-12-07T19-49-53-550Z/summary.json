@@ -1,0 +1,74 @@
+{
+  "startedAt": "2026-12-07T19-49-53-550Z",
+  "durationMs": 180000,
+  "botsPlanned": 4,
+  "botsConnected": 4,
+  "anomalyCount": 0,
+  "anomalies": [],
+  "bots": [
+    {
+      "name": "Bot-0",
+      "connected": true,
+      "deaths": 0,
+      "respawns": 0,
+      "damageDealt": 1598,
+      "damageTaken": 0,
+      "distance": 970,
+      "minBossHp": 1,
+      "final": {
+        "x": 7.51,
+        "z": 12.54,
+        "hp": 100,
+        "dead": false
+      }
+    },
+    {
+      "name": "Bot-1",
+      "connected": true,
+      "deaths": 0,
+      "respawns": 0,
+      "damageDealt": 1723,
+      "damageTaken": 0,
+      "distance": 966,
+      "minBossHp": 1,
+      "final": {
+        "x": 7.24,
+        "z": 12.36,
+        "hp": 100,
+        "dead": false
+      }
+    },
+    {
+      "name": "Bot-2",
+      "connected": true,
+      "deaths": 0,
+      "respawns": 0,
+      "damageDealt": 1652,
+      "damageTaken": 0,
+      "distance": 966,
+      "minBossHp": 1,
+      "final": {
+        "x": 7.52,
+        "z": 12.53,
+        "hp": 100,
+        "dead": false
+      }
+    },
+    {
+      "name": "Bot-3",
+      "connected": true,
+      "deaths": 0,
+      "respawns": 0,
+      "damageDealt": 1639,
+      "damageTaken": 0,
+      "distance": 964,
+      "minBossHp": 1,
+      "final": {
+        "x": 7.53,
+        "z": 12.53,
+        "hp": 100,
+        "dead": false
+      }
+    }
+  ]
+}
