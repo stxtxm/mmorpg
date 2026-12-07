@@ -35,7 +35,7 @@ Humain : label `ai:dev` sur une issue
 
 ## Modèles opencode
 
-Gratuits via le provider Zen d'opencode, **aucune clé API requise** (réservé au client opencode, ce qui est le cas en CI). Défaut : `opencode/big-pickle`, surchargeable via la variable de repo `OPENCODE_MODEL` (ex. `opencode/deepseek-v4.1-flash-free`). Le roster gratuit tourne : vérifier avec `opencode models`.
+Gratuits via le provider Zen d'opencode, **aucune clé API requise** (réservé au client opencode, ce qui est le cas en CI). Défaut : `opencode/deepseek-v4.1-flash-free`, surchargeable via la variable de repo `OPENCODE_MODEL` (ex. `opencode/iceman-free` ou `opencode/big-pickle`). Le roster gratuit tourne : vérifier avec `opencode models`.
 
 ## Secrets / variables
 
