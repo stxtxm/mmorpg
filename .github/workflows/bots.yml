@@ -57,6 +57,8 @@ jobs:
           else
             git init -q /tmp/bot-reports
             git -C /tmp/bot-reports checkout -q --orphan bot-reports
+            git -C /tmp/bot-reports remote add origin \
+              "https://x-access-token:${GITHUB_TOKEN}@github.com/${GITHUB_REPOSITORY}.git"
           fi
           cp -r "$REPORT_DIR" /tmp/bot-reports/
           cd /tmp/bot-reports
