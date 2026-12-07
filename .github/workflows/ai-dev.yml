@@ -1,0 +1,54 @@
+name: AI dev
+
+# Un humain applique le label `ai:dev` sur une issue -> opencode implémente la
+# correction sur une branche ai/issue-N, ouvre une PR, puis déclenche ai-review.
+on:
+  issues:
+    types: [labeled]
+
+permissions:
+  contents: write
+  issues: write
+  pull-requests: write
+  actions: write # nécessaire pour `gh workflow run ai-review.yml`
+
+concurrency:
+  group: ai-dev-${{ github.event.issue.number }}
+  cancel-in-progress: false
+
+jobs:
+  dev:
+    name: implémentation AI de l'issue
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    if: github.event.label.name == 'ai:dev'
+    env:
+      # AI_BOT_PAT (optionnel) : une PAT fine débloque les événements pull_request
+      # (la CI se déclenche alors normalement sur les PR créées par le bot).
+      # Sans elle, GITHUB_TOKEN est utilisé et la review fait sa propre CI locale.
+      GH_TOKEN: ${{ secrets.AI_BOT_PAT || secrets.GITHUB_TOKEN }}
+      OPENCODE_MODEL: ${{ vars.OPENCODE_MODEL || 'opencode/deepseek-v4.1-flash-free' }}
+      ISSUE_NUMBER: ${{ github.event.issue.number }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: 'npm'
+      - run: npm ci
+      - name: installer opencode
+        run: npm install -g opencode-ai
+      - name: labels AI
+        run: gh label create ai --color 7057ff --description "Issue/PR produite par l'agent AI" --force
+      - name: implémenter via opencode
+        run: opencode run -m "$OPENCODE_MODEL" "$(cat scripts/ai/dev.md)"
+      - name: déclencher la review AI sur la PR
+        run: |
+          set -euo pipefail
+          PR=$(gh pr list --head "ai/issue-${ISSUE_NUMBER}" --state open --json number -q '.[0].number')
+          if [ -z "${PR:-}" ]; then
+            echo "::warning::aucune PR trouvée pour ai/issue-${ISSUE_NUMBER} — review non déclenchée"
+            exit 0
+          fi
+          gh workflow run ai-review.yml -f pr="$PR"
+          echo "Review déclenchée sur la PR #$PR"

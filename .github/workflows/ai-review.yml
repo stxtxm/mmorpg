@@ -1,0 +1,93 @@
+name: AI review + merge
+
+# Review automatique d'une PR produite par ai-dev (ou lancée à la main) :
+# opencode approuve ou demande des changements, attend la CI, puis si tout est
+# vert : squash merge + dispatch des déploiements (le merge via GITHUB_TOKEN ne
+# déclenche pas les workflows `push`, d'où les `workflow_dispatch` explicites).
+on:
+  workflow_dispatch:
+    inputs:
+      pr:
+        description: 'Numéro de la PR à reviewer'
+        required: true
+        type: string
+
+permissions:
+  contents: write
+  pull-requests: write
+  checks: read
+  actions: write # dispatch pages.yml / deploy-cloudflare.yml après merge
+
+concurrency:
+  group: ai-review-${{ inputs.pr }}
+  cancel-in-progress: false
+
+jobs:
+  review:
+    name: review AI + merge si vert
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    env:
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      OPENCODE_MODEL: ${{ vars.OPENCODE_MODEL || 'opencode/deepseek-v4.1-flash-free' }}
+      PR_NUMBER: ${{ inputs.pr }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: 'npm'
+      - run: npm ci
+      - name: installer opencode
+        run: npm install -g opencode-ai
+      - name: checkout de la PR
+        run: gh pr checkout "$PR_NUMBER"
+      - name: review par opencode
+        run: |
+          set -o pipefail
+          opencode run -m "$OPENCODE_MODEL" "$(cat scripts/ai/review.md)" | tee /tmp/review.log
+          grep -q 'VERDICT: APPROVE' /tmp/review.log
+      # Une PR créée via GITHUB_TOKEN ne déclenche pas les workflows pull_request :
+      # si aucun check n'est remonte, on fait tourner la CI nous-memes comme gate.
+      - name: détecter les checks de la PR
+        id: haschecks
+        run: |
+          N=$(gh pr view "$PR_NUMBER" --json statusCheckRollup -q '.statusCheckRollup | length')
+          echo "checks=$N" >> "$GITHUB_OUTPUT"
+          echo "$N check(s) remonte(s) sur la PR"
+      - name: attendre la CI GitHub
+        id: checks
+        if: ${{ steps.haschecks.outputs.checks != '0' }}
+        continue-on-error: true
+        run: gh pr checks "$PR_NUMBER" --watch
+      - name: CI locale (fallback sans checks)
+        id: localci
+        if: ${{ steps.haschecks.outputs.checks == '0' }}
+        continue-on-error: true
+        run: npm run ci
+      - name: squash merge + déploiement
+        if: ${{ (steps.haschecks.outputs.checks != '0' && steps.checks.outcome == 'success') || (steps.haschecks.outputs.checks == '0' && steps.localci.outcome == 'success') }}
+        run: |
+          set -euo pipefail
+          # fichiers touchés par la PR (pour conditionner le deploy CF)
+          gh pr view "$PR_NUMBER" --json files -q '.files[].path' > /tmp/pr-files.txt
+          gh pr merge "$PR_NUMBER" --squash --delete-branch
+          echo "PR #$PR_NUMBER mergée (squash)."
+          # Le merge via GITHUB_TOKEN ne déclenche pas les workflows push :
+          # on les dispatche explicitement.
+          gh workflow run pages.yml
+          echo "pages.yml dédeployé."
+          if grep -q '^server/cloudflare/' /tmp/pr-files.txt; then
+            gh workflow run deploy-cloudflare.yml
+            echo "deploy-cloudflare.yml dédeployé (server/cloudflare modifié)."
+          else
+            echo "server/cloudflare inchangé : deploy CF non déclenché."
+          fi
+      - name: résumé
+        if: always()
+        run: |
+          {
+            echo "### AI review PR #$PR_NUMBER"
+            echo "- review opencode : voir le log de l'étape précédente"
+            echo "- checks GitHub : ${{ steps.checks.outcome }} ; CI locale : ${{ steps.localci.outcome }}"
+          } >> "$GITHUB_STEP_SUMMARY"
