@@ -18,7 +18,8 @@ on:
         default: '4'
 
 permissions:
-  contents: write
+  contents: write   # push sur la branche bot-reports
+  actions: write    # gh workflow run ai-triage.yml
 
 concurrency:
   group: bots-playtest
