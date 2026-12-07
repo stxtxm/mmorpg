@@ -10,14 +10,14 @@ import { WebSocketServer, WebSocket } from 'ws';
 import type { ClientToServer, ServerPlayer, ServerToClient } from './protocol.js';
 import { applyMove, finite, clamp, clampWorld, facingRot, SPEED, WORLD_RADIUS, TICK_HZ } from './movement.js';
 import { RateLimiter } from './ratelimit.js';
-import { ABILITY, makeBoss, dist, leaderboard, rollHit, canRespawn, RESPAWN_MS, canStartStrike, hitsAtImpact, BOSS_WINDUP_MS, type Boss, type AbilityId } from './combat.js';
-import type { DamageEvent } from './protocol.js';
+import { ABILITY, makeBoss, dist, leaderboard, rollHit, canRespawn, RESPAWN_MS, canStartStrike, hitsAtImpact, BOSS_WINDUP_MS, xpReward, xpToNext, awardXp, type Boss, type AbilityId } from './combat.js';
+import type { BossReward, DamageEvent } from './protocol.js';
 
 const PORT = Number(process.env.PORT ?? 2567);
 const MAX_NAME = 24;
 
 interface Input { dx: number; dz: number; }
-interface Player extends ServerPlayer { ackSeq: number; input: Input; ws: WebSocket; hp: number; maxHp: number; level: number; iframesUntil: number; lastAttack: number; deadUntil: number; }
+interface Player extends ServerPlayer { ackSeq: number; input: Input; ws: WebSocket; hp: number; maxHp: number; level: number; xp: number; iframesUntil: number; lastAttack: number; deadUntil: number; }
 
 const players = new Map<string, Player>();
 let nextId = 1;
@@ -43,7 +43,7 @@ wss.on('connection', (ws: WebSocket) => {
     z: randPos(),
     rot: 0,
     ackSeq: 0,
-    hp: 100, maxHp: 100, level: 1, iframesUntil: 0, lastAttack: 0, deadUntil: 0,
+    hp: 100, maxHp: 100, level: 1, xp: 0, iframesUntil: 0, lastAttack: 0, deadUntil: 0,
     input: { dx: 0, dz: 0 },
     ws,
   };
@@ -139,7 +139,9 @@ function onAttack(p: Player, abilityRaw: unknown): void {
     if (ab.knockback) { const d = dist(p.x, p.z, b.x, b.z) || 1; b.x += ((b.x - p.x) / d) * ab.knockback; b.z += ((b.z - p.z) / d) * ab.knockback; }
     if (b.hp === 0) {
       const lb = leaderboard(b);
-      for (const pl of players.values()) if (pl.ws.readyState === WebSocket.OPEN) pl.ws.send(JSON.stringify({ t: 'bossDefeated', tier: b.tier, leaderboard: lb } satisfies ServerToClient));
+      const rewards = awardBossXp(b.tier, b.contributors);
+      const data = JSON.stringify({ t: 'bossDefeated', tier: b.tier, leaderboard: lb, rewards } satisfies ServerToClient);
+      for (const pl of players.values()) if (pl.ws.readyState === WebSocket.OPEN) pl.ws.send(data);
       boss = makeBoss(b.tier + 1, WORLD_RADIUS);
     }
   }
@@ -188,8 +190,29 @@ function updateBoss(dt: number): void {
 function damageEvent(attacker: string, target: string, amount: number, crit: boolean, ability: DamageEvent['ability'], x: number, z: number): DamageEvent {
   return { attacker, target, amount, crit, ability, x, z };
 }
+
+/**
+ * Récompense les joueurs ayant contribué au boss (dégâts > 0), puis met à jour
+ * leur niveau de façon autoritaire. Renvoie les récompenses pour `bossDefeated`.
+ */
+function awardBossXp(tier: number, contributors: Record<string, number>): BossReward[] {
+  const rewards: BossReward[] = [];
+  const gain = xpReward(tier);
+  for (const [id, damage] of Object.entries(contributors)) {
+    if (damage <= 0) continue;
+    const p = players.get(id);
+    if (!p) continue; // joueur parti entre-temps
+    const before = p.level;
+    const next = awardXp(p.level, p.xp, gain);
+    p.level = next.level;
+    p.xp = next.xp;
+    rewards.push({ id, xp: gain, level: p.level, leveledUp: p.level > before });
+  }
+  return rewards;
+}
+
 function snapshot(): ServerPlayer[] { return [...players.values()].map(pub); }
-function pub(p: Player): ServerPlayer { return { id: p.id, name: p.name, x: p.x, z: p.z, rot: p.rot, ackSeq: p.ackSeq, hp: p.hp, maxHp: p.maxHp, level: p.level, iframesUntil: p.iframesUntil, dead: p.deadUntil > 0, respawnIn: Math.max(0, p.deadUntil - Date.now()) }; }
+function pub(p: Player): ServerPlayer { return { id: p.id, name: p.name, x: p.x, z: p.z, rot: p.rot, ackSeq: p.ackSeq, hp: p.hp, maxHp: p.maxHp, level: p.level, xp: p.xp, xpToNext: xpToNext(p.level), iframesUntil: p.iframesUntil, dead: p.deadUntil > 0, respawnIn: Math.max(0, p.deadUntil - Date.now()) }; }
 
 /** Réapparition serveur : PV max, nouvelle position, brève invulnérabilité de sortie. */
 function respawn(p: Player, now: number): void {

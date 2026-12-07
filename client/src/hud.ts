@@ -236,14 +236,16 @@ export class Hud {
     if (visible) this.fpsEl.textContent = `${fps.toFixed(0)} FPS`;
   }
 
-  /** PV du joueur (vérité serveur) ; `hp` peut être 0. */
-  setVitals(hp: number, maxHp: number, level: number): void {
+  /** PV du joueur (vérité serveur) ; `hp` peut être 0. XP optionnelle (progression serveur). */
+  setVitals(hp: number, maxHp: number, level: number, xp?: number, xpToNext?: number): void {
     const max = Math.max(1, maxHp);
     const pct = Math.max(0, Math.min(100, (hp / max) * 100));
     this.hpFill.style.width = `${pct}%`;
     this.hpFill.dataset.low = hp / max <= 0.3 ? 'true' : 'false';
     this.hpNum.textContent = `${Math.max(0, Math.round(hp))} / ${Math.round(max)}`;
-    this.levelEl.textContent = `Niv. ${level}`;
+    this.levelEl.textContent = xpToNext && xpToNext > 0
+      ? `Niv. ${level} · XP ${Math.max(0, Math.round(xp ?? 0))}/${Math.round(xpToNext)}`
+      : `Niv. ${level}`;
     const bar = this.mount.querySelector<HTMLElement>('#hud-hpbar');
     if (bar) {
       bar.setAttribute('aria-valuenow', String(Math.round(hp)));

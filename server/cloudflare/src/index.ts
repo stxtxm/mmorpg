@@ -5,7 +5,7 @@
 
 import { DurableObject } from 'cloudflare:workers';
 import { applyMove, clamp, facingRot, finite, SPEED, WORLD_RADIUS, TICK_HZ } from './movement.js';
-import { ABILITY, makeBoss, dist, leaderboard, rollHit, canRespawn, RESPAWN_MS, canStartStrike, hitsAtImpact, BOSS_WINDUP_MS, type Boss, type AbilityId } from './combat.js';
+import { ABILITY, makeBoss, dist, leaderboard, rollHit, canRespawn, RESPAWN_MS, canStartStrike, hitsAtImpact, BOSS_WINDUP_MS, xpReward, xpToNext, awardXp, type Boss, type AbilityId } from './combat.js';
 
 export interface Env {
   GAME: DurableObjectNamespace<GameRoom>;
@@ -22,7 +22,7 @@ interface Attach {
   dx: number;
   dz: number;
   ackSeq: number; // dernier `seq` accusé/servi
-  hp: number; maxHp: number; level: number; iframesUntil: number; lastAttack: number;
+  hp: number; maxHp: number; level: number; xp: number; iframesUntil: number; lastAttack: number;
   deadUntil: number; // 0 = vivant ; sinon timestamp de réapparition
 }
 
@@ -36,6 +36,9 @@ type DamageEvent = {
   x: number;
   z: number;
 };
+
+/** Récompense de progression (miroir de server/src/protocol.ts). */
+type BossReward = { id: string; xp: number; level: number; leveledUp: boolean };
 
 type ClientToServer =
   | { t: 'hello'; name: string }
@@ -81,7 +84,7 @@ export class GameRoom extends DurableObject<Env> {
       dx: 0,
       dz: 0,
       ackSeq: 0,
-      hp: 100, maxHp: 100, level: 1, iframesUntil: 0, lastAttack: 0, deadUntil: 0,
+      hp: 100, maxHp: 100, level: 1, xp: 0, iframesUntil: 0, lastAttack: 0, deadUntil: 0,
     };
 
     this.ctx.acceptWebSocket(server);
@@ -211,11 +214,29 @@ export class GameRoom extends DurableObject<Env> {
       await this.ctx.storage.put('boss', boss);
 
       if (boss.hp === 0) {
-        this.broadcast({ t: 'bossDefeated', tier: boss.tier, leaderboard: leaderboard(boss) });
-        const next = makeBoss(boss.tier + 1, WORLD_RADIUS); this.boss = next; await this.ctx.storage.put('boss', next); // plus fort
+        const rewards = this.awardBossXp(boss.tier, boss.contributors);
+        this.broadcast({ t: 'bossDefeated', tier: boss.tier, leaderboard: leaderboard(boss), rewards });
+        const next = makeBoss(boss.tier + 1, WORLD_RADIUS); this.boss = next; await this.ctx.storage.put('boss', next); // plus fort (tier plafonné)
       }
     }
     ws.serializeAttachment(a);
+  }
+
+  /** Récompense les contributeurs (dégâts > 0) et met à jour leur niveau (autorité serveur). */
+  private awardBossXp(tier: number, contributors: Record<string, number>): BossReward[] {
+    const rewards: BossReward[] = [];
+    const gain = xpReward(tier);
+    for (const ws of this.ctx.getWebSockets()) {
+      const a = ws.deserializeAttachment() as Attach;
+      if ((contributors[a.id] ?? 0) <= 0) continue;
+      const before = a.level;
+      const next = awardXp(a.level, a.xp, gain);
+      a.level = next.level;
+      a.xp = next.xp;
+      ws.serializeAttachment(a);
+      rewards.push({ id: a.id, xp: gain, level: a.level, leveledUp: a.level > before });
+    }
+    return rewards;
   }
 
   private async updateBoss(sockets: WebSocket[], dt: number): Promise<void> {
@@ -308,8 +329,8 @@ export class GameRoom extends DurableObject<Env> {
 function damageEvent(attacker: string, target: string, amount: number, crit: boolean, ability: DamageEvent['ability'], x: number, z: number): DamageEvent {
   return { attacker, target, amount, crit, ability, x, z };
 }
-function pub(a: Attach): { id: string; name: string; x: number; z: number; rot: number; ackSeq: number; hp: number; maxHp: number; level: number; iframesUntil: number; dead: boolean; respawnIn: number } {
-  return { id: a.id, name: a.name, x: a.x, z: a.z, rot: a.rot, ackSeq: a.ackSeq, hp: a.hp, maxHp: a.maxHp, level: a.level, iframesUntil: a.iframesUntil, dead: a.deadUntil > 0, respawnIn: Math.max(0, a.deadUntil - Date.now()) };
+function pub(a: Attach): { id: string; name: string; x: number; z: number; rot: number; ackSeq: number; hp: number; maxHp: number; level: number; xp: number; xpToNext: number; iframesUntil: number; dead: boolean; respawnIn: number } {
+  return { id: a.id, name: a.name, x: a.x, z: a.z, rot: a.rot, ackSeq: a.ackSeq, hp: a.hp, maxHp: a.maxHp, level: a.level, xp: a.xp, xpToNext: xpToNext(a.level), iframesUntil: a.iframesUntil, dead: a.deadUntil > 0, respawnIn: Math.max(0, a.deadUntil - Date.now()) };
 }
 
 /** Réapparition serveur : PV max, nouvelle position, brève invulnérabilité de sortie. */
