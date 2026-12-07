@@ -1,0 +1,65 @@
+name: AI triage
+
+# Analyse les rapports de bots (branche bot-reports) avec opencode et ouvre des
+# issues label `ai:candidate`. Déclenché par bots.yml (workflow_dispatch) ou à la main.
+# Modèles gratuits opencode Zen : aucune clé API requise ; surchargeable via
+# la variable de repo OPENCODE_MODEL.
+on:
+  workflow_dispatch:
+    inputs:
+      report:
+        description: 'Nom du dossier de rapport sur bot-reports (vide = le plus récent)'
+        required: false
+        default: ''
+
+permissions:
+  contents: read
+  issues: write
+
+concurrency:
+  group: ai-triage
+  cancel-in-progress: false
+
+jobs:
+  triage:
+    name: triage des rapports bots
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      OPENCODE_MODEL: ${{ vars.OPENCODE_MODEL || 'opencode/big-pickle' }}
+      REPORT_NAME: ${{ inputs.report }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: installer opencode
+        run: npm install -g opencode-ai
+      - name: récupérer les rapports de bots
+        run: |
+          set -euo pipefail
+          rm -rf /tmp/bot-reports
+          if ! git ls-remote --exit-code --heads origin bot-reports >/dev/null 2>&1; then
+            echo "::notice::branche bot-reports absente : aucune session de bots pour l'instant, triage ignoré."
+            exit 0
+          fi
+          git clone -q --depth 1 --branch bot-reports \
+            "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" /tmp/bot-reports
+          if [ -z "${REPORT_NAME:-}" ]; then
+            REPORT_NAME=$(ls -1 /tmp/bot-reports | grep -v '^\.' | sort | tail -1)
+          fi
+          if [ ! -d "/tmp/bot-reports/$REPORT_NAME" ]; then
+            echo "::error::rapport '$REPORT_NAME' introuvable dans /tmp/bot-reports"
+            ls -1 /tmp/bot-reports
+            exit 1
+          fi
+          echo "Tri de $REPORT_NAME"
+          echo "REPORT_NAME=$REPORT_NAME" >> "$GITHUB_ENV"
+      - name: labels AI
+        run: |
+          gh label create ai:candidate --color FBCA04 --description "Issue candidate AI (triage bots)" --force
+          gh label create ai:dev --color 0E8A16 --description "Declenche le dev AI sur cette issue" --force
+          gh label create ai --color 7057ff --description "Issue/PR produite par l'agent AI" --force
+      - name: triage par opencode
+        run: opencode run -m "$OPENCODE_MODEL" "$(cat scripts/ai/triage.md)"

@@ -1,0 +1,53 @@
+# Pipeline AI auto-dev
+
+Boucle autonome : **bots → rapports → triage AI → issues → dev AI → PR → review AI → merge → deploy**.
+
+## Vue d'ensemble
+
+```
+bots.yml (cron */6h)
+  └─ scripts/bots/run.mjs : N bots WS headless vs serveur Node local
+       └─ rapport JSON → branche `bot-reports`
+            └─ dispatch ai-triage.yml
+                 └─ opencode analyse → issues label `ai:candidate`
+Humain : label `ai:dev` sur une issue
+  └─ ai-dev.yml : opencode implémente → branche ai/issue-N → PR
+       └─ dispatch ai-review.yml
+            └─ opencode review (VERDICT) + CI
+                 └─ APPROVE + CI verte → squash merge
+                      └─ dispatch pages.yml + deploy-cloudflare.yml
+```
+
+## Workflows
+
+| Workflow | Déclencheur | Rôle |
+|---|---|---|
+| `bots.yml` | cron `0 */6 * * *`, `workflow_dispatch` | session de bots, push rapport sur `bot-reports`, dispatch triage |
+| `ai-triage.yml` | `workflow_dispatch` (input `report`) | opencode lit `summary.json`/`events.jsonl`, déduplique via `gh issue list`, crée des issues `ai:candidate` (max 5/run) |
+| `ai-dev.yml` | label `ai:dev` sur une issue | opencode implémente sur `ai/issue-N`, vérifie (`typecheck`/tests), push, `gh pr create`, dispatch review |
+| `ai-review.yml` | `workflow_dispatch` (input `pr`) | opencode review (`gh pr review --approve/--request-changes` + ligne `VERDICT:`), attend les checks ou lance `npm run ci` en fallback, squash merge si vert, dispatch déploiements |
+
+## Fichiers clés
+
+- `scripts/bots/run.mjs` — spawn le serveur buildé, fait jouer les bots (approche boss, attaque, fuite PV bas / télégraphe windup), détecte des anomalies (hp aberrantes, NaN, hors limites, `serverTime` en régression, windup sans `windupIn`…), écrit `bot-reports/<stamp>/summary.json` + `events.jsonl`. `bot-reports/` est gitignoré en local.
+- `scripts/ai/{triage,dev,review}.md` — prompts des agents.
+- `opencode.json` — permissions opencode (edit/bash/webfetch autorisés pour le mode non interactif).
+
+## Modèles opencode
+
+Gratuits via le provider Zen d'opencode, **aucune clé API requise** (réservé au client opencode, ce qui est le cas en CI). Défaut : `opencode/big-pickle`, surchargeable via la variable de repo `OPENCODE_MODEL` (ex. `opencode/deepseek-v4.1-flash-free`). Le roster gratuit tourne : vérifier avec `opencode models`.
+
+## Secrets / variables
+
+- `CLOUDFLARE_API_TOKEN`, `CLOUDFLARE_ACCOUNT_ID`, `VITE_WS_URL` : déjà requis par les workflows existants.
+- `AI_BOT_PAT` (**optionnel**) : PAT fine (contents, PR, issues, actions). Sans elle, `ai-dev` utilise `GITHUB_TOKEN` : la PR ne déclenche alors pas la CI `pull_request`, et `ai-review` bascule sur une CI locale (`npm run ci`) comme gate. Avec la PAT, la CI GitHub tourne normalement sur les PR.
+- `OPENCODE_MODEL` (variable, optionnel).
+
+## Limites connues
+
+- **Pas de PAT** : merge via `GITHUB_TOKEN` ne déclenche pas les workflows `push` → `ai-review` dispatche explicitement `pages.yml` et `deploy-cloudflare.yml` après merge (CF seulement si `server/cloudflare/` touché).
+- Le reviewer peut approuver et merger sans humain si la CI passe — c'est le comportement voulu, mais les issues ne passent en dev que via le label humain `ai:dev`.
+- Si une branch protection sur `master` exige des reviews/checks que `GITHUB_TOKEN` ne satisfait pas, `gh pr merge` échouera : dans ce cas, utiliser `AI_BOT_PAT` ou revérifier la protection.
+- Les bots sont headless WS : ils ne testent ni le rendu Babylon ni la PWA. Une phase Playwright est prévue plus tard.
+- opencode en `run` non interactif : si un modèle gratuit est retiré du roster, mettre à jour `OPENCODE_MODEL`.
+- Coût : les modèles `*-free` sont gratuits mais le roster tourne ; surveiller les runs `ai-*` qui échouent avec une erreur de modèle.

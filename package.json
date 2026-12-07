@@ -19,7 +19,8 @@
     "test:server-ci": "npm run build -w server && node scripts/test-server-ci.mjs",
     "typecheck": "npx tsc --noEmit -p client/tsconfig.json && npx tsc --noEmit -p server/tsconfig.json",
     "check": "npm run typecheck && npm run build",
-    "ci": "npm run typecheck && npm run build && npm test && npm run test:server-ci"
+    "ci": "npm run typecheck && npm run build && npm test && npm run test:server-ci",
+    "bots": "node scripts/bots/run.mjs"
   },
   "license": "UNLICENSED",
   "devDependencies": {

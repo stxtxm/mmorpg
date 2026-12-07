@@ -1,0 +1,71 @@
+name: Bots playtest
+
+# Toutes les 6 h + manuel : des bots headless jouent au jeu via le protocole WS
+# réel contre le serveur Node local, puis archivent leur rapport sur la branche
+# `bot-reports` et déclenchent le triage AI (ai-triage.yml).
+on:
+  schedule:
+    - cron: '0 */6 * * *'
+  workflow_dispatch:
+    inputs:
+      duration_minutes:
+        description: 'Durée de la session de bots (minutes)'
+        required: false
+        default: '15'
+      bot_count:
+        description: 'Nombre de bots'
+        required: false
+        default: '4'
+
+permissions:
+  contents: write
+
+concurrency:
+  group: bots-playtest
+  cancel-in-progress: false
+
+jobs:
+  playtest:
+    name: session de bots + rapport
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: 'npm'
+      - run: npm ci
+      - run: npm run build -w server
+      - name: faire jouer les bots
+        env:
+          BOT_COUNT: ${{ inputs.bot_count || '4' }}
+          DURATION_MIN: ${{ inputs.duration_minutes || '15' }}
+        run: BOT_DURATION_MS=$(( DURATION_MIN * 60000 )) node scripts/bots/run.mjs
+      - name: pousser le rapport sur bot-reports
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          REPORT_DIR=$(ls -dt bot-reports/*/ | head -1)
+          REPORT_NAME=$(basename "$REPORT_DIR")
+          echo "REPORT_NAME=$REPORT_NAME" >> "$GITHUB_ENV"
+          rm -rf /tmp/bot-reports && mkdir -p /tmp/bot-reports
+          if git ls-remote --exit-code --heads origin bot-reports >/dev/null 2>&1; then
+            git clone -q --depth 1 --branch bot-reports \
+              "https://x-access-token:${GITHUB_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" /tmp/bot-reports
+          else
+            git init -q /tmp/bot-reports
+            git -C /tmp/bot-reports checkout -q --orphan bot-reports
+          fi
+          cp -r "$REPORT_DIR" /tmp/bot-reports/
+          cd /tmp/bot-reports
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          git commit -qm "Session bots $REPORT_NAME (${GITHUB_RUN_ID})"
+          git push origin bot-reports
+      - name: déclencher le triage AI
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: gh workflow run ai-triage.yml -f report="$REPORT_NAME"
