@@ -123,9 +123,10 @@ jobs:
             NEW_HEAD=$(gh pr view "$PR_NUMBER" --json headRefOid -q .headRefOid)
             for _ in $(seq 1 8); do
               sleep 5
+              # NB : gh run list n'accepte pas --arg, on interpole le SHA.
               BLOCKED=$(gh run list --branch "$BRANCH" --event pull_request --limit 10 \
                 --json databaseId,headSha,conclusion \
-                -q --arg sha "$NEW_HEAD" '[.[] | select(.headSha == $sha and .conclusion == "action_required") | .databaseId]')
+                -q "[.[] | select(.headSha == \"$NEW_HEAD\" and .conclusion == \"action_required\") | .databaseId]")
               [ -z "$BLOCKED" ] && break
               OK=1
               for RUN_ID in $BLOCKED; do
