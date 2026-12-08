@@ -271,22 +271,30 @@ export class GameRoom extends DurableObject<Env> {
     if (best) {
       const speed = 2.2 * dt; const d = bestD || 1;
       if (bestD > boss.range) { boss.x += ((best.x - boss.x) / d) * speed; boss.z += ((best.z - boss.z) / d) * speed; }
-      // 2) À portée et cooldown écoulé : on PRÉVIENT (zone figée sous le boss, 750 ms de réaction).
+      // 2) À portée et cooldown écoulé : on PRÉVIENT (zone figée sur la position de la cible, 650 ms de réaction).
+      //    La zone est centrée sur le joueur visé (pas sur le boss) pour qu'un simple
+      //    pas en arrière ne suffise pas : il faut s'engager (esquive i-frames) ou courir franchement.
       if (bestD <= boss.range + 0.3 && canStartStrike(now, boss.lastAttack)) {
         boss.lastAttack = now;
-        boss.strike = { at: now + BOSS_WINDUP_MS, x: boss.x, z: boss.z, radius: boss.range + 0.4, damage: boss.damage };
+        boss.strike = { at: now + BOSS_WINDUP_MS, x: best.x, z: best.z, radius: boss.range + 0.6, damage: boss.damage };
         boss.state = 'windup';
       }
     }
     await this.ctx.storage.put('boss', boss);
   }
 
-  private bossView(): Omit<Boss, 'lastAttack' | 'strike'> & { windupIn: number; windupRadius: number } {
+  private bossView(): Omit<Boss, 'lastAttack' | 'strike'> & { windupIn: number; windupRadius: number; windupX: number; windupZ: number } {
     const b = this.boss!;
     const { lastAttack, strike, ...rest } = b;
     void lastAttack;
     // `windupIn` (ms restantes) plutôt qu'un timestamp : insensible au décalage d'horloge client.
-    return { ...rest, windupIn: strike ? Math.max(0, strike.at - Date.now()) : 0, windupRadius: strike ? strike.radius : 0 };
+    return {
+      ...rest,
+      windupIn: strike ? Math.max(0, strike.at - Date.now()) : 0,
+      windupRadius: strike ? strike.radius : 0,
+      windupX: strike ? strike.x : 0,
+      windupZ: strike ? strike.z : 0,
+    };
   }
 
   private async ensureBoss(): Promise<Boss> {

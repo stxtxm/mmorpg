@@ -78,7 +78,7 @@ export interface Boss {
 export const BOSS_MARKER = '☠'; // symbole + texte + barre HP + lumière au sol
 
 /** Durée du télégraphe du boss (miroir des modules combat du serveur) : le temps de réagir. */
-export const BOSS_TELEGRAPH_MS = 750;
+export const BOSS_TELEGRAPH_MS = 650;
 
 // Escalade tempérée + plafond de tier : miroir EXACT de server/src/combat.ts et
 // server/cloudflare/src/combat.ts (le boss doit rester tombable).

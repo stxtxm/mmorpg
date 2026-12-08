@@ -176,10 +176,12 @@ function updateBoss(dt: number): void {
   const speed = 2.2 * dt; const d = bestD || 1;
   if (bestD > b.range) { b.x += ((best.x - b.x) / d) * speed; b.z += ((best.z - b.z) / d) * speed; }
 
-  // 2) À portée et cooldown écoulé : on PRÉVIENT (zone figée sous le boss, 750 ms de réaction).
+  // 2) À portée et cooldown écoulé : on PRÉVIENT (zone figée sur la position de la cible, 650 ms de réaction).
+  //    La zone est centrée sur le joueur visé (pas sur le boss) pour qu'un simple
+  //    pas en arrière ne suffise pas : il faut s'engager (esquive i-frames) ou courir franchement.
   if (bestD <= b.range + 0.3 && canStartStrike(now, b.lastAttack)) {
     b.lastAttack = now;
-    b.strike = { at: now + BOSS_WINDUP_MS, x: b.x, z: b.z, radius: b.range + 0.4, damage: b.damage };
+    b.strike = { at: now + BOSS_WINDUP_MS, x: best.x, z: best.z, radius: b.range + 0.6, damage: b.damage };
     b.state = 'windup';
   }
 }
@@ -228,7 +230,13 @@ function bossView(): import('./protocol.js').ServerBoss {
   const { lastAttack, strike, ...rest } = b;
   void lastAttack;
   // `windupIn` (ms restantes) plutôt qu'un timestamp : insensible au décalage d'horloge client.
-  return { ...rest, windupIn: strike ? Math.max(0, strike.at - Date.now()) : 0, windupRadius: strike ? strike.radius : 0 };
+  return {
+    ...rest,
+    windupIn: strike ? Math.max(0, strike.at - Date.now()) : 0,
+    windupRadius: strike ? strike.radius : 0,
+    windupX: strike ? strike.x : 0,
+    windupZ: strike ? strike.z : 0,
+  };
 }
 
 function send(ws: WebSocket, msg: ServerToClient): void {
