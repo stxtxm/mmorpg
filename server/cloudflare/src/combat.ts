@@ -19,10 +19,39 @@ export interface HitResult { amount: number; crit: boolean; }
  */
 export function rollHit(ability: AbilityId, attackerLevel: number, bossLevel: number, critRoll: number): HitResult {
   const ab = ABILITY[ability];
-  const mitigation = 1 / (1 + Math.max(0, bossLevel - 1) * 0.02);
+  // Mitigation BASÉE SUR L'ÉCART de niveau : un joueur qui progresse au même
+  // rythme que le boss ne voit pas ses dégâts fondre. Pas d'écart = pas de malus.
+  const levelGap = Math.max(0, bossLevel - attackerLevel);
+  const mitigation = 1 / (1 + levelGap * 0.02);
   const base = ab.damage * (1 + Math.max(0, attackerLevel - 1) * 0.04) * mitigation;
   const crit = critRoll < CRIT_CHANCE;
   return { amount: Math.max(1, Math.round(base * (crit ? CRIT_MULT : 1))), crit };
+}
+
+// --- progression joueur (autorité serveur) ---------------------------------
+// Le boss doit rester tombable : chaque boss vaincu rapporte de l'XP, et le
+// niveau du joueur suit l'escalade. Node et Cloudflare DOIVENT être identiques.
+export const XP_PER_TIER = 100;
+
+/** XP gagnée par un participant à la mort d'un boss du tier donné. */
+export function xpReward(tier: number): number {
+  return Math.round(XP_PER_TIER * Math.max(1, Math.floor(tier)));
+}
+
+/** XP nécessaire pour passer du niveau `level` au suivant. */
+export function xpToNext(level: number): number {
+  return Math.round(100 * Math.max(1, Math.floor(level)));
+}
+
+/** Ajoute de l'XP et résout les montées de niveau (XP courante remise à 0 par palier). */
+export function awardXp(level: number, xp: number, gain: number): { level: number; xp: number } {
+  let nextLevel = Math.max(1, Math.floor(level));
+  let nextXp = Math.max(0, Math.floor(xp)) + Math.max(0, Math.floor(gain));
+  while (nextXp >= xpToNext(nextLevel)) {
+    nextXp -= xpToNext(nextLevel);
+    nextLevel += 1;
+  }
+  return { level: nextLevel, xp: nextXp };
 }
 
 // --- mort / réapparition (autorité serveur) --------------------------------
@@ -78,9 +107,23 @@ export function hitsAtImpact(
 
 export const BOSS_MARKER = '☠';
 
+// Escalade TEMPÉRÉE : la croissance est moins agressive que l'ancien ×1,6 par
+// tier (qui rendait le boss increvable) et le tier est plafonné. Le joueur, lui,
+// monte en niveau à chaque boss vaincu (cf. awardXp).
+export const BOSS_HP_BASE = 400;
+export const BOSS_HP_GROWTH = 1.2;
+export const BOSS_MAX_TIER = 15;
+export const BOSS_LEVEL_BASE = 5;
+export const BOSS_LEVEL_PER_TIER = 2;
+export const BOSS_DAMAGE_BASE = 12;
+export const BOSS_DAMAGE_PER_TIER = 3;
+
 export function makeBoss(tier = 1, worldRadius = 50, spawnAngle = Math.PI * 0.25): Boss {
-  const t = Math.max(1, tier); const level = 5 + (t - 1) * 3; const maxHp = Math.round(400 * Math.pow(1.6, t - 1)); const r = worldRadius * 0.45;
-  return { id: `boss-t${t}`, name: t === 1 ? 'Boss — Titan de la clairière' : `Boss — Titan tier ${t}`, x: Math.cos(spawnAngle) * r, z: Math.sin(spawnAngle) * r, hp: maxHp, maxHp, level, tier: t, marker: BOSS_MARKER, range: 3.5, damage: 12 + (t - 1) * 5, state: 'idle', contributors: {}, lastAttack: 0, strike: null };
+  const t = Math.min(BOSS_MAX_TIER, Math.max(1, Math.floor(tier)));
+  const level = BOSS_LEVEL_BASE + (t - 1) * BOSS_LEVEL_PER_TIER;
+  const maxHp = Math.round(BOSS_HP_BASE * Math.pow(BOSS_HP_GROWTH, t - 1));
+  const r = worldRadius * 0.45;
+  return { id: `boss-t${t}`, name: t === 1 ? 'Boss — Titan de la clairière' : `Boss — Titan tier ${t}`, x: Math.cos(spawnAngle) * r, z: Math.sin(spawnAngle) * r, hp: maxHp, maxHp, level, tier: t, marker: BOSS_MARKER, range: 3.5, damage: BOSS_DAMAGE_BASE + (t - 1) * BOSS_DAMAGE_PER_TIER, state: 'idle', contributors: {}, lastAttack: 0, strike: null };
 }
 
 export function dist(ax: number, az: number, bx: number, bz: number): number { return Math.hypot(ax - bx, az - bz); }

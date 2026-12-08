@@ -158,6 +158,8 @@ let serverDamageSeen = false;
 let myHp = 100;
 let myMaxHp = 100;
 let myLevel = 1;
+let myXp = 0;
+let myXpToNext = 100;
 // Mort : le serveur décide (PV à 0 -> réapparition après un délai), le client affiche et gèle l'input.
 let isDead = false;
 // Journal de combat (borné) : derniers coups, critiques et auteurs.
@@ -310,7 +312,7 @@ async function enterWorld(design: CharacterDesign, name: string): Promise<void> 
   // même mesure à la demande.
   window.clearTimeout(autoMeasureTimer);
   autoMeasureTimer = window.setTimeout(() => { autoMeasureTimer = 0; measurePerformance(); }, 2500);
-  hud.setVitals(myHp, myMaxHp, myLevel);
+  hud.setVitals(myHp, myMaxHp, myLevel, myXp, myXpToNext);
   updateAbilityKeys();
   hud.setStatus('Connexion au serveur…', 'connecting');
   connect();
@@ -437,7 +439,7 @@ function leaveWorld(): void {
   engine = null;
   selfId = null;
   pending = [];
-  myHp = 100; myMaxHp = 100; myLevel = 1; isDead = false;
+  myHp = 100; myMaxHp = 100; myLevel = 1; myXp = 0; myXpToNext = 100; isDead = false;
   combatLog = [];
   cooldowns.basic = 0; cooldowns.skill = 0; cooldowns.dodge = 0;
   cycleT = 0.28; currentSkyLabel = 'Jour'; bossFlashUntil = 0; hemiLight = null;
@@ -857,7 +859,9 @@ function onServerMessage(raw: string): void {
         myHp = me.hp ?? myHp;
         myMaxHp = me.maxHp ?? myMaxHp;
         myLevel = me.level ?? myLevel;
-        hud?.setVitals(myHp, myMaxHp, myLevel);
+        myXp = me.xp ?? myXp;
+        myXpToNext = me.xpToNext ?? myXpToNext;
+        hud?.setVitals(myHp, myMaxHp, myLevel, myXp, myXpToNext);
       }
       pending = [];
       for (const p of msg.players) upsertRemote(p);
@@ -888,6 +892,8 @@ function onServerMessage(raw: string): void {
         const hp = me.hp ?? myHp;
         const maxHp = me.maxHp ?? myMaxHp;
         const level = me.level ?? myLevel;
+        const xp = me.xp ?? myXp;
+        const xpToNext = me.xpToNext ?? myXpToNext;
         // Mort / réapparition : info autoritaire du serveur.
         const dead = me.dead ?? false;
         if (dead !== isDead) {
@@ -905,9 +911,9 @@ function onServerMessage(raw: string): void {
           spawnWorldFloat(new Vector3(predicted.x, 2.6, predicted.z), `-${Math.round(myHp - hp)}`, 'hurt');
           hud?.flashHurt();
         }
-        if (hp !== myHp || maxHp !== myMaxHp || level !== myLevel) {
-          myHp = hp; myMaxHp = maxHp; myLevel = level;
-          hud?.setVitals(myHp, myMaxHp, myLevel);
+        if (hp !== myHp || maxHp !== myMaxHp || level !== myLevel || xp !== myXp || xpToNext !== myXpToNext) {
+          myHp = hp; myMaxHp = maxHp; myLevel = level; myXp = xp; myXpToNext = xpToNext;
+          hud?.setVitals(myHp, myMaxHp, myLevel, myXp, myXpToNext);
         }
       }
 
@@ -952,7 +958,14 @@ function onServerMessage(raw: string): void {
       break;
     }
     case 'pong': pingMs = Math.max(0, performance.now() - lastPingSentAt); break;
-    case 'bossDefeated': hud?.setStatus(`Boss vaincu ! (tier ${msg.tier}) — un monstre plus fort apparaît…`, 'online'); break;
+    case 'bossDefeated': {
+      const mine = msg.rewards?.find((r) => r.id === selfId);
+      const gain = mine
+        ? (mine.leveledUp ? ` Niveau ${mine.level} atteint !` : ` +${mine.xp} XP.`)
+        : '';
+      hud?.setStatus(`Boss vaincu ! (tier ${msg.tier})${gain} Un monstre plus fort apparaît…`, 'online');
+      break;
+    }
   }
 }
 
