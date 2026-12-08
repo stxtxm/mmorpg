@@ -27,7 +27,7 @@ jobs:
       # (la CI se déclenche alors normalement sur les PR créées par le bot).
       # Sans elle, GITHUB_TOKEN est utilisé et la review fait sa propre CI locale.
       GH_TOKEN: ${{ secrets.AI_BOT_PAT || secrets.GITHUB_TOKEN }}
-      OPENCODE_MODEL: ${{ vars.OPENCODE_MODEL || 'opencode/deepseek-v4.1-flash-free' }}
+      OPENCODE_MODEL: ${{ vars.OPENCODE_MODEL || 'opencode/big-pickle' }}
       ISSUE_NUMBER: ${{ github.event.issue.number }}
     steps:
       - uses: actions/checkout@v4
