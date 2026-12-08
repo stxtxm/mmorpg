@@ -98,6 +98,7 @@ function checkDamage(events, botName) {
 // ---------- bot ----------
 class Bot {
   constructor(index, url, worldRadius) {
+    this.index = index;
     this.name = `Bot-${index}`;
     this.url = url;
     this.worldRadius = worldRadius;
@@ -189,12 +190,19 @@ class Bot {
     }
 
     // À portée : compétence si due, sinon attaque de base + orbitation lente.
+    // Chaque bot obtient une orbite distincte grâce à un décalage de phase
+    // index * 2π / BOT_COUNT, afin qu'ils ne convergent pas vers le même point.
+    const orbitBaseDx = -uz * 0.6;
+    const orbitBaseDz = ux * 0.6;
+    const phase = (this.index * 2 * Math.PI) / Math.max(BOT_COUNT, 1);
+    const orbitDx = orbitBaseDx * Math.cos(phase) - orbitBaseDz * Math.sin(phase);
+    const orbitDz = orbitBaseDx * Math.sin(phase) + orbitBaseDz * Math.cos(phase);
     if (now >= this.nextSkillAt && this.cast('skill', now)) {
       this.nextSkillAt = now + SKILL_EVERY_MS;
     } else {
       this.cast('basic', now);
     }
-    return { dx: -uz * 0.6, dz: ux * 0.6 };
+    return { dx: orbitDx, dz: orbitDz };
   }
 
   onMessage(d) {
