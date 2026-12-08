@@ -16,8 +16,11 @@ permissions:
   contents: read
   issues: write
 
+# Groupe partagé par les 3 workflows AI : les modèles gratuits Zen ont un
+# quota anonyme commun (par IP), lancer deux agents en parallèle le vide et
+# fait échouer celui qui arrive en second.
 concurrency:
-  group: ai-triage
+  group: ai-opencode
   cancel-in-progress: false
 
 jobs:
