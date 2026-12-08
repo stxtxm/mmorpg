@@ -15,9 +15,14 @@ export type ServerPlayer = {
   rot: number;
   ackSeq?: number;
   hp?: number; maxHp?: number; level?: number; iframesUntil?: number;
+  xp?: number;         // XP accumulée dans le niveau courant
+  xpToNext?: number;   // XP nécessaire pour le niveau suivant
   dead?: boolean;      // PV à 0 : en attente de réapparition
   respawnIn?: number;  // ms restantes avant réapparition (0 = vivant)
 };
+
+/** Récompense de progression attribuée à un participant à la mort du boss. */
+export type BossReward = { id: string; xp: number; level: number; leveledUp: boolean };
 
 // Événement de dégât AUTORITAIRE : le client n'a plus à deviner qui a frappé quoi.
 // `target` vaut `'boss'` ou l'id d'un joueur ; `attacker` vaut `'boss'` ou l'id d'un joueur.
@@ -39,5 +44,5 @@ export type ServerToClient =
   | { t: 'leave'; id: string }
   | { t: 'state'; players: ServerPlayer[]; tick: number; serverTime?: number; boss?: ServerBoss | null }
   | { t: 'damage'; events: DamageEvent[] }
-  | { t: 'bossDefeated'; tier: number; leaderboard: Array<{ id: string; damage: number }> }
+  | { t: 'bossDefeated'; tier: number; leaderboard: Array<{ id: string; damage: number }>; rewards?: BossReward[] }
   | { t: 'pong'; ts: number };

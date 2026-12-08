@@ -80,18 +80,49 @@ export const BOSS_MARKER = '☠'; // symbole + texte + barre HP + lumière au so
 /** Durée du télégraphe du boss (miroir des modules combat du serveur) : le temps de réagir. */
 export const BOSS_TELEGRAPH_MS = 750;
 
+// Escalade tempérée + plafond de tier : miroir EXACT de server/src/combat.ts et
+// server/cloudflare/src/combat.ts (le boss doit rester tombable).
+export const BOSS_HP_BASE = 400;
+export const BOSS_HP_GROWTH = 1.2;
+export const BOSS_MAX_TIER = 15;
+export const BOSS_LEVEL_BASE = 5;
+export const BOSS_LEVEL_PER_TIER = 2;
+export const BOSS_DAMAGE_BASE = 12;
+export const BOSS_DAMAGE_PER_TIER = 3;
+
 export function makeBoss(tier = 1, worldRadius = 50, spawnAngle = Math.PI * 0.25): Boss {
-  const t = Math.max(1, tier);
+  const t = Math.min(BOSS_MAX_TIER, Math.max(1, Math.floor(tier)));
   // niveau MOYEN, lisible par tous ; monstre plus fort quand tier monte
-  const level = 5 + (t - 1) * 3;
-  const maxHp = Math.round(400 * Math.pow(1.6, t - 1)); // escalade
+  const level = BOSS_LEVEL_BASE + (t - 1) * BOSS_LEVEL_PER_TIER;
+  const maxHp = Math.round(BOSS_HP_BASE * Math.pow(BOSS_HP_GROWTH, t - 1)); // escalade
   const r = worldRadius * 0.45; // spawn connu + visible par tous
   return {
     id: `boss-t${t}`, name: t === 1 ? 'Boss — Titan de la clairière' : `Boss — Titan tier ${t}`, 
     x: Math.cos(spawnAngle) * r, z: Math.sin(spawnAngle) * r,
     hp: maxHp, maxHp, level, tier: t, marker: BOSS_MARKER, range: 3.5,
-    damage: 12 + (t - 1) * 5, state: 'idle', contributors: {},
+    damage: BOSS_DAMAGE_BASE + (t - 1) * BOSS_DAMAGE_PER_TIER, state: 'idle', contributors: {},
   };
+}
+
+// --- progression joueur (miroir serveur) -----------------------------------
+export const XP_PER_TIER = 100;
+
+export function xpReward(tier: number): number {
+  return Math.round(XP_PER_TIER * Math.max(1, Math.floor(tier)));
+}
+
+export function xpToNext(level: number): number {
+  return Math.round(100 * Math.max(1, Math.floor(level)));
+}
+
+export function awardXp(level: number, xp: number, gain: number): { level: number; xp: number } {
+  let nextLevel = Math.max(1, Math.floor(level));
+  let nextXp = Math.max(0, Math.floor(xp)) + Math.max(0, Math.floor(gain));
+  while (nextXp >= xpToNext(nextLevel)) {
+    nextXp -= xpToNext(nextLevel);
+    nextLevel += 1;
+  }
+  return { level: nextLevel, xp: nextXp };
 }
 
 /** Dégâts au boss + suivi contribution (tous les joueurs connectés). */
