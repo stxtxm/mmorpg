@@ -12,8 +12,10 @@ permissions:
   pull-requests: write
   actions: write # nécessaire pour `gh workflow run ai-review.yml`
 
+# Groupe partagé par les 3 workflows AI (quota gratuit Zen commun) : un seul
+# agent opencode à la fois, sinon le quota anonyme est vidé par les autres.
 concurrency:
-  group: ai-dev-${{ github.event.issue.number }}
+  group: ai-opencode
   cancel-in-progress: false
 
 jobs:

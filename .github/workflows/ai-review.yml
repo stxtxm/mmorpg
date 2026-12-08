@@ -17,8 +17,9 @@ permissions:
   pull-requests: write
   actions: write # dispatch ci.yml, pages.yml et deploy-cloudflare.yml
 
+# Groupe partagé par les 3 workflows AI : même quota gratuit Zen (par IP).
 concurrency:
-  group: ai-review-${{ inputs.pr }}
+  group: ai-opencode
   cancel-in-progress: false
 
 jobs:

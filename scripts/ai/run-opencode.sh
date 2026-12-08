@@ -48,18 +48,43 @@ LIMIT_RE='Free usage limit reached|Usage limit|rate limit|quota|Model is unavail
 # un process enfant détaché avec stdout ouvert, le pipe bloquerait le step.
 # `--auto` : approuve les permissions non explicitement refusées ; sans lui,
 # les tools restent bloqués en non interactif.
+# Le quota gratuit Zen est partagé par IP et se réinitialise par fenêtre :
+# réessayer le même modèle après une pause suffit presque toujours (le triage
+# du 08/12 est passé juste après l'échec du run voisin). On retente donc avant
+# de basculer sur le modèle suivant.
+LIMIT_RETRIES=${OPENCODE_LIMIT_RETRIES:-2}
+LIMIT_WAIT=${OPENCODE_LIMIT_WAIT:-90}
+[ "$LIMIT_RETRIES" -ge 0 ] 2>/dev/null || LIMIT_RETRIES=2
+[ "$LIMIT_WAIT" -ge 1 ] 2>/dev/null || LIMIT_WAIT=90
+LIMITED=0
 n=0
 for MODEL in "${MODELS[@]}"; do
   n=$((n + 1))
   [ "$n" -gt "$ATTEMPTS" ] && break
-  echo "::group::opencode run -m $MODEL (modèle $n/$ATTEMPTS, timeout ${TIMEOUT_S} s)"
-  rm -f /tmp/opencode-run.log
-  timeout -k 30 "$TIMEOUT_S" \
-    opencode run --auto -m "$MODEL" "$PROMPT" \
-    > /tmp/opencode-run.log 2>&1
-  status=$?
-  tail -n 80 /tmp/opencode-run.log
-  echo "::endgroup::"
+  tries=0
+  while :; do
+    echo "::group::opencode run -m $MODEL (modèle $n/$ATTEMPTS, timeout ${TIMEOUT_S} s)"
+    rm -f /tmp/opencode-run.log
+    timeout -k 30 "$TIMEOUT_S" \
+      opencode run --auto -m "$MODEL" "$PROMPT" \
+      > /tmp/opencode-run.log 2>&1
+    status=$?
+    tail -n 80 /tmp/opencode-run.log
+    echo "::endgroup::"
+    if [ "$status" -eq 0 ]; then
+      break
+    fi
+    if grep -qE "$LIMIT_RE" /tmp/opencode-run.log; then
+      LIMITED=1
+      if [ "$tries" -lt "$LIMIT_RETRIES" ]; then
+        tries=$((tries + 1))
+        echo "::warning::quota gratuit épuisé pour $MODEL, nouvel essai dans ${LIMIT_WAIT}s ($tries/$LIMIT_RETRIES)"
+        sleep "$LIMIT_WAIT"
+        continue
+      fi
+    fi
+    break
+  done
   if [ "$status" -eq 0 ]; then
     cp /tmp/opencode-run.log /tmp/opencode-run.ok.log
     echo "opencode ($MODEL) terminé (modèle $n/$ATTEMPTS)"
@@ -72,11 +97,11 @@ for MODEL in "${MODELS[@]}"; do
   fi
   # Tue les enfants éventuellement détachés par opencode (service local).
   pkill -f "opencode run --auto -m $MODEL" 2>/dev/null || true
-  if grep -qE "$LIMIT_RE" /tmp/opencode-run.log; then
-    echo "::error::modèles opencode gratuits indisponibles (quota / roster / auth) — voir le log ci-dessus"
-    exit 1
-  fi
 done
 
-echo "::error::opencode : échec de la chaîne complète ($CHAIN)"
+if [ "$LIMITED" -eq 1 ]; then
+  echo "::error::quota gratuit opencode épuisé pour tous les modèles testés ($CHAIN) — le quota anonyme Zen est partagé et se réinitialise par fenêtre, relancer le workflow plus tard"
+else
+  echo "::error::opencode : échec de la chaîne complète ($CHAIN)"
+fi
 exit 1
