@@ -148,12 +148,15 @@ jobs:
         continue-on-error: true
         run: |
           set -euo pipefail
-          # Les check runs du run CI dispatché peuvent mettre quelques secondes
-          # à être indexés sur le head : on attend qu'ils soient tous terminés.
-          for _ in $(seq 1 24); do
-            PENDING=$(gh pr view "$PR_NUMBER" --json statusCheckRollup \
-              -q '[.statusCheckRollup[] | select((.status? // "COMPLETED") != "COMPLETED")] | length')
-            [ "$PENDING" = "0" ] && break
+          # Les check runs du run CI dispatché (et des workflows pull_request
+          # déclenchés par la mise à jour de branche) mettent quelques secondes
+          # à être indexés sur le head ; juste après une mise à jour le rollup
+          # peut être vide (les anciens checks appartenaient à l'ancien head).
+          # On attend un rollup non vide SANS pending avant de juger.
+          for _ in $(seq 1 48); do
+            read -r ROLLUP PENDING < <(gh pr view "$PR_NUMBER" --json statusCheckRollup \
+              -q '(.statusCheckRollup | length), ([.statusCheckRollup[] | select((.status? // "COMPLETED") != "COMPLETED")] | length)')
+            if [ "${ROLLUP:-0}" -gt 0 ] && [ "${PENDING:-1}" -eq 0 ]; then break; fi
             sleep 5
           done
           gh pr checks "$PR_NUMBER" || true
