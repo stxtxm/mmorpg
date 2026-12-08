@@ -233,7 +233,7 @@ class Bot {
     if (!self) { anomaly('self_missing', 'joueur absent de state.players', { bot: this.name, tick: m.tick }); return; }
     this.me = self;
     this.boss = m.boss ?? null;
-    if (this.boss && (this.minBossHp === null || this.boss.hp < this.minBossHp)) this.minBossHp = this.boss.hp;
+    if (this.boss && typeof this.boss.hp === 'number' && isFinite(this.boss.hp) && (this.minBossHp === null || this.boss.hp < this.minBossHp)) this.minBossHp = this.boss.hp;
 
     if (this.lastPos) this.distance += Math.hypot(self.x - this.lastPos.x, self.z - this.lastPos.z);
     this.lastPos = { x: self.x, z: self.z };
