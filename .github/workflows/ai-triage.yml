@@ -32,6 +32,8 @@ jobs:
     timeout-minutes: 60
     env:
       GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      # OPENCODE_MODELS (vars) remplace toute la chaîne ; OPENCODE_MODEL passe en tête.
+      OPENCODE_MODELS: ${{ vars.OPENCODE_MODELS }}
       OPENCODE_MODEL: ${{ vars.OPENCODE_MODEL || 'opencode/big-pickle' }}
       OPENCODE_TIMEOUT_MIN: '18'
       REPORT_NAME: ${{ inputs.report }}
