@@ -29,7 +29,7 @@ Humain : label `ai:dev` sur une issue
 
 ## Fichiers clés
 
-- `scripts/bots/run.mjs` — spawn le serveur buildé, fait jouer les bots (approche boss, attaque, fuite PV bas / télégraphe windup), détecte des anomalies (hp aberrantes, NaN, hors limites, `serverTime` en régression, windup sans `windupIn`…), écrit `bot-reports/<stamp>/summary.json` + `events.jsonl`. `bot-reports/` est gitignoré en local.
+- `scripts/bots/run.mjs` — spawn le serveur buildé, fait jouer les bots (approche boss, attaque de base, compétence `skill`, esquive `dodge` pendant le télégraphe, fuite PV bas), détecte des anomalies (hp aberrantes, NaN, hors limites, `serverTime` en régression, windup sans `windupIn`…), vérifie la **couverture des capacités** (`abilityCasts`, `damageByAbility`, `coverage.ok` : au moins un `skill` et un `dodge`, et des dégâts `skill` observés) et écrit `bot-reports/<stamp>/summary.json` + `events.jsonl`. `bot-reports/` est gitignoré en local.
 - `scripts/ai/{triage,dev,review}.md` — prompts des agents.
 - `scripts/ai/run-opencode.sh` — lance `opencode run` avec `--auto` (sans lui, les tools restent bloqués en non interactif), un timeout par tentative (`OPENCODE_TIMEOUT_MIN`) et une **chaîne de repli de modèles** : si un modèle bloque ou échoue, le suivant prend le relais (défaut : `big-pickle` → `nemotron-3.5-lightning-free` → `iceman-free` ; `OPENCODE_MODELS` remplace la chaîne, `OPENCODE_ATTEMPTS` la borne). C'est le seul point d'entrée des trois workflows. Il substitue aussi `${PR_NUMBER}` / `${ISSUE_NUMBER}` / `${REPORT_NAME}` dans les prompts.
 - `opencode.json` — permissions opencode (edit/bash/webfetch autorisés pour le mode non interactif).

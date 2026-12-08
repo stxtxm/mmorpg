@@ -4,7 +4,7 @@ Tu es l'agent de triage du repo mmorpg (MMORPG web Babylon.js + serveur Node/WS 
 
 - Le repo est déjà cloné dans le répertoire courant (branche master).
 - Les rapports de bots sont dans `bot-reports/<rapport>/` (relatif à la racine du repo, déjà cloné depuis la branche `bot-reports`) avec :
-  - `summary.json` : stats par bot (morts, dégâts, distance, boss HP min) + liste `anomalies` (bugs potentiels détectés : hp aberrantes, positions NaN, hors limites, windup manquant, serverTime qui régresse, etc.)
+  - `summary.json` : stats par bot (morts, dégâts, distance, boss HP min), compteurs par capacité (`abilityCasts`, `damageByAbility`), couverture (`coverage.ok` : `skill`/`dodge` exercés) + liste `anomalies` (bugs potentiels détectés : hp aberrantes, positions NaN, hors limites, windup manquant, serverTime qui régresse, couverture incomplète, etc.)
   - `events.jsonl` : flux d'événements (samples toutes les 2 s, dégâts, morts, réapparitions, boss vaincu)
 - Le protocole WS et les constantes du jeu sont dans `client/src/protocol.ts`, `server/src/`, `server/cloudflare/src/` et `docs/`.
 - Run **non interactif** : personne ne répondra. N'attends jamais de confirmation.
