@@ -25,17 +25,30 @@ Humain : label `ai:dev` sur une issue
 | `bots.yml` | cron `0 */6 * * *`, `workflow_dispatch` | session de bots, push rapport sur `bot-reports`, dispatch triage |
 | `ai-triage.yml` | `workflow_dispatch` (input `report`) | opencode lit `summary.json`/`events.jsonl`, déduplique via `gh issue list`, crée des issues `ai:candidate` (max 5/run) |
 | `ai-dev.yml` | label `ai:dev` sur une issue | opencode implémente sur `ai/issue-N`, vérifie (`typecheck`/tests), push, `gh pr create`, dispatch review |
-| `ai-review.yml` | `workflow_dispatch` (input `pr`) | opencode review (`gh pr review --approve/--request-changes` + ligne `VERDICT:`), attend les checks ou lance `npm run ci` en fallback, squash merge si vert, dispatch déploiements |
+| `ai-review.yml` | `workflow_dispatch` (input `pr`) | opencode review (`gh pr review --approve/--request-changes` + ligne `VERDICT:`), attend les checks ou lance `npm run ci` en fallback, met la branche à jour si `BEHIND` (protection `strict`), squash merge si vert, dispatch déploiements |
 
 ## Fichiers clés
 
 - `scripts/bots/run.mjs` — spawn le serveur buildé, fait jouer les bots (approche boss, attaque, fuite PV bas / télégraphe windup), détecte des anomalies (hp aberrantes, NaN, hors limites, `serverTime` en régression, windup sans `windupIn`…), écrit `bot-reports/<stamp>/summary.json` + `events.jsonl`. `bot-reports/` est gitignoré en local.
 - `scripts/ai/{triage,dev,review}.md` — prompts des agents.
+- `scripts/ai/run-opencode.sh` — lance `opencode run` avec `--auto` (sans lui, les tools restent bloqués en non interactif), un timeout par tentative (`OPENCODE_TIMEOUT_MIN`) et des retries (`OPENCODE_ATTEMPTS`, défaut 2). C'est le seul point d'entrée des trois workflows.
 - `opencode.json` — permissions opencode (edit/bash/webfetch autorisés pour le mode non interactif).
 
 ## Modèles opencode
 
-Gratuits via le provider Zen d'opencode, **aucune clé API requise** (réservé au client opencode, ce qui est le cas en CI). Défaut : `opencode/big-pickle`, surchargeable via la variable de repo `OPENCODE_MODEL` pour tester rapidement un autre modèle gratuit (`opencode models` liste le roster : `deepseek-v4.1-flash-free`, `iceman-free`, etc.). Le roster gratuit tourne : vérifier avec `opencode models`.
+Gratuits via le provider Zen d'opencode, **aucune clé API requise** (réservé au client opencode, ce qui est le cas en CI). Défaut : `opencode/big-pickle`, surchargeable via la variable de repo `OPENCODE_MODEL` (`opencode models` liste le roster).
+
+| Modèle (`opencode/…`) | État |
+|---|---|
+| `big-pickle` | défaut — bon sur les reviews longues, peut être lent (plusieurs minutes) |
+| `deepseek-v4.1-flash-free` | bon, lent |
+| `nemotron-3.5-lightning-free` | rapide, réponses courtes |
+| `iceman-free`, `flint-40b-free`, `hy4-flash-free`, `mimo-v2.6-flash-free`, `seaglass-alpha-free`, `nemotron-3.5-super-vl-free` | fonctionnent, qualité irrégulière |
+| `tidepool-alpha-free` | KO (« Model is unavailable ») |
+| `tinsel-alpha-free` | KO (« not available in your country ») |
+| `subq-savant-1.4-free` | très lent / sort de son rôle |
+
+Le roster tourne : revérifier avec `opencode models` avant de changer de modèle.
 
 ## Secrets / variables
 
@@ -52,4 +65,6 @@ Gratuits via le provider Zen d'opencode, **aucune clé API requise** (réservé 
 - opencode en `run` non interactif : si un modèle gratuit est retiré du roster, mettre à jour `OPENCODE_MODEL`.
 - **Installation** : les workflows utilisent le script officiel (`curl -fsSL https://opencode.ai/install | bash`), PAS `npm i -g opencode-ai` — le package npm (1.19.6) hang indéfiniment sur `opencode run`.
 - Coût : les modèles `*-free` sont gratuits mais le roster tourne ; surveiller les runs `ai-*` qui échouent avec une erreur de modèle.
+- **Appels bloqués** : un modèle gratuit peut rester bloqué sans fin (constaté : `opencode run` figé 55 min sans log). `run-opencode.sh` borne donc chaque tentative et retente, et chaque job garde un `timeout-minutes` : plus de run qui consomme 2 h de runner.
+- **Non interactif** : les tools doivent être lancés avec `--auto`, sinon opencode attend une approbation qui n'arrivera jamais.
 - GitHub Models est **retiré** (30/07/2026) : ne pas tenter de provider `github-models`, l'endpoint répond 200 sans rien servir.

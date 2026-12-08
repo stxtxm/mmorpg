@@ -1,9 +1,9 @@
 name: AI review + merge
 
 # Review automatique d'une PR produite par ai-dev (ou lancée à la main) :
-# opencode approuve ou demande des changements, attend la CI, puis si tout est
-# vert : squash merge + dispatch des déploiements (le merge via GITHUB_TOKEN ne
-# déclenche pas les workflows `push`, d'où les `workflow_dispatch` explicites).
+# opencode rend un verdict, on met la branche à jour, on relance la CI sur le
+# head de la PR (indispensable avec GITHUB_TOKEN : les PR du bot ne déclenchent
+# pas `pull_request`), puis squash merge + déploiement si tout est vert.
 on:
   workflow_dispatch:
     inputs:
@@ -15,8 +15,7 @@ on:
 permissions:
   contents: write
   pull-requests: write
-  checks: read
-  actions: write # dispatch pages.yml / deploy-cloudflare.yml après merge
+  actions: write # dispatch ci.yml, pages.yml et deploy-cloudflare.yml
 
 concurrency:
   group: ai-review-${{ inputs.pr }}
@@ -26,9 +25,13 @@ jobs:
   review:
     name: review AI + merge si vert
     runs-on: ubuntu-latest
-    timeout-minutes: 120
+    # Un modèle gratuit bloqué ne doit plus consommer 2 h de runner :
+    # run-opencode.sh borne chaque tentative (OPENCODE_TIMEOUT_MIN).
+    timeout-minutes: 75
     env:
       GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      # Modèles gratuits opencode Zen, aucun secret requis. Big-pickle est le
+      # défaut, surchargeable via la variable de repo OPENCODE_MODEL.
       OPENCODE_MODEL: ${{ vars.OPENCODE_MODEL || 'opencode/big-pickle' }}
       PR_NUMBER: ${{ inputs.pr }}
     steps:
@@ -43,54 +46,147 @@ jobs:
         run: |
           curl -fsSL https://opencode.ai/install | bash
           echo "$HOME/.opencode/bin" >> "$GITHUB_PATH"
+      # `gh pr checkout` remplace l'arbre de travail par celui de la PR : le
+      # runner et le prompt doivent venir de la branche du workflow, pas de la PR.
+      - name: figer le runner et le prompt
+        run: |
+          cp scripts/ai/run-opencode.sh /tmp/run-opencode.sh
+          chmod +x /tmp/run-opencode.sh
+          cp scripts/ai/review.md /tmp/review.md
       - name: checkout de la PR
         run: gh pr checkout "$PR_NUMBER"
       - name: review par opencode
-        run: |
-          set -o pipefail
-          opencode run -m "$OPENCODE_MODEL" "$(cat scripts/ai/review.md)" | tee /tmp/review.log
-          grep -q 'VERDICT: APPROVE' /tmp/review.log
-      # Une PR créée via GITHUB_TOKEN ne déclenche pas les workflows pull_request :
-      # si aucun check n'est remonte, on fait tourner la CI nous-memes comme gate.
-      - name: détecter les checks de la PR
-        id: haschecks
-        run: |
-          N=$(gh pr view "$PR_NUMBER" --json statusCheckRollup -q '.statusCheckRollup | length')
-          echo "checks=$N" >> "$GITHUB_OUTPUT"
-          echo "$N check(s) remonte(s) sur la PR"
-      - name: attendre la CI GitHub
-        id: checks
-        if: ${{ steps.haschecks.outputs.checks != '0' }}
-        continue-on-error: true
-        run: gh pr checks "$PR_NUMBER" --watch
-      - name: CI locale (fallback sans checks)
-        id: localci
-        if: ${{ steps.haschecks.outputs.checks == '0' }}
-        continue-on-error: true
-        run: npm run ci
-      - name: squash merge + déploiement
-        if: ${{ (steps.haschecks.outputs.checks != '0' && steps.checks.outcome == 'success') || (steps.haschecks.outputs.checks == '0' && steps.localci.outcome == 'success') }}
+        id: review
+        env:
+          OPENCODE_TIMEOUT_MIN: '25'
         run: |
           set -euo pipefail
-          # fichiers touchés par la PR (pour conditionner le deploy CF)
+          /tmp/run-opencode.sh /tmp/review.md
+          grep -q 'VERDICT: APPROVE' /tmp/opencode-run.ok.log
+          echo 'Verdict opencode : APPROVE'
+      # Une PR créée via GITHUB_TOKEN ne déclenche pas la CI `pull_request` :
+      # on dispatche explicitement ci.yml sur la branche de la PR. Le run attache
+      # les checks requis au head, ce que la protection `strict` de master exige.
+      - name: mettre la branche à jour si en retard
+        id: update
+        run: |
+          set -euo pipefail
+          BRANCH=$(gh pr view "$PR_NUMBER" --json headRefName -q .headRefName)
+          echo "branch=$BRANCH" >> "$GITHUB_OUTPUT"
+          OLD_SHA=$(gh pr view "$PR_NUMBER" --json headRefOid -q .headRefOid)
+          echo "old_sha=$OLD_SHA" >> "$GITHUB_OUTPUT"
+          STATE=$(gh pr view "$PR_NUMBER" --json mergeStateStatus -q .mergeStateStatus)
+          echo "mergeStateStatus = $STATE"
+          if [ "$STATE" = "BEHIND" ]; then
+            gh pr update-branch "$PR_NUMBER"
+            echo 'updated=true' >> "$GITHUB_OUTPUT"
+            for _ in $(seq 1 30); do
+              NOW=$(gh pr view "$PR_NUMBER" --json headRefOid -q .headRefOid)
+              [ "$NOW" != "$OLD_SHA" ] && break
+              sleep 5
+            done
+          else
+            echo 'updated=false' >> "$GITHUB_OUTPUT"
+          fi
+          echo "head=$(gh pr view "$PR_NUMBER" --json headRefOid -q .headRefOid)" >> "$GITHUB_OUTPUT"
+      - name: relancer la CI sur le head de la PR
+        id: ci
+        continue-on-error: true
+        env:
+          BRANCH: ${{ steps.update.outputs.branch }}
+        run: |
+          set -euo pipefail
+          HEAD=$(gh pr view "$PR_NUMBER" --json headRefOid -q .headRefOid)
+          gh workflow run ci.yml --ref "$BRANCH"
+          RUN_ID=''
+          for _ in $(seq 1 30); do
+            RUN_ID=$(gh run list --workflow ci.yml --branch "$BRANCH" --event workflow_dispatch --limit 20 \
+              --json databaseId,headSha,createdAt \
+              | jq -r --arg sha "$HEAD" '[.[] | select(.headSha == $sha)] | sort_by(.createdAt) | last | .databaseId // empty')
+            [ -n "$RUN_ID" ] && break
+            sleep 5
+          done
+          if [ -z "$RUN_ID" ]; then
+            echo '::error::aucun run CI workflow_dispatch trouvé pour ce head'
+            exit 1
+          fi
+          echo "Run CI : $RUN_ID"
+          gh run watch "$RUN_ID" --exit-status --interval 15
+      - name: vérifier les checks de la PR
+        id: checks
+        continue-on-error: true
+        run: |
+          set -euo pipefail
+          # Les check runs du run CI dispatché peuvent mettre quelques secondes
+          # à être indexés sur le head : on attend qu'ils soient tous terminés.
+          for _ in $(seq 1 24); do
+            PENDING=$(gh pr view "$PR_NUMBER" --json statusCheckRollup \
+              -q '[.statusCheckRollup[] | select((.status? // "COMPLETED") != "COMPLETED")] | length')
+            [ "$PENDING" = "0" ] && break
+            sleep 5
+          done
+          gh pr checks "$PR_NUMBER" || true
+          # Tous les checks du head doivent être verts (aucun pending, aucun KO).
+          gh pr view "$PR_NUMBER" --json statusCheckRollup -q '.' \
+            | jq -e 'length > 0 and all(.[]; ((.status? // "COMPLETED") == "COMPLETED") and ((((.conclusion? // "") | ascii_upcase) == "SUCCESS") or (((.state? // "") | ascii_upcase) == "SUCCESS")))' > /dev/null
+      - name: squash merge + déploiement
+        if: ${{ steps.ci.outcome == 'success' && steps.checks.outcome == 'success' }}
+        run: |
+          set -euo pipefail
           gh pr view "$PR_NUMBER" --json files -q '.files[].path' > /tmp/pr-files.txt
-          gh pr merge "$PR_NUMBER" --squash --delete-branch
+          HEAD_SHA=$(gh pr view "$PR_NUMBER" --json headRefOid -q .headRefOid)
+
+          # 1) Approbation explicite (idempotente) : satisfait une éventuelle
+          #    protection qui exigerait une review avant le merge.
+          if ! gh pr review "$PR_NUMBER" --approve \
+               --body 'Approuvé par la review AI (checks verts, verdict APPROVE).' 2>/tmp/review.err; then
+            if grep -qi 'already' /tmp/review.err; then
+              echo 'PR déjà approuvée.'
+            else
+              cat /tmp/review.err
+              echo '::notice::auto-approbation non appliquée : on s appuie sur les checks requis.'
+            fi
+          fi
+
+          # 2) Merge direct sur le head testé ; si la protection le refuse, on
+          #    bascule en merge automatique plutôt que de faire échouer le run.
+          set +e
+          gh pr merge "$PR_NUMBER" --squash --delete-branch --match-head-commit "$HEAD_SHA"
+          MERGE_STATUS=$?
+          set -e
+          STATE=$(gh pr view "$PR_NUMBER" --json state -q .state)
+          if [ "$STATE" != "MERGED" ]; then
+            echo '::warning::merge direct refusé → activation du merge automatique'
+            gh pr merge "$PR_NUMBER" --squash --delete-branch --auto
+            # Laisse au merge automatique le temps de passer avant de déployer.
+            for _ in $(seq 1 60); do
+              STATE=$(gh pr view "$PR_NUMBER" --json state -q .state)
+              [ "$STATE" = "MERGED" ] && break
+              sleep 10
+            done
+          fi
+          if [ "$STATE" != "MERGED" ]; then
+            echo "::error::PR #$PR_NUMBER non mergée (state=$STATE, merge=$MERGE_STATUS)"
+            exit 1
+          fi
           echo "PR #$PR_NUMBER mergée (squash)."
+
           # Le merge via GITHUB_TOKEN ne déclenche pas les workflows push :
           # on les dispatche explicitement.
           gh workflow run pages.yml
-          echo "pages.yml dédeployé."
+          echo 'pages.yml déclenché.'
           if grep -q '^server/cloudflare/' /tmp/pr-files.txt; then
             gh workflow run deploy-cloudflare.yml
-            echo "deploy-cloudflare.yml dédeployé (server/cloudflare modifié)."
+            echo 'deploy-cloudflare.yml déclenché (server/cloudflare modifié).'
           else
-            echo "server/cloudflare inchangé : deploy CF non déclenché."
+            echo 'server/cloudflare inchangé : deploy CF non déclenché.'
           fi
       - name: résumé
         if: always()
         run: |
           {
             echo "### AI review PR #$PR_NUMBER"
-            echo "- review opencode : voir le log de l'étape précédente"
-            echo "- checks GitHub : ${{ steps.checks.outcome }} ; CI locale : ${{ steps.localci.outcome }}"
+            echo "- review opencode : ${{ steps.review.outcome }}"
+            echo "- CI dispatchée : ${{ steps.ci.outcome }} ; checks PR : ${{ steps.checks.outcome }}"
+            echo "- branche mise à jour : ${{ steps.update.outputs.updated }} (head ${{ steps.update.outputs.head }})"
           } >> "$GITHUB_STEP_SUMMARY"
