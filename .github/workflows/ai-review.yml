@@ -123,9 +123,10 @@ jobs:
             NEW_HEAD=$(gh pr view "$PR_NUMBER" --json headRefOid -q .headRefOid)
             for _ in $(seq 1 8); do
               sleep 5
+              # NB : gh run list n'accepte pas --arg, on interpole le SHA.
               BLOCKED=$(gh run list --branch "$BRANCH" --event pull_request --limit 10 \
                 --json databaseId,headSha,conclusion \
-                -q --arg sha "$NEW_HEAD" '[.[] | select(.headSha == $sha and .conclusion == "action_required") | .databaseId]')
+                -q "[.[] | select(.headSha == \"$NEW_HEAD\" and .conclusion == \"action_required\") | .databaseId]")
               [ -z "$BLOCKED" ] && break
               OK=1
               for RUN_ID in $BLOCKED; do
@@ -187,8 +188,11 @@ jobs:
           done
           gh pr checks "$PR_NUMBER" || true
           # Tous les checks du head doivent être verts (aucun pending, aucun KO).
+          # --json statusCheckRollup -q '.' renvoie l'objet {"statusCheckRollup": [...]}
+          # et non le tableau : sans .statusCheckRollup, jq itère sur les valeurs de
+          # l'objet et le prédicat est toujours faux (merge jamais tenté).
           gh pr view "$PR_NUMBER" --json statusCheckRollup -q '.' \
-            | jq -e 'length > 0 and all(.[]; ((.status? // "COMPLETED") == "COMPLETED") and ((((.conclusion? // "") | ascii_upcase) == "SUCCESS") or (((.state? // "") | ascii_upcase) == "SUCCESS")))' > /dev/null
+            | jq -e '.statusCheckRollup | length > 0 and all(.[]; ((.status? // "COMPLETED") == "COMPLETED") and ((((.conclusion? // "") | ascii_upcase) == "SUCCESS") or (((.state? // "") | ascii_upcase) == "SUCCESS")))' > /dev/null
       - name: squash merge + déploiement
         if: ${{ steps.review.outputs.verdict == 'approve' && steps.ci.outcome == 'success' && steps.checks.outcome == 'success' }}
         run: |
