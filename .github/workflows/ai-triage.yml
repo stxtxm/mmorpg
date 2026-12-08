@@ -24,26 +24,30 @@ jobs:
   triage:
     name: triage des rapports bots
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    # Marge au-dessus d'une chaîne de 3 modèles x 18 min : un modèle gratuit
+    # bloqué ne doit plus pourrir un run au-delà.
+    timeout-minutes: 60
     env:
       GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-      OPENCODE_MODEL: ${{ vars.OPENCODE_MODEL || 'opencode/deepseek-v4.1-flash-free' }}
+      OPENCODE_MODEL: ${{ vars.OPENCODE_MODEL || 'opencode/big-pickle' }}
+      OPENCODE_TIMEOUT_MIN: '18'
       REPORT_NAME: ${{ inputs.report }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
-      - name: installer opencode
-        # PAS npm (opencode-ai@1.19.6 hang en `run`) : script officiel -> v2.x
+      - name: installer opencode (v2.4.6 épinglée)
+        # PAS le script opencode.ai/install (il n'installe que 1.19.6, dont
+        # `run` se bloque) ni npm (même 1.19.6) : binaire 2.x épinglé + SHA256.
         run: |
-          curl -fsSL https://opencode.ai/install | bash
+          scripts/ai/install-opencode.sh
           echo "$HOME/.opencode/bin" >> "$GITHUB_PATH"
       - name: récupérer les rapports de bots
         id: reports
         run: |
           set -euo pipefail
-          echo "found=false" >> "$GITHUB_OUTPUT"
+          echo 'found=false' >> "$GITHUB_OUTPUT"
           if ! git ls-remote --exit-code --heads origin bot-reports >/dev/null 2>&1; then
             echo "::notice::branche bot-reports absente : aucune session de bots pour l'instant, triage ignoré."
             exit 0
@@ -63,13 +67,13 @@ jobs:
           fi
           echo "Tri de $REPORT_NAME"
           echo "REPORT_NAME=$REPORT_NAME" >> "$GITHUB_ENV"
-          echo "found=true" >> "$GITHUB_OUTPUT"
+          echo 'found=true' >> "$GITHUB_OUTPUT"
       - name: labels AI
         if: steps.reports.outputs.found == 'true'
         run: |
-          gh label create ai:candidate --color FBCA04 --description "Issue candidate AI (triage bots)" --force
-          gh label create ai:dev --color 0E8A16 --description "Declenche le dev AI sur cette issue" --force
+          gh label create ai:candidate --color FBCA04 --description 'Issue candidate AI (triage bots)' --force
+          gh label create ai:dev --color 0E8A16 --description 'Declenche le dev AI sur cette issue' --force
           gh label create ai --color 7057ff --description "Issue/PR produite par l'agent AI" --force
       - name: triage par opencode
         if: steps.reports.outputs.found == 'true'
-        run: opencode run -m "$OPENCODE_MODEL" "$(cat scripts/ai/triage.md)"
+        run: scripts/ai/run-opencode.sh scripts/ai/triage.md

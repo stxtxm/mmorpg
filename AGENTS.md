@@ -64,7 +64,7 @@ Serveur CF : `cd server/cloudflare && npm ci && npx wrangler deploy` (auth CF ho
 ## Pipeline AI auto-dev — voir docs/AI_PIPELINE.md
 - `bots.yml` (cron 6 h) : bots WS headless (`npm run bots`, `scripts/bots/run.mjs`) → rapports sur branche `bot-reports` → `ai-triage.yml` (opencode, modèles gratuits Zen) crée des issues `ai:candidate`.
 - Label humain `ai:dev` sur une issue → `ai-dev.yml` (opencode implémente, PR) → `ai-review.yml` (opencode review + CI → squash merge → deploy Pages/CF).
-- Pas de clé API : modèles gratuits opencode (`OPENCODE_MODEL`, défaut `opencode/deepseek-v4.1-flash-free`). Optionnel : secret `AI_BOT_PAT` pour que la CI tourne sur les PR bots.
+- Pas de clé API : modèles gratuits opencode (`OPENCODE_MODEL`, défaut `opencode/big-pickle`). Optionnel : secret `AI_BOT_PAT` pour que la CI tourne sur les PR bots.
 
 ## Limites connues
 Voir README + docs/PERF_SYNC.md : **pas encore combat**, persistance, anti-triche, reconnexion, rooms ; socket CF sans auth ; perf rendu non mesurée navigateur. 
