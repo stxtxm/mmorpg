@@ -5,5 +5,32 @@
     "bash": "allow",
     "webfetch": "allow",
     "external_directory": "allow"
+  },
+  "provider": {
+    "comment": "Providers gratuits SANS clé API, utilisés par scripts/ai/run-opencode.sh comme repli quand le quota anonyme opencode Zen (partagé par IP sur les runners GitHub) est épuisé.",
+    "blockrun": {
+      "npm": "@ai-sdk/openai-compatible",
+      "name": "BlockRun (gratuit, sans clé)",
+      "options": {
+        "baseURL": "https://blockrun.ai/api/v1",
+        "apiKey": "anonymous"
+      },
+      "models": {
+        "nvidia/nemotron-3.5-bolt": { "name": "Nemotron 3.5 Bolt (BlockRun gratuit)" },
+        "poolside/laguna-xs-2.1": { "name": "Laguna XS 2.1 (BlockRun gratuit)" },
+        "nvidia/nemotron-3-super-120b": { "name": "Nemotron 3 Super 120B (BlockRun gratuit)" }
+      }
+    },
+    "kilo-free": {
+      "npm": "@ai-sdk/openai-compatible",
+      "name": "Kilo Gateway (gratuit, sans clé)",
+      "options": {
+        "baseURL": "https://api.kilo.ai/api/gateway",
+        "apiKey": "anonymous"
+      },
+      "models": {
+        "openrouter/free": { "name": "OpenRouter free (Kilo, gratuit)" }
+      }
+    }
   }
 }
