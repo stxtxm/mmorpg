@@ -1,7 +1,8 @@
 name: AI models probe
 
-# Vérifie depuis un runner GitHub quels modèles gratuits opencode répondent
-# vraiment (le roster Zen tourne, et le quota anonyme est partagé par IP).
+# Vérifie depuis un runner GitHub quels modèles gratuits répondent vraiment :
+# opencode Zen (roster qui tourne, quota anonyme partagé par IP) puis les
+# providers sans clé (BlockRun, Kilo Gateway) définis dans opencode.json.
 # Déclenchement manuel uniquement ; aucune écriture dans le repo.
 on:
   workflow_dispatch:
@@ -41,7 +42,8 @@ jobs:
       - name: tester chaque modèle
         run: |
           set -uo pipefail
-          CHAIN="${MODELS:-opencode/big-pickle opencode/nemotron-3.5-lightning-free opencode/iceman-free}"
+          # Même chaîne que scripts/ai/run-opencode.sh (défaut + repli sans clé).
+          CHAIN="${MODELS:-opencode/big-pickle opencode/nemotron-3.5-lightning-free opencode/iceman-free blockrun/nvidia/nemotron-3.5-bolt blockrun/poolside/laguna-xs-2.1 kilo-free/openrouter/free}"
           LIMIT=$(( ${PROBE_TIMEOUT%.*} > 0 ? ${PROBE_TIMEOUT%.*} : 240 ))
           echo '| Modèle | Résultat | Durée | Détail |' >> "$GITHUB_STEP_SUMMARY"
           echo '|---|---|---|---|' >> "$GITHUB_STEP_SUMMARY"
@@ -60,4 +62,4 @@ jobs:
             echo "$MODEL -> $state (${elapsed}s) : $detail"
           done
           echo "$ok modèle(s) OK, $ko KO"
-          [ "$ok" -ge 1 ] || { echo '::error::aucun modèle opencode n’a répondu — quota anonyme épuisé ou roster changé'; exit 1; }
+          [ "$ok" -ge 1 ] || { echo '::error::aucun modèle gratuit n’a répondu (Zen épuisé et providers sans clé injoignables)'; exit 1; }

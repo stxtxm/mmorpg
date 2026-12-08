@@ -31,10 +31,17 @@ jobs:
     timeout-minutes: 75
     env:
       GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-      # Modèles gratuits opencode Zen, aucun secret requis. Big-pickle est le
-      # défaut, surchargeable via la variable de repo OPENCODE_MODEL.
-      # OPENCODE_MODELS (vars) remplace toute la chaîne ; OPENCODE_MODEL passe en tête.
+      # Modèles gratuits, aucun secret requis : opencode Zen d'abord, puis les
+      # providers sans clé de opencode.json (BlockRun, Kilo) quand le quota Zen
+      # est épuisé. Voir scripts/ai/run-opencode.sh.
+      # OPENCODE_MODELS (vars) remplace la chaîne Zen ; OPENCODE_MODEL passe en tête.
+      # Clés optionnelles de providers à tiers gratuit : si l'une d'elles est
+      # définie, son modèle peut être utilisé dans OPENCODE_MODELS.
       OPENCODE_MODELS: ${{ vars.OPENCODE_MODELS }}
+      OPENCODE_KEYLESS: ${{ vars.OPENCODE_KEYLESS }}
+      GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
+      GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+      OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
       OPENCODE_MODEL: ${{ vars.OPENCODE_MODEL || 'opencode/big-pickle' }}
       PR_NUMBER: ${{ inputs.pr }}
     steps:
@@ -64,9 +71,23 @@ jobs:
         env:
           OPENCODE_TIMEOUT_MIN: '15'
         run: |
-          set -euo pipefail
+          set -uo pipefail
           /tmp/run-opencode.sh /tmp/review.md
-          grep -q 'VERDICT: APPROVE' /tmp/opencode-run.ok.log
+          # REQUEST_CHANGES est un verdict normal, pas un échec du workflow :
+          # la PR reste ouverte, le merge est sauté.
+          if grep -q 'VERDICT: REQUEST_CHANGES' /tmp/opencode-run.ok.log; then
+            echo 'verdict=request_changes' >> "$GITHUB_OUTPUT"
+            gh pr comment "$PR_NUMBER" --body \
+              "Review AI : **REQUEST_CHANGES** — la PR n'est pas mergée. Corriger puis relancer \`ai-review.yml\` sur cette PR."
+            echo 'Verdict opencode : REQUEST_CHANGES'
+            exit 0
+          fi
+          if ! grep -q 'VERDICT: APPROVE' /tmp/opencode-run.ok.log; then
+            echo '::error::aucun verdict exploitable (ni APPROVE ni REQUEST_CHANGES) dans la réponse du reviewer'
+            tail -n 30 /tmp/opencode-run.ok.log
+            exit 1
+          fi
+          echo 'verdict=approve' >> "$GITHUB_OUTPUT"
           echo 'Verdict opencode : APPROVE'
       # Une PR créée via GITHUB_TOKEN ne déclenche pas la CI `pull_request` :
       # on dispatche explicitement ci.yml sur la branche de la PR. Le run attache
@@ -134,7 +155,7 @@ jobs:
           gh pr view "$PR_NUMBER" --json statusCheckRollup -q '.' \
             | jq -e 'length > 0 and all(.[]; ((.status? // "COMPLETED") == "COMPLETED") and ((((.conclusion? // "") | ascii_upcase) == "SUCCESS") or (((.state? // "") | ascii_upcase) == "SUCCESS")))' > /dev/null
       - name: squash merge + déploiement
-        if: ${{ steps.ci.outcome == 'success' && steps.checks.outcome == 'success' }}
+        if: ${{ steps.review.outputs.verdict == 'approve' && steps.ci.outcome == 'success' && steps.checks.outcome == 'success' }}
         run: |
           set -euo pipefail
           gh pr view "$PR_NUMBER" --json files -q '.files[].path' > /tmp/pr-files.txt
@@ -190,7 +211,7 @@ jobs:
         run: |
           {
             echo "### AI review PR #$PR_NUMBER"
-            echo "- review opencode : ${{ steps.review.outcome }}"
+            echo "- review opencode : ${{ steps.review.outcome }} (verdict : ${{ steps.review.outputs.verdict || 'aucun' }})"
             echo "- CI dispatchée : ${{ steps.ci.outcome }} ; checks PR : ${{ steps.checks.outcome }}"
             echo "- branche mise à jour : ${{ steps.update.outputs.updated }} (head ${{ steps.update.outputs.head }})"
           } >> "$GITHUB_STEP_SUMMARY"

@@ -30,8 +30,14 @@ jobs:
       # (la CI se déclenche alors normalement sur les PR créées par le bot).
       # Sans elle, GITHUB_TOKEN est utilisé et la review fait sa propre CI locale.
       GH_TOKEN: ${{ secrets.AI_BOT_PAT || secrets.GITHUB_TOKEN }}
-      # OPENCODE_MODELS (vars) remplace toute la chaîne ; OPENCODE_MODEL passe en tête.
+      # OPENCODE_MODELS (vars) remplace la chaîne Zen ; OPENCODE_MODEL passe en
+      # tête. Les providers sans clé (opencode.json) restent en fin de chaîne
+      # tant que OPENCODE_KEYLESS != 0. Clés optionnelles : voir ai-review.yml.
       OPENCODE_MODELS: ${{ vars.OPENCODE_MODELS }}
+      OPENCODE_KEYLESS: ${{ vars.OPENCODE_KEYLESS }}
+      GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
+      GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+      OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
       OPENCODE_MODEL: ${{ vars.OPENCODE_MODEL || 'opencode/big-pickle' }}
       OPENCODE_TIMEOUT_MIN: '30'
       ISSUE_NUMBER: ${{ github.event.issue.number }}

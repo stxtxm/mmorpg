@@ -1,15 +1,22 @@
 #!/usr/bin/env bash
-# Lance `opencode run` sur des modèles gratuits (opencode Zen) avec :
-#   - une chaîne de repli (big-pickle → nemotron → iceman) ;
+# Lance `opencode run` sur des modèles gratuits, avec :
+#   - une chaîne de repli : modèles opencode Zen, puis providers SANS clé API
+#     (BlockRun, Kilo Gateway) quand le quota anonyme Zen est épuisé ;
 #   - un timeout par tentative (OPENCODE_TIMEOUT_MIN) ;
-#   - un arrêt immédiat si le provider refuse (quota, modèle retiré, auth).
+#   - un passage immédiat au provider suivant dès que l'un refuse (quota,
+#     modèle retiré, auth) — sauf si toute la fin de la chaîne dépend du même
+#     provider : on retente alors le même modèle après une pause.
 # Point d'entrée partagé de ai-triage / ai-dev / ai-review.
 set -uo pipefail
 
-# Chaîne de modèles (`provider/modèle`). Big-pickle est le plus complet mais
+# Modèles opencode Zen (`provider/modèle`). Big-pickle est le plus complet mais
 # peut rester figé ; nemotron et iceman concluent plus vite. OPENCODE_MODEL
 # (variable de repo) passe en tête de chaîne, OPENCODE_MODELS la remplace.
 DEFAULT_CHAIN="opencode/big-pickle opencode/nemotron-3.5-lightning-free opencode/iceman-free"
+# Repli sans clé (voir opencode.json) : le quota gratuit Zen est compté par IP
+# sortante, donc souvent déjà épuisé sur les runners GitHub partagés. Ces
+# providers répondent sans compte ni secret ; OPENCODE_KEYLESS=0 les retire.
+KEYLESS_CHAIN="blockrun/nvidia/nemotron-3.5-bolt blockrun/poolside/laguna-xs-2.1 kilo-free/openrouter/free"
 if [ -n "${OPENCODE_MODELS:-}" ]; then
   CHAIN="$OPENCODE_MODELS"
 elif [ -n "${OPENCODE_MODEL:-}" ]; then
@@ -17,7 +24,11 @@ elif [ -n "${OPENCODE_MODEL:-}" ]; then
 else
   CHAIN="$DEFAULT_CHAIN"
 fi
-read -r -a MODELS <<< "$CHAIN"
+if [ "${OPENCODE_KEYLESS:-1}" != "0" ] && ! echo "$CHAIN" | grep -qE '^(blockrun|kilo-free)/'; then
+  CHAIN="$CHAIN $KEYLESS_CHAIN"
+fi
+# Espaces ou retours à la ligne comme séparateurs.
+read -r -a MODELS <<< "$(echo "$CHAIN" | tr -s ' \n' ' ')"
 PROMPT_FILE="${1:?prompt file requis}"
 MAX_ATTEMPTS=${OPENCODE_ATTEMPTS:-0}
 [ "$MAX_ATTEMPTS" -ge 1 ] 2>/dev/null || MAX_ATTEMPTS=${#MODELS[@]}
@@ -50,8 +61,8 @@ LIMIT_RE='Free usage limit reached|Usage limit|rate limit|quota|Model is unavail
 # les tools restent bloqués en non interactif.
 # Le quota gratuit Zen est partagé par IP et se réinitialise par fenêtre :
 # réessayer le même modèle après une pause suffit presque toujours (le triage
-# du 08/12 est passé juste après l'échec du run voisin). On retente donc avant
-# de basculer sur le modèle suivant.
+# du 08/12 est passé juste après l'échec du run voisin). On ne retente que si
+# plus aucun autre provider ne suit dans la chaîne (sinon on bascule dessus).
 LIMIT_RETRIES=${OPENCODE_LIMIT_RETRIES:-2}
 LIMIT_WAIT=${OPENCODE_LIMIT_WAIT:-90}
 [ "$LIMIT_RETRIES" -ge 0 ] 2>/dev/null || LIMIT_RETRIES=2
@@ -74,13 +85,19 @@ for MODEL in "${MODELS[@]}"; do
     if [ "$status" -eq 0 ]; then
       break
     fi
+    PROVIDER=${MODEL%%/*}
     if grep -qE "$LIMIT_RE" /tmp/opencode-run.log; then
       LIMITED=1
-      if [ "$tries" -lt "$LIMIT_RETRIES" ]; then
-        tries=$((tries + 1))
-        echo "::warning::quota gratuit épuisé pour $MODEL, nouvel essai dans ${LIMIT_WAIT}s ($tries/$LIMIT_RETRIES)"
-        sleep "$LIMIT_WAIT"
-        continue
+      # Un autre provider reste dans la chaîne : sauter tout de suite dessus,
+      # inutile d'attendre. Sinon (même quota pour toute la fin) : on retente.
+      if [ "$n" -ge "${#MODELS[@]}" ] || \
+         ! printf '%s\n' "${MODELS[@]:$n}" | grep -qE -v "^$PROVIDER/"; then
+        if [ "$tries" -lt "$LIMIT_RETRIES" ]; then
+          tries=$((tries + 1))
+          echo "::warning::quota gratuit épuisé pour $MODEL, nouvel essai dans ${LIMIT_WAIT}s ($tries/$LIMIT_RETRIES)"
+          sleep "$LIMIT_WAIT"
+          continue
+        fi
       fi
     fi
     break
@@ -100,7 +117,7 @@ for MODEL in "${MODELS[@]}"; do
 done
 
 if [ "$LIMITED" -eq 1 ]; then
-  echo "::error::quota gratuit opencode épuisé pour tous les modèles testés ($CHAIN) — le quota anonyme Zen est partagé et se réinitialise par fenêtre, relancer le workflow plus tard"
+  echo "::error::quota gratuit épuisé pour tous les modèles testés ($CHAIN) — relancer le workflow plus tard, ou ajouter une clé d'un provider à tiers gratuit (GROQ_API_KEY, GEMINI_API_KEY, OPENROUTER_API_KEY…) et placer son modèle en tête de OPENCODE_MODELS"
 else
   echo "::error::opencode : échec de la chaîne complète ($CHAIN)"
 fi
