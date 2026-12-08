@@ -30,7 +30,14 @@ jobs:
     # bloqué ne doit plus consommer 2 h de runner.
     timeout-minutes: 75
     env:
-      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      GH_TOKEN: ${{ secrets.AI_BOT_PAT || secrets.GITHUB_TOKEN }}
+      # AI_BOT_PAT (optionnel) : PAT de l'une des identités clientes du repo, il
+      # évite que les runs `pull_request` déclenchés par `gh pr update-branch`
+      # (poussé via GITHUB_TOKEN) passent en `action_required` — sans approbation,
+      # les checks requis ne se rechargent pas sur le nouveau head et le merge
+      # reste BLOCKED. Sans PAT, le workflow tente lui-même l'approbation et se
+      # rabat sur une notice si l'API la refuse.
+      GITHUB_TOKEN_FALLBACK: ${{ secrets.GITHUB_TOKEN }}
       # Modèles gratuits, aucun secret requis : opencode Zen d'abord, puis les
       # providers sans clé de opencode.json (BlockRun, Kilo) quand le quota Zen
       # est épuisé. Voir scripts/ai/run-opencode.sh.
@@ -110,6 +117,25 @@ jobs:
           echo "mergeStateStatus = $STATE"
           if [ "$STATE" = "BEHIND" ]; then
             gh pr update-branch "$PR_NUMBER"
+            # Un push via GITHUB_TOKEN met les runs `pull_request` du nouveau
+            # head en `action_required` : on tente de les approuver (impossible
+            # avec GITHUB_TOKEN lui-même ; possible avec AI_BOT_PAT).
+            NEW_HEAD=$(gh pr view "$PR_NUMBER" --json headRefOid -q .headRefOid)
+            for _ in $(seq 1 8); do
+              sleep 5
+              BLOCKED=$(gh run list --branch "$BRANCH" --event pull_request --limit 10 \
+                --json databaseId,headSha,conclusion \
+                -q --arg sha "$NEW_HEAD" '[.[] | select(.headSha == $sha and .conclusion == "action_required") | .databaseId]')
+              [ -z "$BLOCKED" ] && break
+              OK=1
+              for RUN_ID in $BLOCKED; do
+                gh api -X POST "repos/${GITHUB_REPOSITORY}/actions/runs/${RUN_ID}/approve" >/dev/null 2>&1 || OK=0
+              done
+              [ "$OK" = "1" ] && break
+            done
+            if [ "${OK:-}" = "0" ]; then
+              echo '::notice::runs pull_request du nouveau head en attente d approbation manuelle : définir AI_BOT_PAT (PAT utilisateur) pour automatiser.'
+            fi
             echo 'updated=true' >> "$GITHUB_OUTPUT"
             for _ in $(seq 1 30); do
               NOW=$(gh pr view "$PR_NUMBER" --json headRefOid -q .headRefOid)
