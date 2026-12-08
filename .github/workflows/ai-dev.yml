@@ -20,8 +20,8 @@ jobs:
   dev:
     name: implémentation AI de l'issue
     runs-on: ubuntu-latest
-    # Marge au-dessus de 2 tentatives de 35 min (génération de code = plus long).
-    timeout-minutes: 100
+    # Marge au-dessus d'une chaîne de 3 modèles x 30 min (génération de code = plus long).
+    timeout-minutes: 120
     if: github.event.label.name == 'ai:dev'
     env:
       # AI_BOT_PAT (optionnel) : une PAT fine débloque les événements pull_request
@@ -29,7 +29,7 @@ jobs:
       # Sans elle, GITHUB_TOKEN est utilisé et la review fait sa propre CI locale.
       GH_TOKEN: ${{ secrets.AI_BOT_PAT || secrets.GITHUB_TOKEN }}
       OPENCODE_MODEL: ${{ vars.OPENCODE_MODEL || 'opencode/big-pickle' }}
-      OPENCODE_TIMEOUT_MIN: '35'
+      OPENCODE_TIMEOUT_MIN: '30'
       ISSUE_NUMBER: ${{ github.event.issue.number }}
     steps:
       - uses: actions/checkout@v4
@@ -38,10 +38,11 @@ jobs:
           node-version: '22'
           cache: 'npm'
       - run: npm ci
-      - name: installer opencode
-        # PAS npm (opencode-ai@1.19.6 hang en `run`) : script officiel -> v2.x
+      - name: installer opencode (v2.4.6 épinglée)
+        # PAS le script opencode.ai/install (il n'installe que 1.19.6, dont
+        # `run` se bloque) ni npm (même 1.19.6) : binaire 2.x épinglé + SHA256.
         run: |
-          curl -fsSL https://opencode.ai/install | bash
+          scripts/ai/install-opencode.sh
           echo "$HOME/.opencode/bin" >> "$GITHUB_PATH"
       - name: labels AI
         run: gh label create ai --color 7057ff --description "Issue/PR produite par l'agent AI" --force

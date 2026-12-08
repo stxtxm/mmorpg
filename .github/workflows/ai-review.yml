@@ -25,8 +25,8 @@ jobs:
   review:
     name: review AI + merge si vert
     runs-on: ubuntu-latest
-    # Un modèle gratuit bloqué ne doit plus consommer 2 h de runner :
-    # run-opencode.sh borne chaque tentative (OPENCODE_TIMEOUT_MIN).
+    # Une chaîne de 3 modèles x 15 min + attente de la CI : un modèle gratuit
+    # bloqué ne doit plus consommer 2 h de runner.
     timeout-minutes: 75
     env:
       GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -41,10 +41,11 @@ jobs:
           node-version: '22'
           cache: 'npm'
       - run: npm ci
-      - name: installer opencode
-        # PAS npm (opencode-ai@1.19.6 hang en `run`) : script officiel -> v2.x
+      - name: installer opencode (v2.4.6 épinglée)
+        # PAS le script opencode.ai/install (il n'installe que 1.19.6, dont
+        # `run` se bloque) ni npm (même 1.19.6) : binaire 2.x épinglé + SHA256.
         run: |
-          curl -fsSL https://opencode.ai/install | bash
+          scripts/ai/install-opencode.sh
           echo "$HOME/.opencode/bin" >> "$GITHUB_PATH"
       # `gh pr checkout` remplace l'arbre de travail par celui de la PR : le
       # runner et le prompt doivent venir de la branche du workflow, pas de la PR.
@@ -58,7 +59,7 @@ jobs:
       - name: review par opencode
         id: review
         env:
-          OPENCODE_TIMEOUT_MIN: '25'
+          OPENCODE_TIMEOUT_MIN: '15'
         run: |
           set -euo pipefail
           /tmp/run-opencode.sh /tmp/review.md

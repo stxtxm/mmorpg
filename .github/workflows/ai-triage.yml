@@ -24,23 +24,24 @@ jobs:
   triage:
     name: triage des rapports bots
     runs-on: ubuntu-latest
-    # Marge au-dessus de 2 tentatives de 20 min : un modèle gratuit bloqué
-    # ne doit plus pourrir un run au-delà.
+    # Marge au-dessus d'une chaîne de 3 modèles x 18 min : un modèle gratuit
+    # bloqué ne doit plus pourrir un run au-delà.
     timeout-minutes: 60
     env:
       GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
       OPENCODE_MODEL: ${{ vars.OPENCODE_MODEL || 'opencode/big-pickle' }}
-      OPENCODE_TIMEOUT_MIN: '20'
+      OPENCODE_TIMEOUT_MIN: '18'
       REPORT_NAME: ${{ inputs.report }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
-      - name: installer opencode
-        # PAS npm (opencode-ai@1.19.6 hang en `run`) : script officiel -> v2.x
+      - name: installer opencode (v2.4.6 épinglée)
+        # PAS le script opencode.ai/install (il n'installe que 1.19.6, dont
+        # `run` se bloque) ni npm (même 1.19.6) : binaire 2.x épinglé + SHA256.
         run: |
-          curl -fsSL https://opencode.ai/install | bash
+          scripts/ai/install-opencode.sh
           echo "$HOME/.opencode/bin" >> "$GITHUB_PATH"
       - name: récupérer les rapports de bots
         id: reports
