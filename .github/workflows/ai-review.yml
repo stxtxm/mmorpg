@@ -212,10 +212,14 @@ jobs:
             fi
           fi
 
-          # 2) Merge direct sur le head testé ; si la protection le refuse, on
-          #    bascule en merge automatique plutôt que de faire échouer le run.
+          # 2) Merge direct sur le head testé ; on reprend le corps de la PR
+          #    comme message de squash, sinon GitHub n'y met que le titre et le
+          #    « Closes #N » est perdu (l'issue liée reste ouverte).
           set +e
-          gh pr merge "$PR_NUMBER" --squash --delete-branch --match-head-commit "$HEAD_SHA"
+          PR_TITLE=$(gh pr view "$PR_NUMBER" --json title -q .title)
+          PR_BODY=$(gh pr view "$PR_NUMBER" --json body -q .body)
+          gh pr merge "$PR_NUMBER" --squash --delete-branch --match-head-commit "$HEAD_SHA" \
+            --subject "$PR_TITLE (#$PR_NUMBER)" --body "$PR_BODY"
           MERGE_STATUS=$?
           set -e
           STATE=$(gh pr view "$PR_NUMBER" --json state -q .state)
