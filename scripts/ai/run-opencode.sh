@@ -52,7 +52,9 @@ PROMPT=${PROMPT//'${REPORT_NAME}'/${REPORT_NAME:-}}
 
 # Refus côté provider : inutile d'attendre le timeout ni d'essayer les autres
 # modèles (même provider, même quota). On s'arrête tout de suite.
-LIMIT_RE='Free usage limit reached|Usage limit|rate limit|quota|Model is unavailable|not available in your country|Model unavailable|Unauthorized|invalid api key'
+# Refus transitoires seulement : les erreurs permanentes (modèle/provider
+# inconnu, pays non couvert, clé invalide) ne sont pas retentées.
+LIMIT_RE='Free usage limit reached|Free tier rate limit|Free model capacity exhausted|retry shortly|Usage limit|rate limit|quota'
 
 # Pas de --print-logs (logs verbeux, et flags différents entre 1.x et 2.x).
 # Redirection vers un fichier plutôt qu'un pipe vers tee : si opencode laisse

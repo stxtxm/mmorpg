@@ -59,13 +59,19 @@ jobs:
           echo "$HOME/.opencode/bin" >> "$GITHUB_PATH"
       # `gh pr checkout` remplace l'arbre de travail par celui de la PR : le
       # runner et le prompt doivent venir de la branche du workflow, pas de la PR.
-      - name: figer le runner et le prompt
+      - name: figer le runner, le prompt et la config
         run: |
           cp scripts/ai/run-opencode.sh /tmp/run-opencode.sh
           chmod +x /tmp/run-opencode.sh
           cp scripts/ai/review.md /tmp/review.md
+          # La config des providers (opencode.json) doit venir du workflow et
+          # pas de la PR : gh pr checkout remplace tout l'arbre, or la branche
+          # de la PR peut être antérieure à l'ajout des providers sans clé.
+          cp opencode.json /tmp/opencode.json
       - name: checkout de la PR
-        run: gh pr checkout "$PR_NUMBER"
+        run: |
+          gh pr checkout "$PR_NUMBER"
+          cp /tmp/opencode.json opencode.json
       - name: review par opencode
         id: review
         env:
