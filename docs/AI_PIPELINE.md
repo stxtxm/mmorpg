@@ -29,7 +29,7 @@ Humain : label `ai:dev` sur une issue
 
 ## Fichiers clés
 
-- `scripts/bots/run.mjs` — spawn le serveur buildé, fait jouer les bots (approche boss, attaque, fuite PV bas / télégraphe windup), détecte des anomalies (hp aberrantes, NaN, hors limites, `serverTime` en régression, windup sans `windupIn`…), écrit `bot-reports/<stamp>/summary.json` + `events.jsonl`. `bot-reports/` est gitignoré en local.
+- `scripts/bots/run.mjs` — spawn le serveur buildé, fait jouer les bots (approche boss, attaque de base, compétence `skill`, esquive `dodge` pendant le télégraphe, fuite PV bas), détecte des anomalies (hp aberrantes, NaN, hors limites, `serverTime` en régression, windup sans `windupIn`…), vérifie la **couverture des capacités** (`abilityCasts`, `damageByAbility`, `coverage.ok` : au moins un `skill` et un `dodge`, et des dégâts `skill` observés) et écrit `bot-reports/<stamp>/summary.json` + `events.jsonl`. `bot-reports/` est gitignoré en local.
 - `scripts/ai/{triage,dev,review}.md` — prompts des agents.
 - `opencode.json` — permissions opencode (edit/bash/webfetch autorisés pour le mode non interactif).
 

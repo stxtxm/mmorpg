@@ -22,9 +22,16 @@ mkdirSync(reportDir, { recursive: true });
 const eventsPath = resolve(reportDir, 'events.jsonl');
 
 const ATTACK_RANGE = 2.6; // < portée attaque 2.8
-const ATTACK_EVERY_MS = 520; // > cooldown serveur 450 ms
+const SKILL_RANGE = 6.5; // < portée skill (4.5) + portée boss (3.5) + AoE (2.2)
+const SKILL_EVERY_MS = 8000; // cooldown skill 4000 + fenêtre libre pour esquiver
 const FLEE_HP_RATIO = 0.35;
 const SAMPLE_MS = 2000;
+// Miroir de server/src/combat.ts ABILITY. Le serveur autoritaire n'a qu'un seul
+// verrou `lastAttack` partagé entre capacités : on respecte donc le cooldown de
+// la dernière capacité utilisée (sinon le serveur ignore l'ordre).
+const COOLDOWN_MS = { basic: 450, skill: 4000, dodge: 1500 };
+const IFRAMES_MS = 450;
+const DODGE_LEAD_MS = IFRAMES_MS - 70; // on esquive quand il reste <= ~iframes avant l'impact
 
 function logEvent(bot, type, data = {}) {
   appendFileSync(eventsPath, JSON.stringify({ t: new Date().toISOString(), bot, type, ...data }) + '\n');
@@ -97,7 +104,11 @@ class Bot {
     this.seq = 0;
     this.me = null;
     this.boss = null;
-    this.lastAttack = 0;
+    this.nextAttackAt = 0;
+    this.nextSkillAt = 0;
+    this.casts = { basic: 0, skill: 0, dodge: 0 };
+    this.damageByAbility = { basic: 0, skill: 0, dodge: 0 };
+    this.dodgesDuringWindup = 0;
     this.lastSample = 0;
     this.deaths = 0;
     this.respawns = 0;
@@ -132,6 +143,15 @@ class Bot {
     this.ws.send(JSON.stringify({ t: 'input', dx: dir.dx, dz: dir.dz, seq: ++this.seq }));
   }
 
+  cast(ability, now = Date.now()) {
+    if (!this.connected || now < this.nextAttackAt) return false;
+    this.ws.send(JSON.stringify({ t: 'attack', ability }));
+    this.nextAttackAt = now + COOLDOWN_MS[ability];
+    this.casts[ability] += 1;
+    logEvent(this.name, 'cast', { ability });
+    return true;
+  }
+
   steer() {
     const me = this.me, boss = this.boss;
     if (!me || me.dead || !boss || boss.hp <= 0) return { dx: 0, dz: 0 };
@@ -139,22 +159,40 @@ class Bot {
     const dz = boss.z - me.z;
     const dist = Math.hypot(dx, dz) || 1;
     const ux = dx / dist, uz = dz / dist;
+    const now = Date.now();
 
-    // Télégraphe du boss : fuir si on est dans la zone
+    // Télégraphe du boss : esquiver (i-frames) au bon moment, sinon fuir la zone.
     if (boss.state === 'windup' && dist < (boss.windupRadius ?? 3.5) + 0.8) {
+      const windupIn = boss.windupIn ?? 0;
+      const impactAt = now + windupIn;
+      // Le verrou d'attaque doit se libérer avant l'impact pour pouvoir esquiver.
+      if (this.nextAttackAt <= impactAt - 100) {
+        // On attend le dernier moment (<= i-frames avant l'impact) pour que
+        // l'invulnérabilité couvre bien l'impact, sinon on reste dans la zone.
+        if (windupIn <= DODGE_LEAD_MS && this.cast('dodge', now)) {
+          this.dodgesDuringWindup += 1;
+        }
+        return { dx: -uz * 0.3, dz: ux * 0.3 };
+      }
       return { dx: -ux, dz: -uz };
     }
     // PV bas : fuir le boss
     if ((me.maxHp ?? 1) > 0 && me.hp / me.maxHp < FLEE_HP_RATIO) {
       return { dx: -ux, dz: -uz };
     }
-    if (dist > ATTACK_RANGE) return { dx: ux, dz: uz };
+    if (dist > ATTACK_RANGE) {
+      // Encore à portée de compétence : l'utiliser en approchant.
+      if (dist <= SKILL_RANGE && now >= this.nextSkillAt && this.cast('skill', now)) {
+        this.nextSkillAt = now + SKILL_EVERY_MS;
+      }
+      return { dx: ux, dz: uz };
+    }
 
-    // À portée : attaquer + orbitation lente pour ne pas rester figé
-    const now = Date.now();
-    if (now - this.lastAttack > ATTACK_EVERY_MS) {
-      this.lastAttack = now;
-      this.ws.send(JSON.stringify({ t: 'attack', ability: 'basic' }));
+    // À portée : compétence si due, sinon attaque de base + orbitation lente.
+    if (now >= this.nextSkillAt && this.cast('skill', now)) {
+      this.nextSkillAt = now + SKILL_EVERY_MS;
+    } else {
+      this.cast('basic', now);
     }
     return { dx: -uz * 0.6, dz: ux * 0.6 };
   }
@@ -167,7 +205,11 @@ class Bot {
     if (m.t === 'damage') {
       checkDamage(m.events, this.name);
       for (const e of m.events ?? []) {
-        if (e.attacker === this.id) { this.damageDealt += e.amount; logEvent(this.name, 'damage_dealt', { amount: e.amount, crit: e.crit, target: e.target, ability: e.ability }); }
+        if (e.attacker === this.id) {
+          this.damageDealt += e.amount;
+          if (e.ability in this.damageByAbility) this.damageByAbility[e.ability] += e.amount;
+          logEvent(this.name, 'damage_dealt', { amount: e.amount, crit: e.crit, target: e.target, ability: e.ability });
+        }
         if (e.target === this.id) { this.damageTaken += e.amount; }
       }
       return;
@@ -208,6 +250,9 @@ class Bot {
       name: this.name, connected: this.connected,
       deaths: this.deaths, respawns: this.respawns,
       damageDealt: Math.round(this.damageDealt), damageTaken: Math.round(this.damageTaken),
+      casts: { ...this.casts },
+      damageByAbility: { ...this.damageByAbility },
+      dodgesDuringWindup: this.dodgesDuringWindup,
       distance: Math.round(this.distance), minBossHp: this.minBossHp,
       final: this.me ? { x: +this.me.x.toFixed(2), z: +this.me.z.toFixed(2), hp: this.me.hp, dead: !!this.me.dead } : null,
     };
@@ -277,17 +322,39 @@ await delay(500);
 cleanup();
 await delay(300);
 
+// Couverture des capacités : une régression sur `skill`/`dodge` ne doit pas
+// passer inaperçue. On agrège les ordres émis et les dégâts réellement infligés.
+const abilityCasts = { basic: 0, skill: 0, dodge: 0 };
+const damageByAbility = { basic: 0, skill: 0, dodge: 0 };
+for (const s of botStats) {
+  for (const ability of Object.keys(abilityCasts)) {
+    abilityCasts[ability] += s.casts[ability] ?? 0;
+    damageByAbility[ability] += s.damageByAbility[ability] ?? 0;
+  }
+}
+const coverage = {
+  skillCast: abilityCasts.skill > 0,
+  dodgeCast: abilityCasts.dodge > 0,
+  skillDamage: damageByAbility.skill > 0,
+  dodgeDuringWindup: botStats.some((s) => s.dodgesDuringWindup > 0),
+};
+const coverageOk = coverage.skillCast && coverage.dodgeCast && coverage.skillDamage;
+if (!coverageOk) anomaly('coverage_gap', `capacités non couvertes : ${JSON.stringify(coverage)}`);
+
 const summary = {
   startedAt: stamp,
   durationMs: DURATION_MS,
   botsPlanned: BOT_COUNT,
   botsConnected: botStats.filter((s) => s.connected).length,
+  abilityCasts,
+  damageByAbility,
+  coverage: { ...coverage, ok: coverageOk },
   anomalyCount: anomalies.length,
   anomalies,
   bots: botStats,
 };
 writeFileSync(resolve(reportDir, 'summary.json'), JSON.stringify(summary, null, 2));
-logEvent('system', 'session_end', { anomalyCount: anomalies.length });
+logEvent('system', 'session_end', { anomalyCount: anomalies.length, coverage: summary.coverage });
 
 console.log(`Session terminée : ${bots.length} bots, ${anomalies.length} anomalies -> ${reportDir}`);
 for (const a of anomalies.slice(0, 20)) console.log(`  [${a.type}] ${a.detail}`);
