@@ -1032,15 +1032,17 @@ function applyBoss(b: ServerBoss | null): void {
   bossPos.set(b.x, 0, b.z);
   bossRange = b.range > 0 ? b.range : bossRange;
 
-  // Télégraphe : le serveur annonce le coup 750 ms avant l'impact, zone figée sous le boss.
+  // Télégraphe : le serveur annonce le coup 650 ms avant l'impact, zone figée sur la cible.
   const windupMs = b.state === 'windup' ? (b.windupIn ?? 0) : 0;
   if (windupMs > 0) {
     ensureTelegraph();
     telegraphUntil = performance.now() + windupMs;
-    telegraphRadius = b.windupRadius && b.windupRadius > 0 ? b.windupRadius : bossRange + 0.4;
+    telegraphRadius = b.windupRadius && b.windupRadius > 0 ? b.windupRadius : bossRange + 0.6;
+    const tx = typeof b.windupX === 'number' ? b.windupX : b.x;
+    const tz = typeof b.windupZ === 'number' ? b.windupZ : b.z;
     if (bossTelegraph) {
       bossTelegraph.setEnabled(true);
-      bossTelegraph.position.set(b.x, 0.35, b.z);
+      bossTelegraph.position.set(tx, 0.35, tz);
     }
   } else {
     bossTelegraph?.setEnabled(false);

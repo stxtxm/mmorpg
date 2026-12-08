@@ -60,12 +60,20 @@ describe('télégraphe du boss', () => {
     expect(cfHits(target({ hp: 0 }), strike(), 10_000)).toBe(false);
   });
 
-  it('la zone est FIGÉE à l\'annonce (on peut en sortir en courant)', () => {
-    const s = strike({ x: 0, z: 0, radius: 3.9 });
-    const started = target({ x: 3.5 }); // dans la zone au départ
-    const ranAway = target({ x: 3.5 + 6 * 0.75 }); // 6 u/s pendant 750 ms
-    expect(nodeHits(started, s, 10_000)).toBe(true);
-    expect(nodeHits(ranAway, s, 10_000)).toBe(false);
+  it('la zone est FIGÉE à l\'annonce (centrée sur la cible) : fuir droit ne suffit plus, il faut esquiver ou s\'écarter franchement', () => {
+    // Zone figée sur la position du joueur au moment du télégraphe.
+    const s = strike({ x: 0, z: 0, radius: 4.1 });
+    const inside = target({ x: 0 }); // au centre au moment de l'annonce
+    // En 650 ms à 6 u/s on parcourt 3.9 : encore dans le rayon (4.1) -> le kite pur ne suffit pas.
+    const ranStraight = target({ x: 6 * 0.65 });
+    // Esquiver au bon timing (i-frames couvrant l'impact) reste la parade fiable.
+    const dodged = target({ x: 0, iframesUntil: 10_001 });
+    // Sortir franchement avant l'impact (déjà loin au télégraphe) évite le coup.
+    const alreadyFar = target({ x: 5 });
+    expect(nodeHits(inside, s, 10_000)).toBe(true);
+    expect(nodeHits(ranStraight, s, 10_000)).toBe(true);
+    expect(nodeHits(dodged, s, 10_000)).toBe(false);
+    expect(nodeHits(alreadyFar, s, 10_000)).toBe(false);
   });
 
   it('un boss neuf n\'a aucun coup en préparation', () => {
