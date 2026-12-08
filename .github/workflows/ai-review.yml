@@ -239,6 +239,16 @@ jobs:
           fi
           echo "PR #$PR_NUMBER mergée (squash)."
 
+          # GitHub ne ferme pas toujours automatiquement les issues liées par
+          # « Closes #N » (motif dépendant du parsing) : on les ferme ici depuis
+          # le corps de la PR, qui provient de l'agent dev.
+          ISSUES=$(grep -oiE '(closes|fixes|resolves) #[0-9]+' /dev/stdin <<< "$PR_BODY" | grep -oE '[0-9]+' | sort -u || true)
+          for ISSUE in $ISSUES; do
+            gh issue edit "$ISSUE" --remove-label "ai:dev" 2>/dev/null || true
+            gh issue close "$ISSUE" --comment "Implémenté par l'agent AI et mergé automatiquement : PR #$PR_NUMBER." || true
+            echo "Issue #$ISSUE fermée."
+          done
+
           # Le merge via GITHUB_TOKEN ne déclenche pas les workflows push :
           # on les dispatche explicitement.
           gh workflow run pages.yml
