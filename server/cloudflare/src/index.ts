@@ -24,6 +24,7 @@ interface Attach {
   ackSeq: number; // dernier `seq` accusé/servi
   hp: number; maxHp: number; level: number; xp: number; iframesUntil: number; lastAttack: number;
   deadUntil: number; // 0 = vivant ; sinon timestamp de réapparition
+  dodgesDuringWindup: number;
 }
 
 // Événement de dégât AUTORITAIRE (même forme que server/src/protocol.ts).
@@ -193,7 +194,25 @@ export class GameRoom extends DurableObject<Env> {
     const ability = (['basic', 'skill', 'dodge'].includes(abilityRaw as string) ? abilityRaw : 'basic') as AbilityId;
 
     if (ability === 'dodge') {
-      if (now >= a.lastAttack) { a.iframesUntil = now + (ABILITY.dodge.iframesMs ?? 450); a.lastAttack = now + ABILITY.dodge.cooldownMs; ws.serializeAttachment(a); }
+      const b = await this.ensureBoss();
+      const inWindup = b.state === 'windup';
+      if (inWindup) {
+        a.dodgesDuringWindup += 1;
+        const threshold = 3;
+        const remaining = Math.max(0, threshold - a.dodgesDuringWindup);
+        if (remaining > 0) {
+          a.iframesUntil = now + (ABILITY.dodge.iframesMs ?? 450) * remaining / threshold;
+          a.lastAttack = now + ABILITY.dodge.cooldownMs;
+        } else {
+          // Déjà trop d'esquives durant windup : on ignore cette input
+          a.lastAttack = now + ABILITY.dodge.cooldownMs;
+        }
+      } else {
+        // Hors windup : comportement normal, reset du compteur
+        a.dodgesDuringWindup = 0;
+        if (now >= a.lastAttack) { a.iframesUntil = now + (ABILITY.dodge.iframesMs ?? 450); a.lastAttack = now + ABILITY.dodge.cooldownMs; }
+      }
+      ws.serializeAttachment(a);
       return;
     }
     if (now < a.lastAttack) return; // cooldown serveur
