@@ -1,0 +1,63 @@
+name: AI models probe
+
+# Vérifie depuis un runner GitHub quels modèles gratuits opencode répondent
+# vraiment (le roster Zen tourne, et le quota anonyme est partagé par IP).
+# Déclenchement manuel uniquement ; aucune écriture dans le repo.
+on:
+  workflow_dispatch:
+    inputs:
+      models:
+        description: "Modèles à tester (vide = chaîne par défaut)"
+        required: false
+        type: string
+      timeout_seconds:
+        description: "Timeout par modèle (secondes)"
+        required: false
+        default: '240'
+        type: string
+
+permissions:
+  contents: read
+
+# Même groupe que les 3 workflows AI : ne pas vider le quota pendant un run.
+concurrency:
+  group: ai-opencode
+  cancel-in-progress: false
+
+jobs:
+  probe:
+    name: test des modèles opencode
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    env:
+      MODELS: ${{ inputs.models }}
+      PROBE_TIMEOUT: ${{ inputs.timeout_seconds }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: installer opencode (v2.4.6 épinglée)
+        run: |
+          scripts/ai/install-opencode.sh
+          echo "$HOME/.opencode/bin" >> "$GITHUB_PATH"
+      - name: tester chaque modèle
+        run: |
+          set -uo pipefail
+          CHAIN="${MODELS:-opencode/big-pickle opencode/nemotron-3.5-lightning-free opencode/iceman-free}"
+          LIMIT=$(( ${PROBE_TIMEOUT%.*} > 0 ? ${PROBE_TIMEOUT%.*} : 240 ))
+          echo '| Modèle | Résultat | Durée | Détail |' >> "$GITHUB_STEP_SUMMARY"
+          echo '|---|---|---|---|' >> "$GITHUB_STEP_SUMMARY"
+          ok=0
+          ko=0
+          for MODEL in $CHAIN; do
+            start=$(date +%s)
+            if timeout -k 10 "$LIMIT" opencode run --auto -m "$MODEL" 'Réponds uniquement OK' > /tmp/probe.log 2>&1; then
+              state='✅ OK'; ok=$((ok + 1))
+            else
+              state='❌ KO'; ko=$((ko + 1))
+            fi
+            elapsed=$(( $(date +%s) - start ))
+            detail=$(grep -av '^[[:space:]]*$' /tmp/probe.log | tail -n 1 | cut -c1-160 | tr -d '|' | sed 's/`/\x27/g')
+            echo "| \`$MODEL\` | $state | ${elapsed}s | $detail |" >> "$GITHUB_STEP_SUMMARY"
+            echo "$MODEL -> $state (${elapsed}s) : $detail"
+          done
+          echo "$ok modèle(s) OK, $ko KO"
+          [ "$ok" -ge 1 ] || { echo '::error::aucun modèle opencode n’a répondu — quota anonyme épuisé ou roster changé'; exit 1; }
