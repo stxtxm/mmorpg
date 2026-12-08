@@ -35,7 +35,7 @@ Humain : label `ai:dev` sur une issue
 
 ## Modèles opencode
 
-Gratuits via le provider Zen d'opencode, **aucune clé API requise** (réservé au client opencode, ce qui est le cas en CI). Défaut : `opencode/deepseek-v4.1-flash-free`, surchargeable via la variable de repo `OPENCODE_MODEL` (ex. `opencode/iceman-free` ou `opencode/big-pickle`). Le roster gratuit tourne : vérifier avec `opencode models`.
+Gratuits via le provider Zen d'opencode, **aucune clé API requise** (réservé au client opencode, ce qui est le cas en CI). Défaut : `opencode/big-pickle`, surchargeable via la variable de repo `OPENCODE_MODEL` pour tester rapidement un autre modèle gratuit (`opencode models` liste le roster : `deepseek-v4.1-flash-free`, `iceman-free`, etc.). Le roster gratuit tourne : vérifier avec `opencode models`.
 
 ## Secrets / variables
 
@@ -52,3 +52,4 @@ Gratuits via le provider Zen d'opencode, **aucune clé API requise** (réservé 
 - opencode en `run` non interactif : si un modèle gratuit est retiré du roster, mettre à jour `OPENCODE_MODEL`.
 - **Installation** : les workflows utilisent le script officiel (`curl -fsSL https://opencode.ai/install | bash`), PAS `npm i -g opencode-ai` — le package npm (1.19.6) hang indéfiniment sur `opencode run`.
 - Coût : les modèles `*-free` sont gratuits mais le roster tourne ; surveiller les runs `ai-*` qui échouent avec une erreur de modèle.
+- GitHub Models est **retiré** (30/07/2026) : ne pas tenter de provider `github-models`, l'endpoint répond 200 sans rien servir.
