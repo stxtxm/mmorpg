@@ -1,0 +1,496 @@
+// Feuille de style du HUD (injectée par hud.ts).
+// Un seul jeu de tokens (couleurs, rayons, ombres) et des règles par FORM FACTOR :
+//  - desktop (pointeur fin) : statut haut-centre, vitaux bas-gauche, compétences bas-droite ;
+//  - mobile (pointeur grossier) : barre haute compacte, vitaux au-dessus du joystick,
+//    colonne d'actions au pouce droit, chat en panneau bas, aucune info uniquement par la couleur.
+// Cibles tactiles >= 44px, texte >= 11px, rien hors écran (vérifié par scripts/smoke-browser.mjs).
+
+export const HUD_CSS = `
+#hud{
+  --bg:rgba(10,15,28,.76);
+  --bg-strong:rgba(9,14,26,.94);
+  --line:rgba(150,180,255,.22);
+  --line-strong:rgba(150,180,255,.5);
+  --text:#eef3ff;
+  --dim:rgba(238,243,255,.68);
+  --gold:#f7c85a;
+  --blue:#6ea8ff;
+  --green:#56d98c;
+  --red:#ff6f61;
+  position:fixed;inset:0;pointer-events:none;z-index:10;color:var(--text);
+  font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;font-size:14px;line-height:1.35;
+  -webkit-tap-highlight-color:transparent;text-shadow:0 1px 2px rgba(0,0,0,.5);
+  user-select:none;-webkit-user-select:none;
+}
+#hud *,#hud *::before,#hud *::after{box-sizing:border-box}
+#hud button{font:inherit;color:inherit;-webkit-tap-highlight-color:transparent}
+#hud button:focus-visible,#hud input:focus-visible{outline:3px solid var(--gold);outline-offset:2px}
+
+/* ---------------- Barre de statut / connexion ---------------- */
+#hud .status{
+  position:absolute;top:max(10px,env(safe-area-inset-top));left:50%;transform:translateX(-50%);
+  display:flex;align-items:center;gap:9px;
+  max-width:min(560px,max(220px,calc(100vw - 440px)));
+  padding:7px 14px;border-radius:999px;
+  background:var(--bg);border:1px solid var(--line);
+  box-shadow:0 8px 26px rgba(0,0,0,.4);backdrop-filter:blur(10px);
+  font-size:13px;text-align:center;
+}
+#hud .status::before{
+  content:"";flex:none;width:8px;height:8px;border-radius:50%;
+  background:#8b9cc0;box-shadow:0 0 9px currentColor;color:#8b9cc0;
+}
+#hud .status[data-state="online"]{border-color:rgba(86,217,140,.42)}
+#hud .status[data-state="online"]::before{background:var(--green);color:var(--green)}
+#hud .status[data-state="offline"]{border-color:rgba(240,163,60,.5)}
+#hud .status[data-state="offline"]::before{background:#f0a33c;color:#f0a33c}
+#hud .status[data-state="connecting"]::before{background:var(--blue);color:var(--blue);animation:hudPulse 1.2s ease-in-out infinite}
+#hud #hud-status-text{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#hud .status button{
+  pointer-events:auto;flex:none;min-height:36px;padding:5px 12px;border-radius:999px;
+  border:1px solid rgba(240,163,60,.7);background:rgba(120,80,12,.5);color:#ffe6b8;
+  font-size:12px;font-weight:800;cursor:pointer;
+}
+#hud .status button[hidden]{display:none}
+
+/* ---------------- FPS (optionnel) ---------------- */
+#hud .fps{
+  position:absolute;top:max(12px,calc(env(safe-area-inset-top) + 2px));left:max(12px,env(safe-area-inset-left));
+  padding:4px 9px;border-radius:10px;background:var(--bg);border:1px solid var(--line);
+  font-size:12px;font-variant-numeric:tabular-nums;color:var(--dim);
+}
+#hud .fps[hidden]{display:none}
+
+/* ---------------- Boutons de coin (journal / chat / menu) ---------------- */
+#hud .corner{
+  pointer-events:auto;position:absolute;top:max(10px,env(safe-area-inset-top));
+  right:max(10px,env(safe-area-inset-right));display:flex;gap:5px;padding:4px;
+  border-radius:17px;background:var(--bg);border:1px solid var(--line);
+  box-shadow:0 8px 26px rgba(0,0,0,.4);backdrop-filter:blur(10px);
+}
+#hud .corner button{
+  position:relative;width:44px;height:44px;border-radius:13px;border:1px solid transparent;
+  background:rgba(255,255,255,.055);color:#fff;font-size:17px;line-height:1;cursor:pointer;
+  display:flex;align-items:center;justify-content:center;
+  transition:background .15s,border-color .15s,transform .1s;
+}
+#hud .corner button:hover{background:rgba(255,255,255,.13);border-color:rgba(255,255,255,.14)}
+#hud .corner button:active{transform:scale(.94)}
+#hud #hud-quest-badge{
+  position:absolute;top:-2px;right:-2px;min-width:18px;height:18px;padding:0 4px;border-radius:9px;
+  background:#e8590c;border:2px solid #0a0f1c;color:#fff;font-size:11px;font-weight:800;
+  display:flex;align-items:center;justify-content:center;
+}
+#hud #hud-quest-badge:empty{display:none}
+
+/* ---------------- Vitaux (PV / XP / or) ---------------- */
+#hud .vitals{
+  position:absolute;left:max(14px,env(safe-area-inset-left));bottom:max(14px,env(safe-area-inset-bottom));
+  width:min(268px,42vw);padding:9px 12px 10px;border-radius:16px;
+  background:linear-gradient(180deg,rgba(20,28,52,.86),rgba(8,12,24,.9));
+  border:1px solid var(--line);box-shadow:0 12px 30px rgba(0,0,0,.42);backdrop-filter:blur(10px);
+}
+#hud .vitals .who{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:6px}
+#hud #hud-level{
+  font-size:12px;font-weight:800;letter-spacing:.02em;padding:2px 9px;border-radius:999px;
+  background:rgba(110,168,255,.18);border:1px solid rgba(110,168,255,.42);color:#cfe1ff;
+}
+#hud #hud-hp-num{font-size:12px;font-weight:700;font-variant-numeric:tabular-nums;color:var(--dim)}
+#hud .hp-bar{
+  position:relative;height:16px;border-radius:999px;overflow:hidden;
+  background:rgba(3,6,14,.88);border:1px solid rgba(255,255,255,.14);
+  box-shadow:inset 0 1px 3px rgba(0,0,0,.6);
+}
+#hud .hp-fill{
+  height:100%;width:100%;border-radius:999px;
+  background:linear-gradient(90deg,#2f9e5a,#66e39a);
+  box-shadow:0 0 12px rgba(86,217,140,.5) inset;transition:width .14s linear;
+}
+#hud .hp-fill[data-low="true"]{
+  background:linear-gradient(90deg,#c0392b,#ff7b6b);
+  box-shadow:0 0 12px rgba(255,111,97,.55) inset;animation:hudLowAlert 1.1s ease-in-out infinite;
+}
+#hud .xp-bar{
+  height:6px;margin-top:7px;border-radius:999px;overflow:hidden;
+  background:rgba(3,6,14,.88);border:1px solid rgba(255,255,255,.1);
+}
+#hud .xp-bar[hidden]{display:none}
+#hud .xp-fill{height:100%;width:0%;background:linear-gradient(90deg,#6d4bd8,#a78bfa);transition:width .25s ease-out}
+#hud .vitals .foot{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-top:6px}
+#hud .gold{font-size:12px;font-weight:800;letter-spacing:.02em;color:var(--gold)}
+#hud .xp-num{font-size:11px;color:var(--dim);font-variant-numeric:tabular-nums}
+
+/* ---------------- Compétences ---------------- */
+#hud .abilities{
+  position:absolute;right:max(14px,env(safe-area-inset-right));bottom:max(14px,env(safe-area-inset-bottom));
+  display:flex;gap:10px;align-items:flex-end;pointer-events:auto;
+}
+#hud .ability{
+  position:relative;width:64px;height:64px;padding:0;border-radius:50%;overflow:hidden;cursor:pointer;
+  touch-action:none;display:flex;flex-direction:column;align-items:center;justify-content:center;
+  border:2px solid rgba(200,220,255,.45);
+  background:radial-gradient(circle at 34% 26%,rgba(112,152,236,.52),rgba(9,14,28,.95) 74%);
+  box-shadow:0 6px 18px rgba(0,0,0,.45),inset 0 0 0 3px rgba(255,255,255,.05);
+  transition:transform .1s,border-color .15s,box-shadow .15s;
+}
+#hud .ability[data-ability="basic"]{border-color:#e9dcc2}
+#hud .ability[data-ability="skill"]{border-color:#7aa7ff}
+#hud .ability[data-ability="dodge"]{border-color:#8fd6a6}
+#hud .ability:hover{box-shadow:0 8px 22px rgba(0,0,0,.5),inset 0 0 0 3px rgba(255,255,255,.1)}
+#hud .ability:active{transform:scale(.95)}
+#hud .ability .sigil{font-size:22px;line-height:1;filter:drop-shadow(0 1px 3px rgba(0,0,0,.6))}
+#hud .ability .key{
+  margin-top:2px;font-size:11px;letter-spacing:.03em;text-transform:uppercase;opacity:.72;
+}
+#hud .ability .cd{
+  position:absolute;left:0;right:0;bottom:0;height:0%;overflow:hidden;
+  background:rgba(4,8,18,.82);color:var(--gold);
+  display:flex;align-items:center;justify-content:center;
+  font-size:13px;font-weight:800;font-variant-numeric:tabular-nums;pointer-events:none;
+}
+#hud .ability[aria-disabled="true"]{filter:saturate(.55) brightness(.92)}
+
+/* ---------------- Dégâts flottants ---------------- */
+#hud .floats{position:absolute;inset:0;overflow:hidden;pointer-events:none}
+#hud .float{
+  position:absolute;transform:translate(-50%,-50%);white-space:nowrap;
+  font-weight:900;font-size:20px;text-shadow:0 2px 6px rgba(0,0,0,.9);
+  animation:floatUp .95s ease-out forwards;
+}
+#hud .float[data-kind="hit"]{color:#ffe08a}
+#hud .float[data-kind="hurt"]{color:#ff8d82;font-size:18px}
+#hud .float[data-kind="crit"]{
+  color:#fff;background:#e8590c;border-radius:7px;padding:1px 7px;
+  box-shadow:0 0 12px rgba(232,89,12,.85);
+}
+@keyframes floatUp{
+  0%{opacity:0;transform:translate(-50%,-50%) scale(.7)}
+  18%{opacity:1;transform:translate(-50%,-64%) scale(1.12)}
+  100%{opacity:0;transform:translate(-50%,-150%) scale(1)}
+}
+
+/* ---------------- Flash de dégâts reçus ---------------- */
+#hud .hurt{
+  position:absolute;inset:0;pointer-events:none;opacity:0;
+  box-shadow:inset 0 0 120px 30px rgba(190,40,30,.72);transition:opacity .18s ease-out;
+}
+#hud .hurt[data-on="true"]{opacity:1;transition:none}
+
+/* ---------------- Journal de combat (desktop) ---------------- */
+#hud .log{
+  position:absolute;right:max(14px,env(safe-area-inset-right));
+  bottom:max(96px,calc(env(safe-area-inset-bottom) + 88px));
+  width:min(270px,54vw);display:flex;flex-direction:column;gap:3px;align-items:flex-end;
+  font-size:12px;line-height:1.35;text-align:right;pointer-events:none;
+}
+#hud .log .line{
+  max-width:100%;padding:2px 8px;border-radius:7px;background:rgba(8,12,24,.62);
+  border-right:3px solid transparent;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;
+}
+#hud .log .line[data-kind="out"]{border-right-color:#ffd24d}
+#hud .log .line[data-kind="in"]{border-right-color:var(--red);color:#ffd9d2}
+#hud .log .line[data-kind="crit"]{border-right-color:#e8590c;color:#ffd9c2;font-weight:700}
+/* Mobile : l'historique complet reste dans le menu -> pas d'encombrement. */
+@media (pointer:coarse){#hud .log{display:none}}
+
+/* ---------------- Joystick ---------------- */
+#hud .touch{position:absolute;inset:0;pointer-events:none;display:none}
+#hud .joystick{
+  pointer-events:auto;position:absolute;left:max(14px,env(safe-area-inset-left));
+  bottom:max(14px,env(safe-area-inset-bottom));
+  width:148px;height:148px;border-radius:50%;touch-action:none;
+  background:radial-gradient(circle at 50% 42%,rgba(140,175,255,.17),rgba(10,16,32,.3) 72%);
+  border:2px solid rgba(160,190,255,.34);
+  box-shadow:0 12px 30px rgba(0,0,0,.42),inset 0 0 0 8px rgba(255,255,255,.03);
+}
+#hud .joystick::before{
+  content:"";position:absolute;left:50%;top:50%;width:32%;height:32%;transform:translate(-50%,-50%);
+  border-radius:50%;border:1px dashed rgba(255,255,255,.2);
+}
+#hud .joystick .stick{
+  position:absolute;left:50%;top:50%;width:62px;height:62px;margin:-31px 0 0 -31px;border-radius:50%;
+  background:radial-gradient(circle at 34% 28%,#d9e7ff,#5f8fe0 72%);
+  border:2px solid rgba(255,255,255,.92);box-shadow:0 6px 16px rgba(0,0,0,.5);
+}
+#hud .hint{
+  position:absolute;left:50%;transform:translateX(-50%);bottom:10px;max-width:min(720px,48vw);
+  padding:5px 12px;border-radius:10px;background:rgba(8,12,24,.66);
+  border:1px solid rgba(255,255,255,.1);font-size:12px;opacity:.85;text-align:center;
+}
+/* Fenêtre étroite ou basse : le rappel clavier chevaucherait vitaux et compétences.
+   Il reste disponible dans le menu (onglet Commandes). */
+@media (max-width:1180px),(max-height:620px){#hud .hint{display:none}}
+
+/* ---------------- Suivi de quêtes (desktop) ---------------- */
+#hud .tracker{
+  position:absolute;right:max(14px,env(safe-area-inset-right));
+  top:max(72px,calc(env(safe-area-inset-top) + 64px));
+  width:min(252px,30vw);display:flex;flex-direction:column;gap:6px;
+  pointer-events:none;text-align:right;
+}
+#hud .tracker .tq{
+  padding:6px 10px;border-radius:10px;background:rgba(8,12,24,.64);
+  border:1px solid rgba(255,255,255,.1);border-right:3px solid var(--blue);
+}
+#hud .tracker .tq[data-ready="true"]{
+  border-right-color:#7ad0ff;box-shadow:0 0 0 1px rgba(122,208,255,.3) inset;
+}
+#hud .tracker .tq b{display:block;font-size:12px;color:#fff}
+#hud .tracker .tq span{display:block;font-size:11px;opacity:.85}
+
+/* ---------------- Notifications ---------------- */
+#hud .toasts{
+  position:absolute;top:max(58px,calc(env(safe-area-inset-top) + 50px));left:50%;transform:translateX(-50%);
+  display:flex;flex-direction:column;gap:6px;align-items:center;
+  max-width:min(520px,92vw);pointer-events:none;
+}
+#hud .toast{
+  padding:7px 13px;border-radius:10px;text-align:center;font-size:13px;line-height:1.3;
+  background:rgba(8,12,24,.92);border:1px solid rgba(255,255,255,.18);border-left:4px solid var(--blue);
+  box-shadow:0 8px 22px rgba(0,0,0,.4);animation:toastIn .18s ease-out;
+}
+#hud .toast[data-kind="quest"]{border-left-color:#ffd24d}
+#hud .toast[data-kind="loot"]{border-left-color:#6fdc7a}
+#hud .toast[data-kind="level"]{border-left-color:#a78bfa;font-weight:700}
+#hud .toast[data-kind="danger"]{border-left-color:var(--red)}
+#hud .toast[data-kind="chat"]{border-left-color:#7ad0ff}
+@keyframes toastIn{from{opacity:0;transform:translateY(-6px)}to{opacity:1;transform:none}}
+
+/* ---------------- Bouton contextuel (parler) ---------------- */
+#hud .interact{
+  pointer-events:auto;position:absolute;left:50%;transform:translateX(-50%);
+  bottom:max(104px,calc(env(safe-area-inset-bottom) + 96px));display:none;
+  min-height:48px;padding:10px 20px;border-radius:999px;cursor:pointer;
+  border:2px solid rgba(247,200,90,.85);color:#fff;font-size:14px;font-weight:800;
+  background:linear-gradient(180deg,rgba(72,52,10,.94),rgba(30,22,4,.94));
+  box-shadow:0 10px 26px rgba(0,0,0,.45),0 0 0 1px rgba(247,200,90,.2) inset;
+}
+#hud .interact[data-on="true"]{display:block}
+#hud .interact:active{transform:translateX(-50%) scale(.97)}
+
+/* ---------------- Chat ---------------- */
+#hud .chat{
+  position:absolute;left:max(12px,env(safe-area-inset-left));
+  top:max(46px,calc(env(safe-area-inset-top) + 38px));
+  width:min(340px,46vw);display:flex;flex-direction:column;gap:5px;pointer-events:none;
+}
+#hud .chat-feed{display:flex;flex-direction:column;gap:3px;max-height:100px;overflow:hidden;font-size:12px}
+#hud .chat-line{
+  padding:3px 9px;border-radius:8px;background:rgba(8,12,24,.62);
+  border:1px solid rgba(255,255,255,.08);
+  white-space:nowrap;overflow:hidden;text-overflow:ellipsis;
+}
+#hud .chat-line b{color:#ffd24d;font-weight:800}
+#hud .chat-line[data-self="true"] b{color:#7ad0ff}
+#hud .chat-input{
+  pointer-events:auto;display:none;min-height:44px;border-radius:12px;
+  border:1px solid rgba(255,255,255,.28);background:rgba(5,8,18,.94);color:#fff;
+  padding:9px 12px;font-size:16px;
+}
+#hud .chat[data-open="true"] .chat-input{display:block}
+#hud .chat-close{display:none}
+#hud .chat-input:focus-visible{outline:3px solid var(--gold);outline-offset:1px}
+
+/* ---------------- Modale journal / dialogue PNJ ---------------- */
+#hud .modal{
+  position:fixed;inset:0;z-index:30;display:flex;align-items:center;justify-content:center;
+  padding:16px;pointer-events:auto;
+  background:radial-gradient(120% 100% at 50% 0%,rgba(8,12,24,.7),rgba(2,4,10,.88));
+  backdrop-filter:blur(3px);
+}
+#hud .modal[hidden]{display:none}
+#hud .sheet{
+  width:min(620px,100%);max-height:min(84vh,760px);display:flex;flex-direction:column;overflow:hidden;
+  color:var(--text);border:1px solid rgba(150,180,255,.24);border-radius:20px;
+  background:linear-gradient(180deg,rgba(16,24,46,.98),rgba(8,12,24,.99));
+  box-shadow:0 30px 80px rgba(0,0,0,.62);
+}
+#hud .sheet header{
+  display:flex;align-items:center;justify-content:space-between;gap:10px;
+  padding:14px 16px;border-bottom:1px solid rgba(255,255,255,.1);
+  background:rgba(12,18,36,.8);backdrop-filter:blur(8px);
+}
+#hud .sheet header h2{margin:0;font-size:17px;display:flex;align-items:baseline;gap:8px;flex-wrap:wrap}
+#hud .sheet header .sub{font-size:12px;font-weight:400;opacity:.72;color:var(--gold)}
+#hud .sheet .close{
+  flex:none;width:44px;height:44px;border-radius:12px;cursor:pointer;
+  border:1px solid rgba(255,255,255,.22);background:rgba(255,255,255,.06);color:#fff;font-size:18px;
+}
+#hud .sheet .close:hover{background:rgba(255,255,255,.14)}
+#hud .sheet .tabs{display:flex;gap:8px;padding:12px 16px 0}
+#hud .sheet .tabs button{
+  min-height:44px;padding:8px 18px;border-radius:999px;cursor:pointer;font-size:14px;
+  border:1px solid rgba(255,255,255,.18);background:rgba(255,255,255,.05);color:#fff;
+}
+#hud .sheet .tabs button[aria-pressed="true"]{
+  background:linear-gradient(180deg,#3b7bff,#2e5fd8);border-color:#4b86ff;font-weight:800;
+  box-shadow:0 6px 16px rgba(46,95,216,.4);
+}
+#hud .sheet .body{
+  padding:14px 16px max(18px,env(safe-area-inset-bottom));overflow:auto;
+  display:grid;gap:10px;overscroll-behavior:contain;
+}
+#hud .qcard{
+  display:grid;gap:7px;padding:12px;border-radius:14px;
+  background:rgba(255,255,255,.045);border:1px solid rgba(255,255,255,.12);
+}
+#hud .qcard[data-ready="true"]{border-color:rgba(122,208,255,.6);box-shadow:0 0 0 1px rgba(122,208,255,.25) inset}
+#hud .qcard h3{margin:0;font-size:14px}
+#hud .qcard p{margin:0;font-size:12px;line-height:1.45;opacity:.82}
+#hud .qcard .obj{
+  display:flex;justify-content:space-between;gap:8px;font-size:13px;
+  border-top:1px dashed rgba(255,255,255,.12);padding-top:6px;
+}
+#hud .qcard .obj[data-done="true"]{color:#9be7a8}
+#hud .qcard .reward{font-size:12px;font-weight:700;color:var(--gold)}
+#hud .qcard .actions{display:flex;gap:8px;flex-wrap:wrap}
+#hud .sheet .btn{
+  min-height:44px;padding:8px 16px;border-radius:12px;cursor:pointer;font-size:14px;
+  border:1px solid rgba(255,255,255,.22);background:rgba(255,255,255,.07);color:#fff;
+}
+#hud .sheet .btn:hover{background:rgba(255,255,255,.13)}
+#hud .sheet .btn.primary{
+  background:linear-gradient(180deg,#3aa85c,#237a41);border-color:#3fb96a;font-weight:800;
+}
+#hud .sheet .btn.buy{background:linear-gradient(180deg,#8a6414,#5e440c);border-color:#b98a22}
+#hud .sheet .btn:disabled{opacity:.45;cursor:not-allowed}
+#hud .inv-item{
+  display:flex;align-items:center;gap:10px;padding:9px 11px;border-radius:14px;
+  background:rgba(255,255,255,.035);border:1px solid rgba(255,255,255,.11);
+}
+#hud .inv-item .ico{flex:none;font-size:22px}
+#hud .inv-item .txt{flex:1;min-width:0}
+#hud .inv-item b{display:block;font-size:13px}
+#hud .inv-item small{display:block;margin-top:1px;font-size:11px;line-height:1.35;opacity:.72}
+#hud .empty{padding:10px;text-align:center;font-size:12px;opacity:.72}
+
+/* =====================================================================
+   MOBILE (pointer:coarse) — Pixel 9a : 412 × 915 CSS, DPR 2.625, safe areas
+   ===================================================================== */
+@media (pointer:coarse){
+  #hud{font-size:13px}
+  #hud .hint{display:none}
+  #hud .touch{display:block}
+
+  /* Statut compact à gauche, boutons à droite : jamais de chevauchement. */
+  #hud .status{
+    left:max(10px,env(safe-area-inset-left));right:auto;transform:none;text-align:left;
+    max-width:calc(100vw - 176px);padding:6px 12px;border-radius:13px;font-size:12px;
+  }
+  #hud .status button{min-height:44px;padding:6px 12px}
+  #hud .fps{top:max(58px,calc(env(safe-area-inset-top) + 50px));font-size:11px}
+  #hud #btn-fullscreen{display:none} /* PWA plein écran : inutile sur mobile */
+
+  /* Vitaux empilés juste au-dessus du joystick. */
+  #hud .vitals{
+    left:max(12px,env(safe-area-inset-left));
+    bottom:max(178px,calc(env(safe-area-inset-bottom) + 170px));
+    width:min(238px,58vw);padding:8px 11px 9px;border-radius:14px;
+  }
+  #hud .vitals .who{margin-bottom:5px}
+  #hud #hud-level,#hud #hud-hp-num,#hud .gold{font-size:11px}
+  #hud .xp-num{font-size:11px}
+  #hud .hp-bar{height:14px}
+
+  /* Colonne d'action au pouce droit : attaque large en bas, puis compétence, esquive. */
+  #hud .abilities{
+    right:max(12px,env(safe-area-inset-right));
+    bottom:max(14px,env(safe-area-inset-bottom));
+    flex-direction:column-reverse;align-items:flex-end;gap:10px;
+  }
+  #hud .ability{width:66px;height:66px}
+  #hud .ability .sigil{font-size:23px}
+  #hud .ability .key{display:none}
+  #hud .ability[data-ability="basic"]{width:84px;height:84px}
+  #hud .ability[data-ability="basic"] .sigil{font-size:29px}
+
+  /* Bouton contextuel au-dessus de la colonne d'actions, jamais sur le joystick. */
+  #hud .interact{
+    left:auto;right:max(12px,env(safe-area-inset-right));transform:none;
+    bottom:calc(env(safe-area-inset-bottom) + 262px);
+    max-width:min(62vw,230px);min-height:48px;padding:10px 16px;font-size:13px;
+  }
+  #hud .interact:active{transform:scale(.97)}
+
+  #hud .tracker{display:none}
+
+  /* Notifications sous la barre haute, pleine largeur utile. */
+  #hud .toasts{
+    left:50%;right:auto;transform:translateX(-50%);align-items:center;
+    top:max(60px,calc(env(safe-area-inset-top) + 52px));
+    max-width:calc(100vw - 24px);
+  }
+  #hud .toast{font-size:12px;padding:6px 10px;text-align:center}
+
+  /* Chat : panneau ouvrable en bas (le fil ne pollue plus l'écran). */
+  #hud .chat{
+    display:none;position:absolute;left:max(10px,env(safe-area-inset-left));
+    right:max(10px,env(safe-area-inset-right));top:auto;
+    bottom:calc(env(safe-area-inset-bottom) + 10px);width:auto;
+    padding:9px;border-radius:16px;gap:7px;
+    background:var(--bg-strong);border:1px solid var(--line);
+    box-shadow:0 18px 44px rgba(0,0,0,.55);backdrop-filter:blur(12px);
+  }
+  #hud .chat[data-open="true"]{display:flex}
+  #hud .chat[data-open="true"] .chat-feed{max-height:124px;overflow:auto;font-size:12px;display:flex;flex-direction:column}
+  #hud .chat[data-open="true"] .chat-close{
+    display:flex;align-items:center;justify-content:center;
+    position:absolute;top:-14px;right:-4px;width:44px;height:44px;border-radius:50%;
+    border:1px solid rgba(255,255,255,.25);background:#1b2440;color:#fff;font-size:16px;cursor:pointer;
+    box-shadow:0 6px 16px rgba(0,0,0,.5);
+  }
+  #hud .chat-input{border-radius:12px}
+
+  /* Feuille modale en bottom-sheet, poignée visible, contenu scrollable. */
+  #hud .modal{align-items:flex-end;padding:0}
+  #hud .sheet{
+    width:100%;min-height:min(52vh,520px);max-height:88vh;border-radius:22px 22px 0 0;
+    border-bottom:none;padding-bottom:env(safe-area-inset-bottom);
+  }
+  #hud .sheet::before{
+    content:"";display:block;width:44px;height:5px;margin:8px auto 0;border-radius:999px;
+    background:rgba(255,255,255,.28);flex:none;
+  }
+  #hud .sheet header{padding:10px 16px 12px}
+  #hud .sheet .body{padding-bottom:max(20px,env(safe-area-inset-bottom))}
+}
+
+/* Paysage mobile : peu de hauteur -> vitaux en haut à gauche, actions en rangée. */
+@media (pointer:coarse) and (max-height:500px){
+  #hud .vitals{
+    bottom:auto;top:max(58px,calc(env(safe-area-inset-top) + 50px));
+    left:max(10px,env(safe-area-inset-left));width:min(224px,38vw);
+  }
+  #hud .joystick{width:118px;height:118px}
+  #hud .joystick .stick{width:54px;height:54px;margin:-27px 0 0 -27px}
+  #hud .abilities{flex-direction:row;align-items:flex-end;gap:8px}
+  #hud .ability{width:62px;height:62px}
+  #hud .ability[data-ability="basic"]{width:70px;height:70px}
+  #hud .interact{
+    left:50%;right:auto;transform:translateX(-50%);
+    bottom:calc(env(safe-area-inset-bottom) + 84px);max-width:240px;
+  }
+  #hud .interact:active{transform:translateX(-50%) scale(.97)}
+  #hud .toasts{top:max(54px,calc(env(safe-area-inset-top) + 46px));max-width:min(56vw,340px);right:max(10px,env(safe-area-inset-right));left:auto;transform:none;align-items:flex-end}
+  #hud .toast{text-align:right}
+}
+
+@media (max-width:400px){
+  #hud .status{max-width:calc(100vw - 168px);font-size:11px}
+  #hud .vitals{width:min(224px,60vw)}
+  #hud .ability{width:62px;height:62px}
+  #hud .ability[data-ability="basic"]{width:76px;height:76px}
+  #hud .interact{bottom:calc(env(safe-area-inset-bottom) + 240px)}
+  #hud .sheet header h2{font-size:15px}
+}
+
+@keyframes hudPulse{0%,100%{opacity:.35}50%{opacity:1}}
+@keyframes hudLowAlert{0%,100%{filter:brightness(1)}50%{filter:brightness(1.35)}}
+
+@media (prefers-reduced-motion:reduce){
+  #hud .ability:active,#hud .corner button:active,#hud .interact:active{transform:none}
+  #hud .float{animation-duration:.5s}
+  #hud .toast{animation:none}
+  #hud .status::before,#hud .hp-fill{animation:none}
+}
+`;

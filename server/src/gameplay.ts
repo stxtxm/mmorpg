@@ -164,6 +164,44 @@ export const QUESTS: QuestDef[] = [
   },
 ];
 
+// --- Quêtes quotidiennes --------------------------------------------------------
+/** Quêtes quotidiennes disponibles (3 propositions, objectives simples, récompenses fixes). */
+export const DAILY_QUESTS: QuestDef[] = [
+  {
+    id: 'daily-kill-3-sanglier',
+    title: 'Tuer 3 sangliers',
+    summary: 'Vanquissez 3 sangliers des bois pour le compte du village.',
+    giver: 'npc-chasseur',
+    turnIn: 'npc-chasseur',
+    objectives: [
+      { kind: 'kill', target: 'sanglier', count: 3, label: 'Vaincre 3 sangliers' },
+    ],
+    rewards: { xp: 60, gold: 12 },
+  },
+  {
+    id: 'daily-collect-1-defense',
+    title: 'Récupérer une défense',
+    summary: 'Apportez une défense de sanglier à Bruni la forgeronne.',
+    giver: 'npc-forgeron',
+    turnIn: 'npc-forgeron',
+    objectives: [
+      { kind: 'collect', target: 'defense-sanglier', count: 1, label: 'Récupérer une défense de sanglier' },
+    ],
+    rewards: { xp: 50, gold: 10, items: [{ id: 'potion-soin', count: 1 }] },
+  },
+  {
+    id: 'daily-deliver-letter',
+    title: 'Remettre un message',
+    summary: 'Remettez un message au maire Aldric.',
+    giver: 'npc-maire',
+    turnIn: 'npc-maire',
+    objectives: [
+      { kind: 'deliver', target: 'lettre-du-maire', count: 1, label: 'Remettre la lettre au maire' },
+    ],
+    rewards: { xp: 70, gold: 15 },
+  },
+];
+
 export function questById(id: string): QuestDef | undefined { return QUESTS.find((q) => q.id === id); }
 
 export function isQuestCompleted(q: QuestState | undefined): boolean { return q?.completedAt !== undefined; }
@@ -319,6 +357,104 @@ export function questTurnIns(
 export function questsInProgressAt(npcId: string, quests: readonly QuestState[]): QuestDef[] {
   return QUESTS.filter((q) => (q.giver === npcId || q.turnIn === npcId)
     && (() => { const s = activeQuest(quests, q.id); return s !== undefined && !isQuestCompleted(s); })());
+}
+
+// --- Quêtes quotidiennes ------------------------------------------------------
+/** Obtient les quêtes quotidiennes accessibles au joueur de given level.
+ *  Si une nouvelle journée commence (minuit UTC depuis le dernier reset),
+ *  retourne de nouvelles quêtes. Sinon, retourne les quêtes déjà assignées
+ *  (non terminées) pour la journée en cours.
+ */
+export function getDailyQuests(
+  level: number,
+  now: number,
+  quests: readonly QuestState[],
+): QuestDef[] {
+  // Déterminer la date du dernier reset (basée sur la date UTC du now)
+  const today = new Date(now * 1000).toISOString().split('T')[0]; // AAAA-MM-JJ au format UTC
+
+  // Trouver les quêtes quotidiennes déjà acceptées par ce joueur
+  const dailyAccepted = quests.filter((q) => q.id.startsWith('daily-'));
+
+  // Si aucune quête quotidienne n'a été acceptée, on considère qu'on doit en proposer de nouvelles
+  if (dailyAccepted.length === 0) {
+    return DAILY_QUESTS.filter((q) => (q.minLevel ?? 1) <= level);
+  }
+
+  // Trouver la date du dernier reset (la plus vieille acceptedAt parmi les daily quests)
+  let lastResetDate = today;
+  for (const q of dailyAccepted) {
+    const acceptedDate = new Date(q.acceptedAt * 1000).toISOString().split('T')[0];
+    if (acceptedDate < lastResetDate) {
+      lastResetDate = acceptedDate;
+    }
+  }
+
+  // Si on est passé minuit UTC depuis le reset, proposer de nouvelles quêtes
+  if (lastResetDate < today) {
+    return DAILY_QUESTS.filter((q) => (q.minLevel ?? 1) <= level);
+  }
+
+  // Sinon, retourner les quêtes quotidiennes déjà assignées mais non terminées
+  return DAILY_QUESTS.filter((q) => {
+    const accepted = dailyAccepted.find((s) => s.id === q.id);
+    if (!accepted) return true; // pas encore acceptée (cas défensif)
+    const acceptedDate = new Date(accepted.acceptedAt * 1000).toISOString().split('T')[0];
+    return acceptedDate === today; // même jour, pas terminée
+  });
+}
+
+/** Vérifie si le joueur peut accepter une quête quotidienne.
+ *  Vérifie qu'il n'en a pas déjà une active et que le niveau est suffisant.
+ */
+export function canAcceptDailyQuest(
+  def: QuestDef,
+  quests: readonly QuestState[],
+  level: number,
+): { ok: boolean; reason?: string } {
+  const existing = activeQuest(quests, def.id);
+  if (existing) {
+    return { ok: false, reason: isQuestCompleted(existing) ? 'Quête déjà terminée.' : 'Quête déjà en cours.' };
+  }
+  if ((def.minLevel ?? 1) > level) return { ok: false, reason: `Niveau ${def.minLevel} requis.` };
+  const active = quests.filter((q) => !isQuestCompleted(q) && q.id.startsWith('daily-')).length;
+  // Limite : max 1 quête quotidienne active à la fois par joueur
+  if (active >= 1) return { ok: false, reason: 'Vous avez déjà une quête quotidienne active.' };
+  return { ok: true };
+}
+
+/** Accepte une quête quotidienne : ajoute l'état + tracking du reset. */
+export function acceptDailyQuest(
+  quests: readonly QuestState[],
+  def: QuestDef,
+  items: Readonly<Record<string, number>>,
+  now: number,
+): { quests: QuestState[]; items: Record<string, number> } {
+  let nextItems = { ...items };
+  for (const it of def.startItems ?? []) nextItems = addItem(nextItems, it.id, it.count);
+  const state: QuestState = { id: def.id, progress: def.objectives.map(() => 0), acceptedAt: now };
+  return {
+    quests: [...quests.filter((q) => q.id !== def.id || isQuestCompleted(q)), state],
+    items: nextItems,
+  };
+}
+
+/** Incrémente les objectifs « kill » des quêtes quotidiennes actives. */
+export function recordDailyKill(
+  quests: readonly QuestState[],
+  mobType: string,
+): { quests: QuestState[]; touched: string[] } {
+  return recordKill(quests, mobType);
+}
+
+/** Valide une quête quotidienne : consomme les objets des objectifs collect/deliver et la marque terminée. */
+export function turnInDailyQuest(
+  quests: readonly QuestState[],
+  def: QuestDef,
+  items: Readonly<Record<string, number>>,
+  now: number,
+): { quests: QuestState[]; items: Record<string, number> } {
+  return turnInQuest(quests, def, items, now);
 }
 
 // --- Boutique & consommables ----------------------------------------------

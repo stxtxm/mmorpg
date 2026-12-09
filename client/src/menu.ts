@@ -53,12 +53,29 @@ const CSS = `
 #game-menu fieldset{border:1px solid rgba(255,255,255,.14);border-radius:12px;padding:10px 12px;margin:0 0 12px}
 #game-menu legend{padding:0 6px;font-size:13px;opacity:.85;letter-spacing:.02em;text-transform:uppercase}
 #game-menu .row{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:6px 0;flex-wrap:wrap}
-#game-menu .row > span.label{font-size:14px}
+/* Rangées « libellé + contrôle » : grille, donc le contrôle reste TOUJOURS à droite
+   (en flex-wrap, un libellé long le renvoyait seul sur la ligne suivante à gauche). */
+#game-menu .row.split,#game-menu .row.toggle{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:12px}
+#game-menu .row.split select{width:auto;min-width:130px}
+#game-menu .row > .label{font-size:14px;cursor:pointer;min-width:0}
 #game-menu .row small{display:block;opacity:.65;font-size:12px;font-weight:400}
 #game-menu select,#game-menu input[type=range]{min-height:44px;border-radius:8px;background:#0b1020;color:#fff;
   border:1px solid rgba(255,255,255,.28);padding:6px 8px;font-size:14px}
 #game-menu input[type=range]{min-width:180px;padding:0}
-#game-menu input[type=checkbox]{width:22px;height:22px;accent-color:#2e6bff}
+/* Interrupteur : l'input couvre la pastille (≥44px de haut), le rail n'est que le
+   visuel — un checkbox natif de 22px était une cible ratée au doigt. */
+#game-menu .switch{position:relative;display:inline-flex;align-items:center;justify-content:flex-end;
+  flex:none;width:52px;height:44px;justify-self:end}
+#game-menu .switch input{position:absolute;inset:0;width:100%;height:100%;margin:0;opacity:0;cursor:pointer}
+#game-menu .switch .track{position:relative;width:46px;height:26px;border-radius:999px;
+  background:rgba(255,255,255,.16);border:1px solid rgba(255,255,255,.3);
+  transition:background .15s,border-color .15s}
+#game-menu .switch .track::after{content:'';position:absolute;left:3px;top:50%;transform:translateY(-50%);
+  width:20px;height:20px;border-radius:50%;background:#fff;box-shadow:0 1px 3px rgba(0,0,0,.45);
+  transition:left .15s}
+#game-menu .switch input:checked + .track{background:#2e6bff;border-color:#2e6bff}
+#game-menu .switch input:checked + .track::after{left:21px}
+#game-menu .switch input:focus-visible + .track{outline:3px solid #ffd24d;outline-offset:2px}
 #game-menu .grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:8px}
 #game-menu .stat{background:rgba(255,255,255,.05);border:1px solid rgba(255,255,255,.12);border-radius:10px;padding:8px 10px}
 #game-menu .stat b{display:block;font-size:18px}
@@ -70,7 +87,7 @@ const CSS = `
 #game-menu .neutral{background:#334155}
 #game-menu .keys{display:grid;gap:6px}
 #game-menu .key-row{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:4px 0}
-#game-menu .key-row button{min-height:40px;min-width:96px;border-radius:8px;border:1px solid rgba(255,255,255,.28);
+#game-menu .key-row button{min-height:44px;min-width:96px;border-radius:8px;border:1px solid rgba(255,255,255,.28);
   background:rgba(255,255,255,.07);color:#fff;cursor:pointer;font-size:13px}
 #game-menu .key-row button.capturing{background:#b7791f;border-color:#ffd24d}
 #game-menu button:focus-visible{outline:3px solid #ffd24d;outline-offset:2px}
@@ -84,6 +101,32 @@ const CSS = `
   border-radius:6px;padding:4px 8px}
 #game-menu .combatlog li:first-child{border-left-color:#ffd24d}
 @media (min-width:640px){#game-menu .actions{grid-template-columns:1fr 1fr}}
+/* --- Mobile : panneau plein écran ancré en bas, onglets collants --- */
+@media (max-width:639px),(pointer:coarse){
+  #game-menu{align-items:flex-end;padding:0}
+  #game-menu .panel{
+    width:100%;max-height:94vh;overflow:auto;margin:0;
+    border-radius:20px 20px 0 0;border-left:none;border-right:none;border-bottom:none;
+    padding:16px max(14px,env(safe-area-inset-right)) calc(16px + env(safe-area-inset-bottom)) max(14px,env(safe-area-inset-left));
+  }
+  #game-menu h2{font-size:20px}
+  #game-menu .sub{font-size:12px;margin-bottom:8px}
+  #game-menu .tabs{
+    position:sticky;top:0;z-index:2;justify-content:flex-start;flex-wrap:nowrap;
+    overflow-x:auto;scrollbar-width:none;margin:0 -14px 10px;padding:6px 14px;
+    background:rgba(9,14,28,.97);
+  }
+  #game-menu .tabs::-webkit-scrollbar{display:none}
+  #game-menu .tabs button{flex:none}
+  #game-menu .actions button{min-height:52px;font-size:16px}
+  #game-menu .row{padding:8px 0;gap:10px}
+  #game-menu .row > .label{font-size:15px}
+  #game-menu select{font-size:16px;min-width:0;flex:1}
+  #game-menu input[type=range]{width:100%;min-width:0}
+  #game-menu .grid{grid-template-columns:1fr 1fr}
+  #game-menu .combatlog{max-height:38vh;-webkit-overflow-scrolling:touch}
+  #game-menu .key-row button{min-height:46px}
+}
 @media (prefers-reduced-motion:reduce){#game-menu *{transition:none!important;animation:none!important}}
 `;
 
@@ -208,30 +251,18 @@ export class Menu {
     return `
       <fieldset>
         <legend>Graphismes</legend>
-        <div class="row">
-          <span class="label">Qualité<small>Densité, ombres et effets. Reconstruit le monde.</small></span>
+        <div class="row split">
+          <label for="m-quality"><span class="label">Qualité<small>Densité, ombres et effets. Reconstruit le monde.</small></span></label>
           <select id="m-quality">
             <option value="low" ${s.quality === 'low' ? 'selected' : ''}>Basse</option>
             <option value="medium" ${s.quality === 'medium' ? 'selected' : ''}>Moyenne</option>
             <option value="high" ${s.quality === 'high' ? 'selected' : ''}>Haute</option>
           </select>
         </div>
-        <div class="row">
-          <label for="m-shadows"><span class="label">Ombres<small>Plus joli, plus coûteux.</small></span></label>
-          <input id="m-shadows" type="checkbox" ${s.shadows ? 'checked' : ''}>
-        </div>
-        <div class="row">
-          <label for="m-bloom"><span class="label">Halos lumineux<small>Lueur autour des lanternes (coût par lampe, pas de bloom plein écran).</small></span></label>
-          <input id="m-bloom" type="checkbox" ${s.halos ? 'checked' : ''}>
-        </div>
-        <div class="row">
-          <label for="m-vignette"><span class="label">Vignette<small>Bords assombris, focus au centre.</small></span></label>
-          <input id="m-vignette" type="checkbox" ${s.vignette ? 'checked' : ''}>
-        </div>
-        <div class="row">
-          <label for="m-adaptive"><span class="label">Qualité adaptative<small>Allège d'un cran si les FPS restent bas en jeu (ne remonte pas toute seule).</small></span></label>
-          <input id="m-adaptive" type="checkbox" ${s.adaptive ? 'checked' : ''}>
-        </div>
+        ${this.toggleRow('m-shadows', s.shadows, 'Ombres', 'Plus joli, plus coûteux.')}
+        ${this.toggleRow('m-bloom', s.halos, 'Halos lumineux', 'Lueur autour des lanternes (coût par lampe, pas de bloom plein écran).')}
+        ${this.toggleRow('m-vignette', s.vignette, 'Vignette', 'Bords assombris, focus au centre.')}
+        ${this.toggleRow('m-adaptive', s.adaptive, 'Qualité adaptative', "Allège d'un cran si les FPS restent bas en jeu (ne remonte pas toute seule).")}
       </fieldset>
       <fieldset>
         <legend>Caméra &amp; confort</legend>
@@ -239,19 +270,18 @@ export class Menu {
           <label for="m-cam"><span class="label">Distance caméra<small><span id="m-cam-val">${Math.round(s.cameraDistance)}</span> unités</small></span></label>
           <input id="m-cam" type="range" min="10" max="26" step="1" value="${Math.round(s.cameraDistance)}">
         </div>
-        <div class="row">
-          <label for="m-motion"><span class="label">Réduire les animations<small>Eau, nuages, flammes.</small></span></label>
-          <input id="m-motion" type="checkbox" ${s.reducedMotion ? 'checked' : ''}>
-        </div>
-        <div class="row">
-          <label for="m-fps"><span class="label">Afficher les FPS</span></label>
-          <input id="m-fps" type="checkbox" ${s.showFps ? 'checked' : ''}>
-        </div>
-        <div class="row">
-          <label for="m-daynight"><span class="label">Cycle jour / nuit<small>~4 min, étoiles, lune, lanternes.</small></span></label>
-          <input id="m-daynight" type="checkbox" ${s.dayNight ? 'checked' : ''}>
-        </div>
+        ${this.toggleRow('m-motion', s.reducedMotion, 'Réduire les animations', 'Eau, nuages, flammes.')}
+        ${this.toggleRow('m-fps', s.showFps, 'Afficher les FPS')}
+        ${this.toggleRow('m-daynight', s.dayNight, 'Cycle jour / nuit', '~4 min, étoiles, lune, lanternes.')}
       </fieldset>`;
+  }
+
+  /** Ligne « interrupteur » : le libellé est cliquable et l'input (invisible) couvre la pastille. */
+  private toggleRow(id: string, checked: boolean, title: string, desc?: string): string {
+    return `<div class="row toggle">
+      <label class="label" for="${id}">${escapeHtml(title)}${desc ? `<small>${escapeHtml(desc)}</small>` : ''}</label>
+      <span class="switch"><input id="${id}" type="checkbox" ${checked ? 'checked' : ''}><span class="track" aria-hidden="true"></span></span>
+    </div>`;
   }
 
   private controlsTab(): string {

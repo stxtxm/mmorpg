@@ -247,6 +247,11 @@ if (MOBILE) {
   console.log(`  émulation : ${JSON.stringify(m.result?.value)}`);
 }
 await shot('01-launch');
+// Toutes les sections repliables ouvertes AVANT l'audit : sinon les contrôles de
+// l'éditeur (interrupteurs Cape/Arme, listes) restent en display:none et échappent
+// au contrôle des cibles tactiles — ce sont justement les plus petits.
+await evalJs(`document.querySelectorAll('#launch details').forEach((d) => { d.open = true }), true`);
+await delay(150);
 await auditLayout('launch');
 await evalJs(`document.querySelector('#play').click(), true`);
 
