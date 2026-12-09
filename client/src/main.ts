@@ -1130,7 +1130,7 @@ function applyBoss(b: ServerBoss | null): void {
   bossRing?.setEnabled(true);
   if (bossRing) bossRing.position.set(bossPos.x, 0.1, bossPos.z);
   if (bossLight) { bossLight.setEnabled(true); bossLight.position.set(bossPos.x, 3, bossPos.z); }
-  if (bossInfo) hud?.setBoss({ ...bossInfo, windup: windupMs > 0 });
+  if (bossInfo) hud?.setBoss({ ...bossInfo, windupIn: windupMs, windup: windupMs > 0 });
 }
 
 // ---------------------------------------------------------------------------

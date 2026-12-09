@@ -354,7 +354,7 @@ export class Hud {
   }
 
   /** Barre BOSS accessible (nom + marqueur texte + symbole + HP + niveau, pas couleur seule). null = cacher. */
-  setBoss(b: { name: string; hp: number; maxHp: number; level: number; tier: number; marker: string; windup?: boolean } | null): void {
+  setBoss(b: { name: string; hp: number; maxHp: number; level: number; tier: number; marker: string; windupIn?: number; windup?: boolean } | null): void {
     let el = document.getElementById('hud-boss');
     if (!b) { el?.remove(); return; }
     if (!el) { el = document.createElement('div'); el.id = 'hud-boss'; el.setAttribute('role', 'status'); el.setAttribute('aria-live', 'polite'); document.body.appendChild(el); }
@@ -364,7 +364,9 @@ export class Hud {
       `<div class="boss-bar" role="progressbar" aria-label="PV boss" aria-valuenow="${b.hp}" aria-valuemin="0" aria-valuemax="${b.maxHp}">` +
       `<div class="boss-fill" style="width:${pct}%"></div></div><div class="boss-num">${b.hp}/${b.maxHp}</div>` +
       // Pas d'information uniquement par la couleur : le télégraphe est aussi ANNONCÉ en texte.
-      (b.windup ? '<div class="boss-windup">⚠ Attaque imminente — esquive (F) ou sors de la zone</div>' : '');
+      (b.windupIn !== undefined && b.windupIn > 0
+        ? `<div class="boss-windup">⚠ Windup dans ${Math.ceil(b.windupIn / 1000)}s — esquive (F) ou sors de la zone</div>`
+        : b.windup ? '<div class="boss-windup">⚠ Attaque imminente — esquive (F) ou sors de la zone</div>' : '');
     el.style.cssText = 'position:fixed;top:56px;left:50%;transform:translateX(-50%);z-index:20;min-width:240px;max-width:92vw;background:rgba(8,12,24,.85);border:2px solid #e74c3c;border-radius:10px;padding:6px 12px;color:#fff;font-family:system-ui,sans-serif;text-align:center';
     const styleId = 'hud-boss-style';
     if (!document.getElementById(styleId)) {
