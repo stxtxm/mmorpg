@@ -91,22 +91,32 @@ jobs:
         run: |
           set -uo pipefail
           /tmp/run-opencode.sh /tmp/review.md
-          # REQUEST_CHANGES est un verdict normal, pas un échec du workflow :
-          # la PR reste ouverte, le merge est sauté.
-          if grep -q 'VERDICT: REQUEST_CHANGES' /tmp/opencode-run.ok.log; then
-            echo 'verdict=request_changes' >> "$GITHUB_OUTPUT"
-            gh pr comment "$PR_NUMBER" --body \
-              "Review AI : **REQUEST_CHANGES** — la PR n'est pas mergée. Corriger puis relancer \`ai-review.yml\` sur cette PR."
-            echo 'Verdict opencode : REQUEST_CHANGES'
-            exit 0
-          fi
-          if ! grep -q 'VERDICT: APPROVE' /tmp/opencode-run.ok.log; then
-            echo '::error::aucun verdict exploitable (ni APPROVE ni REQUEST_CHANGES) dans la réponse du reviewer'
-            tail -n 30 /tmp/opencode-run.ok.log
-            exit 1
-          fi
-          echo 'verdict=approve' >> "$GITHUB_OUTPUT"
-          echo 'Verdict opencode : APPROVE'
+          # Verdict TOLÉRANT : le modèle écrit parfois « Verdict: APPROVE », en gras
+          # (**VERDICT: APPROVE**) ou avec une casse différente -> on normalise.
+          # Sinon une review pourtant APPROVE était comptée comme « aucun verdict »
+          # et le run échouait (constaté sur la PR #86).
+          VERDICT=$(grep -ioE 'verdict[[:space:]]*:[[:space:]]*[*_[:space:]]*(approve|request[ _]changes)' /tmp/opencode-run.ok.log \
+            | tail -1 | tr '[:upper:]' '[:lower:]' | tr -d '*_')
+          case "$VERDICT" in
+            *request*changes*)
+              # REQUEST_CHANGES est un verdict normal, pas un échec du workflow :
+              # la PR reste ouverte, le merge est sauté.
+              echo 'verdict=request_changes' >> "$GITHUB_OUTPUT"
+              gh pr comment "$PR_NUMBER" --body \
+                "Review AI : **REQUEST_CHANGES** — la PR n'est pas mergée. Corriger puis relancer \`ai-review.yml\` sur cette PR."
+              echo 'Verdict opencode : REQUEST_CHANGES'
+              exit 0
+              ;;
+            *approve*)
+              echo 'verdict=approve' >> "$GITHUB_OUTPUT"
+              echo 'Verdict opencode : APPROVE'
+              ;;
+            *)
+              echo '::error::aucun verdict exploitable (ni APPROVE ni REQUEST_CHANGES) dans la réponse du reviewer'
+              tail -n 30 /tmp/opencode-run.ok.log
+              exit 1
+              ;;
+          esac
       # Une PR créée via GITHUB_TOKEN ne déclenche pas la CI `pull_request` :
       # on dispatche explicitement ci.yml sur la branche de la PR. Le run attache
       # les checks requis au head, ce que la protection `strict` de master exige.
