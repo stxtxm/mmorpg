@@ -118,7 +118,7 @@ class Bot {
     this.damageTaken = 0;
     this.distance = 0;
     this.lastPos = null;
-    this.minBossHp = null;
+    this.minBossHp = Infinity;
     this.connected = false;
     this.ws = null;
   }
@@ -268,7 +268,7 @@ class Bot {
       casts: { ...this.casts },
       damageByAbility: { ...this.damageByAbility },
       dodgesDuringWindup: this.dodgesDuringWindup,
-      distance: Math.round(this.distance), minBossHp: this.minBossHp,
+      distance: Math.round(this.distance), minBossHp: this.minBossHp === Infinity ? null : this.minBossHp,
       final: this.me ? { x: +this.me.x.toFixed(2), z: +this.me.z.toFixed(2), hp: this.me.hp, dead: !!this.me.dead } : null,
     };
   }
