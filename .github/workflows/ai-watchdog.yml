@@ -87,13 +87,25 @@ jobs:
 
           # ---------- 2) PR ai/* ouverte sans review AI récente sur son head ----------
           REV_RUNS_JSON=$(gh run list --workflow ai-review.yml --limit 30 --json displayTitle,createdAt,status,conclusion)
-          for PR in $(gh pr list --state open --base master --json number,headRefName,mergeStateStatus \
-            -q '.[] | select(.headRefName | startswith("ai/issue-")) | select(.mergeStateStatus == "CLEAN" or .mergeStateStatus == "BEHIND" or .mergeStateStatus == "UNSTABLE") | .number'); do
+          DEV_RUNS_ALL=$(gh run list --workflow ai-dev.yml --limit 20 --json displayTitle,status)
+          for PR in $(gh pr list --state open --base master --json number,headRefName,mergeStateStatus,labels \
+            -q '.[] | select(.headRefName | startswith("ai/issue-")) | select((.labels | map(.name) | index("ai:blocked")) | not) | select(.mergeStateStatus == "CLEAN" or .mergeStateStatus == "BEHIND" or .mergeStateStatus == "UNSTABLE") | .number'); do
             PR_ACTIVE=$(jq -r --arg pr "$PR" '[.[] | select((.displayTitle // "") | test("PR #" + $pr + "(\\b|$)")) | select(.status == "in_progress" or .status == "queued" or .status == "pending")] | length' <<< "$REV_RUNS_JSON")
             [ "${PR_ACTIVE:-0}" -gt 0 ] && continue
 
+            DEV_FIX_ACTIVE=$(jq -r --arg pr "$PR" '[.[] | select((.displayTitle // "") | test("PR #" + $pr + "(\\b|$)")) | select(.status == "in_progress" or .status == "queued" or .status == "pending")] | length' <<< "$DEV_RUNS_ALL")
+            [ "${DEV_FIX_ACTIVE:-0}" -gt 0 ] && continue
+
             HEAD_SHA=$(gh pr view "$PR" --json headRefOid -q .headRefOid)
             COMMIT_AT=$(gh api "repos/$REPO/commits/$HEAD_SHA" -q '.commit.committer.date')
+
+            # Si une boucle ai-fix-cycle vient d'être déclenchée après ce commit (< 45 min), laisser ai-dev corriger.
+            FIX_REQ_AT=$(gh pr view "$PR" --json comments -q '[.comments[] | select(.body | contains("<!-- ai-fix-cycle -->")) | .createdAt] | max // ""')
+            if [ -n "$FIX_REQ_AT" ] && [ "$FIX_REQ_AT" '>' "$COMMIT_AT" ] && [ $(( NOW - $(date -u -d "$FIX_REQ_AT" +%s) )) -lt 2700 ]; then
+              echo "PR #$PR : attente de correction par ai-dev ($FIX_REQ_AT) — ok."
+              continue
+            fi
+
             PR_REV_OK=$(jq -r --arg pr "$PR" '[.[] | select(.conclusion == "success" and ((.displayTitle // "") | test("PR #" + $pr + "(\\b|$)")))] | map(.createdAt) | max // ""' <<< "$REV_RUNS_JSON")
             if [ -n "$PR_REV_OK" ] && [ "$PR_REV_OK" '>' "$COMMIT_AT" ] && [ $(( NOW - $(date -u -d "$PR_REV_OK" +%s) )) -lt 1800 ]; then
               echo "PR #$PR : review réussie récemment ($PR_REV_OK) — ok."
