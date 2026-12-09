@@ -22,7 +22,7 @@ export function rollHit(ability: AbilityId, attackerLevel: number, bossLevel: nu
   // Mitigation BASÉE SUR L'ÉCART de niveau : un joueur qui progresse au même
   // rythme que le boss ne voit pas ses dégâts fondre. Pas d'écart = pas de malus.
   const levelGap = Math.max(0, bossLevel - attackerLevel);
-  const mitigation = 1 / (1 + levelGap * 0.02);
+  const mitigation = 1 / (1 + levelGap * 0.005);
   const base = ab.damage * (1 + Math.max(0, attackerLevel - 1) * 0.04) * mitigation;
   const crit = critRoll < CRIT_CHANCE;
   return { amount: Math.max(1, Math.round(base * (crit ? CRIT_MULT : 1))), crit };
