@@ -1,0 +1,56 @@
+name: Publier le rapport bots
+description: >-
+  Pousse un dossier de rapport sur la branche `bot-reports` (avec nouvelles tentatives
+  si une autre session a poussé entre-temps). Utilisé par la collecte rapide et par la
+  session de playtest.
+
+inputs:
+  report-dir:
+    description: Dossier du rapport (ex. bot-reports/2026-…-collect)
+    required: true
+  token:
+    description: Jeton GitHub (GH_TOKEN)
+    required: true
+
+outputs:
+  report-name:
+    description: Nom du rapport publié sur bot-reports
+    value: ${{ steps.push.outputs.report-name }}
+
+runs:
+  using: composite
+  steps:
+    - id: push
+      shell: bash
+      env:
+        REPORT_DIR: ${{ inputs.report-dir }}
+        GH_TOKEN: ${{ inputs.token }}
+      run: |
+        set -euo pipefail
+        REPORT_NAME=$(basename "$REPORT_DIR")
+        echo "report-name=$REPORT_NAME" >> "$GITHUB_OUTPUT"
+        echo "REPORT_NAME=$REPORT_NAME" >> "$GITHUB_ENV"
+        rm -rf /tmp/bot-reports && mkdir -p /tmp/bot-reports
+        if git ls-remote --exit-code --heads origin bot-reports >/dev/null 2>&1; then
+          git clone -q --depth 1 --branch bot-reports \
+            "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" /tmp/bot-reports
+        else
+          git init -q /tmp/bot-reports
+          git -C /tmp/bot-reports checkout -q --orphan bot-reports
+          git -C /tmp/bot-reports remote add origin \
+            "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git"
+        fi
+        cp -r "$REPORT_DIR" /tmp/bot-reports/
+        cd /tmp/bot-reports
+        git config user.name "github-actions[bot]"
+        git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+        git add -A
+        git commit -qm "Rapport bots $REPORT_NAME (${GITHUB_RUN_ID})"
+        PUSHED=0
+        for i in 1 2 3; do
+          if git push origin bot-reports; then PUSHED=1; break; fi
+          echo "push échoué (essai $i) : nouvelle tentative dans 5 s"
+          sleep 5
+          git pull -q --rebase origin bot-reports 2>/dev/null || true
+        done
+        [ "$PUSHED" = "1" ] || { echo "::error::impossible de publier le rapport sur bot-reports après 3 essais"; exit 1; }
