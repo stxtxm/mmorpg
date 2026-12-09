@@ -5,9 +5,9 @@ Boucle autonome : **bots → rapports → triage AI → issues → dev AI → PR
 ## Vue d'ensemble
 
 ```
-bots.yml (cron */4h)
-  └─ serveur Node + bots HABITANTS (BOTS_IN_GAME) + bots clients WS
-       └─ rapport JSON TOUJOURS écrit → branche `bot-reports`
+bots.yml (collecte rapide sur push/cron ; playtest manuel)
+  └─ bots HABITANTS qui jouent 24/7 dans le serveur (Durable Object)
+       └─ GET /bots/report → rapport JSON TOUJOURS publié → branche `bot-reports`
             └─ dispatch ai-triage.yml
                  └─ opencode analyse (+ recherche web d'inspiration MMORPG) → issues `ai:candidate`
 Triage : `ai:dev` posé automatiquement sur les correctifs mineurs
@@ -25,7 +25,7 @@ En parallèle, **les bots vivent dans le jeu** : côté Cloudflare, ils sont sto
 
 | Workflow | Déclencheur | Rôle |
 |---|---|---|
-| `bots.yml` | cron `23 */4 * * *` (toutes les 4 h), `workflow_dispatch` | session de playtest : serveur Node avec bots **habitants** (persistants, visibles par les joueurs) + bots clients WS, collecte de `/bots/report`, puis **publication TOUJOURS effectuée** du rapport sur `bot-reports` (même si la session échoue : un rapport synthétique est créé) et dispatch du triage. Le job passe rouge après publication si la session a échoué. |
+| `bots.yml` | cron horaire, push master, `workflow_dispatch` (`mode`) | **collecte** (défaut, ~20 s) : lit `/bots/report` des bots **habitants** qui jouent 24/7 dans le serveur, publie le rapport sur `bot-reports` et déclenche le triage. **playtest** (manuel) : session complète locale (serveur Node + bots habitants + bots clients WS) avec publication TOUJOURS effectuée, même en cas d'échec. Groupes de concurrence distincts : la collecte ne bloque jamais le playtest ni les autres workflows. |
 | `ai-triage.yml` | `workflow_dispatch` (input `report`) | opencode lit `summary.json`/`events.jsonl` (+ rapport des bots habitants), déduplique via `gh issue list`, crée des issues `ai:candidate` (max 5/run) et, pour les correctifs mineurs/confinés, pose `ai:dev` directement. **Recherche web obligatoire** (webfetch) d'inspirations MMORPG avant la proposition d'amélioration substantielle (une par run max, `ai:amelioration`, avec sources citées). |
 | `ai-dev.yml` | label `ai:dev` sur une issue | opencode implémente sur `ai/issue-N`, vérifie, push, `gh pr create`, dispatch review. En cas d'échec après deux passes : commentaire sur l'issue + labels `ai:blocked` (et retrait de `ai:dev`) pour éviter une boucle du watchdog. |
 | `ai-review.yml` | `workflow_dispatch` (input `pr`) | opencode review (`gh pr review --approve/--request-changes` + ligne `VERDICT:`), mise à jour de branche si `BEHIND`, CI sur le head, checks, squash merge si `APPROVE` et vert (`REQUEST_CHANGES` = PR laissée ouverte), déploiements, veille post-merge avec revert auto. |

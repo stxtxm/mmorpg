@@ -70,6 +70,8 @@ const PING_INTERVAL_MS = 4_000;
 
 const canvas = document.getElementById('renderCanvas') as HTMLCanvasElement;
 const hudMount = document.getElementById('hud-root') as HTMLElement;
+// Pointeur grossier (téléphone/tablette) : les rappels clavier n'ont pas leur place à l'écran.
+const COARSE_POINTER = typeof matchMedia === 'function' && matchMedia('(pointer:coarse)').matches;
 
 // ---------------------------------------------------------------------------
 // Écran de chargement : la construction du monde Babylon est synchrone et peut
@@ -340,6 +342,8 @@ async function enterWorld(design: CharacterDesign, name: string): Promise<void> 
   // garder un preset choisi pour une autre taille.
   const onResize = (): void => {
     engine?.resize();
+    // Rotation / changement de fenêtre : le recul portrait de la caméra est recalculé.
+    if (camera) (camera as unknown as { _off: Vector3 })._off = cameraOffset();
     window.clearTimeout(resizeTimer);
     resizeTimer = window.setTimeout(() => {
       resizeTimer = 0;
@@ -446,7 +450,11 @@ function buildWorld(): void {
 function cameraOffset(): Vector3 {
   // ~38° d'inclinaison : on voit le sol, les bâtiments ET l'horizon (plus « WoW » que la vue à plat).
   const d = settings.cameraDistance;
-  return new Vector3(0, d * 0.62, d * 0.78);
+  // En portrait (téléphone tenu droit), le champ horizontal est très étroit : on recule
+  // un peu la caméra pour garder le village et les ennemis dans le cadre.
+  const aspect = window.innerWidth / Math.max(1, window.innerHeight);
+  const portrait = aspect < 0.85 ? 1 + Math.min(0.35, (0.85 - aspect) * 0.6) : 1;
+  return new Vector3(0, d * 0.62 * portrait, d * 0.78 * portrait);
 }
 
 function applySettings(next: GameSettings, rebuild = true): void {
@@ -627,7 +635,7 @@ function onFrame(): void {
     if (blocked) hud.setInteract(null);
     else {
       const near = nearestNpc();
-      if (near) hud.setInteract(`Parler à ${near.name} (T)`, () => openNpc(near.id));
+      if (near) hud.setInteract(COARSE_POINTER ? `Parler à ${near.name}` : `Parler à ${near.name} (T)`, () => openNpc(near.id));
       else hud.setInteract(null);
     }
   }
@@ -810,7 +818,14 @@ function applyTimeOfDay(t: number): void {
   }
   if (scene) {
     scene.fogColor.set(s.fogColor[0], s.fogColor[1], s.fogColor[2]);
-    scene.clearColor.set(s.fogColor[0] * 0.3, s.fogColor[1] * 0.38, s.fogColor[2] * 0.62, 1);
+    scene.clearColor.set(s.fogColor[0] * 0.55, s.fogColor[1] * 0.6, s.fogColor[2] * 0.8, 1);
+  }
+  // La nuit, on compense la lumière plus faible par le tone mapping : monter
+  // l'exposition et baisser un peu le contraste garde les noirs lisibles (terrain,
+  // mobs, PNJ) au lieu de l'écran quasi noir qui rendait le jeu injouable.
+  if (pipeline) {
+    pipeline.imageProcessing.exposure = 1.06 + 0.5 * s.night;
+    pipeline.imageProcessing.contrast = 1.14 - 0.14 * s.night;
   }
 }
 
@@ -978,7 +993,9 @@ function onServerMessage(raw: string): void {
       for (const p of msg.players) upsertRemote(p);
       const ids = new Set(msg.players.map((p) => p.id));
       for (const [id, a] of remotes) if (!ids.has(id)) { a.char.dispose(); remotes.delete(id); }
-      hud?.setStatus(`En ligne — ${msg.players.length} joueur(s). ZQSD / flèches pour bouger, Échap pour le menu.`, 'online');
+      hud?.setStatus(COARSE_POINTER
+        ? `En ligne — ${msg.players.length} joueur(s)`
+        : `En ligne — ${msg.players.length} joueur(s). ZQSD / flèches pour bouger, Échap pour le menu.`, 'online');
       if (msg.boss) applyBoss(msg.boss);
       startPing();
       break;
