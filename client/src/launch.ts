@@ -44,7 +44,7 @@ function presetLabel(design: CharacterDesign): string {
 
 const STYLE_ID = 'launch-styles';
 const CSS = `
-#launch{position:fixed;inset:0;z-index:50;overflow:auto;
+#launch{position:fixed;inset:0;z-index:50;overflow-x:hidden;overflow-y:auto;
   background:
     radial-gradient(90% 50% at 50% -10%, rgba(64,110,220,.28) 0%, transparent 60%),
     radial-gradient(120% 120% at 50% 0%, #16213e 0%, #0b1020 60%, #05070f 100%);
@@ -69,6 +69,19 @@ const CSS = `
 #launch .card h2{margin:0 0 10px;font-size:15px;letter-spacing:.06em;text-transform:uppercase;opacity:.85}
 #launch .card h3{margin:14px 0 8px;font-size:13px;letter-spacing:.05em;text-transform:uppercase;opacity:.7}
 #launch .card h3:first-child{margin-top:0}
+/* Sections repliables (mobile : fermées par défaut pour éviter le scroll forcé) */
+#launch .acc summary{
+  cursor:pointer;list-style:none;display:flex;align-items:center;gap:8px;
+  font-size:13px;font-weight:700;letter-spacing:.05em;text-transform:uppercase;opacity:.85;
+  min-height:42px;user-select:none;border-radius:8px;padding:0 4px;
+}
+#launch .acc summary::-webkit-details-marker{display:none}
+#launch .acc summary::before{content:'▸';font-size:12px;transition:transform .15s;opacity:.8}
+#launch .acc[open] summary::before{transform:rotate(90deg)}
+#launch .acc summary:hover{opacity:1;background:rgba(255,255,255,.05)}
+#launch .acc summary:focus-visible{outline:3px solid #ffd24d;outline-offset:2px}
+#launch .acc[open] summary{margin-bottom:4px}
+#launch .acc > .row:first-of-type,#launch .acc > .swatches{margin-top:2px}
 
 /* --- Slots : grille desktop, carrousel horizontal sur mobile --- */
 #launch .slots{display:grid;grid-template-columns:repeat(auto-fill,minmax(160px,1fr));gap:10px}
@@ -173,7 +186,7 @@ const CSS = `
   #launch .hero .sub{font-size:13px}
   /* Aperçu = hero visuel en haut d'écran */
   #launch .preview-stage{
-    order:-1;min-height:0;height:clamp(230px,36vh,330px);
+    order:-1;min-height:0;height:clamp(200px,30vh,280px);
     border-radius:20px;border:1px solid rgba(255,255,255,.18);
     box-shadow:0 14px 34px rgba(0,0,0,.4);
   }
@@ -237,6 +250,8 @@ export class Launch {
   // Rendu
   // -------------------------------------------------------------------------
   private render(): void {
+    // Mobile : sections de l'éditeur repliées par défaut (évite le scroll forcé).
+    const compact = window.matchMedia('(max-width:899px),(pointer:coarse)').matches;
     const s = this.slots[this.selected];
     this.working = { ...(s?.design ?? DEFAULT_DESIGN) };
     this.workingPresetId = s?.design.presetId;
@@ -259,36 +274,42 @@ export class Launch {
             <section class="card" aria-label="Création et design du personnage">
               <h2>Nouveau personnage</h2>
 
-              <h3>Identité</h3>
-              <div class="row"><label for="pname">Nom</label>
-                <div class="ctl"><input id="pname" type="text" maxlength="24" value="${escapeAttr(name)}" placeholder="Nom du personnage" autocomplete="off" /></div>
-              </div>
+              <details class="acc"${compact ? '' : ' open'}>
+                <summary>Identité</summary>
+                <div class="row"><label for="pname">Nom</label>
+                  <div class="ctl"><input id="pname" type="text" maxlength="24" value="${escapeAttr(name)}" placeholder="Nom du personnage" autocomplete="off" /></div>
+                </div>
+              </details>
 
-              <h3>Modèle</h3>
-              <div class="row"><span class="lbl" id="lbl-preset">Personnages prêts</span>
-                <div class="ctl"><div class="presets" role="group" aria-labelledby="lbl-preset">${CHARACTER_PRESETS.map((p) => `
-                  <button type="button" data-preset="${p.id}" aria-pressed="${p.id === this.workingPresetId}">
-                    <span class="pdot" style="background:${p.design.outfitColor}" aria-hidden="true"></span>${escapeHtml(p.label)}
-                  </button>`).join('')}</div></div>
-              </div>
-              <div class="row"><label for="race">Peuple</label>
-                <div class="ctl"><select id="race">${(Object.keys(RACE_LABELS) as RaceStyle[]).map((r) => `<option value="${r}" ${this.working.race === r ? 'selected' : ''}>${RACE_LABELS[r]}</option>`).join('')}</select></div>
-              </div>
-              <div class="row"><label for="body">Corpulence</label>
-                <div class="ctl"><select id="body">${(Object.keys(BODY_LABELS) as BodyType[]).map((b) => `<option value="${b}" ${this.working.bodyType === b ? 'selected' : ''}>${BODY_LABELS[b]}</option>`).join('')}</select></div>
-              </div>
+              <details class="acc"${compact ? '' : ' open'}>
+                <summary>Modèle</summary>
+                <div class="row"><span class="lbl" id="lbl-preset">Personnages prêts</span>
+                  <div class="ctl"><div class="presets" role="group" aria-labelledby="lbl-preset">${CHARACTER_PRESETS.map((p) => `
+                    <button type="button" data-preset="${p.id}" aria-pressed="${p.id === this.workingPresetId}">
+                      <span class="pdot" style="background:${p.design.outfitColor}" aria-hidden="true"></span>${escapeHtml(p.label)}
+                    </button>`).join('')}</div></div>
+                </div>
+                <div class="row"><label for="race">Peuple</label>
+                  <div class="ctl"><select id="race">${(Object.keys(RACE_LABELS) as RaceStyle[]).map((r) => `<option value="${r}" ${this.working.race === r ? 'selected' : ''}>${RACE_LABELS[r]}</option>`).join('')}</select></div>
+                </div>
+                <div class="row"><label for="body">Corpulence</label>
+                  <div class="ctl"><select id="body">${(Object.keys(BODY_LABELS) as BodyType[]).map((b) => `<option value="${b}" ${this.working.bodyType === b ? 'selected' : ''}>${BODY_LABELS[b]}</option>`).join('')}</select></div>
+                </div>
+              </details>
 
-              <h3>Apparence</h3>
-              <div class="swatches">
-                ${this.swatch('skin', 'Peau', this.working.skinTone)}
-                ${this.swatch('hair', 'Cheveux', this.working.hairColor)}
-                ${this.swatch('outfit', 'Tenue', this.working.outfitColor)}
-                ${this.swatch('accent', 'Accent', this.working.accentColor)}
-              </div>
-              <div class="toggles">
-                <label><input id="cape" type="checkbox" ${this.working.cape ? 'checked' : ''}> Cape</label>
-                <label><input id="weapon" type="checkbox" ${this.working.weapon ? 'checked' : ''}> Arme</label>
-              </div>
+              <details class="acc"${compact ? '' : ' open'}>
+                <summary>Apparence</summary>
+                <div class="swatches">
+                  ${this.swatch('skin', 'Peau', this.working.skinTone)}
+                  ${this.swatch('hair', 'Cheveux', this.working.hairColor)}
+                  ${this.swatch('outfit', 'Tenue', this.working.outfitColor)}
+                  ${this.swatch('accent', 'Accent', this.working.accentColor)}
+                </div>
+                <div class="toggles">
+                  <label><input id="cape" type="checkbox" ${this.working.cape ? 'checked' : ''}> Cape</label>
+                  <label><input id="weapon" type="checkbox" ${this.working.weapon ? 'checked' : ''}> Arme</label>
+                </div>
+              </details>
             </section>
           </div>
 
