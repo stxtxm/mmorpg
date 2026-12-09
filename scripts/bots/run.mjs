@@ -67,6 +67,12 @@ function anomaly(type, detail, ctx = {}) {
   logEvent('system', 'anomaly', entry);
 }
 
+// --- Suivi progression XP boss ---
+let bossDefeatedCount = 0;
+let anyBotLeveledFromBoss = false;
+const bossDefeatedBotState = new Map(); // botName -> { initialLevel, initialXp, leveledUp, levelAfter, xpAfter }
+const BOSS_XP_ANOMALY_THRESHOLD = 10; // après N boss, quelqu'un devrait avoir level-up
+
 let lastServerTime = null;
 function checkState(msg, botName) {
   const ctx = { bot: botName, tick: msg.tick };
@@ -377,7 +383,78 @@ class Bot {
       return;
     }
     if (m.t === 'bossDefeated') {
-      logEvent(this.name, 'boss_defeated', { tier: m.tier });
+      // 1) Logger rewards + level/xp dans l'événement
+      logEvent(this.name, 'boss_defeated', { tier: m.tier, rewards: m.rewards });
+
+      // 2) Suivre les changements de niveau par contributeur
+      const leaderboardIds = new Set(m.leaderboard?.map((e: any) => e.id) ?? []);
+      const rewardedIds = new Set(m.rewards?.map((r: any) => r.id) ?? []);
+      const missingFromRewards = [...leaderboardIds].filter((id) => !rewardedIds.has(id));
+      if (missingFromRewards.length > 0) {
+        anomaly(
+          'leaderboard_not_in_rewards',
+          `Contributeurs leaderboard absent(s) des rewards: ${missingFromRewards.join(', ')}`,
+          {
+            bossKills: bossDefeatedCount + 1,
+            leaderboard: m.leaderboard?.map((e: any) => e.id) ?? [],
+            rewarded: m.rewards?.map((r: any) => r.id) ?? [],
+          }
+        );
+      }
+
+      // 3) Mise à jour du tracking par bot
+      for (const r of m.rewards ?? []) {
+        const bot = bots.find((b) => b.name === r.id);
+        if (!bot) continue;
+
+        const prev = bossDefeatedBotState.get(r.id) ?? {
+          initialLevel: bot.me?.level ?? 1,
+          initialXp: bot.me?.xp ?? 0,
+          leveledUp: false,
+          levelAfter: null,
+          xpAfter: null,
+        };
+
+        if (r.leveledUp && !prev.leveledUp) {
+          prev.leveledUp = true;
+          anyBotLeveledFromBoss = true;
+          anomaly(
+            'boss_xp_gain',
+            `${bot.name} a gagné le niveau ${r.level} après un boss (tier ${m.tier})`,
+            {
+              bot: bot.name,
+              tier: m.tier,
+              newLevel: r.level,
+              xpGained: r.xp,
+            }
+          );
+        }
+
+        // Mettre à jour le niveau/xp du bot si ce boss lui a fait gagner un niveau
+        if (r.level != null) {
+          bot.me.level = r.level;
+          bot.me.xp = r.xp;
+        }
+
+        bossDefeatedBotState.set(r.id, {
+          initialLevel: prev.initialLevel,
+          initialXp: prev.initialXp,
+          leveledUp: prev.leveledUp,
+          levelAfter: r.level ?? prev.levelAfter,
+          xpAfter: r.xp ?? prev.xpAfter,
+        });
+      }
+
+      // 4) anomalie si après N boss vaincus aucun bot n'a gagné de niveau
+      bossDefeatedCount += 1;
+      if (bossDefeatedCount >= BOSS_XP_ANOMALY_THRESHOLD && !anyBotLeveledFromBoss) {
+        anomaly(
+          'no_boss_xp_progression',
+          `Après ${bossDefeatedCount} boss vaincus, aucun bot n'a gagné de niveau — vérification ${awardXp} / ${awardBossXp} peut être cassé`,
+          { bossKills: bossDefeatedCount, anyBotLeveledFromBoss }
+        );
+      }
+
       return;
     }
     if (m.t === 'chat') return;
@@ -505,6 +582,9 @@ try {
     pingSamples: b.pingSamples.length,
     pingAvgMs: b.pingSamples.length > 0 ? Math.round(b.pingSamples.reduce((s, v) => s + v, 0) / b.pingSamples.length) : null,
     pingMaxMs: b.pingSamples.length > 0 ? Math.max(...b.pingSamples) : null,
+    level: b.me?.level ?? 1,
+    xp: b.me?.xp ?? 0,
+    xpToNext: b.me?.xpToNext,
     ...b.stats,
   }));
   const botsConnected = bots.filter((b) => b.everConnected).length;
