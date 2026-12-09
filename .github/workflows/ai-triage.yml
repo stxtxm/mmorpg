@@ -34,12 +34,12 @@ jobs:
     timeout-minutes: 20
     env:
       GH_TOKEN: ${{ secrets.AI_BOT_PAT || secrets.GITHUB_TOKEN }}
-      OPENCODE_MODELS: ${{ vars.OPENCODE_MODELS }}
+      OPENCODE_MODELS: ${{ vars.OPENCODE_TRIAGE_MODELS || vars.OPENCODE_MODELS || 'blockrun/nvidia/nemotron-3.5-bolt kilo-free/nvidia/nemotron-3.5-lightning:free blockrun/poolside/laguna-xs-2.1 kilo-free/nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free blockrun/nvidia/nemotron-3-super-120b kilo-free/openrouter/free opencode/big-pickle' }}
       OPENCODE_KEYLESS: ${{ vars.OPENCODE_KEYLESS }}
       GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
       GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
       OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
-      OPENCODE_MODEL: ${{ vars.OPENCODE_MODEL || 'opencode/subq-savant-1.4-free' }}
+      OPENCODE_MODEL: ${{ vars.OPENCODE_MODEL || 'blockrun/nvidia/nemotron-3.5-bolt' }}
       OPENCODE_TIMEOUT_MIN: '8'
       OPENCODE_IDLE_S: '90'
       REPORT_NAME: ${{ inputs.report }}

@@ -10,8 +10,10 @@
 # Point d'entrée partagé de ai-triage / ai-dev / ai-review.
 set -uo pipefail
 
-DEFAULT_CHAIN="opencode/subq-savant-1.4-free opencode/big-pickle opencode/nemotron-3.5-lightning-free opencode/iceman-free"
-KEYLESS_CHAIN="blockrun/nvidia/nemotron-3.5-bolt blockrun/poolside/laguna-xs-2.1 kilo-free/openrouter/free"
+# Chaîne par défaut priorisant les modèles gratuits sans clé les plus rapides/fiables
+# avec tool_calls vérifiés (BlockRun + Kilo Gateway), puis repli Zen.
+DEFAULT_CHAIN="blockrun/poolside/laguna-xs-2.1 blockrun/nvidia/nemotron-3.5-bolt kilo-free/nvidia/nemotron-3.5-lightning:free blockrun/nvidia/nemotron-3-super-120b kilo-free/nvidia/nemotron-3-ultra-550b-a55b:free blockrun/nvidia/minimax-m3.1-flash kilo-free/openrouter/free opencode/big-pickle"
+KEYLESS_CHAIN="blockrun/poolside/laguna-xs-2.1 blockrun/nvidia/nemotron-3.5-bolt kilo-free/nvidia/nemotron-3.5-lightning:free blockrun/nvidia/nemotron-3-super-120b kilo-free/openrouter/free"
 
 if [ -n "${OPENCODE_MODELS:-}" ]; then
   CHAIN="$OPENCODE_MODELS"

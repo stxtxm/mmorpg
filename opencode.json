@@ -7,7 +7,7 @@
     "external_directory": "allow"
   },
   "provider": {
-    "comment": "Providers gratuits SANS clé API, utilisés par scripts/ai/run-opencode.sh comme repli quand le quota anonyme opencode Zen (partagé par IP sur les runners GitHub) est épuisé.",
+    "comment": "Providers gratuits SANS clé API, sélectionnés après benchmark (latence < 3 s + tool_calls vérifiés). Repli devant opencode Zen dont le quota IP GitHub est souvent saturé.",
     "blockrun": {
       "npm": "@ai-sdk/openai-compatible",
       "name": "BlockRun (gratuit, sans clé)",
@@ -16,9 +16,10 @@
         "apiKey": "anonymous"
       },
       "models": {
-        "nvidia/nemotron-3.5-bolt": { "name": "Nemotron 3.5 Bolt (BlockRun gratuit)" },
-        "poolside/laguna-xs-2.1": { "name": "Laguna XS 2.1 (BlockRun gratuit)" },
-        "nvidia/nemotron-3-super-120b": { "name": "Nemotron 3 Super 120B (BlockRun gratuit)" }
+        "poolside/laguna-xs-2.1": { "name": "Laguna XS 2.1 (BlockRun, code rapide gratuit)" },
+        "nvidia/nemotron-3.5-bolt": { "name": "Nemotron 3.5 Bolt (BlockRun, ultra-rapide gratuit)" },
+        "nvidia/nemotron-3-super-120b": { "name": "Nemotron 3 Super 120B (BlockRun gratuit)" },
+        "nvidia/minimax-m3.1-flash": { "name": "MiniMax M3.1 Flash 1M (BlockRun gratuit)" }
       }
     },
     "kilo-free": {
@@ -29,7 +30,10 @@
         "apiKey": "anonymous"
       },
       "models": {
-        "openrouter/free": { "name": "OpenRouter free (Kilo, gratuit)" }
+        "nvidia/nemotron-3.5-lightning:free": { "name": "Nemotron 3.5 Lightning 1M (Kilo gratuit)" },
+        "nvidia/nemotron-3-ultra-550b-a55b:free": { "name": "Nemotron 3 Ultra 550B 1M (Kilo gratuit)" },
+        "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free": { "name": "Nemotron 3 Nano Reasoning (Kilo gratuit)" },
+        "openrouter/free": { "name": "OpenRouter free router (Kilo gratuit)" }
       }
     }
   }
