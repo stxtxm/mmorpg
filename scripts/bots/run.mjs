@@ -140,6 +140,10 @@ class Bot {
     };
     this.wasDead = false;
     this.questDoneIds = new Set();
+    // Dodge global cooldown: après N esquives, le bot doit attendre avant de pouvoir esquiver à nouveau.
+    // Cela évite qu'un bot ne puisse pas esquiver en continu quand ses PV sont faibles (problème #47).
+    this.dodgeCount = 0;
+    this.nextDodgeGlobalAt = 0;
   }
 
   get url() { return WS_URL; }
@@ -180,6 +184,21 @@ class Bot {
   cast(ability, now) {
     const cd = ability === 'skill' ? 4200 : ability === 'dodge' ? 1600 : 520;
     if (now < this.readyAt[ability]) return false;
+    if (ability === 'dodge') {
+      this.dodgeCount += 1;
+      // Après 3 esquives, le bot entre en cooldown global avant de pouvoir esquiver à nouveau.
+      if (this.dodgeCount >= 3 && now < this.nextDodgeGlobalAt) {
+        // Consomme quand même le cooldown classique pour ne pas sauter le cast,
+        // mais le prochain cast d'esquive sera bloqué par la vérification dans decide().
+        this.readyAt[ability] = now + cd;
+        this.stats.casts[ability] += 1;
+        return true;
+      }
+      if (this.dodgeCount >= 3) {
+        this.nextDodgeGlobalAt = now + 8_000; // 8 s de cooldown global après 3 esquives
+        this.dodgeCount = 0;
+      }
+    }
     this.readyAt[ability] = now + cd;
     this.send({ t: 'attack', ability });
     this.stats.casts[ability] += 1;
@@ -253,7 +272,7 @@ class Bot {
     if (!near) return { move: dirTo(me, { x: 0, z: 0 }) };
     const { mob, dist } = near;
     if (dist > 2.4) return { move: dirTo(me, mob) };
-    if (hpRatio < 0.6) this.cast('dodge', now);
+    if (hpRatio < 0.6 && now >= this.nextDodgeGlobalAt) this.cast('dodge', now);
     if (now >= this.readyAt.skill) this.cast('skill', now);
     else this.cast('basic', now);
     return { move: { dx: 0, dz: 0 } };
