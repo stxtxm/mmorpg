@@ -34,7 +34,7 @@ import { addEntry, formatEntry, recentEntries, type CombatLogEntry } from './com
 import { buildWoWWorld, glowMaterial, terrainHeight, type World } from './world';
 import { createMobSystem, createNpcSystem, type MobSystem, type NpcSystem, type MarkerState } from './entities';
 import { createCharacter, parseDesign, type Character, type CharacterDesign } from './character';
-import { QUALITY_PRESETS, hardwareScaling, loadSettings, saveSettings, sanitizeSettings, type GameSettings } from './settings';
+import { QUALITY_PRESETS, hardwareScaling, loadSettings, saveSettings, sanitizeSettings, type GameSettings, loadPlayerProgress, savePlayerProgress } from './settings';
 import { ABILITIES, BOSS_TELEGRAPH_MS, type AbilityId } from './combat';
 import { skyStateAt, DAY_CYCLE_SECONDS } from './daynight';
 import type { ClientToServer, GameCatalog, MobView, PlayerProgress, QuestStateView, ServerBoss, ServerPlayer, ServerToClient } from './protocol';
@@ -201,7 +201,14 @@ function resolveWsUrl(): string {
 async function enterWorld(design: CharacterDesign, name: string): Promise<void> {
   inWorld = true;
   selfName = name;
-  canvas.style.display = 'block';
+
+  // Restauration de la progression locale (level/xp) depuis la session précédente.
+  const saved = loadPlayerProgress(selfName ?? 'unknown');
+  if (saved) {
+    myLevel = saved.level;
+    myXp = saved.xp;
+  }
+  // myXpToNext reste calculé depuis myLevel par setVitals / pub serveur.
   attempts = 0;
 
   const q = QUALITY_PRESETS[settings.quality];
@@ -875,6 +882,8 @@ function scheduleRetry(reason: string): void {
 }
 
 function disconnect(): void {
+  // Sauvegarde avant déconnexion / fermeture fenètre (beforeunload capte aussi ça).
+  savePlayerProgress(selfId ?? 'unknown', myLevel, myXp);
   clearTimeout(retryTimer);
   clearTimeout(handshakeTimer);
   clearInterval(pingTimer);
@@ -1031,10 +1040,15 @@ function onServerMessage(raw: string): void {
     case 'pong': pingMs = Math.max(0, performance.now() - lastPingSentAt); break;
     case 'bossDefeated': {
       const mine = msg.rewards?.find((r) => r.id === selfId);
+      // Sauvegarde locale de la progression après une défaite de boss.
+      if (mine) {
+        savePlayerProgress(selfId ?? 'unknown', mine.level, mine.xp);
+      }
       const gain = mine
         ? (mine.leveledUp ? ` Niveau ${mine.level} atteint !` : ` +${mine.xp} XP.`)
         : '';
-      hud?.setStatus(`Boss vaincu ! (tier ${msg.tier})${gain} Un monstre plus fort apparaît…`, 'online');
+      const savedTag = mine ? ' Progrès sauvegardé' : '';
+      hud?.setStatus(`Boss vaincu ! (tier ${msg.tier})${gain}${savedTag} Un monstre plus fort apparaît…`, 'online');
       break;
     }
   }
