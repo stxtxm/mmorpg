@@ -84,9 +84,21 @@ export interface Snapshot {
 }
 
 export function pushSnapshot(buf: Snapshot[], snap: Snapshot, max = SNAPSHOT_BUFFER): Snapshot[] {
-  buf.push(snap);
-  // garde trié par temps, borne la taille
-  buf.sort((a, b) => a.time - b.time);
+  const last = buf[buf.length - 1];
+  if (!last || snap.time >= last.time) {
+    buf.push(snap);
+  } else {
+    // Les messages réseau arrivent normalement dans l'ordre; garde le cas de
+    // timestamps atypiques sans trier tout le buffer à chaque snapshot.
+    let lo = 0;
+    let hi = buf.length;
+    while (lo < hi) {
+      const mid = (lo + hi) >>> 1;
+      if (buf[mid].time <= snap.time) lo = mid + 1;
+      else hi = mid;
+    }
+    buf.splice(lo, 0, snap);
+  }
   while (buf.length > max) buf.shift();
   return buf;
 }
