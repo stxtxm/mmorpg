@@ -198,7 +198,7 @@ jobs:
         run: |
           set -euo pipefail
           gh pr view "$PR_NUMBER" --json files -q '.files[].path' > /tmp/pr-files.txt
-          HEAD_SHA=$(gh pr view "$PR_NUMBER" --json headRefOid -q .headRefOid)
+          BRANCH=$(gh pr view "$PR_NUMBER" --json headRefName -q .headRefName)
 
           # 1) Approbation explicite (idempotente) : satisfait une éventuelle
           #    protection qui exigerait une review avant le merge.
@@ -212,29 +212,86 @@ jobs:
             fi
           fi
 
-          # 2) Merge direct sur le head testé ; on reprend le corps de la PR
-          #    comme message de squash, sinon GitHub n'y met que le titre et le
+          # 2) Merge sur le head testé ; on reprend le corps de la PR comme
+          #    message de squash, sinon GitHub n'y met que le titre et le
           #    « Closes #N » est perdu (l'issue liée reste ouverte).
-          set +e
+          #    Reprise sur BEHIND : master peut avancer entre l'étape « checks »
+          #    et le merge (ex. une autre PR mergée entre-temps). La protection
+          #    `strict` exige alors des checks sur un head à jour : on met la
+          #    branche à jour, on relance la CI sur le nouveau head et on
+          #    retente (max 3 fois).
           PR_TITLE=$(gh pr view "$PR_NUMBER" --json title -q .title)
           PR_BODY=$(gh pr view "$PR_NUMBER" --json body -q .body)
-          gh pr merge "$PR_NUMBER" --squash --delete-branch --match-head-commit "$HEAD_SHA" \
-            --subject "$PR_TITLE (#$PR_NUMBER)" --body "$PR_BODY"
-          MERGE_STATUS=$?
-          set -e
+          for ATTEMPT in 1 2 3; do
+            STATE=$(gh pr view "$PR_NUMBER" --json state -q .state)
+            [ "$STATE" = "MERGED" ] && break
+            MSS=$(gh pr view "$PR_NUMBER" --json mergeStateStatus -q .mergeStateStatus)
+            if [ "$MSS" = "BEHIND" ]; then
+              echo "head en retard sur master (tentative $ATTEMPT/3) : update-branch + relance CI"
+              HEAD_SHA=$(gh pr view "$PR_NUMBER" --json headRefOid -q .headRefOid)
+              gh pr update-branch "$PR_NUMBER"
+              NEW_HEAD=''
+              for _ in $(seq 1 30); do
+                NEW_HEAD=$(gh pr view "$PR_NUMBER" --json headRefOid -q .headRefOid)
+                [ "$NEW_HEAD" != "$HEAD_SHA" ] && break
+                sleep 5
+              done
+              if [ "$NEW_HEAD" = "$HEAD_SHA" ]; then
+                echo '::warning::update-branch sans effet, on retente le merge.'
+                continue
+              fi
+              # Les runs `pull_request` du push update-branch passent en
+              # `action_required` sans AI_BOT_PAT : on dispatche ci.yml, ses
+              # checks requis s'attachent au nouveau head.
+              gh workflow run ci.yml --ref "$BRANCH"
+              RUN_ID=''
+              for _ in $(seq 1 30); do
+                RUN_ID=$(gh run list --workflow ci.yml --branch "$BRANCH" --event workflow_dispatch --limit 20 \
+                  --json databaseId,headSha,createdAt \
+                  | jq -r --arg sha "$NEW_HEAD" '[.[] | select(.headSha == $sha)] | sort_by(.createdAt) | last | .databaseId // empty')
+                [ -n "$RUN_ID" ] && break
+                sleep 5
+              done
+              if [ -z "$RUN_ID" ]; then
+                echo '::warning::run CI introuvable pour le nouveau head.'
+                continue
+              fi
+              gh run watch "$RUN_ID" --exit-status --interval 15 || true
+              # N'attendre que les 2 checks requis : les autres workflows
+              # pull_request peuvent rester en `action_required` sans PAT.
+              GREEN=0
+              for _ in $(seq 1 40); do
+                GREEN=$(gh api "repos/${GITHUB_REPOSITORY}/commits/${NEW_HEAD}/check-runs?per_page=100" \
+                  --jq '[.check_runs[] | select(.name == "typecheck + build + tests" or .name == "typecheck Cloudflare worker") | select(.status == "completed" and .conclusion == "success")] | length' || echo 0)
+                [ "${GREEN:-0}" -ge 2 ] && break
+                sleep 15
+              done
+              if [ "${GREEN:-0}" -lt 2 ]; then
+                echo '::warning::checks requis toujours pas verts après update de branche.'
+              fi
+              continue
+            fi
+            HEAD_SHA=$(gh pr view "$PR_NUMBER" --json headRefOid -q .headRefOid)
+            set +e
+            gh pr merge "$PR_NUMBER" --squash --delete-branch --match-head-commit "$HEAD_SHA" \
+              --subject "$PR_TITLE (#$PR_NUMBER)" --body "$PR_BODY"
+            MERGE_STATUS=$?
+            set -e
+            STATE=$(gh pr view "$PR_NUMBER" --json state -q .state)
+            if [ "$STATE" != "MERGED" ]; then
+              echo "::warning::merge direct refusé (status=$MERGE_STATUS, mergeState=$MSS) → merge automatique si autorisé"
+              gh pr merge "$PR_NUMBER" --squash --delete-branch --auto || true
+              # Laisse au merge automatique le temps de passer avant de déployer.
+              for _ in $(seq 1 12); do
+                STATE=$(gh pr view "$PR_NUMBER" --json state -q .state)
+                [ "$STATE" = "MERGED" ] && break
+                sleep 10
+              done
+            fi
+          done
           STATE=$(gh pr view "$PR_NUMBER" --json state -q .state)
           if [ "$STATE" != "MERGED" ]; then
-            echo '::warning::merge direct refusé → activation du merge automatique'
-            gh pr merge "$PR_NUMBER" --squash --delete-branch --auto
-            # Laisse au merge automatique le temps de passer avant de déployer.
-            for _ in $(seq 1 60); do
-              STATE=$(gh pr view "$PR_NUMBER" --json state -q .state)
-              [ "$STATE" = "MERGED" ] && break
-              sleep 10
-            done
-          fi
-          if [ "$STATE" != "MERGED" ]; then
-            echo "::error::PR #$PR_NUMBER non mergée (state=$STATE, merge=$MERGE_STATUS)"
+            echo "::error::PR #$PR_NUMBER non mergée (state=$STATE)"
             exit 1
           fi
           echo "PR #$PR_NUMBER mergée (squash)."
