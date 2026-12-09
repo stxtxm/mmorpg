@@ -1,0 +1,108 @@
+{
+  "startedAt": "2026-12-09T02-48-33-198Z",
+  "durationMs": 360000,
+  "botsPlanned": 3,
+  "botsConnected": 3,
+  "abilityCasts": {
+    "basic": 33,
+    "skill": 15,
+    "dodge": 157
+  },
+  "damageByAbility": {
+    "basic": 333,
+    "skill": 345,
+    "dodge": 0
+  },
+  "coverage": {
+    "skillCast": true,
+    "dodgeCast": true,
+    "skillDamage": true,
+    "dodgeDuringWindup": true,
+    "ok": true
+  },
+  "anomalyCount": 0,
+  "anomalies": [],
+  "bots": [
+    {
+      "name": "Bot-0",
+      "connected": true,
+      "deaths": 0,
+      "respawns": 0,
+      "damageDealt": 274,
+      "damageTaken": 72,
+      "casts": {
+        "basic": 14,
+        "skill": 6,
+        "dodge": 142
+      },
+      "damageByAbility": {
+        "basic": 138,
+        "skill": 136,
+        "dodge": 0
+      },
+      "dodgesDuringWindup": 142,
+      "distance": 399,
+      "minBossHp": 51,
+      "final": {
+        "x": 50,
+        "z": 50,
+        "hp": 28,
+        "dead": false
+      }
+    },
+    {
+      "name": "Bot-1",
+      "connected": true,
+      "deaths": 0,
+      "respawns": 0,
+      "damageDealt": 273,
+      "damageTaken": 66,
+      "casts": {
+        "basic": 14,
+        "skill": 6,
+        "dodge": 10
+      },
+      "damageByAbility": {
+        "basic": 150,
+        "skill": 123,
+        "dodge": 0
+      },
+      "dodgesDuringWindup": 10,
+      "distance": 302,
+      "minBossHp": 51,
+      "final": {
+        "x": 50,
+        "z": -50,
+        "hp": 34,
+        "dead": false
+      }
+    },
+    {
+      "name": "Bot-2",
+      "connected": true,
+      "deaths": 0,
+      "respawns": 0,
+      "damageDealt": 131,
+      "damageTaken": 66,
+      "casts": {
+        "basic": 5,
+        "skill": 3,
+        "dodge": 5
+      },
+      "damageByAbility": {
+        "basic": 45,
+        "skill": 86,
+        "dodge": 0
+      },
+      "dodgesDuringWindup": 5,
+      "distance": 221,
+      "minBossHp": 51,
+      "final": {
+        "x": -50,
+        "z": -50,
+        "hp": 34,
+        "dead": false
+      }
+    }
+  ]
+}
