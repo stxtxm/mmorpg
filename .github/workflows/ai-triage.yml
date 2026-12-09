@@ -31,7 +31,11 @@ jobs:
     # bloqué ne doit plus pourrir un run au-delà.
     timeout-minutes: 60
     env:
-      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      # AI_BOT_PAT si défini : le label `ai:dev` posé sur une issue mineure
+      # déclenche alors `ai-dev.yml` (les événements issus de GITHUB_TOKEN ne
+      # déclenchent pas d'autres workflows). Sinon, le label reste à poser à
+      # la main par un humain pour lancer le dev.
+      GH_TOKEN: ${{ secrets.AI_BOT_PAT || secrets.GITHUB_TOKEN }}
       # OPENCODE_MODELS (vars) remplace la chaîne Zen ; OPENCODE_MODEL passe en
       # tête. Les providers sans clé (opencode.json) restent en fin de chaîne
       # tant que OPENCODE_KEYLESS != 0. Clés optionnelles : voir ai-review.yml.
