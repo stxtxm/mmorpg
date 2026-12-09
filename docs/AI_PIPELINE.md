@@ -5,7 +5,7 @@ Boucle autonome : **bots → rapports → triage AI → issues → dev AI → PR
 ## Vue d'ensemble
 
 ```
-bots.yml (cron */6h)
+bots.yml (cron */2h)
   └─ scripts/bots/run.mjs : N bots WS headless vs serveur Node local
        └─ rapport JSON → branche `bot-reports`
             └─ dispatch ai-triage.yml
@@ -23,8 +23,8 @@ Triage : `ai:dev` posé automatiquement sur les correctifs mineurs
 
 | Workflow | Déclencheur | Rôle |
 |---|---|---|
-| `bots.yml` | cron `0 */6 * * *`, `workflow_dispatch` | session de bots, push rapport sur `bot-reports`, dispatch triage |
-| `ai-triage.yml` | `workflow_dispatch` (input `report`) | opencode lit `summary.json`/`events.jsonl`, déduplique via `gh issue list`, crée des issues `ai:candidate` (max 5/run) et, pour les correctifs mineurs/confinés (impact léger, critère observable, pas de game design), pose `ai:dev` directement — ce qui lance le dev automatiquement |
+| `bots.yml` | cron `35 */2 * * *` (toutes les 2 h), `workflow_dispatch` | session de bots, push rapport sur `bot-reports`, dispatch triage |
+| `ai-triage.yml` | `workflow_dispatch` (input `report`) | opencode lit `summary.json`/`events.jsonl`, déduplique via `gh issue list`, crée des issues `ai:candidate` (max 5/run) et, pour les correctifs mineurs/confinés (impact léger, critère observable, pas de game design), pose `ai:dev` directement — ce qui lance le dev automatiquement. En plus : **une proposition d'amélioration substantielle par run au maximum** (grosse update, contenu, scénario, personnalisation, interface) avec une vraie spécification (objectif, mécanique, périmètre, étapes, critères d'acceptation), label `ai:amelioration` — toujours traitée par un humain (jamais `ai:dev`) |
 | `ai-dev.yml` | label `ai:dev` sur une issue | opencode implémente sur `ai/issue-N`, vérifie (`typecheck`/tests), push, `gh pr create`, dispatch review |
 | `ai-review.yml` | `workflow_dispatch` (input `pr`) | opencode review (`gh pr review --approve/--request-changes` + ligne `VERDICT:`), met la branche à jour si `BEHIND` (protection `strict`), relance la CI sur le head, vérifie les checks, squash merge si verdict `APPROVE` et checks verts (`REQUEST_CHANGES` = PR laissée ouverte, commentaire posté), dispatch déploiements |
 
