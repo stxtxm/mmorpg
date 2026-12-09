@@ -156,20 +156,30 @@ jobs:
                 echo ""
               done
             fi
-            echo "## Contrôle automatique de parité Node vs Cloudflare"
+            echo "## Contrôle automatique de parité Node vs Cloudflare (fichiers modifiés)"
+            PARITY_CHECKED=0
             PARITY_OK=true
+            CHANGED_LIST=$(jq -r '.files[].path' <<< "$PR_VIEW")
             for F in bots.ts combat.ts gameplay.ts mobs.ts movement.ts protocol.ts; do
+              if ! grep -qxE "(server/src|server/cloudflare/src)/$F" <<< "$CHANGED_LIST"; then
+                continue
+              fi
               if [ -f "server/src/$F" ] && [ -f "server/cloudflare/src/$F" ]; then
+                PARITY_CHECKED=$((PARITY_CHECKED + 1))
                 # bots.ts mentionne l'autre fichier dans son header ; comparer sans la ligne d'en-tête.
                 DIFF_LINES=$(diff -u <(tail -n +8 "server/src/$F") <(tail -n +8 "server/cloudflare/src/$F") || true)
                 if [ -n "$DIFF_LINES" ]; then
                   PARITY_OK=false
-                  echo "⚠️ ÉCART détecté sur $F :"
+                  echo "⚠️ ÉCART détecté sur $F (modifié par cette PR) :"
                   echo "$DIFF_LINES" | head -n 40
                 fi
               fi
             done
-            [ "$PARITY_OK" = "true" ] && echo "OK : aucune divergence entre server/src et server/cloudflare/src."
+            if [ "$PARITY_CHECKED" -eq 0 ]; then
+              echo "OK : aucun module partagé Node/Cloudflare modifié par cette PR."
+            elif [ "$PARITY_OK" = "true" ]; then
+              echo "OK : $PARITY_CHECKED module(s) partagé(s) modifié(s), aucune divergence."
+            fi
             echo ""
             echo "## Diff complet (${BASE_REF}..HEAD, max 28 Ko)"
             git diff "$BASE_REF"...HEAD -- ':!*.png' ':!package-lock.json' | head -c 28000

@@ -115,10 +115,18 @@ run_with_watchdog() {
 }
 
 LIMITED=0
+EXHAUSTED_PROVIDERS=" "
 n=0
 for MODEL in "${MODELS[@]}"; do
   n=$((n + 1))
   [ "$n" -gt "$ATTEMPTS" ] && break
+  PROVIDER=${MODEL%%/*}
+  if [[ "$EXHAUSTED_PROVIDERS" == *" $PROVIDER "* ]] && \
+     [ "$n" -lt "$ATTEMPTS" ] && \
+     printf '%s\n' "${MODELS[@]:$n:$((ATTEMPTS - n))}" | grep -qE -v "^$PROVIDER/"; then
+    echo "::notice::provider $PROVIDER déjà saturé sur cette exécution — saut immédiat de $MODEL"
+    continue
+  fi
   tries=0
   while :; do
     t0=$(date +%s)
@@ -133,11 +141,11 @@ for MODEL in "${MODELS[@]}"; do
       break
     fi
 
-    PROVIDER=${MODEL%%/*}
     if [ "$status" -eq 75 ] || grep -qE "$LIMIT_RE" /tmp/opencode-run.log 2>/dev/null; then
       LIMITED=1
+      EXHAUSTED_PROVIDERS="${EXHAUSTED_PROVIDERS}${PROVIDER} "
       if [ "$n" -ge "$ATTEMPTS" ] || \
-         ! printf '%s\n' "${MODELS[@]:$n}" | grep -qE -v "^$PROVIDER/"; then
+         ! printf '%s\n' "${MODELS[@]:$n:$((ATTEMPTS - n))}" | grep -qE -v "^$PROVIDER/"; then
         if [ "$tries" -lt "$LIMIT_RETRIES" ]; then
           tries=$((tries + 1))
           echo "::warning::quota gratuit épuisé pour $MODEL (${elapsed}s), nouvel essai dans ${LIMIT_WAIT}s ($tries/$LIMIT_RETRIES)"
