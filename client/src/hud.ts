@@ -118,8 +118,39 @@ const CSS = `
   position:absolute;left:50%;transform:translateX(-50%);bottom:8px;font-size:12px;opacity:.8;
   background:rgba(8,12,24,.6);padding:4px 10px;border-radius:8px;text-align:center;max-width:96vw;
 }
-@media (pointer:coarse){#hud .touch{display:block}#hud .hint{display:none}#hud .ability{width:76px;height:76px}}
-@media (max-width:480px){#hud .vitals{width:min(190px,44vw)}#hud .vitals .who{font-size:11px}#hud .status{font-size:12px;padding:5px 10px}}
+/* --- Mobile : layout « app » — joystick pouce gauche, compétences pouce droit,
+   vitaux juste au-dessus du joystick. Pas d'info uniquement par la couleur. --- */
+@media (pointer:coarse){
+  #hud .touch{display:block}#hud .hint{display:none}
+  #hud .joystick{
+    left:max(14px,env(safe-area-inset-left));bottom:max(14px,env(safe-area-inset-bottom));
+    width:150px;height:150px;
+    background:radial-gradient(circle at 50% 45%,rgba(255,255,255,.16),rgba(255,255,255,.05) 70%);
+    border:2px solid rgba(255,255,255,.42);
+    box-shadow:0 10px 28px rgba(0,0,0,.4),inset 0 0 0 6px rgba(255,255,255,.05);
+  }
+  #hud .joystick .stick{width:64px;height:64px;margin:-32px 0 0 -32px;
+    background:radial-gradient(circle at 35% 30%,#bcd6ff,#5f8fe0);border:2px solid rgba(255,255,255,.95);
+    box-shadow:0 4px 12px rgba(0,0,0,.45)}
+  #hud .vitals{
+    left:max(16px,env(safe-area-inset-left));bottom:max(184px,calc(env(safe-area-inset-bottom) + 170px));
+    width:min(230px,52vw);
+    background:rgba(8,12,24,.55);border:1px solid rgba(255,255,255,.14);border-radius:12px;padding:6px 10px;
+    backdrop-filter:blur(6px);
+  }
+  #hud .abilities{gap:12px;right:max(16px,env(safe-area-inset-right));bottom:max(16px,env(safe-area-inset-bottom))}
+  #hud .ability{width:80px;height:80px}
+  #hud .ability .sigil{font-size:26px}
+  #hud .ability .key{font-size:11px;bottom:6px}
+}
+@media (pointer:coarse) and (max-height:500px){
+  /* paysage phone : vitaux à gauche, au-dessus du joystick */
+  #hud .vitals{bottom:auto;top:max(64px,calc(env(safe-area-inset-top) + 56px))}
+  #hud .joystick{width:120px;height:120px}
+  #hud .joystick .stick{width:52px;height:52px;margin:-26px 0 0 -26px}
+  #hud .ability{width:68px;height:68px}
+}
+@media (max-width:480px){#hud .vitals .who{font-size:11px}#hud .status{font-size:12px;padding:5px 10px}}
 @media (prefers-reduced-motion:reduce){
   #hud .ability:active{transform:none}
   #hud .float{animation-duration:.5s}
