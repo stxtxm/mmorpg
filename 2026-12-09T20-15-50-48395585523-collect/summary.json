@@ -1,0 +1,176 @@
+{
+  "startedAt": "2026-12-09T20-15-50-970Z",
+  "durationMs": 0,
+  "status": "collected",
+  "fatal": null,
+  "mode": "collect",
+  "source": "https://mmorpg-socket.sitizstorm.workers.dev/bots/report",
+  "botsPlanned": 0,
+  "botsConnected": 0,
+  "coverage": {
+    "inGameBots": true,
+    "ok": true
+  },
+  "anomalyCount": 0,
+  "anomalies": [],
+  "inGame": {
+    "server": "cloudflare",
+    "uptimeMs": 12657241,
+    "world": {
+      "players": 3,
+      "bots": 3,
+      "mobs": 13
+    },
+    "bots": [
+      {
+        "name": "Bot-Aria",
+        "level": 33,
+        "xp": 3280,
+        "gold": 4501,
+        "hp": 740,
+        "maxHp": 740,
+        "dead": false,
+        "kills": 2784,
+        "deaths": 0,
+        "questsDone": 4,
+        "potions": 0,
+        "distance": 67130,
+        "lastAction": "se déplace",
+        "quests": [
+          {
+            "id": "q-bienvenue",
+            "done": true,
+            "progress": [
+              0
+            ]
+          },
+          {
+            "id": "q-sangliers",
+            "done": true,
+            "progress": [
+              6
+            ]
+          },
+          {
+            "id": "q-defenses",
+            "done": true,
+            "progress": [
+              0
+            ]
+          },
+          {
+            "id": "q-lame",
+            "done": true,
+            "progress": [
+              0
+            ]
+          }
+        ],
+        "items": {
+          "potion-soin": 161,
+          "defense-sanglier": 1470
+        }
+      },
+      {
+        "name": "Bot-Borin",
+        "level": 32,
+        "xp": 2920,
+        "gold": 4052,
+        "hp": 720,
+        "maxHp": 720,
+        "dead": false,
+        "kills": 2606,
+        "deaths": 0,
+        "questsDone": 4,
+        "potions": 0,
+        "distance": 67955,
+        "lastAction": "se déplace",
+        "quests": [
+          {
+            "id": "q-bienvenue",
+            "done": true,
+            "progress": [
+              0
+            ]
+          },
+          {
+            "id": "q-sangliers",
+            "done": true,
+            "progress": [
+              6
+            ]
+          },
+          {
+            "id": "q-defenses",
+            "done": true,
+            "progress": [
+              0
+            ]
+          },
+          {
+            "id": "q-lame",
+            "done": true,
+            "progress": [
+              0
+            ]
+          }
+        ],
+        "items": {
+          "potion-soin": 147,
+          "defense-sanglier": 1301
+        }
+      },
+      {
+        "name": "Bot-Selene",
+        "level": 32,
+        "xp": 740,
+        "gold": 4056,
+        "hp": 720,
+        "maxHp": 720,
+        "dead": false,
+        "kills": 2497,
+        "deaths": 0,
+        "questsDone": 4,
+        "potions": 1,
+        "distance": 68222,
+        "lastAction": "se déplace",
+        "quests": [
+          {
+            "id": "q-bienvenue",
+            "done": true,
+            "progress": [
+              0
+            ]
+          },
+          {
+            "id": "q-sangliers",
+            "done": true,
+            "progress": [
+              6
+            ]
+          },
+          {
+            "id": "q-defenses",
+            "done": true,
+            "progress": [
+              0
+            ]
+          },
+          {
+            "id": "q-lame",
+            "done": true,
+            "progress": [
+              0
+            ]
+          }
+        ],
+        "items": {
+          "potion-soin": 159,
+          "defense-sanglier": 1282
+        }
+      }
+    ],
+    "anomalies": []
+  },
+  "bots": []
+}
