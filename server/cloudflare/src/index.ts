@@ -24,6 +24,7 @@ interface Attach {
   ackSeq: number; // dernier `seq` accusé/servi
   hp: number; maxHp: number; level: number; xp: number; iframesUntil: number; lastAttack: number;
   deadUntil: number; // 0 = vivant ; sinon timestamp de réapparition
+  dodgesDuringWindup?: number;
 }
 
 // Événement de dégât AUTORITAIRE (même forme que server/src/protocol.ts).
@@ -193,6 +194,13 @@ export class GameRoom extends DurableObject<Env> {
     const ability = (['basic', 'skill', 'dodge'].includes(abilityRaw as string) ? abilityRaw : 'basic') as AbilityId;
 
     if (ability === 'dodge') {
+      const boss = await this.ensureBoss();
+      const inWindup = boss.state === 'windup';
+      if (inWindup) {
+        a.dodgesDuringWindup = (a.dodgesDuringWindup ?? 0) + 1;
+        // Limiter à 2 esquives max pendant une phase de windup du boss
+        if (a.dodgesDuringWindup > 2) { return; }
+      }
       if (now >= a.lastAttack) { a.iframesUntil = now + (ABILITY.dodge.iframesMs ?? 450); a.lastAttack = now + ABILITY.dodge.cooldownMs; ws.serializeAttachment(a); }
       return;
     }
@@ -250,6 +258,8 @@ export class GameRoom extends DurableObject<Env> {
       const strike = boss.strike;
       boss.strike = null;
       boss.state = 'aggro';
+      // Reset du compteur d'esquives pendant windup pour la prochaine phase
+      for (const ws of sockets) { const a = ws.deserializeAttachment() as Attach; a.dodgesDuringWindup = undefined; }
       for (const ws of sockets) {
         const a = ws.deserializeAttachment() as Attach;
         if (!hitsAtImpact(a, strike, now)) continue; // sorti de la zone, ou esquive (i-frames) au bon moment

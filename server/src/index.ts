@@ -17,7 +17,7 @@ const PORT = Number(process.env.PORT ?? 2567);
 const MAX_NAME = 24;
 
 interface Input { dx: number; dz: number; }
-interface Player extends ServerPlayer { ackSeq: number; input: Input; ws: WebSocket; hp: number; maxHp: number; level: number; xp: number; iframesUntil: number; lastAttack: number; deadUntil: number; }
+interface Player extends ServerPlayer { ackSeq: number; input: Input; ws: WebSocket; hp: number; maxHp: number; level: number; xp: number; iframesUntil: number; lastAttack: number; deadUntil: number; dodgesDuringWindup?: number; }
 
 const players = new Map<string, Player>();
 let nextId = 1;
@@ -126,7 +126,17 @@ setInterval(tickStep, 1000 / TICK_HZ);
 function onAttack(p: Player, abilityRaw: unknown): void {
   const now = Date.now();
   const ability = (['basic', 'skill', 'dodge'].includes(abilityRaw as string) ? abilityRaw : 'basic') as AbilityId;
-  if (ability === 'dodge') { if (now >= p.lastAttack) { p.iframesUntil = now + (ABILITY.dodge.iframesMs ?? 450); p.lastAttack = now + ABILITY.dodge.cooldownMs; } return; }
+  if (ability === 'dodge') {
+    const b = ensureBoss();
+    const inWindup = b.state === 'windup';
+    if (inWindup) {
+      p.dodgesDuringWindup = (p.dodgesDuringWindup ?? 0) + 1;
+      // Limiter à 2 esquives max pendant une phase de windup du boss
+      if (p.dodgesDuringWindup > 2) { return; }
+    }
+    if (now >= p.lastAttack) { p.iframesUntil = now + (ABILITY.dodge.iframesMs ?? 450); p.lastAttack = now + ABILITY.dodge.cooldownMs; }
+    return;
+  }
   if (now < p.lastAttack) return;
   const ab = ABILITY[ability]; p.lastAttack = now + ab.cooldownMs;
   const b = ensureBoss();
@@ -157,6 +167,8 @@ function updateBoss(dt: number): void {
     const strike = b.strike;
     b.strike = null;
     b.state = 'aggro';
+    // Reset du compteur d'esquives pendant windup pour la prochaine phase
+    for (const p of players.values()) p.dodgesDuringWindup = undefined;
     for (const p of players.values()) {
       if (!hitsAtImpact(p, strike, now)) continue; // sorti de la zone, ou esquive (i-frames) au bon moment
       const amount = Math.min(p.hp, strike.damage);
