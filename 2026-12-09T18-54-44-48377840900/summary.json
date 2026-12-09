@@ -1,0 +1,259 @@
+{
+  "startedAt": "2026-12-09T18-54-44-139Z",
+  "durationMs": 901613,
+  "status": "ok",
+  "fatal": null,
+  "mode": "local",
+  "wsUrl": "ws://127.0.0.1:2567",
+  "botsPlanned": 4,
+  "botsConnected": 0,
+  "coverage": {
+    "mobsVisible": true,
+    "questAccepted": true,
+    "questDone": true,
+    "mobKilled": true,
+    "damageTaken": true,
+    "potionUsed": false,
+    "inGameBots": true,
+    "ok": true
+  },
+  "anomalyCount": 0,
+  "anomalies": [],
+  "inGame": {
+    "server": "node",
+    "world": {
+      "players": 3,
+      "bots": 3,
+      "mobs": 10
+    },
+    "anomalyCount": 0,
+    "bots": [
+      {
+        "name": "Bot-Aria",
+        "level": 12,
+        "xp": 220,
+        "gold": 423,
+        "hp": 320,
+        "maxHp": 320,
+        "dead": false,
+        "kills": 321,
+        "deaths": 0,
+        "questsDone": 4,
+        "potions": 0,
+        "distance": 5210,
+        "lastAction": "se déplace",
+        "quests": [
+          {
+            "id": "q-bienvenue",
+            "done": true,
+            "progress": [
+              0
+            ]
+          },
+          {
+            "id": "q-sangliers",
+            "done": true,
+            "progress": [
+              6
+            ]
+          },
+          {
+            "id": "q-defenses",
+            "done": true,
+            "progress": [
+              0
+            ]
+          },
+          {
+            "id": "q-lame",
+            "done": true,
+            "progress": [
+              0
+            ]
+          }
+        ],
+        "items": {
+          "potion-soin": 14,
+          "defense-sanglier": 112
+        }
+      },
+      {
+        "name": "Bot-Borin",
+        "level": 12,
+        "xp": 40,
+        "gold": 335,
+        "hp": 320,
+        "maxHp": 320,
+        "dead": false,
+        "kills": 312,
+        "deaths": 0,
+        "questsDone": 4,
+        "potions": 0,
+        "distance": 5188,
+        "lastAction": "se déplace",
+        "quests": [
+          {
+            "id": "q-bienvenue",
+            "done": true,
+            "progress": [
+              0
+            ]
+          },
+          {
+            "id": "q-sangliers",
+            "done": true,
+            "progress": [
+              6
+            ]
+          },
+          {
+            "id": "q-defenses",
+            "done": true,
+            "progress": [
+              0
+            ]
+          },
+          {
+            "id": "q-lame",
+            "done": true,
+            "progress": [
+              0
+            ]
+          }
+        ],
+        "items": {
+          "potion-soin": 10,
+          "defense-sanglier": 67
+        }
+      },
+      {
+        "name": "Bot-Selene",
+        "level": 11,
+        "xp": 1080,
+        "gold": 372,
+        "hp": 300,
+        "maxHp": 300,
+        "dead": false,
+        "kills": 309,
+        "deaths": 0,
+        "questsDone": 4,
+        "potions": 0,
+        "distance": 5200,
+        "lastAction": "se déplace",
+        "quests": [
+          {
+            "id": "q-bienvenue",
+            "done": true,
+            "progress": [
+              0
+            ]
+          },
+          {
+            "id": "q-sangliers",
+            "done": true,
+            "progress": [
+              6
+            ]
+          },
+          {
+            "id": "q-defenses",
+            "done": true,
+            "progress": [
+              0
+            ]
+          },
+          {
+            "id": "q-lame",
+            "done": true,
+            "progress": [
+              0
+            ]
+          }
+        ],
+        "items": {
+          "potion-soin": 25,
+          "defense-sanglier": 96
+        }
+      }
+    ],
+    "anomalies": []
+  },
+  "bots": [
+    {
+      "name": "CI-Bot-1",
+      "connected": true,
+      "kills": 61,
+      "questsAccepted": 4,
+      "questsDone": 4,
+      "deaths": 0,
+      "respawns": 0,
+      "potions": 0,
+      "damageDealt": 1052,
+      "damageTaken": 49,
+      "distance": 5176.6779239667185,
+      "casts": {
+        "basic": 170,
+        "skill": 136,
+        "dodge": 0
+      },
+      "reconnects": 0
+    },
+    {
+      "name": "CI-Bot-2",
+      "connected": true,
+      "kills": 55,
+      "questsAccepted": 4,
+      "questsDone": 4,
+      "deaths": 0,
+      "respawns": 0,
+      "potions": 0,
+      "damageDealt": 882,
+      "damageTaken": 7,
+      "distance": 5199.825319825113,
+      "casts": {
+        "basic": 166,
+        "skill": 136,
+        "dodge": 0
+      },
+      "reconnects": 0
+    },
+    {
+      "name": "CI-Bot-3",
+      "connected": true,
+      "kills": 77,
+      "questsAccepted": 4,
+      "questsDone": 4,
+      "deaths": 0,
+      "respawns": 0,
+      "potions": 0,
+      "damageDealt": 1353,
+      "damageTaken": 28,
+      "distance": 5193.148959505214,
+      "casts": {
+        "basic": 161,
+        "skill": 135,
+        "dodge": 0
+      },
+      "reconnects": 0
+    },
+    {
+      "name": "CI-Bot-4",
+      "connected": true,
+      "kills": 59,
+      "questsAccepted": 4,
+      "questsDone": 4,
+      "deaths": 0,
+      "respawns": 0,
+      "potions": 0,
+      "damageDealt": 896,
+      "damageTaken": 28,
+      "distance": 5184.737413444403,
+      "casts": {
+        "basic": 169,
+        "skill": 135,
+        "dodge": 0
+      },
+      "reconnects": 0
+    }
+  ]
+}
