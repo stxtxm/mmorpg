@@ -121,26 +121,36 @@ jobs:
           STATE=$(gh pr view "$PR_NUMBER" --json mergeStateStatus -q .mergeStateStatus)
           echo "mergeStateStatus = $STATE"
           if [ "$STATE" = "BEHIND" ]; then
-            gh pr update-branch "$PR_NUMBER"
-            # Un push via GITHUB_TOKEN met les runs `pull_request` du nouveau
-            # head en `action_required` : on tente de les approuver (impossible
-            # avec GITHUB_TOKEN lui-même ; possible avec AI_BOT_PAT).
-            NEW_HEAD=$(gh pr view "$PR_NUMBER" --json headRefOid -q .headRefOid)
-            for _ in $(seq 1 8); do
-              sleep 5
-              # NB : gh run list n'accepte pas --arg, on interpole le SHA.
-              BLOCKED=$(gh run list --branch "$BRANCH" --event pull_request --limit 10 \
-                --json databaseId,headSha,conclusion \
-                -q "[.[] | select(.headSha == \"$NEW_HEAD\" and .conclusion == \"action_required\") | .databaseId]")
-              [ -z "$BLOCKED" ] && break
-              OK=1
-              for RUN_ID in $BLOCKED; do
-                gh api -X POST "repos/${GITHUB_REPOSITORY}/actions/runs/${RUN_ID}/approve" >/dev/null 2>&1 || OK=0
+            # Merge LOCAL de master dans la branche + push avec le token du job
+            # (AI_BOT_PAT si défini) : le push d'une identité utilisateur
+            # déclenche les runs `pull_request` normalement. L'API
+            # `gh pr update-branch`, elle, crée le commit côté serveur avec
+            # `github-actions[bot]` → runs en `action_required` et merge
+            # bloqué (constaté sur la PR #76).
+            git fetch -q origin master
+            if git merge --no-edit origin/master >/dev/null 2>&1 && git push -q origin "HEAD:refs/heads/$BRANCH"; then
+              echo 'master mergé localement et poussé (runs pull_request normaux).'
+            else
+              git merge --abort 2>/dev/null || true
+              echo '::warning::conflits au merge local → bascule sur gh pr update-branch (peut nécessiter une approbation manuelle des runs)'
+              gh pr update-branch "$PR_NUMBER"
+              NEW_HEAD=$(gh pr view "$PR_NUMBER" --json headRefOid -q .headRefOid)
+              for _ in $(seq 1 8); do
+                sleep 5
+                # NB : gh run list n'accepte pas --arg, on interpole le SHA.
+                BLOCKED=$(gh run list --branch "$BRANCH" --event pull_request --limit 10 \
+                  --json databaseId,headSha,conclusion \
+                  -q "[.[] | select(.headSha == \"$NEW_HEAD\" and .conclusion == \"action_required\") | .databaseId]")
+                [ -z "$BLOCKED" ] && break
+                OK=1
+                for RUN_ID in $BLOCKED; do
+                  gh api -X POST "repos/${GITHUB_REPOSITORY}/actions/runs/${RUN_ID}/approve" >/dev/null 2>&1 || OK=0
+                done
+                [ "$OK" = "1" ] && break
               done
-              [ "$OK" = "1" ] && break
-            done
-            if [ "${OK:-}" = "0" ]; then
-              echo '::notice::runs pull_request du nouveau head en attente d approbation manuelle : définir AI_BOT_PAT (PAT utilisateur) pour automatiser.'
+              if [ "${OK:-}" = "0" ]; then
+                echo '::notice::runs pull_request du nouveau head en attente d approbation manuelle (impossible avec ce token).'
+              fi
             fi
             echo 'updated=true' >> "$GITHUB_OUTPUT"
             for _ in $(seq 1 30); do
