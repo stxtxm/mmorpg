@@ -8,7 +8,7 @@
 // Prérequis : `npm run build` (client + serveur) et Chrome/Chromium installé.
 // Usage : node scripts/smoke-browser.mjs   (env: SMOKE_TIMEOUT_MS, défaut 180000)
 import { spawn } from 'node:child_process';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { WebSocket } from 'ws';
@@ -17,6 +17,16 @@ const GAME_PORT = Number(process.env.PORT ?? 2567);
 const WEB_PORT = Number(process.env.WEB_PORT ?? 4173);
 const CDP_PORT = Number(process.env.CDP_PORT ?? 9222);
 const CHROME = process.env.CHROME ?? 'google-chrome';
+// WEB_URL : teste un site DÉJÀ déployé (ex. GitHub Pages) au lieu du build local.
+const WEB_URL = process.env.WEB_URL ?? '';
+// REPORT_URL : endpoint /bots/report du serveur visé (facultatif en mode WEB_URL).
+const REPORT_URL = process.env.REPORT_URL ?? '';
+// MOBILE=1 : émulation d'un téléphone (Pixel 9a : 412×915 CSS, DPR 2.625, tactile).
+const MOBILE = process.env.MOBILE === '1' || process.env.MOBILE === 'landscape';
+const LANDSCAPE = process.env.MOBILE === 'landscape';
+// VIEWPORT=360x740 pour tester un autre téléphone (défaut : 412x915 / paysage 915x412).
+const [VW, VH] = (process.env.VIEWPORT ?? '').split('x').map(Number);
+const SHOTS_DIR = process.env.SHOTS_DIR ?? '';
 const SMOKE_TIMEOUT_MS = Number(process.env.SMOKE_TIMEOUT_MS ?? 180_000);
 const CDP_TIMEOUT_MS = 15_000;
 const delay = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -66,25 +76,31 @@ async function httpOk(url, timeoutMs = 20000) {
 }
 
 // --- 1) serveur de jeu (bots habitants activés) ---
-step('démarrage du serveur de jeu');
-const server = spawn('node', ['server/dist/index.js'], {
-  env: { ...process.env, PORT: String(GAME_PORT), BOTS_IN_GAME: '2' },
-  stdio: ['ignore', 'ignore', 'pipe'],
-  detached: true,
-});
-children.push(server);
-server.on('error', (e) => abortSpawn('srv', e));
-server.stderr.on('data', (d) => process.stderr.write(`[srv] ${d}`));
-await httpOk(`http://127.0.0.1:${GAME_PORT}/health`);
+if (!WEB_URL) {
+  step('démarrage du serveur de jeu');
+  const server = spawn('node', ['server/dist/index.js'], {
+    env: { ...process.env, PORT: String(GAME_PORT), BOTS_IN_GAME: '2' },
+    stdio: ['ignore', 'ignore', 'pipe'],
+    detached: true,
+  });
+  children.push(server);
+  server.on('error', (e) => abortSpawn('srv', e));
+  server.stderr.on('data', (d) => process.stderr.write(`[srv] ${d}`));
+  await httpOk(`http://127.0.0.1:${GAME_PORT}/health`);
 
-// --- 2) client statique ---
-step('démarrage de vite preview');
-const preview = spawn('npm', ['run', 'preview', '-w', 'client', '--', '--port', String(WEB_PORT), '--strictPort'], { stdio: ['ignore', 'pipe', 'pipe'], detached: true });
-children.push(preview);
-preview.on('error', (e) => abortSpawn('preview', e));
-preview.stdout.on('data', () => {});
-preview.stderr.on('data', () => {});
-await httpOk(`http://127.0.0.1:${WEB_PORT}/`);
+  // --- 2) client statique ---
+  step('démarrage de vite preview');
+  const preview = spawn('npm', ['run', 'preview', '-w', 'client', '--', '--port', String(WEB_PORT), '--strictPort'], { stdio: ['ignore', 'pipe', 'pipe'], detached: true });
+  children.push(preview);
+  preview.on('error', (e) => abortSpawn('preview', e));
+  preview.stdout.on('data', () => {});
+  preview.stderr.on('data', () => {});
+  await httpOk(`http://127.0.0.1:${WEB_PORT}/`);
+} else {
+  step(`test du site déployé : ${WEB_URL}`);
+  await httpOk(WEB_URL, 30000);
+}
+const SITE_URL = WEB_URL || `http://localhost:${WEB_PORT}/`;
 
 // --- 3) Chrome headless + CDP ---
 step('lancement de Chrome headless (WebGL logiciel)');
@@ -99,7 +115,7 @@ chrome.on('error', (e) => abortSpawn(`chrome (${CHROME})`, e));
 chrome.stderr.on('data', () => {});
 await httpOk(`http://127.0.0.1:${CDP_PORT}/json/version`);
 
-const page = await (await fetch(`http://127.0.0.1:${CDP_PORT}/json/new?${encodeURIComponent(`http://localhost:${WEB_PORT}/`)}`, { method: 'PUT', signal: AbortSignal.timeout(CDP_TIMEOUT_MS) })).json();
+const page = await (await fetch(`http://127.0.0.1:${CDP_PORT}/json/new?${encodeURIComponent(SITE_URL)}`, { method: 'PUT', signal: AbortSignal.timeout(CDP_TIMEOUT_MS) })).json();
 const ws = new WebSocket(page.webSocketDebuggerUrl);
 await new Promise((res, rej) => {
   const t = setTimeout(() => rej(new Error(`connexion CDP WS > ${CDP_TIMEOUT_MS} ms`)), CDP_TIMEOUT_MS);
@@ -147,6 +163,13 @@ on('Log.entryAdded', (p) => { if (p.entry?.level === 'error') errors.push(`log :
 await send('Runtime.enable');
 await send('Log.enable');
 await send('Page.enable');
+if (MOBILE) {
+  await send('Emulation.setDeviceMetricsOverride', { width: VW > 0 ? VW : LANDSCAPE ? 915 : 412, height: VH > 0 ? VH : LANDSCAPE ? 412 : 915, deviceScaleFactor: 2.625, mobile: true });
+  await send('Emulation.setTouchEmulationEnabled', { enabled: true, maxTouchPoints: 5 });
+  await send('Emulation.setUserAgentOverride', { userAgent: 'Mozilla/5.0 (Linux; Android 15; Pixel 9a) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0 Mobile Safari/537.36' });
+}
+await send('Page.reload', { ignoreCache: false });
+await delay(800);
 
 /** Termine vraiment le process. Sans `process.exit`, les enfants et handles ouverts
  *  gardent la boucle d'événements en vie : le smoke affichait « OK » puis ne
@@ -174,18 +197,77 @@ async function waitFor(expression, timeoutMs, label) {
   throw new Error(`timeout (${label}) : ${expression}`);
 }
 
+/** Capture d'écran optionnelle pour l'inspection visuelle (SHOTS_DIR=…). */
+async function shot(name) {
+  if (!SHOTS_DIR) return;
+  mkdirSync(SHOTS_DIR, { recursive: true });
+  const r = await send('Page.captureScreenshot', { format: 'png' });
+  const file = join(SHOTS_DIR, `${name}.png`);
+  writeFileSync(file, Buffer.from(r.data, 'base64'));
+  console.log(`  📸 ${file}`);
+}
+
+/** Audit de mise en page mobile : débordement, cibles < 44px, texte minuscule, éléments hors écran. */
+async function auditLayout(name) {
+  const r = await evalJs(`(() => {
+    const vw = innerWidth, vh = innerHeight;
+    const out = { vw, vh, scrollW: document.documentElement.scrollWidth, scrollH: document.documentElement.scrollHeight, horizontalOverflow: document.documentElement.scrollWidth > vw + 1, smallTargets: [], offscreen: [], tinyText: [] };
+    const visible = (el) => { const s = getComputedStyle(el); const r = el.getBoundingClientRect(); return s.display !== 'none' && s.visibility !== 'hidden' && r.width > 0 && r.height > 0; };
+    for (const el of document.querySelectorAll('button, input, select, [role=button], .ability, .interact')) {
+      if (!visible(el)) continue;
+      const r = el.getBoundingClientRect();
+      if (r.width < 44 || r.height < 44) out.smallTargets.push((el.id || el.className || el.tagName) + ' ' + Math.round(r.width) + 'x' + Math.round(r.height));
+    }
+    for (const el of document.querySelectorAll('#launch *, #hud *')) {
+      if (!visible(el)) continue;
+      const r = el.getBoundingClientRect();
+      if (r.right > vw + 2 || r.left < -2) out.offscreen.push((el.id || el.className || el.tagName) + ' [' + Math.round(r.left) + ',' + Math.round(r.right) + ']');
+      const fs = parseFloat(getComputedStyle(el).fontSize);
+      if (fs > 0 && fs < 11 && (el.textContent ?? '').trim()) out.tinyText.push((el.id || el.className || el.tagName) + ' ' + fs.toFixed(1) + 'px');
+    }
+    for (const k of ['smallTargets','offscreen','tinyText']) out[k] = [...new Set(out[k])].slice(0, 15);
+    out.boxes = {};
+    for (const sel of ['.wrap', '.layout', '.col-main', '.card', '.slots', '.preview-stage', '#hud', '#hud .abilities', '#hud .vitals', '#hud .joystick', '#hud .chat', '#hud .toasts', '#hud .interact', '#hud-modal', '#hud-modal .sheet']) {
+      const el = document.querySelector(sel);
+      if (!el || !visible(el)) continue;
+      const r = el.getBoundingClientRect();
+      const s = getComputedStyle(el);
+      out.boxes[sel] = Math.round(r.left) + ',' + Math.round(r.top) + ' ' + Math.round(r.width) + 'x' + Math.round(r.height) + ' ' + s.display + ' ' + (s.flexDirection || '');
+    }
+    return out;
+  })()`);
+  console.log(`  audit ${name} : ${JSON.stringify(r)}`);
+}
+
 // --- 4) parcours joueur ---
 step('écran de lancement');
 await waitFor(`!!document.querySelector('#play')`, 20000, 'bouton Jouer');
+if (MOBILE) {
+  const m = await send('Runtime.evaluate', { expression: `({ coarse: matchMedia('(pointer:coarse)').matches, touch: 'ontouchstart' in window, w: innerWidth, h: innerHeight, dpr: devicePixelRatio })`, returnByValue: true });
+  console.log(`  émulation : ${JSON.stringify(m.result?.value)}`);
+}
+await shot('01-launch');
+await auditLayout('launch');
 await evalJs(`document.querySelector('#play').click(), true`);
 
 step('entrée dans le monde + connexion');
 await waitFor(`!!document.querySelector('#hud') && !!document.querySelector('#hud-status')`, 30000, 'HUD');
 await waitFor(`/En ligne/.test(document.querySelector('#hud-status')?.textContent ?? '')`, 30000, 'connexion WS');
+await delay(1200);
+// Régression #82 : le canvas restait en display:none -> écran gris sans jeu.
+{
+  const c = await evalJs(`(() => { const el = document.querySelector('#renderCanvas'); if (!el) return null; const r = el.getBoundingClientRect(); const s = getComputedStyle(el); return { display: s.display, w: Math.round(r.width), h: Math.round(r.height), bufW: el.width, bufH: el.height }; })()`);
+  console.log(`  canvas 3D : ${JSON.stringify(c)}`);
+  if (!c || c.display === 'none' || c.w < 50 || c.h < 50 || c.bufW < 50 || c.bufH < 50) errors.push(`canvas 3D non visible : ${JSON.stringify(c)}`);
+}
+await shot('02-hud');
+await auditLayout('hud');
 
 step('journal de quêtes');
 await evalJs(`document.querySelector('#btn-quests').click(), true`);
 await waitFor(`(() => { const m = document.querySelector('#hud-modal'); return m && !m.hidden && /Journal/.test(m.textContent); })()`, 5000, 'journal ouvert');
+await shot('03-journal');
+await auditLayout('journal');
 await evalJs(`document.querySelector('#hud-modal .close')?.click(), true`);
 await waitFor(`document.querySelector('#hud-modal')?.hidden === true`, 5000, 'journal fermé');
 
@@ -196,20 +278,31 @@ await evalJs(`(() => {
   return true;
 })()`);
 await delay(1100);
+await shot('04-near-npc');
+await auditLayout('near-npc');
 
 step('dialogue PNJ + acceptation de quête');
 await waitFor(`document.querySelector('#hud-interact')?.dataset.on === 'true'`, 8000, 'bouton Parler');
 await evalJs(`document.querySelector('#hud-interact').click(), true`);
 await waitFor(`(() => { const m = document.querySelector('#hud-modal'); return m && !m.hidden && /Maire Aldric/.test(m.textContent); })()`, 5000, 'dialogue du maire');
+await shot('05-dialogue');
+await auditLayout('dialogue');
 await waitFor(`!!document.querySelector('#hud-modal [data-accept]')`, 5000, 'bouton accepter');
 await evalJs(`document.querySelector('#hud-modal [data-accept]').click(), true`);
 await waitFor(`document.querySelectorAll('#hud-tracker .tq').length >= 1`, 8000, 'quête suivie dans le tracker');
+await shot('06-quest-accepted');
+await auditLayout('quest-accepted');
 await evalJs(`document.querySelector('#hud-modal .close')?.click(), true`);
 
 // --- 5) verdict ---
-const report = await (await fetch(`http://127.0.0.1:${GAME_PORT}/bots/report`, { signal: AbortSignal.timeout(10_000) })).json();
-console.log(`\nBots habitants visibles côté serveur : ${report.bots?.length ?? 0} (${(report.bots ?? []).map((b) => b.name).join(', ')})`);
-if ((report.bots ?? []).length === 0) errors.push('aucun bot habitant dans le rapport serveur');
+const reportUrl = REPORT_URL || (!WEB_URL ? `http://127.0.0.1:${GAME_PORT}/bots/report` : '');
+if (reportUrl) {
+  const report = await (await fetch(reportUrl, { signal: AbortSignal.timeout(10_000) })).json();
+  console.log(`\nBots habitants visibles côté serveur : ${report.bots?.length ?? 0} (${(report.bots ?? []).map((b) => b.name).join(', ')})`);
+  if ((report.bots ?? []).length === 0) errors.push('aucun bot habitant dans le rapport serveur');
+} else {
+  console.log('\n(rapport des bots non vérifié : REPORT_URL non fourni)');
+}
 if (errors.length > 0) {
   console.error(`\nSMOKE NAVIGATEUR ÉCHEC (${errors.length} erreur(s)) :`);
   for (const e of errors.slice(0, 20)) console.error(`  - ${e}`);

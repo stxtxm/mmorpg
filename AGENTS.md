@@ -69,7 +69,7 @@ Serveur CF : `cd server/cloudflare && npm ci && npx wrangler deploy` (auth CF ho
 - Les **bots habitants** vivent DANS le jeu (`server/{src,cloudflare/src}/bots.ts`) : visibles par les joueurs, persistants côté Durable Object CF, ils publient stats/anomalies sur `/bots/report` même sans workflow.
 - `bots.yml` (cron 4 h) : session de playtest (serveur Node + bots habitants + bots clients WS, `npm run bots`, `scripts/bots/run.mjs`) → rapport TOUJOURS publié sur `bot-reports` → `ai-triage.yml` (opencode, modèles gratuits) crée des issues `ai:candidate` (correctifs mineurs : `ai:dev` posé automatiquement) et, après recherche web d'inspiration MMORPG, au plus une amélioration substantielle par run (`ai:amelioration`, décision humaine, sources citées).
 - Issues mineures (correctifs/patchs à impact léger, périmètre confiné) : `ai:dev` posé automatiquement par le triage au moment de la création ; les autres attendent le label humain `ai:dev` → `ai-dev.yml` (opencode implémente, PR ; `ai:blocked` si échec) → `ai-review.yml` (opencode review + CI → squash merge → deploy Pages/CF).
-- Pas de clé API : modèles gratuits opencode (`OPENCODE_MODEL`, défaut `opencode/big-pickle`). Optionnel : secret `AI_BOT_PAT` pour que la CI tourne sur les PR bots.
+- Pas de clé API : modèles gratuits opencode (`OPENCODE_MODEL`, défaut `opencode/subq-savant-1.4-free`). Optionnel : secret `AI_BOT_PAT` pour que la CI tourne sur les PR bots.
 
 ## Limites connues
 Voir README + docs/PERF_SYNC.md + docs/GAMEPLAY.md : pas de collision avec les bâtiments, persistance des joueurs (seule celle des bots CF existe), anti-triche, groupes/guilde, rooms multiples ; socket CF sans auth ; perf rendu non mesurée navigateur.

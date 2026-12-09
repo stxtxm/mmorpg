@@ -41,7 +41,7 @@ En parallèle, **les bots vivent dans le jeu** : côté Cloudflare, ils sont sto
 
 Deux familles de modèles gratuits, **aucune clé API requise** :
 
-1. **opencode Zen** (`opencode/…`) : réservés au client opencode (ce qui est le cas en CI). Défaut : `opencode/big-pickle`, surchargeable via la variable de repo `OPENCODE_MODEL` / `OPENCODE_MODELS` (`opencode models` liste le roster). Leur quota anonyme est **commun à tous les utilisateurs d'une même IP** : les runners GitHub le partagent, il est donc souvent épuisé par d'autres.
+1. **opencode Zen** (`opencode/…`) : réservés au client opencode (ce qui est le cas en CI). Défaut : `opencode/subq-savant-1.4-free`, surchargeable via la variable de repo `OPENCODE_MODEL` / `OPENCODE_MODELS` (`opencode models` liste le roster). Leur quota anonyme est **commun à tous les utilisateurs d'une même IP** : les runners GitHub le partagent, il est donc souvent épuisé par d'autres.
 2. **Providers sans clé** (repli de fin de chaîne, `opencode.json`) : réponse anonyme, sans compte ni secret.
 
 | Modèle | Provider | Remarques |
@@ -56,13 +56,13 @@ Pour fiabiliser davantage, ajouter une **clé gratuite** d'un provider à tiers 
 
 | Modèle (`opencode/…`) | État |
 |---|---|
-| `big-pickle` | défaut — bon sur les reviews longues, peut être lent (plusieurs minutes) |
+| `subq-savant-1.4-free` | **défaut** — puissant mais peut être lent : la chaîne de repli couvre les échecs |
+| `big-pickle` | repli — bon sur les reviews longues, peut être lent (plusieurs minutes) |
 | `deepseek-v4.1-flash-free` | bon, lent |
 | `nemotron-3.5-lightning-free` | rapide, réponses courtes |
 | `iceman-free`, `flint-40b-free`, `hy4-flash-free`, `mimo-v2.6-flash-free`, `seaglass-alpha-free`, `nemotron-3.5-super-vl-free` | fonctionnent, qualité irrégulière |
 | `tidepool-alpha-free` | KO (« Model is unavailable ») |
 | `tinsel-alpha-free` | KO (« not available in your country ») |
-| `subq-savant-1.4-free` | très lent / sort de son rôle |
 
 Le roster tourne : revérifier avec `opencode models` avant de changer de modèle.
 

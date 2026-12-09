@@ -19,6 +19,9 @@ const CSS = `
 }
 #hud .status[data-state="offline"]{border-color:#c98a2b;box-shadow:0 0 0 1px rgba(201,138,43,.35) inset}
 #hud .status[data-state="online"]{border-color:#3f8f4f}
+#hud .status button{pointer-events:auto;margin-left:8px;min-height:32px;border-radius:8px;
+  border:1px solid #c98a2b;background:#3a2a08;color:#ffe6b8;font-size:12px;font-weight:700;padding:3px 10px;cursor:pointer}
+#hud .status button[hidden]{display:none}
 #hud .fps{
   position:absolute;top:max(8px,env(safe-area-inset-top));left:max(8px,env(safe-area-inset-left));
   font-variant-numeric:tabular-nums;font-size:12px;background:rgba(8,12,24,.7);
@@ -147,7 +150,12 @@ const CSS = `
   #hud .abilities{gap:12px;right:max(16px,env(safe-area-inset-right));bottom:max(16px,env(safe-area-inset-bottom))}
   #hud .ability{width:80px;height:80px}
   #hud .ability .sigil{font-size:26px}
-  #hud .ability .key{font-size:11px;bottom:6px}
+  #hud .ability .key{display:none} /* pas de clavier sur mobile : le libellé de touche n'a pas de sens */
+  /* Colonne d'action le long du bord droit : sur un écran étroit (Pixel 9a = 412px),
+     une rangée de 3 boutons de 80px chevauche le joystick. */
+  #hud .abilities{flex-direction:column-reverse;align-items:flex-end;gap:10px}
+  #hud .ability{width:72px;height:72px}
+  #hud .ability .sigil{font-size:24px}
 }
 @media (pointer:coarse) and (max-height:500px){
   /* paysage phone : vitaux à gauche, au-dessus du joystick */
@@ -155,6 +163,9 @@ const CSS = `
   #hud .joystick{width:120px;height:120px}
   #hud .joystick .stick{width:52px;height:52px;margin:-26px 0 0 -26px}
   #hud .ability{width:68px;height:68px}
+  /* la largeur redevient abondante en paysage : boutons en rangée */
+  #hud .abilities{flex-direction:row;align-items:flex-end}
+  #hud .interact{bottom:calc(env(safe-area-inset-bottom) + 96px);max-width:200px}
 }
 @media (max-width:480px){#hud .vitals .who{font-size:11px}#hud .status{font-size:12px;padding:5px 10px}}
 /* --- or / progression --- */
@@ -252,7 +263,9 @@ const CSS = `
   #hud .toast{text-align:right;font-size:11px;padding:4px 8px}
   #hud .modal{align-items:flex-end;padding:0}
   #hud .sheet{max-height:86vh;border-radius:16px 16px 0 0;border-bottom:none}
-  #hud .interact{bottom:max(118px,calc(env(safe-area-inset-bottom) + 108px));font-size:13px}
+  /* Bouton contextuel au-dessus de la colonne d'actions (pouce droit), jamais sur le joystick. */
+  #hud .interact{left:auto;right:max(16px,env(safe-area-inset-right));transform:none;
+    bottom:calc(env(safe-area-inset-bottom) + 268px);max-width:min(64vw,230px);font-size:12px;padding:8px 14px}
 }
 @media (pointer:coarse) and (max-height:500px){
   /* Paysage : peu de hauteur, on cache le chat et le statut long pour laisser voir le jeu. */
@@ -330,6 +343,9 @@ const DEFAULT_KEYS: Record<AbilityId, string> = { basic: 'Espace', skill: 'E', d
 
 export class Hud {
   private statusEl: HTMLElement;
+  private statusTextEl: HTMLElement;
+  private retryEl: HTMLButtonElement;
+  private retryHandler: (() => void) | null = null;
   private fpsEl: HTMLElement;
   private floatsEl: HTMLElement;
   private logEl: HTMLElement;
@@ -382,7 +398,7 @@ export class Hud {
 
     mount.innerHTML = `
       <div id="hud" role="region" aria-label="Interface de jeu">
-        <div class="status" id="hud-status" role="status" aria-live="polite">Connexion…</div>
+        <div class="status" id="hud-status" role="status" aria-live="polite"><span id="hud-status-text">Connexion…</span><button type="button" id="hud-retry" hidden>Réessayer</button></div>
         <div class="fps" id="hud-fps" aria-hidden="true" hidden>-- FPS</div>
         <div class="corner">
           <button type="button" id="btn-quests" aria-label="Journal de quêtes et sac">📜<span id="hud-quest-badge" aria-hidden="true"></span></button>
@@ -435,6 +451,9 @@ export class Hud {
       </div>`;
 
     this.statusEl = mount.querySelector('#hud-status')!;
+    this.statusTextEl = mount.querySelector('#hud-status-text')!;
+    this.retryEl = mount.querySelector('#hud-retry')!;
+    this.retryEl.addEventListener('click', () => this.retryHandler?.());
     this.fpsEl = mount.querySelector('#hud-fps')!;
     this.floatsEl = mount.querySelector('#hud-floats')!;
     this.logEl = mount.querySelector('#hud-log')!;
@@ -484,8 +503,14 @@ export class Hud {
   }
 
   setStatus(text: string, state?: ConnectionState): void {
-    this.statusEl.textContent = text;
+    this.statusTextEl.textContent = text;
     if (state) this.statusEl.dataset.state = state;
+  }
+
+  /** Affiche (ou masque) le bouton « Réessayer » de la pastille de connexion. */
+  setRetry(handler: (() => void) | null): void {
+    this.retryHandler = handler;
+    this.retryEl.hidden = handler === null;
   }
 
   setFps(fps: number, visible: boolean): void {
@@ -559,8 +584,11 @@ export class Hud {
     el.className = 'float';
     el.dataset.kind = kind;
     el.textContent = text;
-    el.style.left = `${x}px`;
-    el.style.top = `${y}px`;
+    // Position projetée parfois hors écran (entité derrière la caméra) : on borne.
+    const cx = Math.max(12, Math.min(window.innerWidth - 12, x));
+    const cy = Math.max(12, Math.min(window.innerHeight - 12, y));
+    el.style.left = `${cx}px`;
+    el.style.top = `${cy}px`;
     this.floatsEl.appendChild(el);
     el.addEventListener('animationend', () => el.remove(), { once: true });
     // filet de sécurité si l'animation est désactivée (reduced motion / moteur)
@@ -629,9 +657,11 @@ export class Hud {
         ${q.lines.map((l) => `<span>${escapeText(l)}</span>`).join('')}
       </div>`).join('');
     const ready = entries.filter((q) => q.ready).length;
-    this.questBadgeEl.textContent = ready > 0 ? String(ready) : '';
+    const active = entries.length;
+    this.questBadgeEl.textContent = active > 0 ? String(active) : '';
+    this.questBadgeEl.style.background = ready > 0 ? '#e8590c' : '#2e6bff';
     const btn = this.mount.querySelector<HTMLButtonElement>('#btn-quests');
-    if (btn) btn.setAttribute('aria-label', ready > 0 ? `Journal de quêtes et sac (${ready} quête(s) à rendre)` : 'Journal de quêtes et sac');
+    if (btn) btn.setAttribute('aria-label', active > 0 ? `Journal de quêtes et sac (${active} active(s), ${ready} à rendre)` : 'Journal de quêtes et sac');
   }
 
   /** Notification éphémère (quête, butin, niveau, erreur). */

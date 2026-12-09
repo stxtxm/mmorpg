@@ -13,6 +13,10 @@ on:
     # Toutes les heures à :23 (hors pointe) : les crons à haute fréquence
     # (*/15, */30) sont les premiers retardés/ignorés par GitHub en charge.
     - cron: '23 * * * *'
+  # Filet de sécurité fiable : les crons planifiés ne partent presque jamais sur
+  # ce repo, un push master relance l'auto-réparation.
+  push:
+    branches: [master]
   workflow_dispatch: {}
 
 permissions:

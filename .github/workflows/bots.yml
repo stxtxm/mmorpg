@@ -9,6 +9,11 @@ on:
     # Décalé à :23 pour éviter la congestion des crons à l'heure ronde.
     # Le watchdog (ai-watchdog.yml) relance la chaîne si un créneau est sauté.
     - cron: '23 */4 * * *'
+  # Les crons GitHub sont très souvent retardés/ignorés sur ce repo : un push sur
+  # master relance la chaîne de façon fiable (la garde anti-doublon ci-dessous
+  # évite les sessions trop rapprochées).
+  push:
+    branches: [master]
   workflow_dispatch:
     inputs:
       duration_minutes:

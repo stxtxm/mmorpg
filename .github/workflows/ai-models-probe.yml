@@ -43,7 +43,7 @@ jobs:
         run: |
           set -uo pipefail
           # Même chaîne que scripts/ai/run-opencode.sh (défaut + repli sans clé).
-          CHAIN="${MODELS:-opencode/big-pickle opencode/nemotron-3.5-lightning-free opencode/iceman-free blockrun/nvidia/nemotron-3.5-bolt blockrun/poolside/laguna-xs-2.1 kilo-free/openrouter/free}"
+          CHAIN="${MODELS:-opencode/subq-savant-1.4-free opencode/big-pickle opencode/nemotron-3.5-lightning-free opencode/iceman-free blockrun/nvidia/nemotron-3.5-bolt blockrun/poolside/laguna-xs-2.1 kilo-free/openrouter/free}"
           LIMIT=$(( ${PROBE_TIMEOUT%.*} > 0 ? ${PROBE_TIMEOUT%.*} : 240 ))
           echo '| Modèle | Résultat | Durée | Détail |' >> "$GITHUB_STEP_SUMMARY"
           echo '|---|---|---|---|' >> "$GITHUB_STEP_SUMMARY"
