@@ -2,7 +2,7 @@
 // Les événements `damage` du serveur (auteur, cible, montant, critique, capacité)
 // sont convertis en lignes lisibles, affichées dans le HUD et détaillées dans le menu.
 
-export type DamageAbility = 'basic' | 'skill' | 'dodge' | 'boss';
+export type DamageAbility = 'basic' | 'skill' | 'dodge' | 'boss' | 'mob';
 
 export interface CombatLogEntry {
   at: number;          // horodatage local (ms)
@@ -23,6 +23,7 @@ const ABILITY_TEXT: Record<DamageAbility, string> = {
   skill: 'compétence',
   dodge: 'esquive',
   boss: 'coup du boss',
+  mob: 'coup du monstre',
 };
 
 /** Ajoute une entrée et ne garde que les `max` plus récentes (retourne un nouveau tableau). */

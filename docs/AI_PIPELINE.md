@@ -6,10 +6,10 @@ Boucle autonome : **bots → rapports → triage AI → issues → dev AI → PR
 
 ```
 bots.yml (cron */4h)
-  └─ scripts/bots/run.mjs : N bots WS headless vs serveur Node local
-       └─ rapport JSON → branche `bot-reports`
+  └─ serveur Node + bots HABITANTS (BOTS_IN_GAME) + bots clients WS
+       └─ rapport JSON TOUJOURS écrit → branche `bot-reports`
             └─ dispatch ai-triage.yml
-                 └─ opencode analyse → issues label `ai:candidate`
+                 └─ opencode analyse (+ recherche web d'inspiration MMORPG) → issues `ai:candidate`
 Triage : `ai:dev` posé automatiquement sur les correctifs mineurs
 (pose humaine pour les autres issues)
   └─ ai-dev.yml : opencode implémente → branche ai/issue-N → PR
@@ -19,18 +19,20 @@ Triage : `ai:dev` posé automatiquement sur les correctifs mineurs
                       └─ dispatch pages.yml + deploy-cloudflare.yml
 ```
 
+En parallèle, **les bots vivent dans le jeu** : côté Cloudflare, ils sont stockés dans le Durable Object et continuent de jouer (2 Hz en veille) **sans aucun workflow GitHub**. Le workflow ne fait que collecter leur rapport (`/bots/report`) et lancer des sessions de test supplémentaires.
+
 ## Workflows
 
 | Workflow | Déclencheur | Rôle |
 |---|---|---|
-| `bots.yml` | cron `23 */4 * * *` (toutes les 4 h), `workflow_dispatch` | session de bots, push rapport sur `bot-reports`, dispatch triage |
-| `ai-triage.yml` | `workflow_dispatch` (input `report`) | opencode lit `summary.json`/`events.jsonl`, déduplique via `gh issue list`, crée des issues `ai:candidate` (max 5/run) et, pour les correctifs mineurs/confinés (impact léger, critère observable, pas de game design), pose `ai:dev` directement — ce qui lance le dev automatiquement. En plus : **une proposition d'amélioration substantielle par run au maximum** (grosse update, contenu, scénario, personnalisation, interface) avec une vraie spécification (objectif, mécanique, périmètre, étapes, critères d'acceptation), label `ai:amelioration` — toujours traitée par un humain (jamais `ai:dev`) |
-| `ai-dev.yml` | label `ai:dev` sur une issue | opencode implémente sur `ai/issue-N`, vérifie (`typecheck`/tests), push, `gh pr create`, dispatch review |
-| `ai-review.yml` | `workflow_dispatch` (input `pr`) | opencode review (`gh pr review --approve/--request-changes` + ligne `VERDICT:`), met la branche à jour si `BEHIND` (protection `strict`), relance la CI sur le head, vérifie les checks, squash merge si verdict `APPROVE` et checks verts (`REQUEST_CHANGES` = PR laissée ouverte, commentaire posté), dispatch déploiements |
+| `bots.yml` | cron `23 */4 * * *` (toutes les 4 h), `workflow_dispatch` | session de playtest : serveur Node avec bots **habitants** (persistants, visibles par les joueurs) + bots clients WS, collecte de `/bots/report`, puis **publication TOUJOURS effectuée** du rapport sur `bot-reports` (même si la session échoue : un rapport synthétique est créé) et dispatch du triage. Le job passe rouge après publication si la session a échoué. |
+| `ai-triage.yml` | `workflow_dispatch` (input `report`) | opencode lit `summary.json`/`events.jsonl` (+ rapport des bots habitants), déduplique via `gh issue list`, crée des issues `ai:candidate` (max 5/run) et, pour les correctifs mineurs/confinés, pose `ai:dev` directement. **Recherche web obligatoire** (webfetch) d'inspirations MMORPG avant la proposition d'amélioration substantielle (une par run max, `ai:amelioration`, avec sources citées). |
+| `ai-dev.yml` | label `ai:dev` sur une issue | opencode implémente sur `ai/issue-N`, vérifie, push, `gh pr create`, dispatch review. En cas d'échec après deux passes : commentaire sur l'issue + labels `ai:blocked` (et retrait de `ai:dev`) pour éviter une boucle du watchdog. |
+| `ai-review.yml` | `workflow_dispatch` (input `pr`) | opencode review (`gh pr review --approve/--request-changes` + ligne `VERDICT:`), mise à jour de branche si `BEHIND`, CI sur le head, checks, squash merge si `APPROVE` et vert (`REQUEST_CHANGES` = PR laissée ouverte), déploiements, veille post-merge avec revert auto. |
 
 ## Fichiers clés
 
-- `scripts/bots/run.mjs` — spawn le serveur buildé, fait jouer les bots (approche boss, attaque de base, compétence `skill`, esquive `dodge` pendant le télégraphe, fuite PV bas), détecte des anomalies (hp aberrantes, NaN, hors limites, `serverTime` en régression, windup sans `windupIn`…), vérifie la **couverture des capacités** (`abilityCasts`, `damageByAbility`, `coverage.ok` : au moins un `skill` et un `dodge`, et des dégâts `skill` observés) et écrit `bot-reports/<stamp>/summary.json` + `events.jsonl`. `bot-reports/` est gitignoré en local.
+- `scripts/bots/run.mjs` — démarre (ou rejoint avec `WS_URL`) le serveur, connecte des bots clients WS (quêtes, chasse, soins, chat, reconnexion avec backoff), collecte le rapport des bots **habitants** via `GET /bots/report`, détecte des anomalies (positions NaN/hors bornes, PV aberrants, mob dans le village, quête incohérente, `serverTime` en régression, couverture incomplète, rapport habitant absent…) et écrit **toujours** `bot-reports/<stamp>/summary.json` + `events.jsonl` (statut `ok`/`error`/`killed`, erreur fatale incluse). `bot-reports/` est gitignoré en local.
 - `scripts/ai/{triage,dev,review}.md` — prompts des agents.
 - `scripts/ai/run-opencode.sh` — lance `opencode run` avec `--auto` (sans lui, les tools restent bloqués en non interactif), un timeout par tentative (`OPENCODE_TIMEOUT_MIN`) et une **chaîne de repli** : les modèles opencode Zen d'abord (`OPENCODE_MODELS` remplace cette partie, `OPENCODE_MODEL` passe en tête), puis des **providers sans clé API** (BlockRun, Kilo Gateway — définis dans `opencode.json`, `OPENCODE_KEYLESS=0` les retire). Dès qu'un provider refuse (quota épuisé…), on passe tout de suite au modèle suivant d'un **autre** provider ; on ne retente le même modèle après une pause que si plus aucun autre provider ne suit. C'est le seul point d'entrée des trois workflows. Il substitue aussi `${PR_NUMBER}` / `${ISSUE_NUMBER}` / `${REPORT_NAME}` dans les prompts. Sur un refus de quota (`Free usage limit reached`), il retente le même modèle après une pause (`OPENCODE_LIMIT_RETRIES` × `OPENCODE_LIMIT_WAIT`, défaut 2 × 90 s) avant de basculer sur le suivant.
 - `opencode.json` — permissions opencode (edit/bash/webfetch autorisés pour le mode non interactif).
@@ -66,6 +68,14 @@ Le roster tourne : revérifier avec `opencode models` avant de changer de modèl
 
 | `ai-watchdog.yml` | cron `23 * * * *` (toutes les heures), `workflow_dispatch` | filet de sécurité : relance les dev jamais démarrés (`ai-dev.yml -f issue=N`), les reviews de PR `ai/issue-*` propres jamais passées (ou restées ouvertes > 45 min après une review validée), le triage d'un rapport jamais analysé ; alerte en issue si CI push rouge sur master |
 
+## Bots persistants (dans le jeu)
+
+- **Pourquoi** : les bots doivent continuer à jouer même sans workflow, être visibles par les joueurs et pouvoir jouer avec eux.
+- **Où** : l'IA des bots (`server/{src,cloudflare/src}/bots.ts`) tourne **dans le serveur**. Côté Cloudflare, l'état (niveau, XP, or, objets, quêtes, stats, mémoire) est stocké dans le Durable Object : il survit à l'hibernation et reprend au réveil. Côté Node, il vit tant que le serveur tourne.
+- **Cadence** : 20 Hz quand des humains sont connectés, **2 Hz en veille** sinon (coût réduit, le jeu continue). Une consultation de `/bots/report` réveille la room.
+- **Publication** : `GET /bots/report` (Node et Worker) renvoie niveaux, or, kills, quêtes terminées, objets, action courante et **anomalies détectées** (positions/HP/zone village/cohérence des quêtes…). Le workflow `bots.yml` l'archive et le triage l'analyse ; même sans workflow, l'endpoint et les logs restent disponibles.
+- **Réglage** : `BOTS_IN_GAME` (serveur Node, 0-6) ; `BOT_COUNT` dans le Worker CF (`server/cloudflare/src/index.ts`).
+
 ## Secrets / variables
 
 - `CLOUDFLARE_API_TOKEN`, `CLOUDFLARE_ACCOUNT_ID`, `VITE_WS_URL` : déjà requis par les workflows existants.
@@ -82,7 +92,7 @@ Le roster tourne : revérifier avec `opencode models` avant de changer de modèl
 - **Runs `pull_request` en `action_required`** : après un push via `GITHUB_TOKEN` (création de PR par ai-dev, `gh pr update-branch`), les runs CI `pull_request` du nouveau head attendent une approbation et les checks requis ne se rechargent pas. `ai-review` tente alors de les approuver via l'API — ce que `GITHUB_TOKEN` seul ne peut pas faire. Pour une autonomie totale, définir le secret `AI_BOT_PAT` (PAT fine-grained de l'une des identités clientes du repo : contents, PR, actions, issues) : pushes débloqués, et l'approbation automatique fonctionne. Sans PAT, approuver manuellement les runs en attente juste après le lancement du review (le workflow attend ensuite jusqu'à ~4 min des checks verts).
 - **Fermeture des issues** : GitHub ne ferme pas de façon fiable les issues « Closes #N » au merge d'une PR créée par le bot ; `ai-review` les ferme depuis le corps de la PR après le squash.
 - Si une branch protection sur `master` exige des reviews/checks que `GITHUB_TOKEN` ne satisfait pas, `gh pr merge` échouera : dans ce cas, utiliser `AI_BOT_PAT` ou revérifier la protection.
-- Les bots sont headless WS : ils ne testent ni le rendu Babylon ni la PWA. Une phase Playwright est prévue plus tard.
+- Les bots sont headless WS **et** habitants du serveur : ils ne testent ni le rendu Babylon ni la PWA. Une phase Playwright est prévue plus tard.
 - opencode en `run` non interactif : si un modèle gratuit est retiré du roster, mettre à jour `OPENCODE_MODEL`.
 - **Installation** : les workflows épinglent opencode **v2.4.6** via `scripts/ai/install-opencode.sh` (tarball GitHub + SHA256). Le script officiel `https://opencode.ai/install` n'installe que les 1.x (dernière : 1.19.6), dont `opencode run` se bloque ; `npm i -g opencode-ai` a le même problème. Le tarball 2.x n'est pas proposé par ce script (il refuse les versions ≥ 2).
 - Coût : les modèles `*-free` sont gratuits mais le roster tourne ; surveiller les runs `ai-*` qui échouent avec une erreur de modèle.

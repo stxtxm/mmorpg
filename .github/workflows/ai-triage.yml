@@ -92,7 +92,17 @@ jobs:
           gh label create ai:candidate --color FBCA04 --description 'Issue candidate AI (triage bots)' --force
           gh label create ai:dev --color 0E8A16 --description 'Declenche le dev AI sur cette issue' --force
           gh label create ai:amelioration --color D93F0B --description 'Proposition d amelioration substantielle (grosse update)' --force
+          gh label create ai:blocked --color B60205 --description 'Dev AI bloque : intervention humaine' --force
           gh label create ai --color 7057ff --description "Issue/PR produite par l'agent AI" --force
+      - name: contexte du rapport
+        if: steps.reports.outputs.found == 'true'
+        run: |
+          {
+            echo "### Triage du rapport \`$REPORT_NAME\`"
+            jq -r '"statut `\(.status // "?")` · anomalies \(.anomalyCount // 0) · bots clients \(.botsConnected // 0)/\(.botsPlanned // 0) · bots habitants \(.inGame.bots | length? // 0)"' "bot-reports/$REPORT_NAME/summary.json" 2>/dev/null || true
+            echo ''
+            jq -r '.anomalies[]? | "- [\(.type)] \(.detail)"' "bot-reports/$REPORT_NAME/summary.json" 2>/dev/null | head -15 || true
+          } >> "$GITHUB_STEP_SUMMARY"
       - name: triage par opencode
         if: steps.reports.outputs.found == 'true'
         run: scripts/ai/run-opencode.sh scripts/ai/triage.md

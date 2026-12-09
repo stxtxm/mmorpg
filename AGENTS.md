@@ -12,21 +12,25 @@ Lis ce fichier + `README.md`. Objectif : pouvoir **continuer le dev depuis le NA
 ## Structure
 ```
 client/                 Babylon.js + Vite + PWA
-  src/main.ts           scène + sync + perf
-  src/input.ts          clavier ZQSD AZERTY + flèches + tactile, remap
-  src/hud.ts            HUD accessible + joystick
+  src/main.ts           scène + sync + HUD RPG + perf
+  src/input.ts          clavier ZQSD AZERTY + flèches + tactile, remap (déplacement, capacités, parler/journal/chat)
+  src/hud.ts            HUD accessible + joystick + journal/sac + dialogue PNJ + chat + notifications
+  src/entities.ts       rendu des mobs (sangliers) et PNJ (marqueurs de quête)
   src/net/sync.ts       sync PUR testé (applyMove/reconcile/interpolation)
   src/protocol.ts       protocole WS
 server/                 serveur Node + ws autoritaire (alternative/LAN, pas lancé sur NAS)
-  src/index.ts          tick 20Hz, ackSeq, serverTime, sanitisation
+  src/index.ts          HTTP /bots/report + WS, tick 20Hz, ackSeq, serverTime, sanitisation, bots, quêtes, mobs
+  src/gameplay.ts       contenu RPG (objets, PNJ, quêtes, boutique, potions) + règles pures
+  src/mobs.ts           apparition autour du village + IA des mobs + butin
+  src/bots.ts           IA des bots habitants + audit du monde (QA)
   src/movement.ts       applyMove pur (parité testée)
   src/protocol.ts
 server/cloudflare/      Cloudflare Worker + Durable Objects (socket déployé)
-  src/index.ts  src/movement.ts  wrangler.toml
-scripts/                gen-icons, test-server-ci
-tests/                  vitest (sync/parité) + intégration WS
-.github/workflows/      CI + Pages + Cloudflare
-docs/                   ARCHITECTURE / TESTING / DEPLOY / PERF_SYNC
+  src/index.ts  src/movement.ts  src/gameplay.ts  src/mobs.ts  src/bots.ts  wrangler.toml
+scripts/                gen-icons, test-server-ci, bots/ (session de playtest)
+tests/                  vitest (sync/parité/RPG/bots) + intégration WS
+.github/workflows/      CI + Pages + Cloudflare + pipeline AI (bots, triage, dev, review, watchdog)
+docs/                   ARCHITECTURE / GAMEPLAY / TESTING / DEPLOY / PERF_SYNC / AI_PIPELINE
 packages/               (vide)
 ```
 
@@ -53,7 +57,7 @@ Serveur CF : `cd server/cloudflare && npm ci && npx wrangler deploy` (auth CF ho
 - **Convergence vers le serveur**, pas parité bit-exacte ; voir limites honnêtes dans docs/PERF_SYNC.md.
 
 ## Résoudre un problème
-1. `npm run ci`. 2. `npm run typecheck`. 3. tests `tests/`. 4. pas de visuel navigateur ici — noter ce qui n'est pas vérifié.
+1. `npm run ci`. 2. `npm run typecheck`. 3. tests `tests/`. 4. `npm run smoke:browser` si Chrome est disponible (vérifie HUD/DOM et exceptions, pas l'esthétique) ; noter ce qui n'est pas vérifié.
 5. CI GitHub. 6. PR vers `master`, ne pas merger sans CI verte.
 
 ## Déployer
@@ -62,9 +66,10 @@ Serveur CF : `cd server/cloudflare && npm ci && npx wrangler deploy` (auth CF ho
 - `VITE_WS_URL` au build frontend.
 
 ## Pipeline AI auto-dev — voir docs/AI_PIPELINE.md
-- `bots.yml` (cron 2 h) : bots WS headless (`npm run bots`, `scripts/bots/run.mjs`) → rapports sur branche `bot-reports` → `ai-triage.yml` (opencode, modèles gratuits Zen) crée des issues `ai:candidate` (correctifs mineurs : `ai:dev` posé automatiquement) et propose au plus une amélioration substantielle par run (`ai:amelioration`, décision humaine).
-- Issues mineures (correctifs/patchs à impact léger, périmètre confiné) : `ai:dev` posé automatiquement par le triage au moment de la création ; les autres attendent le label humain `ai:dev` → `ai-dev.yml` (opencode implémente, PR) → `ai-review.yml` (opencode review + CI → squash merge → deploy Pages/CF).
+- Les **bots habitants** vivent DANS le jeu (`server/{src,cloudflare/src}/bots.ts`) : visibles par les joueurs, persistants côté Durable Object CF, ils publient stats/anomalies sur `/bots/report` même sans workflow.
+- `bots.yml` (cron 4 h) : session de playtest (serveur Node + bots habitants + bots clients WS, `npm run bots`, `scripts/bots/run.mjs`) → rapport TOUJOURS publié sur `bot-reports` → `ai-triage.yml` (opencode, modèles gratuits) crée des issues `ai:candidate` (correctifs mineurs : `ai:dev` posé automatiquement) et, après recherche web d'inspiration MMORPG, au plus une amélioration substantielle par run (`ai:amelioration`, décision humaine, sources citées).
+- Issues mineures (correctifs/patchs à impact léger, périmètre confiné) : `ai:dev` posé automatiquement par le triage au moment de la création ; les autres attendent le label humain `ai:dev` → `ai-dev.yml` (opencode implémente, PR ; `ai:blocked` si échec) → `ai-review.yml` (opencode review + CI → squash merge → deploy Pages/CF).
 - Pas de clé API : modèles gratuits opencode (`OPENCODE_MODEL`, défaut `opencode/big-pickle`). Optionnel : secret `AI_BOT_PAT` pour que la CI tourne sur les PR bots.
 
 ## Limites connues
-Voir README + docs/PERF_SYNC.md : **pas encore combat**, persistance, anti-triche, reconnexion, rooms ; socket CF sans auth ; perf rendu non mesurée navigateur. 
+Voir README + docs/PERF_SYNC.md + docs/GAMEPLAY.md : pas de collision avec les bâtiments, persistance des joueurs (seule celle des bots CF existe), anti-triche, groupes/guilde, rooms multiples ; socket CF sans auth ; perf rendu non mesurée navigateur.

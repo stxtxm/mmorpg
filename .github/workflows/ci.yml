@@ -17,6 +17,8 @@ jobs:
   ci:
     name: typecheck + build + tests
     runs-on: ubuntu-latest
+    # Sans borne, un smoke qui pend attend le timeout par défaut de GitHub (360 min).
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -28,12 +30,23 @@ jobs:
       - run: npm run build
       - run: npm test
       - run: npm run test:server-ci
+      # Vérification navigateur RÉELLE (Chrome headless + WebGL logiciel) : entre dans
+      # le monde, teste le HUD, le journal, le déplacement, le dialogue PNJ et
+      # l'acceptation d'une quête. Non bloquant : WebGL headless peut varier selon
+      # l'environnement du runner, mais un échec est visible dans le job.
+      - name: smoke navigateur (non bloquant)
+        continue-on-error: true
+        timeout-minutes: 5
+        env:
+          SMOKE_TIMEOUT_MS: '180000'
+        run: node scripts/smoke-browser.mjs
 
   # Un YAML de workflow invalide est rejeté par GitHub SANS créer de job : le run
   # apparaît en échec avec zéro job, et rien d'autre ne le signale. On le vérifie ici.
   workflows:
     name: workflows YAML valides
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
       - run: pip install --quiet pyyaml
@@ -54,6 +67,7 @@ jobs:
   cloudflare:
     name: typecheck Cloudflare worker
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     defaults:
       run:
         working-directory: server/cloudflare
