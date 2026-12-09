@@ -458,7 +458,7 @@ try {
     mode: EXTERNAL ? 'external' : 'local',
     wsUrl: WS_URL,
     botsPlanned: BOT_COUNT,
-    botsConnected: bots.filter((b) => b.connected).length,
+    botsConnected: botStats.filter((b) => b.connected).length,
     coverage: { ...coverage, ok: coverageOk },
     anomalyCount: anomalies.length,
     anomalies,
