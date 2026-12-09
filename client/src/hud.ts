@@ -353,7 +353,12 @@ export class Hud {
     this.mount.innerHTML = '';
   }
 
-  /** Barre BOSS accessible (nom + marqueur texte + symbole + HP + niveau, pas couleur seule). null = cacher. */
+  /** Affichage de la durée windup du boss dans le HUD.
+   * Affiche "Windup dans Xs — esquive (F) ou sors de la zone" quand windupIn > 0.
+   * Inclut également le support de l'issue #71 : affichage du compte à rebours
+   * temps restant avant l'attaque du boss, permettant au joueur de décider
+   * stratégiquement s'il doit esquiver, attaquer ou se repositionner.
+   */
   setBoss(b: { name: string; hp: number; maxHp: number; level: number; tier: number; marker: string; windupIn?: number; windup?: boolean } | null): void {
     let el = document.getElementById('hud-boss');
     if (!b) { el?.remove(); return; }
