@@ -12,9 +12,9 @@ import type { AbilityId } from './combat';
 
 export type MoveInput = { x: number; z: number }; // -1..1, normalisé (x=écran-droite, z=écran-bas)
 
-export type KeyAction = 'forward' | 'back' | 'left' | 'right' | 'action' | 'skill' | 'dodge' | 'interact' | 'journal' | 'chat';
+export type KeyAction = 'forward' | 'back' | 'left' | 'right' | 'action' | 'skill' | 'dodge' | 'interact' | 'journal' | 'chat' | 'map';
 
-type UiAction = 'interact' | 'journal' | 'chat';
+type UiAction = 'interact' | 'journal' | 'chat' | 'map';
 
 // Remapping-ready : lettres (event.key) + codes (event.code) pour touches sans lettre, insensible à la casse.
 export type Keymap = Record<KeyAction, string[]>;
@@ -31,6 +31,7 @@ export const DEFAULT_KEYMAP: Keymap = {
   interact: ['t'], // parler au PNJ le plus proche
   journal: ['j'],  // journal de quêtes / sac
   chat: ['c'],     // chat
+  map: ['m'],      // carte du monde
 };
 
 /** Action clavier -> capacité envoyée au serveur. */
@@ -100,7 +101,7 @@ export class InputManager {
       for (const action of ['action', 'skill', 'dodge'] as const) {
         if (this.matches(action, e.code, e.key)) this.queueAbility(ABILITY_BY_ACTION[action]);
       }
-      for (const ui of ['interact', 'journal', 'chat'] as const) {
+      for (const ui of ['interact', 'journal', 'chat', 'map'] as const) {
         if (this.matches(ui, e.code, e.key)) this.queuedUi.add(ui);
       }
     }

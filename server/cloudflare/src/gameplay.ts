@@ -6,7 +6,7 @@ import { awardXp } from './combat.js';
 
 /** Centre du village : point d'apparition (et de réapparition) de tous les joueurs. */
 export const VILLAGE_CENTER = { x: 0, z: 0 } as const;
-/** Rayon « sûr » du village : les mobs n'y entrent jamais (fence du monde = 14). */
+/** Rayon « sûr » du village : les mobs n'y entrent jamais. */
 export const VILLAGE_SAFE_RADIUS = 16;
 /** Distance maximale pour parler à un PNJ / valider une quête. */
 export const NPC_TALK_RANGE = 4;
@@ -14,6 +14,40 @@ export const NPC_TALK_RANGE = 4;
 export const POTION_HEAL = 40;
 /** Nombre maximum de quêtes actives simultanément. */
 export const MAX_ACTIVE_QUESTS = 6;
+
+// --- Zones ----------------------------------------------------------------
+/**
+ * Zones de chasse : anneaux concentriques autour du village. Chaque zone a une fourchette
+ * de niveaux ; elle n'héberge QUE des mobs dont le niveau est dans cette fourchette, et
+ * ses quêtes de chasse ne ciblent que ses mobs. `spawns` = harde initiale de la zone.
+ */
+export interface ZoneSpawn { type: string; count: number; }
+
+export interface ZoneDef {
+  id: string;
+  name: string;
+  description: string;
+  levelMin: number;
+  levelMax: number;
+  rMin: number;        // rayon intérieur de l'anneau (au-delà du village sûr)
+  rMax: number;        // rayon extérieur de l'anneau
+  spawns: ZoneSpawn[];
+}
+
+export const ZONES: ZoneDef[] = [
+  {
+    id: 'lisiere', name: 'Lisière de Clairière', description: 'Prairies et sous-bois proches du village. Sangliers paisibles.',
+    levelMin: 1, levelMax: 3, rMin: 18, rMax: 30,
+    spawns: [{ type: 'sanglier', count: 18 }],
+  },
+  {
+    id: 'bois-sombres', name: 'Bois des Ombres', description: 'Forêt dense et froide. Loups en meute et ours solitaires.',
+    levelMin: 4, levelMax: 7, rMin: 32, rMax: 40,
+    spawns: [{ type: 'loup-gris', count: 12 }, { type: 'ours-brun', count: 8 }],
+  },
+];
+
+export function zoneById(id: string): ZoneDef | undefined { return ZONES.find((z) => z.id === id); }
 
 // --- Objets ---------------------------------------------------------------
 export interface ItemDef {
@@ -40,6 +74,10 @@ export const ITEMS: Record<string, ItemDef> = {
     id: 'lame-du-village', name: 'Lame du village', icon: '🗡️',
     description: 'Une lame forgée par Bruni, à remettre au maire Aldric.',
   },
+  'croc-de-loup': {
+    id: 'croc-de-loup', name: 'Croc de loup', icon: '🐺',
+    description: 'Un croc acéré arraché à un loup gris des Bois des Ombres.',
+  },
 };
 
 export function itemById(id: string): ItemDef | undefined { return ITEMS[id]; }
@@ -52,9 +90,11 @@ export interface NpcDef {
   x: number;
   z: number;
   greeting: string;
+  /** Avant-poste : PNJ hors du village, dans l'anneau de la zone indiquée. */
+  zone?: string;
 }
 
-// Tous dans l'enceinte du village (rayon 14), sur des zones dégagées.
+// Les PNJ du village sont dans l'enceinte sûre ; les avant-postes sont dans leur zone.
 export const NPCS: NpcDef[] = [
   {
     id: 'npc-maire', name: 'Maire Aldric', role: 'Bourgmestre', x: 0, z: -4.5,
@@ -71,6 +111,11 @@ export const NPCS: NpcDef[] = [
   {
     id: 'npc-forgeron', name: 'Bruni la forgeronne', role: 'Forgeronne', x: -5, z: -6,
     greeting: 'Apporte-moi des défenses de sanglier et je te forgerai de belles lames.',
+  },
+  {
+    id: 'npc-garde', name: 'Garde Tomas', role: 'Éclaireur', x: -25, z: -26,
+    zone: 'bois-sombres',
+    greeting: 'Tu as passé la lisière ? Bien. Ici, les loups chassent en meute. Reste groupé et ne les laisse pas t’encercler.',
   },
 ];
 
@@ -104,6 +149,7 @@ export interface QuestDef {
   startItems?: Array<{ id: string; count: number }>; // remis à l'acceptation
   requires?: string[]; // quêtes à avoir TERMINÉES
   minLevel?: number;
+  zone?: string;      // zone de chasse (obligatoire si la quête tue des mobs)
 }
 
 export interface QuestState {
@@ -132,6 +178,7 @@ export const QUESTS: QuestDef[] = [
     summary: 'Rowan le chasseur veut que tu éclaircisses la harde qui entoure le village.',
     giver: 'npc-chasseur',
     turnIn: 'npc-chasseur',
+    zone: 'lisiere',
     objectives: [
       { kind: 'kill', target: 'sanglier', count: 6, label: 'Vaincre des sangliers' },
     ],
@@ -162,6 +209,46 @@ export const QUESTS: QuestDef[] = [
     ],
     rewards: { xp: 150, gold: 25, items: [{ id: 'potion-soin', count: 1 }] },
   },
+  {
+    id: 'q-loups',
+    title: 'La meute des Ombres',
+    summary: 'Tomas l’éclaireur signale une meute de loups gris qui rôde dans les Bois des Ombres.',
+    giver: 'npc-garde',
+    turnIn: 'npc-garde',
+    zone: 'bois-sombres',
+    minLevel: 4,
+    objectives: [
+      { kind: 'kill', target: 'loup-gris', count: 6, label: 'Vaincre des loups gris' },
+    ],
+    rewards: { xp: 200, gold: 20 },
+  },
+  {
+    id: 'q-crocs',
+    title: 'Trophées de meute',
+    summary: 'Tomas veut des crocs de loup pour jauger la menace. Bruni les paiera au prix fort.',
+    giver: 'npc-garde',
+    turnIn: 'npc-garde',
+    zone: 'bois-sombres',
+    minLevel: 4,
+    objectives: [
+      { kind: 'collect', target: 'croc-de-loup', count: 5, label: 'Récupérer des crocs de loup' },
+    ],
+    rewards: { xp: 170, gold: 22 },
+  },
+  {
+    id: 'q-ours',
+    title: 'Le roi des Ombres',
+    summary: 'Un ours brun massif terrorise les sentiers profonds. Tomas demande qu’on le délivre de lui.',
+    giver: 'npc-garde',
+    turnIn: 'npc-garde',
+    zone: 'bois-sombres',
+    minLevel: 6,
+    requires: ['q-loups'],
+    objectives: [
+      { kind: 'kill', target: 'ours-brun', count: 4, label: 'Vaincre des ours bruns' },
+    ],
+    rewards: { xp: 320, gold: 35, items: [{ id: 'potion-soin', count: 2 }] },
+  },
 ];
 
 // --- Quêtes quotidiennes --------------------------------------------------------
@@ -173,10 +260,24 @@ export const DAILY_QUESTS: QuestDef[] = [
     summary: 'Vanquissez 3 sangliers des bois pour le compte du village.',
     giver: 'npc-chasseur',
     turnIn: 'npc-chasseur',
+    zone: 'lisiere',
     objectives: [
       { kind: 'kill', target: 'sanglier', count: 3, label: 'Vaincre 3 sangliers' },
     ],
     rewards: { xp: 60, gold: 12 },
+  },
+  {
+    id: 'daily-kill-3-loup',
+    title: 'Chasser 3 loups gris',
+    summary: 'Tomas veut qu’on éclaircisse la meute des Bois des Ombres.',
+    giver: 'npc-garde',
+    turnIn: 'npc-garde',
+    zone: 'bois-sombres',
+    minLevel: 4,
+    objectives: [
+      { kind: 'kill', target: 'loup-gris', count: 3, label: 'Vaincre 3 loups gris' },
+    ],
+    rewards: { xp: 110, gold: 18 },
   },
   {
     id: 'daily-collect-1-defense',

@@ -19,13 +19,13 @@ import {
   type Boss, type AbilityId,
 } from './combat.js';
 import {
-  ITEMS, NPCS, QUESTS, VILLAGE_CENTER, VILLAGE_SAFE_RADIUS, NPC_TALK_RANGE,
+  ITEMS, NPCS, QUESTS, ZONES, VILLAGE_CENTER, VILLAGE_SAFE_RADIUS, NPC_TALK_RANGE,
   acceptQuest, addItem, applyQuestRewards, buyItem, canAcceptQuest, countItem, isQuestCompleted,
   questById, questReady, recordKill, removeItem, turnInQuest, usePotion,
   type QuestState,
 } from './gameplay.js';
 import {
-  MOB_SPAWN_COUNT, MOB_HIT_RADIUS, makeMob, spawnPositions, stepMob, damageMob, rollMobLoot, mobGold, mobType,
+  MOB_HIT_RADIUS, MOB_TYPES, spawnWorldMobs, stepMob, damageMob, rollMobLoot, mobGold, mobType,
   type Mob,
 } from './mobs.js';
 import { auditWorld, botName, botTick, buildBotsTelemetry, createBotMemory, type BotMemory } from './bots.js';
@@ -70,7 +70,6 @@ interface Player extends ServerPlayer {
 const players = new Map<string, Player>();
 const mobs = new Map<string, Mob>();
 let nextId = 1;
-let nextMobId = 1;
 let tick = 0;
 let boss: Boss | null = null;
 const startedAt = Date.now();
@@ -164,10 +163,7 @@ http.on('listening', () => {
 // Monde : mobs autour du village
 // ---------------------------------------------------------------------------
 function spawnMobs(): void {
-  for (const pos of spawnPositions(MOB_SPAWN_COUNT, Math.random)) {
-    const id = `m${nextMobId++}`;
-    mobs.set(id, makeMob(id, 'sanglier', pos.x, pos.z));
-  }
+  for (const m of spawnWorldMobs(Math.random)) mobs.set(m.id, m);
 }
 spawnMobs();
 
@@ -649,11 +645,12 @@ function catalog(): NonNullable<Extract<ServerToClient, { t: 'welcome' }>['catal
       id: q.id, title: q.title, summary: q.summary, giver: q.giver, turnIn: q.turnIn,
       objectives: q.objectives.map((o) => ({ kind: o.kind, target: o.target, count: o.count, label: o.label })),
       rewards: { xp: q.rewards.xp, gold: q.rewards.gold, items: q.rewards.items },
-      requires: q.requires, minLevel: q.minLevel,
+      requires: q.requires, minLevel: q.minLevel, zone: q.zone,
     })),
     items: Object.values(ITEMS).map((i) => ({ id: i.id, name: i.name, icon: i.icon, description: i.description })),
-    npcs: NPCS.map((n) => ({ id: n.id, name: n.name, role: n.role, x: n.x, z: n.z, greeting: n.greeting })),
-    mobs: Object.values({ sanglier: mobType('sanglier') }).map((m) => ({ type: m.type, name: m.name, level: m.level, maxHp: m.maxHp })),
+    npcs: NPCS.map((n) => ({ id: n.id, name: n.name, role: n.role, x: n.x, z: n.z, greeting: n.greeting, zone: n.zone })),
+    mobs: Object.values(MOB_TYPES).map((m) => ({ type: m.type, name: m.name, level: m.level, maxHp: m.maxHp })),
+    zones: ZONES.map((z) => ({ id: z.id, name: z.name, description: z.description, levelMin: z.levelMin, levelMax: z.levelMax, rMin: z.rMin, rMax: z.rMax })),
     shops: Object.entries({ 'npc-marchande': [{ item: 'potion-soin', price: 12 }] }).map(([npc, items]) => ({ npc, items })),
     village: { x: VILLAGE_CENTER.x, z: VILLAGE_CENTER.z, safeRadius: VILLAGE_SAFE_RADIUS },
   };

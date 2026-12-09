@@ -1,6 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import * as node from '../server/src/gameplay';
 import * as cf from '../server/cloudflare/src/gameplay';
+import * as mobs from '../server/src/mobs';
 import { maxHpForLevel as nodeMaxHp } from '../server/src/combat';
 import { maxHpForLevel as cfMaxHp } from '../server/cloudflare/src/combat';
 
@@ -17,7 +18,7 @@ describe('contenu RPG (village, objets, PNJ, quêtes)', () => {
       expect(node.npcById(q.turnIn), `rendeur de ${q.id}`).toBeDefined();
       expect(q.objectives.length).toBeGreaterThan(0);
       for (const o of q.objectives) {
-        if (o.kind === 'kill') expect(o.target).toBe('sanglier');
+        if (o.kind === 'kill') expect(mobs.MOB_TYPES[o.target], `cible ${o.target}`).toBeDefined();
         else expect(node.itemById(o.target), `objet ${o.target}`).toBeDefined();
       }
       for (const it of [...(q.startItems ?? []), ...(q.rewards.items ?? [])]) expect(node.itemById(it.id)).toBeDefined();
@@ -25,10 +26,39 @@ describe('contenu RPG (village, objets, PNJ, quêtes)', () => {
     }
   });
 
-  it('PNJ dans le village (rayon sûr) et pas en pleine zone de spawn des mobs', () => {
-    for (const n of node.NPCS) {
+  it('PNJ du village dans le rayon sûr ; avant-postes dans leur anneau de zone', () => {
+    for (const n of node.NPCS.filter((x) => !x.zone)) {
       const d = Math.hypot(n.x - node.VILLAGE_CENTER.x, n.z - node.VILLAGE_CENTER.z);
       expect(d, n.id).toBeLessThan(node.VILLAGE_SAFE_RADIUS - 2);
+    }
+    for (const n of node.NPCS.filter((x) => x.zone)) {
+      const z = node.zoneById(n.zone!)!;
+      const d = Math.hypot(n.x, n.z);
+      expect(d, n.id).toBeGreaterThanOrEqual(z.rMin);
+      expect(d, n.id).toBeLessThanOrEqual(z.rMax);
+    }
+  });
+
+  it('zones : niveaux cohérents, mobs et quêtes dans la fourchette de leur zone', () => {
+    for (const z of node.ZONES) {
+      expect(z.levelMin).toBeLessThanOrEqual(z.levelMax);
+      expect(z.rMin).toBeGreaterThan(node.VILLAGE_SAFE_RADIUS);
+      expect(z.rMax).toBeLessThanOrEqual(mobs.MOB_WORLD_RADIUS);
+      for (const s of z.spawns) {
+        const t = mobs.MOB_TYPES[s.type];
+        expect(t, s.type).toBeDefined();
+        expect(t.level, s.type).toBeGreaterThanOrEqual(z.levelMin);
+        expect(t.level, s.type).toBeLessThanOrEqual(z.levelMax);
+      }
+    }
+    for (const q of node.QUESTS.filter((x) => x.zone)) {
+      const z = node.zoneById(q.zone!);
+      expect(z, `zone de ${q.id}`).toBeDefined();
+      expect(q.minLevel ?? 1, q.id).toBeGreaterThanOrEqual(z!.levelMin);
+      expect(q.minLevel ?? 1, q.id).toBeLessThanOrEqual(z!.levelMax);
+      for (const o of q.objectives) {
+        if (o.kind === 'kill') expect(z!.spawns.some((s) => s.type === o.target), `${q.id} -> ${o.target}`).toBe(true);
+      }
     }
   });
 
@@ -41,6 +71,7 @@ describe('contenu RPG (village, objets, PNJ, quêtes)', () => {
     expect(cf.VILLAGE_SAFE_RADIUS).toBe(node.VILLAGE_SAFE_RADIUS);
     expect(cf.MAX_ACTIVE_QUESTS).toBe(node.MAX_ACTIVE_QUESTS);
     expect(cf.POTION_HEAL).toBe(node.POTION_HEAL);
+    expect(cf.ZONES).toEqual(node.ZONES);
   });
 });
 
