@@ -5,7 +5,7 @@ Boucle autonome : **bots → rapports → triage AI → issues → dev AI → PR
 ## Vue d'ensemble
 
 ```
-bots.yml (cron */2h)
+bots.yml (cron */4h)
   └─ scripts/bots/run.mjs : N bots WS headless vs serveur Node local
        └─ rapport JSON → branche `bot-reports`
             └─ dispatch ai-triage.yml
@@ -23,7 +23,7 @@ Triage : `ai:dev` posé automatiquement sur les correctifs mineurs
 
 | Workflow | Déclencheur | Rôle |
 |---|---|---|
-| `bots.yml` | cron `35 */2 * * *` (toutes les 2 h), `workflow_dispatch` | session de bots, push rapport sur `bot-reports`, dispatch triage |
+| `bots.yml` | cron `23 */4 * * *` (toutes les 4 h), `workflow_dispatch` | session de bots, push rapport sur `bot-reports`, dispatch triage |
 | `ai-triage.yml` | `workflow_dispatch` (input `report`) | opencode lit `summary.json`/`events.jsonl`, déduplique via `gh issue list`, crée des issues `ai:candidate` (max 5/run) et, pour les correctifs mineurs/confinés (impact léger, critère observable, pas de game design), pose `ai:dev` directement — ce qui lance le dev automatiquement. En plus : **une proposition d'amélioration substantielle par run au maximum** (grosse update, contenu, scénario, personnalisation, interface) avec une vraie spécification (objectif, mécanique, périmètre, étapes, critères d'acceptation), label `ai:amelioration` — toujours traitée par un humain (jamais `ai:dev`) |
 | `ai-dev.yml` | label `ai:dev` sur une issue | opencode implémente sur `ai/issue-N`, vérifie (`typecheck`/tests), push, `gh pr create`, dispatch review |
 | `ai-review.yml` | `workflow_dispatch` (input `pr`) | opencode review (`gh pr review --approve/--request-changes` + ligne `VERDICT:`), met la branche à jour si `BEHIND` (protection `strict`), relance la CI sur le head, vérifie les checks, squash merge si verdict `APPROVE` et checks verts (`REQUEST_CHANGES` = PR laissée ouverte, commentaire posté), dispatch déploiements |
@@ -64,7 +64,7 @@ Pour fiabiliser davantage, ajouter une **clé gratuite** d'un provider à tiers 
 
 Le roster tourne : revérifier avec `opencode models` avant de changer de modèle.
 
-| `ai-watchdog.yml` | cron `*/30`, `workflow_dispatch` | filet de sécurité : relance les dev jamais démarrés (`ai-dev.yml -f issue=N`), les reviews de PR `ai/issue-*` propres jamais passées (ou restées ouvertes > 45 min après une review validée), le triage d'un rapport jamais analysé ; alerte en issue si CI push rouge sur master |
+| `ai-watchdog.yml` | cron `23 * * * *` (toutes les heures), `workflow_dispatch` | filet de sécurité : relance les dev jamais démarrés (`ai-dev.yml -f issue=N`), les reviews de PR `ai/issue-*` propres jamais passées (ou restées ouvertes > 45 min après une review validée), le triage d'un rapport jamais analysé ; alerte en issue si CI push rouge sur master |
 
 ## Secrets / variables
 
@@ -75,6 +75,7 @@ Le roster tourne : revérifier avec `opencode models` avant de changer de modèl
 ## Limites connues
 
 - **Pas de PAT** : merge via `GITHUB_TOKEN` ne déclenche pas les workflows `push` → `ai-review` dispatche explicitement `pages.yml` et `deploy-cloudflare.yml` après merge (CF seulement si `server/cloudflare/` touché).
+- **Fiabilité des crons** : GitHub peut retarder ou ignorer les déclenchements planifiés (surtout les pas fréquents et l'heure ronde) — d'où des crons décalés (`:23`) et le watchdog qui relance la chaîne bots si aucune session n'a réussi depuis plus de 4 h 30 (et bots.yml saute sa session si la précédente a moins de 3 h 30 : pas de doublon).
 - **Concurrence** : un groupe de concurrence distinct par workflow (`ai-triage`, `ai-dev`, `ai-review`) — un triage, un dev et une review peuvent donc se suivre sans s'annuler. Limite GitHub à connaître : un groupe donné ne garde qu'**un seul run en attente** ; un événement plus récent (ex. label posé deux fois) remplace le run pending précédent du même groupe par un « cancelled » sans job — relancer suffit.
 - **Post-merge** : après chaque squash merge, `ai-review` surveille la CI `push` sur master pour le commit de merge ; si elle échoue, il ouvre immédiatement une PR de revert et commente la PR d'origine.
 - Le reviewer peut approuver et merger sans humain si la CI passe — c'est le comportement voulu, ; les correctifs MINEURS (impact léger, périmètre confiné) passent en dev sans action humaine — le triage pose `ai:dev` à la création — les autres attendent le label humain `ai:dev`.

@@ -10,7 +10,9 @@ name: AI watchdog
 #   - une CI `push` rouge sur master (alerte en issue, une seule fois).
 on:
   schedule:
-    - cron: '*/30 * * * *'
+    # Toutes les heures à :23 (hors pointe) : les crons à haute fréquence
+    # (*/15, */30) sont les premiers retardés/ignorés par GitHub en charge.
+    - cron: '23 * * * *'
   workflow_dispatch: {}
 
 permissions:
@@ -38,6 +40,18 @@ jobs:
           set -uo pipefail
           REPO="$GITHUB_REPOSITORY"
           ACTIVE_JQ='[.[] | select(.status=="in_progress" or .status=="pending" or .status=="queued" or .status=="waiting")] | length'
+
+          # ---------- 0) chaîne bots jamais (re)démarrée ----------
+          # Le cron de bots.yml peut être retardé voire sauté par GitHub :
+          # si aucune session réussie depuis plus de 4 h 30, on la relance.
+          LAST_BOTS=$(gh run list --workflow bots.yml --limit 10 --json conclusion,createdAt \
+            -q '[.[] | select(.conclusion == "success")] | map(.createdAt) | max // ""')
+          if [ -z "$LAST_BOTS" ] || [ $(( $(date -u +%s) - $(date -u -d "$LAST_BOTS" +%s) )) -gt 16200 ]; then
+            echo "dernière session bots : ${LAST_BOTS:-jamais} (> 4 h 30) → dispatch bots.yml"
+            gh workflow run bots.yml
+          else
+            echo "chaîne bots à jour (dernière session $LAST_BOTS)."
+          fi
 
           # ---------- 1) dev non démarré sur une issue `ai:dev` ----------
           DEV_ACTIVE=$(gh run list --workflow ai-dev.yml --limit 10 --json status -q "$ACTIVE_JQ" | tr -d '[:space:]')

@@ -5,10 +5,11 @@ name: Bots playtest
 # `bot-reports` et déclenchent le triage AI (ai-triage.yml).
 on:
   schedule:
-    # Toutes les 2 h (décalé à :35 pour éviter la congestion des crons à
-    # l'heure ronde) : 12 sessions de bots par jour → beaucoup plus d'issues
-    # candidates et de propositions d'amélioration en autonomie.
-    - cron: '35 */2 * * *'
+    # Toutes les 4 h, décalées à :23 (évite la congestion des crons à l'heure
+    # ronde et des pas réguliers très fréquentés) : 6 sessions de bots par
+    # jour. Le watchdog (ai-watchdog.yml, hourly) relance la chaîne si un créneau
+    # est sauté par GitHub (les crons peuvent être retardés/ignorés en charge).
+    - cron: '23 */4 * * *'
   workflow_dispatch:
     inputs:
       duration_minutes:
@@ -35,6 +36,21 @@ jobs:
     timeout-minutes: 90
     steps:
       - uses: actions/checkout@v4
+      - name: garde anti-doublon (cron retardé + relance watchdog)
+        # Si une session a déjà réussi il y a moins de 3 h 30 (relance du
+        # watchdog après un cron en retard), on saute pour garder le rythme.
+        run: |
+          LAST=$(gh run list --workflow bots.yml --limit 10 --json conclusion,createdAt \
+            -q '[.[] | select(.conclusion == "success")] | map(.createdAt) | max // ""')
+          if [ -n "$LAST" ]; then
+            AGE=$(( $(date -u +%s) - $(date -u -d "$LAST" +%s) ))
+            if [ "$AGE" -lt 12600 ]; then
+              echo "::notice::dernière session réussie il y a $((AGE / 60)) min (< 3 h 30) : session sautée."
+              exit 0
+            fi
+          fi
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
