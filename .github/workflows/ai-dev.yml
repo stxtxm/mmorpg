@@ -1,13 +1,11 @@
 name: AI dev
+run-name: "AI dev #${{ inputs.issue || github.event.issue.number }}"
 
-# Un humain applique le label `ai:dev` sur une issue -> opencode implémente la
-# correction sur une branche ai/issue-N, ouvre une PR, puis déclenche ai-review.
+# Applique `ai:dev` sur une issue -> implémente la correction sur ai/issue-N,
+# vérifie typecheck/tests, ouvre une PR puis déclenche ai-review.yml.
 on:
   issues:
     types: [labeled]
-  # Déclenchement manuel/programmatique (watchdog) : relance le dev d'une
-  # issue sans la dé-selector/re-selector (ce qui annule le run pending
-  # précédent : GitHub ne garde qu'un pending par groupe de concurrence).
   workflow_dispatch:
     inputs:
       issue:
@@ -19,14 +17,8 @@ permissions:
   contents: write
   issues: write
   pull-requests: write
-  actions: write # nécessaire pour `gh workflow run ai-review.yml`
+  actions: write
 
-# Un groupe PAR type de workflow : triage, dev et review ne s'annulent
-# jamais entre eux (limite GitHub : un groupe ne garde qu'UN SEUL run en
-# attente ; un run plus récent remplace le pending précédent d'un MÊME groupe,
-# d'où des « cancelled » sans job quand les événements s'enchaînent vite).
-# Les quotas sont protégés par le repli sans clé (BlockRun/Kilo) en cas de
-# chevauchement, et par les retentées de run-opencode.sh.
 concurrency:
   group: ai-dev
   cancel-in-progress: false
@@ -35,25 +27,20 @@ jobs:
   dev:
     name: implémentation AI de l'issue
     runs-on: ubuntu-latest
-    # Marge au-dessus d'une chaîne de 3 modèles x 30 min (génération de code = plus long).
-    timeout-minutes: 120
+    timeout-minutes: 45
     if: github.event.label.name == 'ai:dev' || github.event_name == 'workflow_dispatch'
     env:
-      # AI_BOT_PAT (optionnel) : une PAT fine débloque les événements pull_request
-      # (la CI se déclenche alors normalement sur les PR créées par le bot).
-      # Sans elle, GITHUB_TOKEN est utilisé et la review fait sa propre CI locale.
       GH_TOKEN: ${{ secrets.AI_BOT_PAT || secrets.GITHUB_TOKEN }}
-      # OPENCODE_MODELS (vars) remplace la chaîne Zen ; OPENCODE_MODEL passe en
-      # tête. Les providers sans clé (opencode.json) restent en fin de chaîne
-      # tant que OPENCODE_KEYLESS != 0. Clés optionnelles : voir ai-review.yml.
       OPENCODE_MODELS: ${{ vars.OPENCODE_MODELS }}
       OPENCODE_KEYLESS: ${{ vars.OPENCODE_KEYLESS }}
       GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
       GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
       OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
       OPENCODE_MODEL: ${{ vars.OPENCODE_MODEL || 'opencode/subq-savant-1.4-free' }}
-      OPENCODE_TIMEOUT_MIN: '30'
+      OPENCODE_TIMEOUT_MIN: '12'
+      OPENCODE_IDLE_S: '180'
       ISSUE_NUMBER: ${{ inputs.issue || github.event.issue.number }}
+      CONTEXT_FILE: '.git/ai-issue-context.md'
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -61,33 +48,41 @@ jobs:
           node-version: '22'
           cache: 'npm'
       - run: npm ci
-      - name: installer opencode (v2.4.6 épinglée)
-        # PAS le script opencode.ai/install (il n'installe que 1.19.6, dont
-        # `run` se bloque) ni npm (même 1.19.6) : binaire 2.x épinglé + SHA256.
+      - uses: ./.github/actions/setup-opencode
+      - name: préparer le contexte de l'issue + prise en charge
         run: |
-          scripts/ai/install-opencode.sh
-          echo "$HOME/.opencode/bin" >> "$GITHUB_PATH"
-      - name: labels AI
-        run: gh label create ai --color 7057ff --description "Issue/PR produite par l'agent AI" --force
-      - name: identité git pour l'agent
-        run: |
+          set -euo pipefail
+          gh label create ai --color 7057ff --description "Issue/PR produite par l'agent AI" --force 2>/dev/null || true
           git config user.name 'github-actions[bot]'
           git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
-      - name: supprimer une branche ai/issue-N obsolète (PR précédente mergée/abandonnée)
-        # Sinon l'agent risque de réutiliser une branche existante (cf. PR #58).
-        # Mais JAMAIS s'il existe encore une PR ouverte sur cette branche : on la casserait.
-        run: |
+
+          # Supprime une ancienne branche orpheline si aucune PR ouverte n'existe dessus.
           OPEN=$(gh pr list --head "ai/issue-$ISSUE_NUMBER" --state open --json number -q 'length')
           if [ "$OPEN" != "0" ]; then
             echo "PR ouverte sur ai/issue-$ISSUE_NUMBER : branche conservée."
           else
             git push origin --delete "ai/issue-$ISSUE_NUMBER" 2>/dev/null || true
           fi
+
+          # Écrit le contexte complet dans .git/ (jamais suivi par git add -A ni push).
+          {
+            echo "# Issue #$ISSUE_NUMBER"
+            gh issue view "$ISSUE_NUMBER" --comments
+            echo ""
+            echo "## 10 derniers commits sur master"
+            git log --oneline -10
+          } > "$CONTEXT_FILE"
+
+          # Commente tout de suite pour empêcher le watchdog de relancer en double.
+          if ! gh issue view "$ISSUE_NUMBER" --json comments -q '.comments[].body' | grep -q "branche ai/issue-${ISSUE_NUMBER}"; then
+            gh issue comment "$ISSUE_NUMBER" --body "Prise en charge par l'agent AI (branche ai/issue-${ISSUE_NUMBER}, run $GITHUB_RUN_ID)." || true
+          fi
       - name: implémenter via opencode
         run: scripts/ai/run-opencode.sh scripts/ai/dev.md
-      # File d'attente/quota : une tentative peut finir sans PR (modèle figé,
-      # quota épuisé) — on enchaîne une deuxième passe avant d'abandonner.
       - name: deuxième tentative si aucune PR
+        env:
+          OPENCODE_TIMEOUT_MIN: '10'
+          OPENCODE_IDLE_S: '150'
         run: |
           if ! gh pr list --head "ai/issue-$ISSUE_NUMBER" --state open --json number -q 'length' | grep -qv '^0$'; then
             echo "Aucune PR après la 1re passe — nouvelle tentative (DEV_RETRY=1)"
@@ -103,8 +98,6 @@ jobs:
           fi
           gh workflow run ai-review.yml -f pr="$PR"
           echo "Review déclenchée sur la PR #$PR"
-      # Échec visible et actionnable : pas de PR après les deux passes -> on prévient
-      # l'humain sur l'issue et on retire `ai:dev` (sinon le watchdog relance en boucle).
       - name: signaler un dev bloqué (aucune PR)
         if: always()
         run: |
@@ -115,6 +108,15 @@ jobs:
             exit 0
           fi
           gh label create ai:blocked --color B60205 --description "Dev AI bloqué : intervention humaine" --force 2>/dev/null || true
-          gh issue comment "$ISSUE_NUMBER" --body "L'agent AI n'a pas réussi à ouvrir de PR après deux passes (quota de modèles ou échec technique). Le rapport est dans le run $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID. Label \`ai:blocked\` posé et \`ai:dev\` retiré : relancer après vérification." 2>/dev/null || true
+          gh issue comment "$ISSUE_NUMBER" --body "L'agent AI n'a pas réussi à ouvrir de PR après deux passes (quota de modèles ou échec technique). Détails : $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID. Label \`ai:blocked\` posé et \`ai:dev\` retiré." 2>/dev/null || true
           gh issue edit "$ISSUE_NUMBER" --remove-label ai:dev --add-label ai:blocked 2>/dev/null || true
           echo "::warning::dev bloqué signalé sur l'issue #$ISSUE_NUMBER"
+      - name: résumé
+        if: always()
+        run: |
+          {
+            echo "### AI dev — issue #$ISSUE_NUMBER"
+            if [ -f /tmp/opencode-meta.json ]; then
+              jq -r '"- **Modèle** : `\(.model)` en `\(.elapsedSec)s` (tentative \(.attempt)/\(.totalModels))"' /tmp/opencode-meta.json || true
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"

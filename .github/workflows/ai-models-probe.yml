@@ -35,10 +35,7 @@ jobs:
       PROBE_TIMEOUT: ${{ inputs.timeout_seconds }}
     steps:
       - uses: actions/checkout@v4
-      - name: installer opencode (v2.4.6 épinglée)
-        run: |
-          scripts/ai/install-opencode.sh
-          echo "$HOME/.opencode/bin" >> "$GITHUB_PATH"
+      - uses: ./.github/actions/setup-opencode
       - name: tester chaque modèle
         run: |
           set -uo pipefail

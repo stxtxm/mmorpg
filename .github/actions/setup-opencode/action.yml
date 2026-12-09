@@ -1,0 +1,26 @@
+name: Setup opencode
+description: Installe et met en cache le binaire opencode v2.x épinglé pour les workflows AI.
+
+outputs:
+  version:
+    description: Version installée d'opencode
+    value: ${{ steps.install.outputs.version }}
+
+runs:
+  using: composite
+  steps:
+    - name: Restaurer le cache opencode
+      uses: actions/cache@v4
+      with:
+        path: ~/.opencode/bin
+        key: opencode-${{ runner.os }}-${{ hashFiles('scripts/ai/install-opencode.sh') }}
+    - id: install
+      name: Installer / vérifier opencode
+      shell: bash
+      run: |
+        set -euo pipefail
+        chmod +x scripts/ai/install-opencode.sh scripts/ai/run-opencode.sh
+        scripts/ai/install-opencode.sh
+        echo "$HOME/.opencode/bin" >> "$GITHUB_PATH"
+        VER=$("$HOME/.opencode/bin/opencode" --version | tail -n 1 | tr -d '[:space:]')
+        echo "version=${VER}" >> "$GITHUB_OUTPUT"

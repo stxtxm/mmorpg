@@ -30,6 +30,8 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
+          cache: 'npm'
+          cache-dependency-path: server/cloudflare/package-lock.json
       # Sans secret, le déploiement est sauté : on le rend VISIBLE (sinon la CI reste verte
       # alors que le socket déployé garde l'ancien code).
       # Un déploiement sauté ne doit JAMAIS ressembler à un succès : le job échoue.
