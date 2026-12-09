@@ -10,7 +10,8 @@ bots.yml (cron */6h)
        └─ rapport JSON → branche `bot-reports`
             └─ dispatch ai-triage.yml
                  └─ opencode analyse → issues label `ai:candidate`
-Humain : label `ai:dev` sur une issue
+Triage : `ai:dev` posé automatiquement sur les correctifs mineurs
+(pose humaine pour les autres issues)
   └─ ai-dev.yml : opencode implémente → branche ai/issue-N → PR
        └─ dispatch ai-review.yml
             └─ opencode review (VERDICT) + CI
@@ -23,7 +24,7 @@ Humain : label `ai:dev` sur une issue
 | Workflow | Déclencheur | Rôle |
 |---|---|---|
 | `bots.yml` | cron `0 */6 * * *`, `workflow_dispatch` | session de bots, push rapport sur `bot-reports`, dispatch triage |
-| `ai-triage.yml` | `workflow_dispatch` (input `report`) | opencode lit `summary.json`/`events.jsonl`, déduplique via `gh issue list`, crée des issues `ai:candidate` (max 5/run) |
+| `ai-triage.yml` | `workflow_dispatch` (input `report`) | opencode lit `summary.json`/`events.jsonl`, déduplique via `gh issue list`, crée des issues `ai:candidate` (max 5/run) et, pour les correctifs mineurs/confinés (impact léger, critère observable, pas de game design), pose `ai:dev` directement — ce qui lance le dev automatiquement |
 | `ai-dev.yml` | label `ai:dev` sur une issue | opencode implémente sur `ai/issue-N`, vérifie (`typecheck`/tests), push, `gh pr create`, dispatch review |
 | `ai-review.yml` | `workflow_dispatch` (input `pr`) | opencode review (`gh pr review --approve/--request-changes` + ligne `VERDICT:`), met la branche à jour si `BEHIND` (protection `strict`), relance la CI sur le head, vérifie les checks, squash merge si verdict `APPROVE` et checks verts (`REQUEST_CHANGES` = PR laissée ouverte, commentaire posté), dispatch déploiements |
 
@@ -72,7 +73,7 @@ Le roster tourne : revérifier avec `opencode models` avant de changer de modèl
 ## Limites connues
 
 - **Pas de PAT** : merge via `GITHUB_TOKEN` ne déclenche pas les workflows `push` → `ai-review` dispatche explicitement `pages.yml` et `deploy-cloudflare.yml` après merge (CF seulement si `server/cloudflare/` touché).
-- Le reviewer peut approuver et merger sans humain si la CI passe — c'est le comportement voulu, mais les issues ne passent en dev que via le label humain `ai:dev`.
+- Le reviewer peut approuver et merger sans humain si la CI passe — c'est le comportement voulu, ; les correctifs MINEURS (impact léger, périmètre confiné) passent en dev sans action humaine — le triage pose `ai:dev` à la création — les autres attendent le label humain `ai:dev`.
 - **Runs `pull_request` en `action_required`** : après un push via `GITHUB_TOKEN` (création de PR par ai-dev, `gh pr update-branch`), les runs CI `pull_request` du nouveau head attendent une approbation et les checks requis ne se rechargent pas. `ai-review` tente alors de les approuver via l'API — ce que `GITHUB_TOKEN` seul ne peut pas faire. Pour une autonomie totale, définir le secret `AI_BOT_PAT` (PAT fine-grained de l'une des identités clientes du repo : contents, PR, actions, issues) : pushes débloqués, et l'approbation automatique fonctionne. Sans PAT, approuver manuellement les runs en attente juste après le lancement du review (le workflow attend ensuite jusqu'à ~4 min des checks verts).
 - **Fermeture des issues** : GitHub ne ferme pas de façon fiable les issues « Closes #N » au merge d'une PR créée par le bot ; `ai-review` les ferme depuis le corps de la PR après le squash.
 - Si une branch protection sur `master` exige des reviews/checks que `GITHUB_TOKEN` ne satisfait pas, `gh pr merge` échouera : dans ce cas, utiliser `AI_BOT_PAT` ou revérifier la protection.

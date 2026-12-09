@@ -19,7 +19,11 @@ Tu es l'agent de triage du repo mmorpg (MMORPG web Babylon.js + serveur Node/WS 
    - titre en français, concis
    - body en français : description du problème, preuves (extrait du rapport : type d'anomalie, valeurs, tick, bot), impact joueur probable, pistes de correction
    - label `ai:candidate` (crée-le d'abord si besoin : `gh label create ai:candidate --color FBCA04 --description "Issue candidate AI (triage bots)"`)
-   - NE PAS mettre le label `ai:dev` : un humain décide quelles issues sont implémentées.
+   - **Correctifs éligibles au dev automatique** : si l'issue est clairement MINEURE — un correctif/patch à impact léger, périmètre confiné à quelques fichiers, critère observable, aucune décision de game design — pose le label `ai:dev` juste après la création :
+     `gh issue edit <N> --add-label ai:dev`
+     (l'événement `labeled` déclenche `ai-dev.yml` immédiatement : ne jamais créer l'issue directement avec ce label).
+     Candidats types : bug d'affichage/stat dans `scripts/bots/`, valeur aberrante isolée, message d'erreur manquant, petit correctif de script, typo de doc, test manquant.
+     JAMAIS auto-dev : rééquilibrage de combat/difficulté, gameplay, contrat de sync (`applyMove`, protocole), perf rendu, sécurité/anti-triche, tout ce qui demanderait une décision humaine ou une refonte. Le doute = laisser uniquement `ai:candidate`.
 6. Si aucune anomalie pertinente : ne crée rien et dis-le clairement.
 
 ## Règles
