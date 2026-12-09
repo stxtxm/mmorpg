@@ -22,7 +22,7 @@ permissions:
 
 # Même groupe que les 3 workflows AI : ne pas vider le quota pendant un run.
 concurrency:
-  group: ai-opencode
+  group: ai-opencode-probe
   cancel-in-progress: false
 
 jobs:
