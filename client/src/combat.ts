@@ -19,7 +19,7 @@ export interface Ability {
 export const ABILITIES: Record<AbilityId, Ability> = {
   basic: { id: 'basic', label: 'Attaque', range: 2.8, cooldownMs: 450, damage: 10, knockback: 0.4 },
   skill: { id: 'skill', label: 'Compétence', range: 4.5, cooldownMs: 4000, damage: 22, aoe: 2.2, knockback: 0.8, clearTelegraph: true },
-  dodge: { id: 'dodge', label: 'Esquive', range: 0, cooldownMs: 1500, damage: 0, iframesMs: 450 },
+  dodge: { id: 'dodge', label: 'Esquive', range: 0, cooldownMs: 1500, damage: 1, iframesMs: 450 },
 };
 
 export interface Combatant {
