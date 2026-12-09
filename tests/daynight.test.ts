@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { skyStateAt, DAY_CYCLE_SECONDS } from '../client/src/daynight';
+import { skyStateAt, DAY_CYCLE_SECONDS, type Rgb } from '../client/src/daynight';
 
 describe('cycle jour/nuit', () => {
   it('midi = plein jour, minuit = nuit', () => {
@@ -59,5 +59,29 @@ describe('cycle jour/nuit', () => {
   it('la lumière nocturne est bleutée', () => {
     const midnight = skyStateAt(0);
     expect(midnight.sunColor[2]).toBeGreaterThan(midnight.sunColor[0]);
+  });
+
+  // Seuil de lisibilité : c'est le bug d'origine — la nuit tombait à un niveau de
+  // lumière où terrain, mobs et PNJ devenaient indistinguables (écran quasi noir,
+  // jeu injouable). La luminance perçue combine l'ambiance hémisphérique (diffuse et
+  // sol) et le clair de lune ; le tone mapping de main.ts ne fait qu'amplifier ces
+  // valeurs, donc c'est bien la source qu'on borne ici. Les réglages nocturnes
+  // d'avant (~0,14 d'ambiance) font échouer ce test.
+  const luminance = (c: Rgb): number => 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2];
+
+  it('la nuit reste JOUABLE : assez de lumière pour lire le monde', () => {
+    // Fenêtre la plus sombre du cycle (minuit, de part et d'autre).
+    for (const t of [0, 0.05, 0.1, 0.9, 0.95]) {
+      const s = skyStateAt(t);
+      const ambient = luminance(s.hemiDiffuse) * s.hemiIntensity;
+      const moon = luminance(s.sunColor) * s.sunIntensity;
+      expect(ambient, `ambiance à t=${t}`).toBeGreaterThanOrEqual(0.3);
+      expect(ambient + moon, `lumière totale à t=${t}`).toBeGreaterThanOrEqual(0.5);
+      expect(luminance(s.fogColor), `brouillard à t=${t}`).toBeGreaterThanOrEqual(0.15);
+      expect(luminance(s.hemiGround), `sol à t=${t}`).toBeGreaterThanOrEqual(0.15);
+    }
+    // La nuit reste nettement plus sombre que le jour : on n'a pas « fait le plein jour ».
+    const noon = skyStateAt(0.5).hemiIntensity * luminance(skyStateAt(0.5).hemiDiffuse);
+    expect(noon).toBeGreaterThan(luminance(skyStateAt(0).hemiDiffuse) * skyStateAt(0).hemiIntensity * 1.3);
   });
 });
