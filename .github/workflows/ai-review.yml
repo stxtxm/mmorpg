@@ -17,9 +17,14 @@ permissions:
   pull-requests: write
   actions: write # dispatch ci.yml, pages.yml et deploy-cloudflare.yml
 
-# Groupe partagé par les 3 workflows AI : même quota gratuit Zen (par IP).
+# Un groupe PAR type de workflow : triage, dev et review ne s'annulent
+# jamais entre eux (limite GitHub : un groupe ne garde qu'UN SEUL run en
+# attente ; un run plus récent remplace le pending précédent d'un MÊME groupe,
+# d'où des « cancelled » sans job quand les événements s'enchaînent vite).
+# Les quotas sont protégés par le repli sans clé (BlockRun/Kilo) en cas de
+# chevauchement, et par les retentées de run-opencode.sh.
 concurrency:
-  group: ai-opencode
+  group: ai-review
   cancel-in-progress: false
 
 jobs:
@@ -306,15 +311,62 @@ jobs:
             echo "Issue #$ISSUE fermée."
           done
 
-          # Le merge via GITHUB_TOKEN ne déclenche pas les workflows push :
-          # on les dispatche explicitement.
-          gh workflow run pages.yml
-          echo 'pages.yml déclenché.'
+          # Le merge via PAT déclenche déjà les workflows `push` : ne PAS les
+          # dispatcher en doublon (le run en doublon est annulé et pollue
+          # l'historique de master en rouge). On ne dispatche que si aucun
+          # run du workflow n'existe pour le commit de merge.
+          MERGE_SHA=$(gh pr view "$PR_NUMBER" --json mergeCommit -q .mergeCommit.oid)
+          dispatch_if_absent () {
+            local WF=$1
+            for _ in $(seq 1 6); do
+              if [ -n "$(gh run list --workflow "$WF" --limit 10 --json headSha,status --jq "[.[] | select(.headSha == \"$MERGE_SHA\")] | .[0].headSha // empty")" ]; then
+                echo "$WF déjà déclenché par le push pour $MERGE_SHA."
+                return 0
+              fi
+              sleep 5
+            done
+            gh workflow run "$WF"
+            echo "$WF dispatché (le push n'a rien déclenché, ex. merge via GITHUB_TOKEN)."
+          }
+          dispatch_if_absent pages.yml
           if grep -q '^server/cloudflare/' /tmp/pr-files.txt; then
-            gh workflow run deploy-cloudflare.yml
-            echo 'deploy-cloudflare.yml déclenché (server/cloudflare modifié).'
+            dispatch_if_absent deploy-cloudflare.yml
           else
             echo 'server/cloudflare inchangé : deploy CF non déclenché.'
+          fi
+
+          # Veille post-merge : la CI `push` sur master doit être verte sur le
+          # commit de merge. En cas d'échec (dérive détectée après merge),
+          # on crée une PR de revert immédiatement.
+          CI_RUN=''
+          for _ in $(seq 1 12); do
+            CI_RUN=$(gh run list --workflow ci.yml --branch master --limit 10 \
+              --json databaseId,headSha,event \
+              --jq "[.[] | select(.headSha == \"$MERGE_SHA\" and .event == \"push\")] | .[0].databaseId // empty")
+            [ -n "$CI_RUN" ] && break
+            sleep 10
+          done
+          if [ -n "$CI_RUN" ]; then
+            echo "CI post-merge : run $CI_RUN"
+            if ! gh run watch "$CI_RUN" --exit-status --interval 15 >/dev/null 2>&1; then
+              echo '::error::CI rouge sur master après le merge — revert immédiat'
+              git checkout -q master && git pull -q --ff-only
+              git config user.name 'github-actions[bot]'
+              git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+              # commit de squash = un seul parent : revert simple
+              git revert --no-edit "$MERGE_SHA"
+              REV_BRANCH="revert/pr-${PR_NUMBER}"
+              git push -q origin "HEAD:refs/heads/$REV_BRANCH"
+              gh pr create --head "$REV_BRANCH" --base master \
+                --title "Revert : PR #$PR_NUMBER (CI rouge sur master)" \
+                --body "La CI \\`push\\` sur master a échoué sur le commit de merge ($MERGE_SHA). Revert automatique par ai-review." || \
+                echo '::error::revert PR non créée'
+              gh pr comment "$PR_NUMBER" --body "CI rouge sur master après merge ($MERGE_SHA) : revert ouvert."
+              exit 1
+            fi
+            echo 'CI post-merge verte.'
+          else
+            echo '::warning::aucun run CI push trouvé pour le commit de merge'
           fi
       - name: résumé
         if: always()

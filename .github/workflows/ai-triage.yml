@@ -16,11 +16,14 @@ permissions:
   contents: read
   issues: write
 
-# Groupe partagé par les 3 workflows AI : les modèles gratuits Zen ont un
-# quota anonyme commun (par IP), lancer deux agents en parallèle le vide et
-# fait échouer celui qui arrive en second.
+# Un groupe PAR type de workflow : triage, dev et review ne s'annulent
+# jamais entre eux (limite GitHub : un groupe ne garde qu'UN SEUL run en
+# attente ; un run plus récent remplace le pending précédent d'un MÊME groupe,
+# d'où des « cancelled » sans job quand les événements s'enchaînent vite).
+# Les quotas sont protégés par le repli sans clé (BlockRun/Kilo) en cas de
+# chevauchement, et par les retentées de run-opencode.sh.
 concurrency:
-  group: ai-opencode
+  group: ai-triage
   cancel-in-progress: false
 
 jobs:

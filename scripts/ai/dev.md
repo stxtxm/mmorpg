@@ -13,7 +13,7 @@ Issue à traiter : #${ISSUE_NUMBER}
 
 1. Lis l'issue complète : `gh issue view ${ISSUE_NUMBER} --comments`.
 2. Commente l'issue pour signaler la prise en charge : `gh issue comment ${ISSUE_NUMBER} --body "Prise en charge par l'agent AI (branche ai/issue-${ISSUE_NUMBER})."`
-3. Crée la branche : `git checkout -b ai/issue-${ISSUE_NUMBER}`.
+3. Branche : si `ai/issue-${ISSUE_NUMBER}` existe déjà sur origin (PR précédente mergée ou abandonnée), supprime-la d'abord (`git push origin --delete ai/issue-${ISSUE_NUMBER}`) puis crée-la proprement avec `git checkout -b ai/issue-${ISSUE_NUMBER}`. Ne réutilise JAMAIS une branche existante pour y pousser un nouveau travail.
 4. Implémente la solution demandée, de façon minimale et conforme aux conventions. Si l'issue est ambiguë ou irréaliste, choisis l'interprétation la plus raisonnable et note tes choix dans la PR — ne bloque pas.
 5. Vérifie : `npm run typecheck` + tests/build pertinents. Ne commit pas si la vérif échoue (sauf si l'échec est préexistant sur master — dans ce cas documente-le dans la PR).
 6. Commit avec un message concis en français style repo (regarde `git log --oneline -10`), puis `git push -u origin ai/issue-${ISSUE_NUMBER}`.
