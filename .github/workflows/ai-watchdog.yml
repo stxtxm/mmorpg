@@ -58,7 +58,8 @@ jobs:
               # Une branche existe déjà ? On ne relance que si elle est vieille
               # (> 60 min), sinon une tentative est encore en cours côté push.
               if git ls-remote --exit-code --heads origin "$BR" >/dev/null 2>&1; then
-                BR_DATE=$(gh api "repos/$REPO/branches/$BR" -q '.commit.commit.committer.date // empty')
+                # (shell par défaut = bash -e : tout appel fragile est blindé)
+                BR_DATE=$(gh api "repos/$REPO/branches/$BR" -q '.commit.commit.committer.date // empty' 2>/dev/null || true)
                 NOW=$(date -u +%Y-%m-%dT%H:%M:%SZ)
                 AGE=$(( $(date -u -d "$NOW" +%s) - $(date -u -d "${BR_DATE:-$NOW}" +%s) ))
                 [ "$AGE" -lt 3600 ] && { echo "issue #$ISSUE : branche récente ($AGE s) — on laisse le dev finir."; continue; }
@@ -97,10 +98,12 @@ jobs:
           # ---------- 3) rapport de bots jamais analysé ----------
           TRIAGE_ACTIVE=$(gh run list --workflow ai-triage.yml --limit 10 --json status -q "$ACTIVE_JQ" | tr -d '[:space:]')
           if [ "$TRIAGE_ACTIVE" = "0" ]; then
-            REPORT=$(gh api "repos/$REPO/contents/bot-reports?ref=bot-reports" \
-              -q '[.[] | select(.type=="dir")] | sort_by(.name) | last | .name // empty')
+            # Les sessions sont à la RACINE de la branche bot-reports.
+            REPORT=$(gh api "repos/$REPO/contents/?ref=bot-reports" \
+              -q '[.[] | select(.type=="dir")] | sort_by(.name) | last | .name // empty' 2>/dev/null || true)
+            case "$REPORT" in 2026-*) ;; *) REPORT="" ;; esac
             if [ -n "$REPORT" ]; then
-              REPORT_AT=$(gh api "repos/$REPO/commits?path=bot-reports/$REPORT&per_page=1" -q '.[0].commit.committer.date // empty')
+              REPORT_AT=$(gh api "repos/$REPO/commits?path=bot-reports%2F$REPORT&per_page=1" -q '.[0].commit.committer.date // empty' 2>/dev/null || true)
               LATEST_TRIAGE=$(gh run list --workflow ai-triage.yml --limit 20 --json createdAt,conclusion \
                 -q '[.[] | select(.conclusion == "success")] | map(.createdAt) | max // ""')
               if [ -n "$REPORT_AT" ] && { [ -z "$LATEST_TRIAGE" ] || [ "$LATEST_TRIAGE" '<' "$REPORT_AT" ]; }; then
