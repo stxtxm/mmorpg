@@ -42,6 +42,9 @@ const CSS = `
 #hud .hp-bar{height:14px;border-radius:7px;background:rgba(8,12,24,.8);border:1px solid rgba(255,255,255,.28);overflow:hidden}
 #hud .hp-fill{height:100%;width:100%;background:linear-gradient(90deg,#3fa34d,#6fdc7a);transition:width .12s linear}
 #hud .hp-fill[data-low="true"]{background:linear-gradient(90deg,#b5342b,#e8695c)}
+#hud .xp-bar{height:6px;border-radius:3px;background:rgba(8,12,24,.8);border:1px solid rgba(255,255,255,.18);overflow:hidden;margin-top:5px}
+#hud .xp-bar[hidden]{display:none}
+#hud .xp-fill{height:100%;width:0%;background:linear-gradient(90deg,#6d4bd8,#a78bfa);transition:width .25s ease-out}
 /* --- Compétences --- */
 #hud .abilities{
   position:absolute;right:max(12px,env(safe-area-inset-right));bottom:max(12px,env(safe-area-inset-bottom));
@@ -116,6 +119,7 @@ const CSS = `
   background:rgba(8,12,24,.6);padding:4px 10px;border-radius:8px;text-align:center;max-width:96vw;
 }
 @media (pointer:coarse){#hud .touch{display:block}#hud .hint{display:none}#hud .ability{width:76px;height:76px}}
+@media (max-width:480px){#hud .vitals{width:min(190px,44vw)}#hud .vitals .who{font-size:11px}#hud .status{font-size:12px;padding:5px 10px}}
 @media (prefers-reduced-motion:reduce){
   #hud .ability:active{transform:none}
   #hud .float{animation-duration:.5s}
@@ -142,6 +146,8 @@ export class Hud {
   private hurtEl: HTMLElement;
   private hpFill: HTMLElement;
   private hpNum: HTMLElement;
+  private xpBar: HTMLElement;
+  private xpFill: HTMLElement;
   private levelEl: HTMLElement;
   private cdEls: Partial<Record<AbilityId, HTMLElement>> = {};
   private btns: Partial<Record<AbilityId, HTMLButtonElement>> = {};
@@ -177,6 +183,9 @@ export class Hud {
           <div class="hp-bar" role="progressbar" aria-label="Points de vie" aria-valuemin="0" aria-valuemax="100" aria-valuenow="100" id="hud-hpbar">
             <div class="hp-fill" id="hud-hp-fill"></div>
           </div>
+          <div class="xp-bar" id="hud-xpbar" role="progressbar" aria-label="Expérience" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" hidden>
+            <div class="xp-fill" id="hud-xp-fill"></div>
+          </div>
         </div>
 
         <div class="abilities" role="group" aria-label="Compétences">
@@ -207,6 +216,8 @@ export class Hud {
     this.hurtEl = mount.querySelector('#hud-hurt')!;
     this.hpFill = mount.querySelector('#hud-hp-fill')!;
     this.hpNum = mount.querySelector('#hud-hp-num')!;
+    this.xpBar = mount.querySelector('#hud-xpbar')!;
+    this.xpFill = mount.querySelector('#hud-xp-fill')!;
     this.levelEl = mount.querySelector('#hud-level')!;
 
     mount.querySelector<HTMLButtonElement>('#btn-fullscreen')!.addEventListener('click', () => this.opts.onFullscreen?.());
@@ -246,6 +257,15 @@ export class Hud {
     this.levelEl.textContent = xpToNext && xpToNext > 0
       ? `Niv. ${level} · XP ${Math.max(0, Math.round(xp ?? 0))}/${Math.round(xpToNext)}`
       : `Niv. ${level}`;
+    if (xpToNext && xpToNext > 0) {
+      const pct = Math.max(0, Math.min(100, ((xp ?? 0) / xpToNext) * 100));
+      this.xpBar.hidden = false;
+      this.xpFill.style.width = `${pct}%`;
+      this.xpBar.setAttribute('aria-valuenow', String(Math.round(pct)));
+      this.xpBar.setAttribute('aria-valuetext', `${Math.round(xp ?? 0)} XP sur ${Math.round(xpToNext)} avant le niveau suivant`);
+    } else {
+      this.xpBar.hidden = true;
+    }
     const bar = this.mount.querySelector<HTMLElement>('#hud-hpbar');
     if (bar) {
       bar.setAttribute('aria-valuenow', String(Math.round(hp)));
