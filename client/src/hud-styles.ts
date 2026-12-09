@@ -330,6 +330,28 @@ export const HUD_CSS = `
   padding:14px 16px max(18px,env(safe-area-inset-bottom));overflow:auto;
   display:grid;gap:10px;overscroll-behavior:contain;
 }
+/* ---------------- Carte du monde (SVG) ---------------- */
+#hud .map-sheet{width:min(680px,100%)}
+#hud .map-sheet .body{display:flex;flex-direction:column;gap:10px}
+#hud .map-sheet .body > *{flex:none}
+#hud .map-svg{display:block;justify-self:center;width:min(100%,62vh);height:auto;aspect-ratio:1;border-radius:16px;
+  background:radial-gradient(circle at 50% 50%,rgba(40,70,60,.5),rgba(8,12,24,.92));border:1px solid rgba(150,180,255,.2)}
+#hud .map-world{fill:none;stroke:rgba(255,255,255,.5);stroke-width:.4;stroke-dasharray:1.2 1}
+#hud .map-zone{stroke:rgba(255,255,255,.55);stroke-width:.45;fill:rgba(120,200,120,.16)}
+#hud .map-zone[data-style="1"]{fill:rgba(214,150,60,.2);stroke-dasharray:2.2 1.4}
+#hud .map-village{fill:rgba(240,200,90,.22);stroke:#f0c85a;stroke-width:.6}
+#hud .map-label{fill:#fff;font-size:3px;font-weight:700;text-anchor:middle;paint-order:stroke;stroke:#0b1020;stroke-width:.9px;stroke-linejoin:round}
+#hud .map-small{font-size:2.4px}
+#hud .map-npc{fill:#f0c85a;stroke:#2a1e04;stroke-width:.3}
+#hud .map-mob{fill:#ff6b5a;stroke:#2a0606;stroke-width:.3}
+#hud .map-player{fill:#fff;stroke:#0b1020;stroke-width:.7}
+#hud .map-where{margin:0;font-size:13px;font-weight:700}
+#hud .map-legend{display:flex;flex-wrap:wrap;gap:6px 14px;margin:0;font-size:12px;opacity:.85}
+#hud .map-sheet h3{margin:4px 0 0;font-size:13px;opacity:.8}
+#hud .map-list{margin:0;padding:0;list-style:none;display:grid;gap:6px;font-size:13px}
+#hud .map-list li{padding:8px 10px;border-radius:12px;background:rgba(255,255,255,.045);border:1px solid rgba(255,255,255,.1)}
+#hud .map-note{font-size:12px;opacity:.78}
+
 #hud .qcard{
   display:grid;gap:7px;padding:12px;border-radius:14px;
   background:rgba(255,255,255,.045);border:1px solid rgba(255,255,255,.12);

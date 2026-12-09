@@ -13,7 +13,7 @@ import {
 import { furPeltTexture, type FurPattern } from './textures';
 
 export type MobArchetype = 'briar' | 'mossback' | 'irontusk' | 'razorback' | 'alpha';
-export type TuskMode = 'symmetric' | 'brokenLeft' | 'brokenRight' | 'massive';
+export type TuskMode = 'none' | 'symmetric' | 'brokenLeft' | 'brokenRight' | 'massive';
 
 export interface MobVariant {
   id: string;
@@ -56,6 +56,15 @@ const PELT_PALETTES: Record<MobArchetype, Array<{ base: string; accent: string; 
   ],
 };
 
+/**
+ * Looks propres aux monstres non-sangliers : même squelette articulé, mais pelage, taille et
+ * yeux dédiés (loup gris plus fin, ours brun massif). Les sangliers gardent leurs archétypes.
+ */
+const TYPE_LOOKS: Record<string, { base: string; accent: string; crest: string; pattern: FurPattern; eye: string; scale: number; tusk: TuskMode }> = {
+  'loup-gris': { base: '#6b6e74', accent: '#3a3d43', crest: '#2b2d31', pattern: 'shaggy', eye: '#e8d860', scale: 0.86, tusk: 'none' },
+  'ours-brun': { base: '#4e3020', accent: '#2a1a0e', crest: '#24160c', pattern: 'shaggy', eye: '#ffb040', scale: 1.42, tusk: 'none' },
+};
+
 function fnv1a(str: string): number {
   let h = 2166136261;
   for (let i = 0; i < str.length; i++) {
@@ -71,16 +80,18 @@ export function mobVariantFor(id: string, type = 'sanglier'): MobVariant {
   // Distribution cyclique + hachage pour garantir que les mobs adjacents soient variés
   const numMatch = /\d+/.exec(id);
   const idx = numMatch ? Number(numMatch[0]) : h;
-  const archetype = ARCHETYPES[(idx + (h % 3)) % ARCHETYPES.length];
+  const look = TYPE_LOOKS[type];
+  // Les prédateurs gardent un squelette neutre (pas de bois, anneau de nez ni défenses d'archétype)
+  const archetype: MobArchetype = look ? 'briar' : ARCHETYPES[(idx + (h % 3)) % ARCHETYPES.length];
   const palettes = PELT_PALETTES[archetype];
-  const pal = palettes[(h >>> 3) % palettes.length];
+  const pal = look ?? palettes[(h >>> 3) % palettes.length];
   const tuskModes: TuskMode[] = ['symmetric', 'brokenLeft', 'brokenRight', 'massive'];
-  const tuskMode = archetype === 'alpha' ? 'massive' : tuskModes[(h >>> 5) % tuskModes.length];
+  const tuskMode = look ? look.tusk : archetype === 'alpha' ? 'massive' : tuskModes[(h >>> 5) % tuskModes.length];
   const earNotches: Array<'none' | 'left' | 'right'> = ['none', 'left', 'right'];
   const earNotch = earNotches[(h >>> 8) % earNotches.length];
-  const hasNoseRing = archetype === 'irontusk' || archetype === 'alpha' || ((h >>> 11) % 3 === 0);
+  const hasNoseRing = !look && (archetype === 'irontusk' || archetype === 'alpha' || ((h >>> 11) % 3 === 0));
 
-  const baseScale = archetype === 'alpha' ? 1.15 : archetype === 'razorback' ? 0.91 : archetype === 'mossback' ? 1.07 : 1.0;
+  const baseScale = look?.scale ?? (archetype === 'alpha' ? 1.15 : archetype === 'razorback' ? 0.91 : archetype === 'mossback' ? 1.07 : 1.0);
   const jitter = (((h >>> 13) % 100) / 100 - 0.5) * 0.1;
   const scale = Number((baseScale + jitter).toFixed(3));
   const widthScale = archetype === 'razorback' ? 0.88 : archetype === 'mossback' ? 1.12 : 1.0;
@@ -93,7 +104,7 @@ export function mobVariantFor(id: string, type = 'sanglier'): MobVariant {
     tuskMode,
     hasNoseRing,
     earNotch,
-    peltKey: `${archetype}_${(h >>> 3) % palettes.length}`,
+    peltKey: look ? `type_${type}` : `${archetype}_${(h >>> 3) % palettes.length}`,
     baseHex: pal.base,
     accentHex: pal.accent,
     pattern: pal.pattern,
@@ -132,22 +143,26 @@ export function createMobSharedAssets(scene: Scene): MobSharedAssets {
     return m;
   };
 
+  const addPelt = (key: string, p: { base: string; accent: string; crest: string; pattern: FurPattern; eye: string }, rough: number, metal: number) => {
+    const pm = new PBRMaterial(`mobPelt_${key}`, scene);
+    pm.albedoTexture = furPeltTexture(scene, key, p.base, p.accent, p.pattern);
+    pm.albedoColor = Color3.White();
+    pm.roughness = rough;
+    pm.metallic = metal;
+    pm.freeze();
+    peltMats.set(key, pm);
+
+    crestMats.set(key, makeFrozen(`mobCrest_${key}`, Color3.FromHexString(p.crest), 0.95, 0));
+    const ec = Color3.FromHexString(p.eye);
+    eyeCalmMats.set(key, makeFrozen(`mobEye_${key}`, ec, 0.3, 0, ec.scale(0.65)));
+  };
+
   for (const arch of ARCHETYPES) {
     PELT_PALETTES[arch].forEach((p, idx) => {
-      const key = `${arch}_${idx}`;
-      const pm = new PBRMaterial(`mobPelt_${key}`, scene);
-      pm.albedoTexture = furPeltTexture(scene, key, p.base, p.accent, p.pattern);
-      pm.albedoColor = Color3.White();
-      pm.roughness = arch === 'irontusk' ? 0.72 : 0.92;
-      pm.metallic = arch === 'irontusk' ? 0.12 : 0;
-      pm.freeze();
-      peltMats.set(key, pm);
-
-      crestMats.set(key, makeFrozen(`mobCrest_${key}`, Color3.FromHexString(p.crest), 0.95, 0));
-      const ec = Color3.FromHexString(p.eye);
-      eyeCalmMats.set(key, makeFrozen(`mobEye_${key}`, ec, 0.3, 0, ec.scale(0.65)));
+      addPelt(`${arch}_${idx}`, p, arch === 'irontusk' ? 0.72 : 0.92, arch === 'irontusk' ? 0.12 : 0);
     });
   }
+  for (const [type, look] of Object.entries(TYPE_LOOKS)) addPelt(`type_${type}`, look, 0.92, 0);
 
   const eyeAngryMat = makeFrozen('mobEyeAngry', new Color3(1, 0.16, 0.08), 0.25, 0, new Color3(1, 0.22, 0.08));
   const tuskMat = makeFrozen('mobTuskShared', new Color3(0.95, 0.91, 0.8), 0.42, 0.04);
@@ -328,7 +343,7 @@ export function buildUniqueMobModel(
   }
 
   // Défenses recourbées (asymétrie ou massives selon l'individu)
-  for (const sx of [-1, 1]) {
+  for (const sx of v.tuskMode === 'none' ? [] : [-1, 1]) {
     const broken = (sx < 0 && v.tuskMode === 'brokenLeft') || (sx > 0 && v.tuskMode === 'brokenRight');
     const massive = v.tuskMode === 'massive';
     const len = broken ? 0.12 : massive ? 0.36 : 0.26;

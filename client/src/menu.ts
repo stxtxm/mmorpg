@@ -141,6 +141,7 @@ const ACTION_LABELS: Record<KeyAction, string> = {
   interact: 'Parler',
   journal: 'Journal',
   chat: 'Chat',
+  map: 'Carte',
 };
 
 export class Menu {

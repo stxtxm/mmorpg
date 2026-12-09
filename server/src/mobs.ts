@@ -3,7 +3,7 @@
 // IMPORTANT : server/cloudflare/src/mobs.ts doit rester IDENTIQUE (test de parité).
 // Les mobs sont PASSIFS tant qu'on ne les attaque pas (exigence de gameplay).
 
-import { VILLAGE_SAFE_RADIUS } from './gameplay.js';
+import { NPCS, VILLAGE_SAFE_RADIUS, ZONES, type ZoneDef } from './gameplay.js';
 
 export interface MobDrop { item: string; chance: number; count: number; }
 
@@ -48,17 +48,56 @@ export const MOB_TYPES: Record<string, MobTypeDef> = {
       { item: 'potion-soin', chance: 0.08, count: 1 },
     ],
   },
+  'loup-gris': {
+    type: 'loup-gris',
+    name: 'Loup gris',
+    level: 4,
+    maxHp: 52,
+    damage: 9,
+    speed: 3.6,
+    aggroRange: 8,
+    attackRange: 2.0,
+    attackCooldownMs: 1200,
+    leashRange: 12,
+    xp: 34,
+    goldMin: 2,
+    goldMax: 5,
+    respawnMs: 14000,
+    wanderRadius: 4,
+    drops: [
+      { item: 'croc-de-loup', chance: 0.7, count: 1 },
+      { item: 'potion-soin', chance: 0.06, count: 1 },
+    ],
+  },
+  'ours-brun': {
+    type: 'ours-brun',
+    name: 'Ours brun',
+    level: 6,
+    maxHp: 84,
+    damage: 13,
+    speed: 2.9,
+    aggroRange: 7,
+    attackRange: 2.3,
+    attackCooldownMs: 1600,
+    leashRange: 10,
+    xp: 58,
+    goldMin: 4,
+    goldMax: 8,
+    respawnMs: 22000,
+    wanderRadius: 3,
+    drops: [
+      { item: 'croc-de-loup', chance: 0.3, count: 1 },
+      { item: 'potion-soin', chance: 0.25, count: 1 },
+    ],
+  },
 };
 
 export function mobType(type: string): MobTypeDef {
   return MOB_TYPES[type] ?? MOB_TYPES.sanglier;
 }
 
-/** Nombre de mobs présents dans le monde (dense autour du village). */
-export const MOB_SPAWN_COUNT = 18;
-/** Anneau d'apparition : au-delà de l'enceinte du village, dans le monde jouable. */
-export const MOB_SPAWN_MIN = 18;
-export const MOB_SPAWN_MAX = 32;
+/** Les mobs restent dans le disque jouable (le monde est de rayon 50 ; marge pour les poursuites). */
+export const MOB_WORLD_RADIUS = 47;
 /** Marge de portée quand un joueur frappe un mob (rayon du corps). */
 export const MOB_HIT_RADIUS = 0.9;
 
@@ -97,24 +136,63 @@ export function makeMob(id: string, type: string, x: number, z: number): Mob {
 }
 
 /**
- * Positions d'apparition réparties en anneau autour du village.
+ * Positions d'apparition réparties en anneau [minRadius, maxRadius].
  * `rng` est injecté pour rester déterministe en test. Les angles sont stratifiés
- * pour éviter les paquets de mobs.
+ * pour éviter les paquets de mobs. `avoid` = disques où l'on ne fait pas apparaître
+ * de mob (avant-postes) : on retire l'angle jusqu'à un nombre d'essais borné.
  */
 export function spawnPositions(
   count: number,
   rng: () => number,
-  minRadius = MOB_SPAWN_MIN,
-  maxRadius = MOB_SPAWN_MAX,
+  minRadius: number,
+  maxRadius: number,
+  avoid: ReadonlyArray<{ x: number; z: number; r: number }> = [],
 ): Array<{ x: number; z: number }> {
   const n = Math.max(0, Math.floor(count));
   const out: Array<{ x: number; z: number }> = [];
   for (let i = 0; i < n; i += 1) {
-    const angle = ((i + rng()) / Math.max(1, n)) * Math.PI * 2;
-    const r = minRadius + rng() * Math.max(0, maxRadius - minRadius);
-    out.push({ x: Math.cos(angle) * r, z: Math.sin(angle) * r });
+    let pos = { x: 0, z: 0 };
+    for (let attempt = 0; attempt < 12; attempt += 1) {
+      const angle = ((i + rng()) / Math.max(1, n)) * Math.PI * 2;
+      const r = minRadius + rng() * Math.max(0, maxRadius - minRadius);
+      pos = { x: Math.cos(angle) * r, z: Math.sin(angle) * r };
+      if (!avoid.some((a) => Math.hypot(pos.x - a.x, pos.z - a.z) < a.r)) break;
+    }
+    out.push(pos);
   }
   return out;
+}
+
+/** Répartit les types d'une zone en alternance (sangliers / loups / ours mélangés, pas par paquets). */
+function interleaveSpawns(spawns: ZoneDef['spawns']): string[] {
+  const left = spawns.map((s) => ({ type: s.type, n: Math.max(0, Math.floor(s.count)) }));
+  const out: string[] = [];
+  let more = true;
+  while (more) {
+    more = false;
+    for (const s of left) {
+      if (s.n > 0) { out.push(s.type); s.n -= 1; more = true; }
+    }
+  }
+  return out;
+}
+
+/**
+ * Harde initiale du monde : chaque zone apparaît dans son anneau, avec ses mobs
+ * (niveau dans la fourchette de la zone), en évitant les avant-postes.
+ * Ids `m1…mN` stables (même ordre Node / Cloudflare).
+ */
+export function spawnWorldMobs(rng: () => number): Mob[] {
+  const mobs: Mob[] = [];
+  for (const zone of ZONES) {
+    const types = interleaveSpawns(zone.spawns);
+    const avoid = NPCS.filter((n) => n.zone === zone.id).map((n) => ({ x: n.x, z: n.z, r: 7 }));
+    const pos = spawnPositions(types.length, rng, zone.rMin, zone.rMax, avoid);
+    types.forEach((type, i) => {
+      mobs.push(makeMob(`m${mobs.length + 1}`, type, pos[i].x, pos[i].z));
+    });
+  }
+  return mobs;
 }
 
 /** Coup porté à un mob : réveille l'aggro sur l'attaquant, suit la contribution, gère la mort. */
@@ -164,6 +242,21 @@ export function stepMob(
   dt: number,
   rng: () => number,
   safeRadius = VILLAGE_SAFE_RADIUS,
+): { mob: Mob; attack: { targetId: string; damage: number } | null } {
+  const res = stepMobAi(mob, targets, now, dt, rng, safeRadius);
+  const r = Math.hypot(res.mob.x, res.mob.z);
+  if (r <= MOB_WORLD_RADIUS) return res;
+  const k = MOB_WORLD_RADIUS / r;
+  return { ...res, mob: { ...res.mob, x: res.mob.x * k, z: res.mob.z * k } };
+}
+
+function stepMobAi(
+  mob: Mob,
+  targets: readonly MobTarget[],
+  now: number,
+  dt: number,
+  rng: () => number,
+  safeRadius: number,
 ): { mob: Mob; attack: { targetId: string; damage: number } | null } {
   const def = mobType(mob.type);
   if (mob.state === 'dead') {

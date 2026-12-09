@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import * as node from '../server/src/mobs';
 import * as cf from '../server/cloudflare/src/mobs';
-import { VILLAGE_SAFE_RADIUS } from '../server/src/gameplay';
+import { VILLAGE_SAFE_RADIUS, ZONES } from '../server/src/gameplay';
 
 // IA des mobs : passifs tant qu'on ne les attaque pas, riposte bornée (leash),
 // jamais dans le village, mort/respawn, butin déterministe.
@@ -14,27 +14,46 @@ function seeded(seed: number): () => number {
 const NOW = 10_000;
 
 describe('apparition des mobs', () => {
-  it('répartis en anneau autour du village, jamais dedans', () => {
-    const pos = node.spawnPositions(18, seeded(42));
+  it('répartis en anneau entre les rayons donnés, jamais dans le village', () => {
+    const pos = node.spawnPositions(18, seeded(42), 18, 30);
     expect(pos).toHaveLength(18);
     for (const p of pos) {
       const r = Math.hypot(p.x, p.z);
-      expect(r).toBeGreaterThanOrEqual(node.MOB_SPAWN_MIN);
-      expect(r).toBeLessThanOrEqual(node.MOB_SPAWN_MAX);
-      expect(r).toBeGreaterThan(VILLAGE_SAFE_RADIUS); // pas dans le village
+      expect(r).toBeGreaterThanOrEqual(18);
+      expect(r).toBeLessThanOrEqual(30);
+      expect(r).toBeGreaterThan(VILLAGE_SAFE_RADIUS);
     }
   });
 
   it('déterministe avec le même rng, différent avec un autre', () => {
-    expect(node.spawnPositions(6, seeded(7))).toEqual(node.spawnPositions(6, seeded(7)));
-    expect(node.spawnPositions(6, seeded(7))).not.toEqual(node.spawnPositions(6, seeded(8)));
-    expect(node.spawnPositions(0, seeded(1))).toEqual([]);
+    expect(node.spawnPositions(6, seeded(7), 18, 30)).toEqual(node.spawnPositions(6, seeded(7), 18, 30));
+    expect(node.spawnPositions(6, seeded(7), 18, 30)).not.toEqual(node.spawnPositions(6, seeded(8), 18, 30));
+    expect(node.spawnPositions(0, seeded(1), 18, 30)).toEqual([]);
+  });
+
+  it('harde initiale : chaque zone a son effectif, dans son anneau, hors avant-postes', () => {
+    const world = node.spawnWorldMobs(seeded(11));
+    expect(new Set(world.map((m) => m.id)).size).toBe(world.length);
+    for (const z of ZONES) {
+      const expected = z.spawns.reduce((n, s) => n + s.count, 0);
+      const inZone = world.filter((m) => {
+        const r = Math.hypot(m.x, m.z);
+        return r >= z.rMin && r <= z.rMax;
+      });
+      expect(inZone.length, z.id).toBe(expected);
+      for (const s of z.spawns) expect(inZone.filter((m) => m.type === s.type).length, s.type).toBe(s.count);
+    }
+    for (const m of world) {
+      expect(Math.hypot(m.x, m.z)).toBeGreaterThan(VILLAGE_SAFE_RADIUS);
+      expect(Math.hypot(m.x, m.z)).toBeLessThanOrEqual(node.MOB_WORLD_RADIUS);
+    }
   });
 
   it('Node / Cloudflare identiques', () => {
-    expect(cf.spawnPositions(10, seeded(3))).toEqual(node.spawnPositions(10, seeded(3)));
+    expect(cf.spawnPositions(10, seeded(3), 18, 30)).toEqual(node.spawnPositions(10, seeded(3), 18, 30));
+    expect(cf.spawnWorldMobs(seeded(4))).toEqual(node.spawnWorldMobs(seeded(4)));
     expect(cf.MOB_TYPES).toEqual(node.MOB_TYPES);
-    expect(cf.MOB_SPAWN_COUNT).toBe(node.MOB_SPAWN_COUNT);
+    expect(cf.MOB_WORLD_RADIUS).toBe(node.MOB_WORLD_RADIUS);
   });
 });
 
