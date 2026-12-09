@@ -70,8 +70,8 @@ const CSS = `
 #launch .card h3{margin:14px 0 8px;font-size:13px;letter-spacing:.05em;text-transform:uppercase;opacity:.7}
 #launch .card h3:first-child{margin-top:0}
 
-/* --- Slots --- */
-#launch .slots{display:grid;grid-template-columns:repeat(2,1fr);gap:10px}
+/* --- Slots : grille desktop, carrousel horizontal sur mobile --- */
+#launch .slots{display:grid;grid-template-columns:repeat(auto-fill,minmax(160px,1fr));gap:10px}
 #launch .slot{
   position:relative;display:flex;flex-direction:column;gap:4px;text-align:left;
   border:2px solid rgba(255,255,255,.16);border-radius:14px;background:rgba(255,255,255,.045);
@@ -147,6 +147,11 @@ const CSS = `
   position:absolute;right:12px;top:10px;font-size:11px;opacity:.75;background:rgba(8,12,24,.6);
   border-radius:8px;padding:3px 8px;pointer-events:none;
 }
+#launch .preview-name{
+  position:absolute;left:14px;bottom:38px;font-size:clamp(17px,4.5vw,22px);font-weight:800;letter-spacing:.03em;
+  text-shadow:0 2px 10px rgba(0,0,0,.9);pointer-events:none;max-width:calc(100% - 28px);
+  overflow:hidden;text-overflow:ellipsis;white-space:nowrap;
+}
 
 /* --- Bouton jouer --- */
 #launch .playbar{display:grid;gap:8px}
@@ -160,24 +165,48 @@ const CSS = `
 #launch .play:focus-visible{outline:3px solid #ffd24d;outline-offset:2px}
 #launch .note{font-size:12px;opacity:.7;text-align:center;margin:0;line-height:1.5}
 
-/* --- Mobile : aperçu en premier, jouer fixé en bas --- */
+/* --- Mobile : layout « app » — hero aperçu en haut, carrousels, CTA fixé --- */
 @media (max-width:899px),(pointer:coarse){
-  #launch{padding-bottom:max(110px,calc(96px + env(safe-area-inset-bottom)))}
-  #launch .layout{display:flex;flex-direction:column}
-  #launch .preview-stage{order:-1;min-height:230px}
-  #launch .preview{min-height:230px}
-  #launch .slots{grid-template-columns:repeat(2,1fr)}
+  #launch{padding-bottom:max(116px,calc(102px + env(safe-area-inset-bottom)))}
+  #launch .layout{display:flex;flex-direction:column;gap:14px}
+  #launch .hero h1{font-size:clamp(24px,7vw,30px)}
+  #launch .hero .sub{font-size:13px}
+  /* Aperçu = hero visuel en haut d'écran */
+  #launch .preview-stage{
+    order:-1;min-height:0;height:clamp(230px,36vh,330px);
+    border-radius:20px;border:1px solid rgba(255,255,255,.18);
+    box-shadow:0 14px 34px rgba(0,0,0,.4);
+  }
+  #launch .preview{min-height:0}
+  #launch .preview-name{bottom:40px;font-size:20px}
+  /* Slots : carrousel horizontal avec snap */
+  #launch .slots{
+    display:flex;gap:10px;overflow-x:auto;scroll-snap-type:x mandatory;
+    padding:2px 2px 10px;margin:0 -2px;
+    scrollbar-width:none;
+  }
+  #launch .slots::-webkit-scrollbar{display:none}
+  #launch .slot{min-width:150px;scroll-snap-align:start;flex:none}
+  /* Presets : chips scrollables */
+  #launch .presets{flex-wrap:nowrap;overflow-x:auto;scroll-snap-type:x proximity;padding-bottom:4px;scrollbar-width:none}
+  #launch .presets::-webkit-scrollbar{display:none}
+  #launch .presets button{flex:none;scroll-snap-align:start}
+  /* Pastilles plus grandes pour le doigt */
+  #launch .swatches{grid-template-columns:repeat(2,1fr);gap:10px}
+  #launch .swatch input[type=color]{width:56px;height:50px}
+  /* CTA fixe en bas, style app */
   #launch .playbar{
     position:fixed;left:0;right:0;bottom:0;z-index:52;
-    padding:10px max(14px,env(safe-area-inset-right)) max(10px,env(safe-area-inset-bottom)) max(14px,env(safe-area-inset-left));
-    background:linear-gradient(180deg,rgba(5,7,15,0) 0%,rgba(5,7,15,.92) 35%,#05070f 100%);
+    padding:12px max(14px,env(safe-area-inset-right)) max(12px,env(safe-area-inset-bottom)) max(14px,env(safe-area-inset-left));
+    background:linear-gradient(180deg,rgba(5,7,15,0) 0%,rgba(5,7,15,.94) 40%,#05070f 100%);
   }
+  #launch .play{min-height:58px;font-size:20px;border-radius:16px}
   #launch .note{display:none}
   #launch input[type=text]{font-size:16px} /* évite le zoom iOS */
 }
 @media (max-width:380px){
-  #launch .slots{grid-template-columns:1fr 1fr;gap:8px}
-  #launch .slot{min-height:78px;padding:10px 30px 10px 10px}
+  #launch .slot{min-width:138px;min-height:80px}
+  #launch .swatches{grid-template-columns:1fr 1fr}
 }
 @media (prefers-reduced-motion:reduce){
   #launch *{scroll-behavior:auto;transition:none!important}
@@ -266,12 +295,13 @@ export class Launch {
           <aside class="preview-stage card" aria-label="Aperçu 3D du personnage">
             <div class="preview" id="preview"></div>
             <div class="preview-hint">Glisser : pivoter · pincer : zoom</div>
+            <div class="preview-name" id="preview-name">${escapeHtml(name || 'Nouveau héros')}</div>
             <div class="preview-tag" id="preview-tag">${escapeHtml(presetLabel(this.working))}</div>
           </aside>
         </div>
 
         <div class="playbar">
-          <button class="play" id="play" type="button">Jouer</button>
+          <button class="play" id="play" type="button">${name ? `Jouer — ${escapeHtml(name)}` : 'Jouer'}</button>
           <p class="note">Clavier : Z Q S D / flèches pour bouger · Espace attaque · E compétence · F esquive · Échap menu. Mobile : joystick + boutons.</p>
         </div>
       </div>`;
@@ -322,6 +352,16 @@ export class Launch {
     this.bindColor('accent', 'accentColor');
     bind('cape', 'change', (el) => { this.working.cape = (el as HTMLInputElement).checked; this.workingPresetId = undefined; this.syncPresetPressed(); this.applyDesignOnly(); this.updateTag(); });
     bind('weapon', 'change', (el) => { this.working.weapon = (el as HTMLInputElement).checked; this.workingPresetId = undefined; this.syncPresetPressed(); this.applyDesignOnly(); this.updateTag(); });
+
+    // Nom : met à jour l'aperçu et le libellé du bouton en direct.
+    const pname = this.root.querySelector<HTMLInputElement>('#pname');
+    pname?.addEventListener('input', () => {
+      const v = pname.value.trim().slice(0, 24);
+      const pn = this.root.querySelector<HTMLElement>('#preview-name');
+      if (pn) pn.textContent = v || 'Nouveau héros';
+      const pb = this.root.querySelector<HTMLElement>('#play');
+      if (pb) pb.textContent = v ? `Jouer — ${v}` : 'Jouer';
+    });
 
     this.root.querySelector<HTMLButtonElement>('#play')!.addEventListener('click', () => this.play());
     this.startPreview();
