@@ -29,7 +29,7 @@ import { Launch } from './launch';
 import { Menu } from './menu';
 import { summarizeFrames, recommendQuality, describeSample, qualityLabel, shouldRemeasure, adaptiveDowngrade, MEASURE_MS } from './perf';
 import { addEntry, formatEntry, recentEntries, type CombatLogEntry } from './combatlog';
-import { buildWoWWorld, terrainHeight, type World } from './world';
+import { buildWoWWorld, createTerrainSampler, type World } from './world';
 import { createMobSystem, createNpcSystem, type MobSystem, type NpcSystem, type MarkerState } from './entities';
 import {
   createCharacter, parseDesign, designForAdventurer, resolveArchetype,
@@ -160,6 +160,7 @@ let teardown: Array<() => void> = [];
 let self: Actor | null = null;
 let inWorld = false;
 const remotes = new Map<string, Actor>();
+const pendingRemotes = new Map<string, ServerPlayer>();
 
 let worldRadius = WORLD_RADIUS_DEFAULT;
 let selfId: string | null = null;
@@ -170,6 +171,7 @@ let online = false;
 let ws: WebSocket | null = null;
 let seq = 0;
 let lastSend = 0;
+let lastInputMoving = false;
 let predicted = { x: 0, z: 0 };
 let pending: PendingInput[] = [];
 let prevTime = performance.now();
@@ -573,7 +575,7 @@ function onFrame(): void {
   });
 
   if (online) {
-    if (now - lastSend > 1000 / SEND_HZ) {
+    if ((moving || lastInputMoving) && now - lastSend > 1000 / SEND_HZ) {
       const sendDt = lastSend === 0 ? 1 / SEND_HZ : Math.min((now - lastSend) / 1000, 0.1);
       lastSend = now;
       seq += 1;
@@ -583,6 +585,7 @@ function onFrame(): void {
         if (pending.length > MAX_PENDING) pending = pending.slice(-MAX_PENDING);
       }
       send({ t: 'input', dx: move.x, dz: move.z, seq });
+      lastInputMoving = moving;
     }
   } else if (moving) {
     // mode solo local (la reconnexion continue en tâche de fond)
@@ -600,6 +603,7 @@ function onFrame(): void {
   updateActorAnim(self, dt, now);
 
   const renderTime = interpRenderTime(now);
+  spawnPendingRemote();
   for (const [, a] of remotes) {
     if (a.buf) {
       const s = sampleSnapshot(a.buf, renderTime);
@@ -659,6 +663,8 @@ function onFrame(): void {
 
 const FRAME_WINDOW_MS = 3000;
 const frameBuf: Array<{ t: number; ms: number }> = [];
+let terrainSamplerRadius = WORLD_RADIUS_DEFAULT;
+let terrainSampler = createTerrainSampler(1337, terrainSamplerRadius);
 
 // ---------------------------------------------------------------------------
 // Mesure de performance RÉELLE (bouton du menu) : on échantillonne des durées
@@ -892,9 +898,11 @@ function connect(): void {
     if (ws !== socket) return;
     ws = null;
     online = false;
+    lastInputMoving = false;
     clearInterval(pingTimer);
     for (const [, a] of remotes) a.char.dispose();
     remotes.clear();
+    pendingRemotes.clear();
     hud?.setBoss(null);
     bossInfo = null;
     scheduleRetry('Connexion perdue.');
@@ -944,8 +952,13 @@ function onServerMessage(raw: string): void {
       clearTimeout(handshakeTimer);
       online = true;
       attempts = 0;
+      lastInputMoving = false;
       selfId = msg.id;
-      if (msg.worldRadius > 0) worldRadius = msg.worldRadius;
+      if (msg.worldRadius > 0 && msg.worldRadius !== worldRadius) {
+        worldRadius = msg.worldRadius;
+        terrainSamplerRadius = worldRadius;
+        terrainSampler = createTerrainSampler(1337, terrainSamplerRadius);
+      }
       // Contenu RPG fourni par le serveur (source de vérité unique) + progression perso.
       if (msg.catalog) { catalog = msg.catalog; ensureRpgSystems(); }
       if (msg.me) applyProgress(msg.me);
@@ -967,6 +980,7 @@ function onServerMessage(raw: string): void {
       for (const p of msg.players) upsertRemote(p);
       const ids = new Set(msg.players.map((p) => p.id));
       for (const [id, a] of remotes) if (!ids.has(id)) { a.char.dispose(); remotes.delete(id); }
+      for (const id of pendingRemotes.keys()) if (!ids.has(id)) pendingRemotes.delete(id);
       hud?.setStatus(COARSE_POINTER
         ? `En ligne — ${msg.players.length} joueur(s)`
         : `En ligne — ${msg.players.length} joueur(s). ZQSD / flèches pour bouger, Échap pour le menu.`, 'online');
@@ -975,7 +989,12 @@ function onServerMessage(raw: string): void {
       break;
     }
     case 'join': upsertRemote(msg.player); break;
-    case 'leave': { const a = remotes.get(msg.id); if (a) { a.char.dispose(); remotes.delete(msg.id); } break; }
+    case 'leave': {
+      pendingRemotes.delete(msg.id);
+      const a = remotes.get(msg.id);
+      if (a) { a.char.dispose(); remotes.delete(msg.id); }
+      break;
+    }
     case 'state': {
       const now = performance.now();
       let selfAck = -1;
@@ -1130,31 +1149,43 @@ function actorName(id: string): string {
 
 function upsertRemote(p: ServerPlayer, now = performance.now()): void {
   if (p.id === selfId || !scene || !self) return;
-  let a = remotes.get(p.id);
+  const a = remotes.get(p.id);
   if (!a) {
-    const rawDesign = (p as { design?: string }).design;
-    const design = rawDesign ? parseDesign(rawDesign) : designForAdventurer(p.name || p.id);
-    const ch = createCharacter(scene, design, p.id);
-    if (shadows) ch.root.getChildMeshes().forEach((m) => shadows?.addShadowCaster(m));
-    ch.root.position.set(p.x, groundY(p.x, p.z), p.z);
-    // Étiquette de nom : on distingue les bots habitants des autres joueurs.
-    makeNameplate(ch.root, p.bot ? `🤖 ${p.name}` : p.name, p.bot ? '#7ad0ff' : '#ffd24d');
-    a = {
-      root: ch.root,
-      char: ch,
-      targetPos: ch.root.position.clone(),
-      targetRot: p.rot ?? 0,
-      name: p.name,
-      buf: [],
-      dead: Boolean(p.dead),
-      lastX: p.x,
-      lastZ: p.z,
-    };
-    remotes.set(p.id, a);
+    pendingRemotes.set(p.id, p);
+    return;
   }
   a.name = p.name;
   a.dead = Boolean(p.dead);
   if (a.buf) pushSnapshot(a.buf, { time: now, x: p.x, z: p.z, rot: p.rot });
+}
+
+function spawnPendingRemote(): void {
+  if (!scene || !self || pendingRemotes.size === 0) return;
+  const next = pendingRemotes.entries().next();
+  if (next.done) return;
+  const [id, p] = next.value;
+  pendingRemotes.delete(id);
+  if (p.id === selfId || remotes.has(p.id)) return;
+
+  const rawDesign = (p as { design?: string }).design;
+  const design = rawDesign ? parseDesign(rawDesign) : designForAdventurer(p.name || p.id);
+  const ch = createCharacter(scene, design, p.id);
+  if (shadows) ch.root.getChildMeshes().forEach((m) => shadows?.addShadowCaster(m));
+  ch.root.position.set(p.x, groundY(p.x, p.z), p.z);
+  makeNameplate(ch.root, p.bot ? `🤖 ${p.name}` : p.name, p.bot ? '#7ad0ff' : '#ffd24d');
+  const actor: Actor = {
+    root: ch.root,
+    char: ch,
+    targetPos: ch.root.position.clone(),
+    targetRot: p.rot ?? 0,
+    name: p.name,
+    buf: [],
+    dead: Boolean(p.dead),
+    lastX: p.x,
+    lastZ: p.z,
+  };
+  remotes.set(p.id, actor);
+  if (actor.buf) pushSnapshot(actor.buf, { time: performance.now(), x: p.x, z: p.z, rot: p.rot });
 }
 
 /** Étiquette de nom lisible au-dessus d'un personnage distant (bot = teinte distincte). */
@@ -1251,7 +1282,11 @@ function tryAbility(id: AbilityId, now: number): void {
 // RPG : quêtes, PNJ, sac, chat (les données viennent du serveur autoritaire)
 // ---------------------------------------------------------------------------
 function groundY(x: number, z: number): number {
-  return terrainHeight(x, z, 1337, worldRadius);
+  if (terrainSamplerRadius !== worldRadius) {
+    terrainSamplerRadius = worldRadius;
+    terrainSampler = createTerrainSampler(1337, terrainSamplerRadius);
+  }
+  return terrainSampler(x, z);
 }
 
 function ensureRpgSystems(): void {

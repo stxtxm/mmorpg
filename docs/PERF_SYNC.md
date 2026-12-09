@@ -103,5 +103,11 @@ Site public (`https://stxtxm.github.io/mmorpg/`, build halos déployé, pages fr
 - **Perf graphique** : la qualité (basse/moyenne/haute) pilote densité/subdivisions/ombres ; FPS réels dépendants du GPU, non mesurés en CI (seul le build est vérifié). 
 - **Scaling serveur** : 1 room monde, pas de sharding.
 
+### Réduction des à-coups à la connexion
+- Les personnages distants et mobs sont créés progressivement (un personnage et deux mobs au maximum par frame), au lieu de construire tous leurs modèles pendant le traitement d'un seul message `welcome`/`state`.
+- Les inputs WebSocket sont envoyés à 30 Hz pendant le déplacement et une dernière fois à l'arrêt ; les messages répétés à l'arrêt ne consomment plus de bande passante.
+- Le relief utilisé pour placer/interpoler les entités est échantillonné sur une grille d'une unité et interpolé, avec mise en cache des hauteurs déterministes. Les snapshots distants en ordre normal sont ajoutés sans retrier tout le buffer.
+- Ces optimisations ne remplacent pas un profilage sur GPU réel : les performances finales restent dépendantes de l'appareil et du navigateur.
+
 ## Pistes (roadmap)
 Client prediction stricte par-`seq`, **lag compensation**, **delta/snapshot compression**, **binaire** (CBOR/protobuf), **culling**, interpolation adaptative, **reconnexion + état rejoué**, serveur **Cloudflare DO scalé/rooms**, rate-limit + auth, **combat serveur** + anti-triche. 

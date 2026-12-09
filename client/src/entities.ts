@@ -44,6 +44,7 @@ interface MobActor {
 
 export function createMobSystem(scene: Scene, groundY: GroundY, shadows?: ShadowGenerator | null): MobSystem {
   const actors = new Map<string, MobActor>();
+  const pendingSpawns = new Map<string, MobView>();
   const shared = createMobSharedAssets(scene);
 
   const hpBgMat = new StandardMaterial('mobHpBgMat', scene);
@@ -102,6 +103,12 @@ export function createMobSystem(scene: Scene, groundY: GroundY, shadows?: Shadow
     };
   };
 
+  const activate = (m: MobView): void => {
+    const actor = spawn(m);
+    actor.root.position.set(m.x, groundY(m.x, m.z), m.z);
+    actors.set(m.id, actor);
+  };
+
   const sync = (mobs: MobView[]): void => {
     const seen = new Set<string>();
     const now = performance.now();
@@ -110,9 +117,8 @@ export function createMobSystem(scene: Scene, groundY: GroundY, shadows?: Shadow
       seen.add(m.id);
       let actor = actors.get(m.id);
       if (!actor) {
-        actor = spawn(m);
-        actor.root.position.set(m.x, groundY(m.x, m.z), m.z);
-        actors.set(m.id, actor);
+        pendingSpawns.set(m.id, m);
+        continue;
       }
       if (actor.dead) {
         // Réapparition : repositionner immédiatement au point d'origine
@@ -129,6 +135,7 @@ export function createMobSystem(scene: Scene, groundY: GroundY, shadows?: Shadow
       actor.deadSince = 0;
       actor.root.setEnabled(true);
     }
+    for (const id of pendingSpawns.keys()) if (!seen.has(id)) pendingSpawns.delete(id);
     for (const [id, actor] of actors) {
       if (seen.has(id)) continue;
       if (!actor.dead) {
@@ -142,6 +149,13 @@ export function createMobSystem(scene: Scene, groundY: GroundY, shadows?: Shadow
   };
 
   const update = (dt: number, nowMs: number): void => {
+    let remainingSpawns = 2;
+    for (const [id, mob] of pendingSpawns) {
+      pendingSpawns.delete(id);
+      if (mob.state !== 'dead' && !actors.has(id)) activate(mob);
+      if (--remainingSpawns === 0) break;
+    }
+
     const k = Math.min(1, dt * 11);
     const invDt = dt > 0.0001 ? 1 / dt : 0;
     for (const [, a] of actors) {
@@ -208,6 +222,7 @@ export function createMobSystem(scene: Scene, groundY: GroundY, shadows?: Shadow
     dispose: () => {
       for (const [, a] of actors) a.model.dispose();
       actors.clear();
+      pendingSpawns.clear();
       shared.dispose();
       hpBgMat.dispose(false, false);
       hpFillMat.dispose(false, false);

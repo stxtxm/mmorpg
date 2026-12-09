@@ -92,6 +92,36 @@ export function terrainHeight(x: number, z: number, seed: number, radius: number
   return Math.max(0, h);
 }
 
+/** Échantillonneur spatial lissé : évite de recalculer le bruit du terrain à chaque frame. */
+export function createTerrainSampler(seed: number, radius: number, gridSize = 1): (x: number, z: number) => number {
+  const cache = new Map<number, Map<number, number>>();
+  const sample = (ix: number, iz: number): number => {
+    let row = cache.get(ix);
+    if (!row) {
+      row = new Map<number, number>();
+      cache.set(ix, row);
+    }
+    let height = row.get(iz);
+    if (height === undefined) {
+      height = terrainHeight(ix * gridSize, iz * gridSize, seed, radius);
+      row.set(iz, height);
+    }
+    return height;
+  };
+
+  return (x, z) => {
+    const gx = x / gridSize;
+    const gz = z / gridSize;
+    const ix = Math.floor(gx);
+    const iz = Math.floor(gz);
+    const tx = gx - ix;
+    const tz = gz - iz;
+    const near = sample(ix, iz) * (1 - tx) + sample(ix + 1, iz) * tx;
+    const far = sample(ix, iz + 1) * (1 - tx) + sample(ix + 1, iz + 1) * tx;
+    return near * (1 - tz) + far * tz;
+  };
+}
+
 /** Projets UVs planaires uniformes selon (x, z) pour éviter tout étirement sur disques/chemins. */
 function applyPlanarUV(mesh: Mesh, scale = 0.5): void {
   const pos = mesh.getVerticesData(VertexBuffer.PositionKind);

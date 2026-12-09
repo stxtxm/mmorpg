@@ -72,6 +72,13 @@ describe('interpolation distante', () => {
     expect(buf.length).toBe(2);
     expect(buf[0].time).toBeLessThanOrEqual(buf[buf.length - 1].time);
   });
+  it('appends ordered snapshots and keeps out-of-order inserts sorted', () => {
+    const buf: Snapshot[] = [];
+    pushSnapshot(buf, { time: 10, x: 0, z: 0, rot: 0 });
+    pushSnapshot(buf, { time: 20, x: 0, z: 0, rot: 0 });
+    pushSnapshot(buf, { time: 15, x: 0, z: 0, rot: 0 });
+    expect(buf.map((s) => s.time)).toEqual([10, 15, 20]);
+  });
   it('interpolates linearly between snapshots', () => {
     const buf: Snapshot[] = [
       { time: 0, x: 0, z: 0, rot: 0 },
