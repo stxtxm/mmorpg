@@ -1,8 +1,11 @@
 name: AI dev
-run-name: "AI dev #${{ inputs.issue || github.event.issue.number }}"
+run-name: "AI dev ${{ inputs.pr && format('PR #{0}', inputs.pr) || format('#{0}', inputs.issue || github.event.issue.number) }}"
 
-# Applique `ai:dev` sur une issue -> implémente la correction sur ai/issue-N,
-# vérifie typecheck/tests, ouvre une PR puis déclenche ai-review.yml.
+# Deux modes :
+# - Issue (`ai:dev` ou dispatch `-f issue=N`) : implémente sur ai/issue-N et ouvre une PR, puis déclenche ai-review.
+# - Correction PR (dispatch `-f pr=P` depuis ai-review après REQUEST_CHANGES/CI KO) :
+#   lit les commentaires de review / erreurs CI dans `.git/ai-issue-context.md`, corrige sur la même branche,
+#   pousse la mise à jour et relance `ai-review.yml` sur la PR existante.
 on:
   issues:
     types: [labeled]
@@ -10,7 +13,13 @@ on:
     inputs:
       issue:
         description: "Numéro de l'issue à développer"
-        required: true
+        required: false
+        default: ''
+        type: string
+      pr:
+        description: "Numéro d'une PR existante à corriger (suite à review/CI)"
+        required: false
+        default: ''
         type: string
 
 permissions:
@@ -25,13 +34,13 @@ concurrency:
 
 jobs:
   dev:
-    name: implémentation AI de l'issue
+    name: implémentation AI de l'issue / correction PR
     runs-on: ubuntu-latest
     timeout-minutes: 45
     if: github.event.label.name == 'ai:dev' || github.event_name == 'workflow_dispatch'
     env:
       GH_TOKEN: ${{ secrets.AI_BOT_PAT || secrets.GITHUB_TOKEN }}
-      OPENCODE_MODELS: ${{ vars.OPENCODE_DEV_MODELS || vars.OPENCODE_MODELS || 'blockrun/nvidia/nemotron-3-super-120b kilo-free/nvidia/nemotron-3-ultra-550b-a55b:free blockrun/poolside/laguna-xs-2.1 blockrun/nvidia/minimax-m3.1-flash blockrun/nvidia/nemotron-3.5-bolt kilo-free/nvidia/nemotron-3.5-lightning:free kilo-free/openrouter/free opencode/subq-savant-1.4-free' }}
+      OPENCODE_MODELS: ${{ vars.OPENCODE_DEV_MODELS || vars.OPENCODE_MODELS || 'blockrun/nvidia/nemotron-3-super-120b kilo-free/nvidia/nemotron-3-ultra-550b-a55b:free blockrun/nvidia/minimax-m3.1-flash blockrun/poolside/laguna-xs-2.1 blockrun/nvidia/nemotron-3.5-bolt kilo-free/nvidia/nemotron-3.5-lightning:free kilo-free/openrouter/free opencode/subq-savant-1.4-free' }}
       OPENCODE_KEYLESS: ${{ vars.OPENCODE_KEYLESS }}
       GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
       GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
@@ -39,7 +48,8 @@ jobs:
       OPENCODE_MODEL: ${{ vars.OPENCODE_MODEL || 'blockrun/nvidia/nemotron-3-super-120b' }}
       OPENCODE_TIMEOUT_MIN: '12'
       OPENCODE_IDLE_S: '180'
-      ISSUE_NUMBER: ${{ inputs.issue || github.event.issue.number }}
+      ISSUE_NUMBER: ${{ inputs.issue || github.event.issue.number || '' }}
+      PR_NUMBER: ${{ inputs.pr || '' }}
       CONTEXT_FILE: '.git/ai-issue-context.md'
     steps:
       - uses: actions/checkout@v4
@@ -49,73 +59,184 @@ jobs:
           cache: 'npm'
       - run: npm ci
       - uses: ./.github/actions/setup-opencode
-      - name: préparer le contexte de l'issue + prise en charge
+      - name: préparer le contexte (issue ou PR à corriger)
+        id: prep
         run: |
           set -euo pipefail
           gh label create ai --color 7057ff --description "Issue/PR produite par l'agent AI" --force 2>/dev/null || true
           git config user.name 'github-actions[bot]'
           git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
 
-          # Supprime une ancienne branche orpheline si aucune PR ouverte n'existe dessus.
-          OPEN=$(gh pr list --head "ai/issue-$ISSUE_NUMBER" --state open --json number -q 'length')
-          if [ "$OPEN" != "0" ]; then
-            echo "PR ouverte sur ai/issue-$ISSUE_NUMBER : branche conservée."
+          TARGET_PR="${PR_NUMBER:-}"
+          if [ -z "$TARGET_PR" ] && [ -n "${ISSUE_NUMBER:-}" ]; then
+            TARGET_PR=$(gh pr list --head "ai/issue-$ISSUE_NUMBER" --state open --json number -q '.[0].number // empty')
+          fi
+
+          BEFORE_SHA=""
+          TARGET_BRANCH=""
+          if [ -n "$TARGET_PR" ]; then
+            echo "Mode CORRECTION PR #$TARGET_PR"
+            PR_JSON=$(gh pr view "$TARGET_PR" --json state,headRefName,headRefOid,body,title,mergeStateStatus)
+            if [ "$(jq -r '.state' <<< "$PR_JSON")" != "OPEN" ]; then
+              echo "PR #$TARGET_PR n'est plus ouverte : arrêt propre."
+              echo "skip=true" >> "$GITHUB_OUTPUT"
+              exit 0
+            fi
+            TARGET_BRANCH=$(jq -r '.headRefName' <<< "$PR_JSON")
+            if [ -z "${ISSUE_NUMBER:-}" ] && [[ "$TARGET_BRANCH" =~ ^ai/issue-([0-9]+)$ ]]; then
+              ISSUE_NUMBER="${BASH_REMATCH[1]}"
+              echo "ISSUE_NUMBER=$ISSUE_NUMBER" >> "$GITHUB_ENV"
+            fi
+            # Figer scripts/prompts de master au cas où la PR est plus ancienne.
+            cp scripts/ai/run-opencode.sh /tmp/run-opencode.sh
+            cp scripts/ai/dev.md /tmp/dev.md
+            cp opencode.json /tmp/opencode.json
+            chmod +x /tmp/run-opencode.sh
+
+            gh pr checkout "$TARGET_PR" --force
+            cp /tmp/opencode.json opencode.json
+            git update-index --assume-unchanged opencode.json 2>/dev/null || true
+            git fetch -q origin master
+            if ! git merge --no-edit origin/master >/dev/null 2>&1; then
+              git merge --abort 2>/dev/null || true
+            fi
+            BEFORE_SHA=$(gh pr view "$TARGET_PR" --json headRefOid -q .headRefOid)
+
+            {
+              echo "# MODE CORRECTION PR #$TARGET_PR (retour review / CI)"
+              echo "- Branche existante : \`$TARGET_BRANCH\` (ne crée PAS de nouvelle PR ; pousse tes commits sur \`$TARGET_BRANCH\`)"
+              echo "- Titre PR : $(jq -r '.title' <<< "$PR_JSON")"
+              echo ""
+              echo "## Reviews formelles sur la PR #$TARGET_PR"
+              gh api "repos/${GITHUB_REPOSITORY}/pulls/${TARGET_PR}/reviews" --jq '.[] | "- [\(.state)] \(.user.login) (\(.submitted_at)): \(.body)"' 2>/dev/null || true
+              echo ""
+              echo "## Commentaires sur la PR #$TARGET_PR (lis les retours bloquants en bas)"
+              gh pr view "$TARGET_PR" --comments 2>/dev/null | tail -n 120 || true
+              echo ""
+              echo "## Statut des checks sur la PR"
+              gh pr checks "$TARGET_PR" 2>/dev/null || true
+              if [ -n "${ISSUE_NUMBER:-}" ]; then
+                echo ""
+                echo "## Issue d'origine #$ISSUE_NUMBER"
+                gh issue view "$ISSUE_NUMBER" --comments 2>/dev/null | head -n 60 || true
+              fi
+              echo ""
+              echo "## Diff actuel de la PR"
+              gh pr diff "$TARGET_PR" 2>/dev/null | head -c 16000 || true
+            } > "$CONTEXT_FILE"
           else
+            if [ -z "${ISSUE_NUMBER:-}" ]; then
+              echo "::error::ni issue ni pr fourni"
+              exit 1
+            fi
+            echo "Mode NOUVELLE ISSUE #$ISSUE_NUMBER"
+            cp scripts/ai/run-opencode.sh /tmp/run-opencode.sh
+            cp scripts/ai/dev.md /tmp/dev.md
+            chmod +x /tmp/run-opencode.sh
             git push origin --delete "ai/issue-$ISSUE_NUMBER" 2>/dev/null || true
+            {
+              echo "# MODE NOUVELLE ISSUE #$ISSUE_NUMBER"
+              gh issue view "$ISSUE_NUMBER" --comments
+              echo ""
+              echo "## 10 derniers commits sur master"
+              git log --oneline -10
+            } > "$CONTEXT_FILE"
+            if ! gh issue view "$ISSUE_NUMBER" --json comments -q '.comments[].body' | grep -q "branche ai/issue-${ISSUE_NUMBER}"; then
+              gh issue comment "$ISSUE_NUMBER" --body "Prise en charge par l'agent AI (branche ai/issue-${ISSUE_NUMBER}, run $GITHUB_RUN_ID)." || true
+            fi
           fi
 
-          # Écrit le contexte complet dans .git/ (jamais suivi par git add -A ni push).
-          {
-            echo "# Issue #$ISSUE_NUMBER"
-            gh issue view "$ISSUE_NUMBER" --comments
-            echo ""
-            echo "## 10 derniers commits sur master"
-            git log --oneline -10
-          } > "$CONTEXT_FILE"
-
-          # Commente tout de suite pour empêcher le watchdog de relancer en double.
-          if ! gh issue view "$ISSUE_NUMBER" --json comments -q '.comments[].body' | grep -q "branche ai/issue-${ISSUE_NUMBER}"; then
-            gh issue comment "$ISSUE_NUMBER" --body "Prise en charge par l'agent AI (branche ai/issue-${ISSUE_NUMBER}, run $GITHUB_RUN_ID)." || true
-          fi
+          echo "skip=false" >> "$GITHUB_OUTPUT"
+          echo "target_pr=${TARGET_PR}" >> "$GITHUB_OUTPUT"
+          echo "target_branch=${TARGET_BRANCH}" >> "$GITHUB_OUTPUT"
+          echo "before_sha=${BEFORE_SHA}" >> "$GITHUB_OUTPUT"
+          echo "TARGET_PR=${TARGET_PR}" >> "$GITHUB_ENV"
+          echo "PR_NUMBER=${TARGET_PR}" >> "$GITHUB_ENV"
       - name: implémenter via opencode
-        run: scripts/ai/run-opencode.sh scripts/ai/dev.md
-      - name: deuxième tentative si aucune PR
+        if: steps.prep.outputs.skip != 'true'
+        run: /tmp/run-opencode.sh /tmp/dev.md
+      - name: deuxième tentative si aucune PR ouverte / mise à jour poussée
+        if: steps.prep.outputs.skip != 'true'
         env:
           OPENCODE_TIMEOUT_MIN: '10'
           OPENCODE_IDLE_S: '150'
         run: |
-          if ! gh pr list --head "ai/issue-$ISSUE_NUMBER" --state open --json number -q 'length' | grep -qv '^0$'; then
-            echo "Aucune PR après la 1re passe — nouvelle tentative (DEV_RETRY=1)"
-            DEV_RETRY=1 scripts/ai/run-opencode.sh scripts/ai/dev.md
+          set -euo pipefail
+          TARGET_PR="${{ steps.prep.outputs.target_pr }}"
+          BEFORE_SHA="${{ steps.prep.outputs.before_sha }}"
+          NEED_RETRY=false
+          if [ -n "$TARGET_PR" ]; then
+            NOW_SHA=$(gh pr view "$TARGET_PR" --json headRefOid -q .headRefOid)
+            [ "$NOW_SHA" = "$BEFORE_SHA" ] && NEED_RETRY=true
+          else
+            PR=$(gh pr list --head "ai/issue-${ISSUE_NUMBER}" --state open --json number -q '.[0].number // empty')
+            [ -z "$PR" ] && NEED_RETRY=true
+          fi
+          if [ "$NEED_RETRY" = "true" ]; then
+            echo "Aucun push/PR après la 1re passe — nouvelle tentative (DEV_RETRY=1)"
+            DEV_RETRY=1 /tmp/run-opencode.sh /tmp/dev.md
           fi
       - name: déclencher la review AI sur la PR
+        id: dispatch_review
+        if: steps.prep.outputs.skip != 'true'
         run: |
           set -euo pipefail
-          PR=$(gh pr list --head "ai/issue-${ISSUE_NUMBER}" --state open --json number -q '.[0].number')
-          if [ -z "${PR:-}" ]; then
-            echo "::warning::aucune PR trouvée pour ai/issue-${ISSUE_NUMBER} — review non déclenchée"
+          TARGET_PR="${{ steps.prep.outputs.target_pr }}"
+          BEFORE_SHA="${{ steps.prep.outputs.before_sha }}"
+          if [ -n "$TARGET_PR" ]; then
+            AFTER_SHA=$(gh pr view "$TARGET_PR" --json headRefOid -q .headRefOid)
+            if [ "$AFTER_SHA" = "$BEFORE_SHA" ]; then
+              echo "::warning::PR #$TARGET_PR non mise à jour (head inchangé $AFTER_SHA) — review non relancée."
+              echo "updated=false" >> "$GITHUB_OUTPUT"
+              exit 0
+            fi
+            echo "PR #$TARGET_PR mise à jour ($BEFORE_SHA -> $AFTER_SHA) → relance ai-review."
+            echo "updated=true" >> "$GITHUB_OUTPUT"
+            gh workflow run ai-review.yml -f pr="$TARGET_PR"
             exit 0
           fi
+
+          PR=$(gh pr list --head "ai/issue-${ISSUE_NUMBER}" --state open --json number -q '.[0].number // empty')
+          if [ -z "$PR" ]; then
+            echo "::warning::aucune PR trouvée pour ai/issue-${ISSUE_NUMBER} — review non déclenchée"
+            echo "updated=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          echo "updated=true" >> "$GITHUB_OUTPUT"
           gh workflow run ai-review.yml -f pr="$PR"
           echo "Review déclenchée sur la PR #$PR"
-      - name: signaler un dev bloqué (aucune PR)
-        if: always()
+      - name: signaler un dev bloqué (aucune PR / aucune correction poussée)
+        if: always() && steps.prep.outputs.skip != 'true'
         run: |
           set -uo pipefail
-          PR=$(gh pr list --head "ai/issue-${ISSUE_NUMBER}" --state open --json number -q '.[0].number' 2>/dev/null || true)
+          TARGET_PR="${{ steps.prep.outputs.target_pr }}"
+          BEFORE_SHA="${{ steps.prep.outputs.before_sha }}"
+          if [ -n "$TARGET_PR" ]; then
+            AFTER_SHA=$(gh pr view "$TARGET_PR" --json headRefOid -q .headRefOid 2>/dev/null || true)
+            if [ -n "$AFTER_SHA" ] && [ "$AFTER_SHA" != "$BEFORE_SHA" ]; then
+              echo "PR #$TARGET_PR mise à jour avec succès : rien à signaler."
+              exit 0
+            fi
+            gh label create ai:blocked --color B60205 --description "Dev AI bloqué : intervention humaine" --force 2>/dev/null || true
+            gh pr edit "$TARGET_PR" --add-label ai:blocked 2>/dev/null || true
+            gh pr comment "$TARGET_PR" --body "L'agent AI n'a pas réussi à corriger/pousser sur cette PR (run $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID). Label \`ai:blocked\` posé." 2>/dev/null || true
+            [ -n "${ISSUE_NUMBER:-}" ] && gh issue edit "$ISSUE_NUMBER" --remove-label ai:dev --add-label ai:blocked 2>/dev/null || true
+            exit 0
+          fi
+
+          PR=$(gh pr list --head "ai/issue-${ISSUE_NUMBER}" --state open --json number -q '.[0].number // empty' 2>/dev/null || true)
           if [ -n "${PR:-}" ]; then
             echo "PR #$PR ouverte : rien à signaler."
             exit 0
           fi
           gh label create ai:blocked --color B60205 --description "Dev AI bloqué : intervention humaine" --force 2>/dev/null || true
-          gh issue comment "$ISSUE_NUMBER" --body "L'agent AI n'a pas réussi à ouvrir de PR après deux passes (quota de modèles ou échec technique). Détails : $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID. Label \`ai:blocked\` posé et \`ai:dev\` retiré." 2>/dev/null || true
+          gh issue comment "$ISSUE_NUMBER" --body "L'agent AI n'a pas réussi à ouvrir de PR après deux passes. Détails : $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID. Label \`ai:blocked\` posé." 2>/dev/null || true
           gh issue edit "$ISSUE_NUMBER" --remove-label ai:dev --add-label ai:blocked 2>/dev/null || true
-          echo "::warning::dev bloqué signalé sur l'issue #$ISSUE_NUMBER"
       - name: résumé
         if: always()
         run: |
           {
-            echo "### AI dev — issue #$ISSUE_NUMBER"
+            echo "### AI dev (${PR_NUMBER:+PR #$PR_NUMBER}${ISSUE_NUMBER:+ issue #$ISSUE_NUMBER})"
             if [ -f /tmp/opencode-meta.json ]; then
               jq -r '"- **Modèle** : `\(.model)` en `\(.elapsedSec)s` (tentative \(.attempt)/\(.totalModels))"' /tmp/opencode-meta.json || true
             fi

@@ -14,8 +14,9 @@ bots.yml (collect ~12 s ou playtest)
          └─ sinon crée max 4 issues `ai:candidate` (+ `ai:dev` si correctif mineur confiné)
                └─► `ai-dev.yml` (`run-name: AI dev #N`, contexte `.git/ai-issue-context.md`)
                      └─ PR `ai/issue-N` ─► `ai-review.yml` (CI + review LLM en parallèle !)
-                           ├─ checks requis (`typecheck + build + tests` & `typecheck Cloudflare worker`)
-                           └─ squash merge (`Closes #N`) ─► `pages.yml` (+ `deploy-cloudflare.yml` si worker touché)
+                           ├─ Si `REQUEST_CHANGES` ou CI KO (max 2 cycles) ─► commente la PR + relance `ai-dev.yml -f pr=P` ─► commit/push sur même PR ─► relance `ai-review.yml` !
+                           ├─ Checks requis verts + `APPROVE` ─► squash merge (`Closes #N`)
+                           └─► `pages.yml` (+ `deploy-cloudflare.yml` si worker touché)
 ```
 
 ## Améliorations clés (vitesse & fiabilité)

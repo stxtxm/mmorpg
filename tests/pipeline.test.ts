@@ -101,6 +101,15 @@ describe('intégrité pipeline & scripts AI', () => {
     execFileSync('bash', ['-n', 'scripts/ai/run-opencode.sh', 'scripts/ai/install-opencode.sh'], { cwd: root });
   });
 
+  it('boucle fermée review REQUEST_CHANGES -> dev -> push -> review présente', () => {
+    const revYml = readFileSync(resolve(root, '.github/workflows/ai-review.yml'), 'utf8');
+    const devYml = readFileSync(resolve(root, '.github/workflows/ai-dev.yml'), 'utf8');
+    expect(revYml).toContain('<!-- ai-fix-cycle -->');
+    expect(revYml).toContain('gh workflow run ai-dev.yml -f pr="$PR_NUMBER"');
+    expect(devYml).toContain('pr:');
+    expect(devYml).toContain('gh workflow run ai-review.yml -f pr="$TARGET_PR"');
+  });
+
   it('server/src/bots.ts et server/cloudflare/src/bots.ts gardent la même logique', () => {
     const nodeBots = readFileSync(resolve(root, 'server/src/bots.ts'), 'utf8').split('\n').slice(6).join('\n');
     const cfBots = readFileSync(resolve(root, 'server/cloudflare/src/bots.ts'), 'utf8').split('\n').slice(6).join('\n');

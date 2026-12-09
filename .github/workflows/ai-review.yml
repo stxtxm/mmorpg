@@ -32,14 +32,14 @@ jobs:
     env:
       GH_TOKEN: ${{ secrets.AI_BOT_PAT || secrets.GITHUB_TOKEN }}
       GITHUB_TOKEN_FALLBACK: ${{ secrets.GITHUB_TOKEN }}
-      OPENCODE_MODELS: ${{ vars.OPENCODE_REVIEW_MODELS || vars.OPENCODE_MODELS || 'blockrun/poolside/laguna-xs-2.1 blockrun/nvidia/nemotron-3.5-bolt kilo-free/nvidia/nemotron-3.5-lightning:free blockrun/nvidia/nemotron-3-super-120b blockrun/nvidia/minimax-m3.1-flash kilo-free/openrouter/free opencode/subq-savant-1.4-free' }}
+      OPENCODE_MODELS: ${{ vars.OPENCODE_REVIEW_MODELS || vars.OPENCODE_MODELS || 'blockrun/nvidia/nemotron-3.5-bolt blockrun/poolside/laguna-xs-2.1 kilo-free/nvidia/nemotron-3.5-lightning:free blockrun/nvidia/nemotron-3-super-120b blockrun/nvidia/minimax-m3.1-flash kilo-free/openrouter/free opencode/subq-savant-1.4-free' }}
       OPENCODE_KEYLESS: ${{ vars.OPENCODE_KEYLESS }}
       GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
       GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
       OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
-      OPENCODE_MODEL: ${{ vars.OPENCODE_MODEL || 'blockrun/poolside/laguna-xs-2.1' }}
+      OPENCODE_MODEL: ${{ vars.OPENCODE_MODEL || 'blockrun/nvidia/nemotron-3.5-bolt' }}
       OPENCODE_TIMEOUT_MIN: '6'
-      OPENCODE_IDLE_S: '90'
+      OPENCODE_IDLE_S: '60'
       PR_NUMBER: ${{ inputs.pr }}
       CONTEXT_FILE: '.git/ai-review-context.md'
     steps:
@@ -258,6 +258,68 @@ jobs:
             exit 1
           fi
           echo "Checks requis verts sur $HEAD."
+      - name: remonter les corrections à ai-dev (boucle review → dev)
+        id: feedback
+        if: steps.prep.outputs.skip != 'true' && (steps.review.outputs.verdict == 'request_changes' || (steps.review.outputs.verdict == 'approve' && steps.checks.outcome != 'success'))
+        env:
+          BRANCH: ${{ steps.prep.outputs.branch }}
+          VERDICT: ${{ steps.review.outputs.verdict }}
+          CHECKS_OUTCOME: ${{ steps.checks.outcome }}
+        run: |
+          set -euo pipefail
+          PR_META=$(gh pr view "$PR_NUMBER" --json body,labels,comments)
+          IS_AI_PR=false
+          if [[ "$BRANCH" == ai/* ]] || jq -e '.labels | map(.name) | index("ai")' <<< "$PR_META" >/dev/null 2>&1; then
+            IS_AI_PR=true
+          fi
+          if [ "$IS_AI_PR" != "true" ]; then
+            echo "PR #$PR_NUMBER non-AI ($BRANCH) : pas de ré-écriture automatique de branche."
+            echo "dispatched=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          if jq -e '.labels | map(.name) | index("ai:blocked")' <<< "$PR_META" >/dev/null 2>&1; then
+            echo "PR #$PR_NUMBER déjà marquée ai:blocked : aucune boucle lancée."
+            echo "dispatched=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          FIX_COUNT=$(jq '[.comments[] | select(.body | contains("<!-- ai-fix-cycle -->"))] | length' <<< "$PR_META")
+          PR_BODY=$(jq -r '.body // ""' <<< "$PR_META")
+          ISSUE_NUM=""
+          if [[ "$BRANCH" =~ ^ai/issue-([0-9]+)$ ]]; then
+            ISSUE_NUM="${BASH_REMATCH[1]}"
+          else
+            ISSUE_NUM=$(grep -oiE '(closes|fixes|resolves) #[0-9]+' <<< "$PR_BODY" | grep -oE '[0-9]+' | head -1 || true)
+          fi
+
+          if [ "$FIX_COUNT" -ge 2 ]; then
+            echo "::warning::PR #$PR_NUMBER a atteint 2 cycles d'auto-correction sans succès → ai:blocked"
+            gh label create ai:blocked --color B60205 --description "Dev AI bloque : intervention humaine" --force 2>/dev/null || true
+            gh pr edit "$PR_NUMBER" --add-label ai:blocked 2>/dev/null || true
+            gh pr comment "$PR_NUMBER" --body "Auto-correction stoppée après 2 cycles infructueux ($VERDICT / checks=$CHECKS_OUTCOME) : intervention humaine requise." || true
+            [ -n "$ISSUE_NUM" ] && gh issue edit "$ISSUE_NUM" --remove-label ai:dev --add-label ai:blocked 2>/dev/null || true
+            echo "dispatched=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          EXTRA=""
+          if [ "$VERDICT" = "approve" ] && [ "$CHECKS_OUTCOME" != "success" ]; then
+            FAILED_LINES=$(gh pr checks "$PR_NUMBER" 2>/dev/null | grep -iE 'fail|cancel|timed_out|error' | head -n 10 || true)
+            EXTRA=$'\nChecks CI en échec :\n```\n'"${FAILED_LINES:-Checks requis non verts}"$'\n```'
+          fi
+
+          NEXT=$((FIX_COUNT + 1))
+          COMMENT_BODY=$(printf '<!-- ai-fix-cycle -->\nFeedback reviewer / CI remonté automatiquement à `ai-dev` (cycle %s/2 · verdict=`%s`, checks=`%s`).%s' "$NEXT" "$VERDICT" "$CHECKS_OUTCOME" "$EXTRA")
+          gh pr comment "$PR_NUMBER" --body "$COMMENT_BODY"
+
+          if [ -n "$ISSUE_NUM" ]; then
+            gh workflow run ai-dev.yml -f pr="$PR_NUMBER" -f issue="$ISSUE_NUM"
+          else
+            gh workflow run ai-dev.yml -f pr="$PR_NUMBER"
+          fi
+          echo "ai-dev déclenché pour corriger PR #$PR_NUMBER (issue=${ISSUE_NUM:-aucune}, cycle $NEXT/2)."
+          echo "dispatched=true" >> "$GITHUB_OUTPUT"
       - name: squash merge + déclenchement déploiement
         if: steps.prep.outputs.skip != 'true' && steps.review.outputs.verdict == 'approve' && steps.checks.outcome == 'success'
         env:
@@ -351,6 +413,7 @@ jobs:
             echo "### AI review PR #$PR_NUMBER"
             echo "- verdict : \`${{ steps.review.outputs.verdict || 'non déterminé' }}\`"
             echo "- checks PR : \`${{ steps.checks.outcome || 'ignoré' }}\`"
+            echo "- renvoi à ai-dev : \`${{ steps.feedback.outputs.dispatched || 'false' }}\`"
             echo "- branche mise à jour : \`${{ steps.prep.outputs.updated || 'false' }}\` (head \`${{ steps.prep.outputs.head || '?' }}\`)"
             if [ -f /tmp/opencode-meta.json ]; then
               jq -r '"- modèle review : `\(.model)` en `\(.elapsedSec)s` (tentative \(.attempt)/\(.totalModels))"' /tmp/opencode-meta.json || true
