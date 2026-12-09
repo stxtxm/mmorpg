@@ -158,3 +158,26 @@ export function loadSettings(): GameSettings {
 export function saveSettings(s: GameSettings): void {
   try { localStorage.setItem(KEY, JSON.stringify(s)); } catch { /* quota / mode privé */ }
 }
+
+/** Key localStorage pour la progression du joueur. */
+const PROGRESS_KEY = 'mmorpg_playerProgress';
+
+/** Sauvegarde le niveau et l'XP du joueur dans localStorage. */
+export function savePlayerProgress(id: string, level: number, xp: number): void {
+  try {
+    const data = JSON.stringify({ level, xp });
+    localStorage.setItem(`${PROGRESS_KEY}_${id}`, data);
+  } catch { /* quota / mode privé */ }
+}
+
+/** Charge le niveau et l'XP du joueur depuis localStorage.
+ *  Renvoie null s'il n'y a aucune sauvegarde (chute douce vers niveau 1). */
+export function loadPlayerProgress(id: string): { level: number; xp: number } | null {
+  try {
+    const data = localStorage.getItem(`${PROGRESS_KEY}_${id}`);
+    if (!data) return null;
+    return JSON.parse(data);
+  } catch {
+    return null;
+  }
+}
