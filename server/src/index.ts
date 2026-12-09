@@ -28,7 +28,9 @@ import {
   MOB_SPAWN_COUNT, MOB_HIT_RADIUS, makeMob, spawnPositions, stepMob, damageMob, rollMobLoot, mobGold, mobType,
   type Mob,
 } from './mobs.js';
-import { auditWorld, botName, botTick, createBotMemory, type BotMemory } from './bots.js';
+import { auditWorld, botName, botTick, buildBotsTelemetry, createBotMemory, type BotMemory } from './bots.js';
+
+const SHOPS_LIST = [{ npc: 'npc-marchande', items: [{ item: 'potion-soin', price: 12 }] }];
 
 const PORT = Number(process.env.PORT ?? 2567);
 const MAX_NAME = 24;
@@ -40,8 +42,19 @@ const CHAT_MAX = 140;
 interface Input { dx: number; dz: number; }
 
 interface BotStats {
-  kills: number; deaths: number; questsDone: number; potions: number; lastAction: string;
+  kills: number; deaths: number; questsDone: number; potions: number;
+  skills?: number; dodges?: number; shopBuys?: number; bossHits?: number;
+  damageDealt?: number; damageTaken?: number;
+  lastAction: string;
 }
+
+let tickSumMs = 0;
+let tickSamples = 0;
+let tickMaxMs = 0;
+let slowTicks = 0;
+let wsPeakPlayers = 0;
+let wsInvalidMsgs = 0;
+let wsRateLimited = 0;
 
 interface Player extends ServerPlayer {
   ackSeq: number; input: Input; ws?: WebSocket;
@@ -66,37 +79,51 @@ function ensureBoss(): Boss { if (!boss) boss = makeBoss(1, WORLD_RADIUS); if (b
 // ---------------------------------------------------------------------------
 // Rapport des bots (publié en continu sur GET /bots/report, et en log toutes les 60 s)
 // ---------------------------------------------------------------------------
-interface Anomaly { at: string; type: string; detail: string; bot?: string; }
+interface Anomaly { at: string; type: string; detail: string; bot?: string; severity?: 'critical' | 'warn'; category?: string; }
 const anomalies: Anomaly[] = [];
 const anomalySeen = new Map<string, number>();
 const ANOMALY_MAX = 120;
 
-function botAnomaly(type: string, detail: string, bot?: string): void {
+function botAnomaly(type: string, detail: string, bot?: string, severity?: 'critical' | 'warn', category?: string): void {
   const sig = `${type}:${detail}`;
   const now = Date.now();
   if (now - (anomalySeen.get(sig) ?? 0) < 60_000) return;
   anomalySeen.set(sig, now);
-  anomalies.push({ at: new Date(now).toISOString(), type, detail, bot });
+  anomalies.push({ at: new Date(now).toISOString(), type, detail, bot, severity, category });
   if (anomalies.length > ANOMALY_MAX) anomalies.shift();
   console.warn(`[bots] anomalie ${type} : ${detail}`);
 }
 
 function botReport(): Record<string, unknown> {
   const bots = [...players.values()].filter((p) => p.brain);
+  const uptimeMs = Date.now() - startedAt;
+  const botRows = bots.map((p) => ({
+    name: p.name, level: p.level, xp: p.xp, gold: p.gold, hp: Math.round(p.hp), maxHp: p.maxHp, dead: p.deadUntil > 0,
+    kills: p.brain!.stats.kills, deaths: p.brain!.stats.deaths, questsDone: p.brain!.stats.questsDone,
+    potions: p.brain!.stats.potions, skills: p.brain!.stats.skills ?? 0, dodges: p.brain!.stats.dodges ?? 0,
+    shopBuys: p.brain!.stats.shopBuys ?? 0, bossHits: p.brain!.stats.bossHits ?? 0,
+    damageDealt: p.brain!.stats.damageDealt ?? 0, damageTaken: p.brain!.stats.damageTaken ?? 0,
+    distance: Math.round(p.brain!.memory.distance), lastAction: p.brain!.stats.lastAction,
+    quests: p.quests.map((q) => ({ id: q.id, done: isQuestCompleted(q), progress: q.progress })),
+    items: p.items,
+  }));
+  const telemetry = buildBotsTelemetry(botRows, uptimeMs, BOSS_ENABLED, {
+    tickAvgMs: tickSamples > 0 ? tickSumMs / tickSamples : 0,
+    tickMaxMs,
+    slowTicks,
+    wsPeakPlayers: Math.max(wsPeakPlayers, players.size),
+    wsInvalidMsgs,
+    wsRateLimited,
+  });
   return {
     at: Date.now(),
     server: 'node',
-    uptimeMs: Date.now() - startedAt,
+    uptimeMs,
     tick,
-    world: { players: players.size, bots: bots.length, mobs: [...mobs.values()].filter((m) => m.state !== 'dead').length },
-    bots: bots.map((p) => ({
-      name: p.name, level: p.level, xp: p.xp, gold: p.gold, hp: p.hp, maxHp: p.maxHp, dead: p.deadUntil > 0,
-      kills: p.brain!.stats.kills, deaths: p.brain!.stats.deaths, questsDone: p.brain!.stats.questsDone,
-      potions: p.brain!.stats.potions, distance: Math.round(p.brain!.memory.distance), lastAction: p.brain!.stats.lastAction,
-      quests: p.quests.map((q) => ({ id: q.id, done: isQuestCompleted(q), progress: q.progress })),
-      items: p.items,
-    })),
+    world: { players: players.size, bots: bots.length, mobs: [...mobs.values()].filter((m) => m.state !== 'dead').length, bossEnabled: BOSS_ENABLED },
+    bots: botRows,
     anomalies,
+    ...telemetry,
   };
 }
 
@@ -157,7 +184,7 @@ function makePlayer(name: string, bot: boolean): Player {
     deadUntil: 0, lastDamagedAt: 0,
     gold: 0, items: {}, quests: [], lastChatAt: 0, lastWarnAt: 0,
     input: { dx: 0, dz: 0 },
-    brain: bot ? { memory: createBotMemory(), stats: { kills: 0, deaths: 0, questsDone: 0, potions: 0, lastAction: 'spawn' } } : undefined,
+    brain: bot ? { memory: createBotMemory(), stats: { kills: 0, deaths: 0, questsDone: 0, potions: 0, skills: 0, dodges: 0, shopBuys: 0, bossHits: 0, damageDealt: 0, damageTaken: 0, lastAction: 'spawn' } } : undefined,
   };
 }
 
@@ -178,6 +205,7 @@ wss.on('connection', (ws: WebSocket) => {
   const player = makePlayer(`Joueur p${nextId}`, false);
   player.ws = ws;
   players.set(player.id, player);
+  if (players.size > wsPeakPlayers) wsPeakPlayers = players.size;
 
   send(ws, {
     t: 'welcome', id: player.id, players: snapshot(), worldRadius: WORLD_RADIUS, speed: SPEED, serverTime: Date.now(),
@@ -199,10 +227,10 @@ wss.on('connection', (ws: WebSocket) => {
 const inputLimiter = new RateLimiter(120, 1000); // 120 msg/s/connexion max
 
 function onMessage(player: Player, raw: string): void {
-  if (!inputLimiter.allow(player.id)) return; // anti-spam
+  if (!inputLimiter.allow(player.id)) { wsRateLimited += 1; return; } // anti-spam
   let msg: ClientToServer;
-  try { msg = JSON.parse(raw) as ClientToServer; } catch { return; }
-  if (!msg || typeof msg !== 'object' || typeof (msg as { t?: unknown }).t !== 'string') return;
+  try { msg = JSON.parse(raw) as ClientToServer; } catch { wsInvalidMsgs += 1; return; }
+  if (!msg || typeof msg !== 'object' || typeof (msg as { t?: unknown }).t !== 'string') { wsInvalidMsgs += 1; return; }
 
   switch (msg.t) {
     case 'hello':
@@ -241,6 +269,7 @@ function onMessage(player: Player, raw: string): void {
 // Tick autoritaire
 // ---------------------------------------------------------------------------
 function tickStep(): void {
+  const t0 = performance.now();
   const dt = 1 / TICK_HZ;
   const now = Date.now();
 
@@ -292,7 +321,15 @@ function tickStep(): void {
 
   // Audit du monde par les bots (détection de bugs moteur/gameplay) 1×/s.
   if (tick % TICK_HZ === 0) {
-    for (const a of auditWorld([...players.values()], [...mobs.values()], WORLD_RADIUS, VILLAGE_SAFE_RADIUS)) botAnomaly(a.type, a.detail);
+    const playerSnapshots = [...players.values()].map((p) => ({
+      id: p.id, name: p.name, x: p.x, z: p.z, hp: p.hp, maxHp: p.maxHp, level: p.level,
+      dead: p.deadUntil > 0, respawnIn: p.deadUntil > 0 ? Math.max(0, p.deadUntil - now) : 0,
+      xp: p.xp, gold: p.gold, quests: p.quests,
+    }));
+    const bView = BOSS_ENABLED ? bossView() : null;
+    for (const a of auditWorld(playerSnapshots, [...mobs.values()], WORLD_RADIUS, VILLAGE_SAFE_RADIUS, bView)) {
+      botAnomaly(a.type, a.detail, undefined, a.severity, a.category);
+    }
   }
 
   const playersSnap = snapshot(); // JSON une seule fois
@@ -303,6 +340,12 @@ function tickStep(): void {
   };
   const data = JSON.stringify(state);
   for (const p of players.values()) if (p.ws?.readyState === WebSocket.OPEN) p.ws.send(data);
+
+  const tickMs = performance.now() - t0;
+  tickSumMs += tickMs;
+  tickSamples += 1;
+  if (tickMs > tickMaxMs) tickMaxMs = tickMs;
+  if (tickMs > 25) slowTicks += 1;
 }
 
 setInterval(tickStep, 1000 / TICK_HZ);
@@ -322,6 +365,7 @@ function runBot(p: Player, now: number): void {
       available: canAcceptQuest(def, p.quests, p.level).ok,
     };
   });
+  const b = BOSS_ENABLED ? bossView() : null;
   const { action, memory } = botTick({
     self: { id: p.id, x: p.x, z: p.z, hp: p.hp, maxHp: p.maxHp, level: p.level, dead: p.deadUntil > 0 },
     mobs: [...mobs.values()].filter((m) => m.state !== 'dead').map((m) => ({ id: m.id, x: m.x, z: m.z, hp: m.hp, state: m.state })),
@@ -329,6 +373,9 @@ function runBot(p: Player, now: number): void {
     quests: questViews,
     items: p.items,
     safeRadius: VILLAGE_SAFE_RADIUS,
+    boss: b,
+    gold: p.gold,
+    shops: SHOPS_LIST,
   }, brain.memory, now, Math.random);
   brain.memory = memory;
   p.input.dx = action.move.dx;
@@ -337,6 +384,11 @@ function runBot(p: Player, now: number): void {
     const before = countItem(p.items, 'potion-soin');
     onUse(p, 'potion-soin');
     if (countItem(p.items, 'potion-soin') < before) brain.stats.potions += 1;
+  }
+  if (action.buy) {
+    const before = countItem(p.items, action.buy.item);
+    onShop(p, action.buy.item, action.buy.npc);
+    if (countItem(p.items, action.buy.item) > before) brain.stats.shopBuys = (brain.stats.shopBuys ?? 0) + 1;
   }
   if (action.accept) onQuest(p, 'accept', action.accept, action.talk);
   if (action.turnIn) {
@@ -347,7 +399,7 @@ function runBot(p: Player, now: number): void {
   }
   if (action.attack) onAttack(p, action.attack);
   if (action.chat) onChat(p, action.chat);
-  brain.stats.lastAction = action.attack ? `attaque ${action.attack}` : action.accept ? 'accepte une quête' : action.turnIn ? 'rend une quête' : action.move.dx || action.move.dz ? 'se déplace' : 'observe';
+  brain.stats.lastAction = action.attack ? `attaque ${action.attack}` : action.buy ? `achète ${action.buy.item}` : action.accept ? 'accepte une quête' : action.turnIn ? 'rend une quête' : action.move.dx || action.move.dz ? 'se déplace' : 'observe';
 }
 
 // ---------------------------------------------------------------------------
@@ -363,8 +415,10 @@ function onAttack(p: Player, abilityRaw: unknown): void {
 
   if (ability === 'dodge') {
     p.iframesUntil = now + (ab.iframesMs ?? 450);
+    if (p.brain) p.brain.stats.dodges = (p.brain.stats.dodges ?? 0) + 1;
     return;
   }
+  if (p.brain && ability === 'skill') p.brain.stats.skills = (p.brain.stats.skills ?? 0) + 1;
 
   // Village = zone sûre : pas de combat (sinon on peut « cheeser » les mobs depuis l'enceinte).
   if (Math.hypot(p.x, p.z) < VILLAGE_SAFE_RADIUS) {
@@ -391,6 +445,10 @@ function onAttack(p: Player, abilityRaw: unknown): void {
       const hit = rollHit(ability, p.level, b.level, Math.random());
       const amount = hit.amount;
       b.hp = Math.max(0, b.hp - amount); b.contributors[p.id] = (b.contributors[p.id] ?? 0) + amount; b.state = b.hp === 0 ? 'dead' : 'aggro';
+      if (p.brain) {
+        p.brain.stats.bossHits = (p.brain.stats.bossHits ?? 0) + 1;
+        p.brain.stats.damageDealt = (p.brain.stats.damageDealt ?? 0) + amount;
+      }
       broadcast({ t: 'damage', events: [damageEvent(p.id, 'boss', amount, hit.crit, ability, b.x, b.z)] });
       if (ab.knockback) { const d = dist(p.x, p.z, b.x, b.z) || 1; b.x += ((b.x - p.x) / d) * ab.knockback; b.z += ((b.z - p.z) / d) * ab.knockback; }
       if (b.hp === 0) {
@@ -406,6 +464,7 @@ function onAttack(p: Player, abilityRaw: unknown): void {
 function hitMob(p: Player, mob: Mob, ability: AbilityId, now: number): void {
   const hit = rollHit(ability, p.level, mob.level, Math.random());
   const amount = Math.min(hit.amount, mob.hp);
+  if (p.brain) p.brain.stats.damageDealt = (p.brain.stats.damageDealt ?? 0) + amount;
   const { mob: next, killed } = damageMob(mob, amount, p.id, now);
   mobs.set(next.id, next);
   broadcast({ t: 'damage', events: [damageEvent(p.id, next.id, amount, hit.crit, ability, next.x, next.z)] });
@@ -447,6 +506,7 @@ function damagePlayer(target: Player, amount: number, attackerId: string, x: num
   if (target.deadUntil > 0 || target.iframesUntil > now) return null;
   const real = Math.min(target.hp, amount);
   target.hp = Math.max(0, target.hp - amount);
+  if (target.brain) target.brain.stats.damageTaken = (target.brain.stats.damageTaken ?? 0) + real;
   target.lastDamagedAt = now;
   if (target.hp === 0) target.deadUntil = now + RESPAWN_MS;
   return damageEvent(attackerId, target.id, real, false, ability, x, z);

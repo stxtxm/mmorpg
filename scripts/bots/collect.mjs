@@ -1,13 +1,17 @@
-// Collecte du rapport des bots HABITANTS (ils jouent 24/7 dans le serveur) SANS
-// lancer de session de jeu : job court (~20 s), parallèle aux autres workflows.
-// Le rapport est écrit dans bot-reports/<stamp>-collect/summary.json au format
-// attendu par le triage AI (anomalies, bots, inGame…).
+// Collecte rapide du rapport des bots HABITANTS (ils jouent 24/7 dans le serveur)
+// SANS lancer de session de jeu : calcule le delta vs le dernier rapport connu,
+// détecte les gels/lenteurs, normalise les anomalies (empreintes + fichiers suspects)
+// et écrit summary.json + triage-digest.md pour alimenter bots.yml / ai-triage.yml.
 //
 // Usage : node scripts/bots/collect.mjs
-// Env : REPORT_URL (défaut : dérivé de WS_URL, sinon le socket de prod), REPORT_DIR.
-import { mkdirSync, writeFileSync } from 'node:fs';
-import { dirname, resolve } from 'node:path';
+// Env : REPORT_URL, WS_URL, REPORT_DIR, PREV_REPORT_DIR (optionnel).
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { basename, dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import {
+  buildTriageDigest, computeSnapshotDelta, evaluateTriageNeed,
+  findPreviousSummary, normalizeAnomalies,
+} from './triage-helper.mjs';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..');
 const delay = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -28,50 +32,120 @@ function resolveReportUrl() {
 const REPORT_URL = resolveReportUrl();
 const stamp = new Date().toISOString().replace(/[:.]/g, '-');
 const reportDir = resolve(root, process.env.REPORT_DIR ?? `bot-reports/${stamp}-collect`);
+const reportName = basename(reportDir);
 mkdirSync(reportDir, { recursive: true });
 
 let collected = null;
 let error = null;
+let latencyMs = null;
 for (let attempt = 1; attempt <= 3; attempt += 1) {
+  const t0 = Date.now();
   try {
     const res = await fetch(REPORT_URL, { signal: AbortSignal.timeout(10_000) });
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
     collected = await res.json();
+    latencyMs = Date.now() - t0;
     error = null;
     break;
   } catch (e) {
+    latencyMs = Date.now() - t0;
     error = String(e?.message ?? e);
-    if (attempt < 3) await delay(2000 * attempt);
+    if (attempt < 3) await delay(1500 * attempt);
   }
 }
 
-// Les anomalies du serveur deviennent des anomalies de session (préfixées).
-const anomalies = (collected?.anomalies ?? []).map((a) => ({ ...a, type: `ingame:${a.type}` }));
+let prevEntry = null;
+if (process.env.PREV_REPORT_DIR && existsSync(resolve(process.env.PREV_REPORT_DIR, 'summary.json'))) {
+  try {
+    prevEntry = {
+      name: basename(process.env.PREV_REPORT_DIR),
+      summary: JSON.parse(readFileSync(resolve(process.env.PREV_REPORT_DIR, 'summary.json'), 'utf8')),
+    };
+  } catch { /* ignore */ }
+} else {
+  prevEntry = findPreviousSummary(resolve(root, 'bot-reports'), reportName);
+}
+
+const rawAnomalies = [];
+if (error) {
+  rawAnomalies.push({ at: new Date().toISOString(), type: 'endpoint_unreachable', detail: `${REPORT_URL} (${error})`, severity: 'critical' });
+} else if (latencyMs !== null && latencyMs > 3000) {
+  rawAnomalies.push({ at: new Date().toISOString(), type: 'endpoint_slow', detail: `${REPORT_URL} a répondu en ${latencyMs} ms`, severity: 'warn' });
+}
+for (const a of collected?.anomalies ?? []) {
+  rawAnomalies.push({ ...a, type: `ingame:${a.type}` });
+}
+
 const bots = Array.isArray(collected?.bots) ? collected.bots : [];
+if (!error && bots.length === 0) {
+  rawAnomalies.push({ at: new Date().toISOString(), type: 'ingame_bots_absent', detail: `aucun bot habitant dans ${REPORT_URL}`, severity: 'critical' });
+}
+
+const normalizedBase = normalizeAnomalies(rawAnomalies);
+const inGame = collected
+  ? {
+      at: collected.at,
+      server: collected.server,
+      uptimeMs: collected.uptimeMs,
+      tick: collected.tick,
+      world: collected.world,
+      perf: collected.perf,
+      combat: collected.combat,
+      economy: collected.economy,
+      coverage: collected.coverage,
+      signals: collected.signals ?? [],
+      bots,
+      anomalies: collected.anomalies ?? [],
+    }
+  : null;
+
+const delta = computeSnapshotDelta(prevEntry, inGame, normalizedBase);
+if (delta?.tickFrozen) {
+  rawAnomalies.push({ at: new Date().toISOString(), type: 'ingame_tick_frozen', detail: `tick bloqué à ${collected?.tick} après +${Math.round(delta.uptimeDeltaMs / 1000)}s`, severity: 'critical' });
+}
+if (delta?.stalled) {
+  rawAnomalies.push({ at: new Date().toISOString(), type: 'ingame_bots_stalled', detail: `bots immobiles/sans progression sur +${Math.round(delta.uptimeDeltaMs / 1000)}s`, severity: 'critical' });
+}
+
+const anomalies = normalizeAnomalies(rawAnomalies);
+if (delta) {
+  const prevPrints = new Set((prevEntry?.summary?.anomalies ?? []).map((a) => a.fingerprint ?? ''));
+  const newlyDetected = anomalies.filter((a) => !prevPrints.has(a.fingerprint));
+  delta.newAnomalyCount = newlyDetected.length;
+  delta.newAnomalies = newlyDetected.map((a) => a.fingerprint);
+}
 
 const summary = {
   startedAt: stamp,
-  durationMs: 0,
+  durationMs: latencyMs ?? 0,
+  latencyMs,
   status: error ? 'error' : 'collected',
   fatal: error,
   mode: 'collect',
   source: REPORT_URL,
   botsPlanned: 0,
   botsConnected: 0,
+  inGameBotsCount: bots.length,
   coverage: {
+    ...(collected?.coverage ?? {}),
     inGameBots: bots.length > 0,
     ok: !error && bots.length > 0,
   },
   anomalyCount: anomalies.length,
   anomalies,
-  inGame: collected
-    ? { server: collected.server, uptimeMs: collected.uptimeMs, world: collected.world, bots, anomalies: collected.anomalies ?? [] }
-    : null,
+  delta,
+  inGame,
   bots: [],
 };
 
+const triageDecision = evaluateTriageNeed(summary);
+summary.needsAiTriage = triageDecision.needsAiTriage;
+summary.triageReasons = triageDecision.reasons;
+
 writeFileSync(resolve(reportDir, 'summary.json'), JSON.stringify(summary, null, 2));
-console.log(`Rapport collecté : ${bots.length} bot(s) habitant(s) depuis ${REPORT_URL}${error ? ` (ERREUR : ${error})` : ''} -> ${reportDir}`);
-for (const a of anomalies.slice(0, 10)) console.log(`  [${a.type}] ${a.detail}`);
-// Un endpoint injoignable est un échec visible (le rapport d'erreur est quand même publié par le workflow).
+writeFileSync(resolve(reportDir, 'triage-digest.md'), buildTriageDigest(summary, reportName));
+
+console.log(`Rapport collecté : ${bots.length} bot(s) habitant(s), ${latencyMs ?? '?'} ms depuis ${REPORT_URL}${error ? ` (ERREUR : ${error})` : ''} -> ${reportDir}`);
+console.log(`Triage IA requis : ${triageDecision.needsAiTriage ? `OUI (${triageDecision.reasons.join(', ')})` : 'NON (système sain)'}`);
+for (const a of anomalies.slice(0, 10)) console.log(`  [${a.severity ?? 'warn'}] [${a.type}] ${a.detail}`);
 process.exitCode = error ? 1 : 0;

@@ -1,9 +1,11 @@
 name: AI triage
+run-name: "AI triage (${{ inputs.report || 'latest' }})"
 
 # Analyse les rapports de bots (branche bot-reports) avec opencode et ouvre des
-# issues label `ai:candidate`. Déclenché par bots.yml (workflow_dispatch) ou à la main.
-# Modèles gratuits opencode Zen : aucune clé API requise ; surchargeable via
-# la variable de repo OPENCODE_MODEL.
+# issues label `ai:candidate` (et `ai:dev` si correctif mineur confiné).
+# Optimisation vitesse : pré-compile un bundle complet dans bot-reports/.triage-bundle.md
+# (digest, anomalies dédupliquées, événements clés, issues ouvertes) et court-circuite
+# instantanément si le rapport est sain et que des propositions d'amélioration attendent déjà.
 on:
   workflow_dispatch:
     inputs:
@@ -11,17 +13,16 @@ on:
         description: 'Nom du dossier de rapport sur bot-reports (vide = le plus récent)'
         required: false
         default: ''
+      force:
+        description: "Forcer l'exécution LLM même si rapport sain et améliorations déjà ouvertes"
+        required: false
+        type: boolean
+        default: false
 
 permissions:
   contents: read
   issues: write
 
-# Un groupe PAR type de workflow : triage, dev et review ne s'annulent
-# jamais entre eux (limite GitHub : un groupe ne garde qu'UN SEUL run en
-# attente ; un run plus récent remplace le pending précédent d'un MÊME groupe,
-# d'où des « cancelled » sans job quand les événements s'enchaînent vite).
-# Les quotas sont protégés par le repli sans clé (BlockRun/Kilo) en cas de
-# chevauchement, et par les retentées de run-opencode.sh.
 concurrency:
   group: ai-triage
   cancel-in-progress: false
@@ -30,48 +31,30 @@ jobs:
   triage:
     name: triage des rapports bots
     runs-on: ubuntu-latest
-    # Marge au-dessus d'une chaîne de 3 modèles x 18 min : un modèle gratuit
-    # bloqué ne doit plus pourrir un run au-delà.
-    timeout-minutes: 60
+    timeout-minutes: 20
     env:
-      # AI_BOT_PAT si défini : le label `ai:dev` posé sur une issue mineure
-      # déclenche alors `ai-dev.yml` (les événements issus de GITHUB_TOKEN ne
-      # déclenchent pas d'autres workflows). Sinon, le label reste à poser à
-      # la main par un humain pour lancer le dev.
       GH_TOKEN: ${{ secrets.AI_BOT_PAT || secrets.GITHUB_TOKEN }}
-      # OPENCODE_MODELS (vars) remplace la chaîne Zen ; OPENCODE_MODEL passe en
-      # tête. Les providers sans clé (opencode.json) restent en fin de chaîne
-      # tant que OPENCODE_KEYLESS != 0. Clés optionnelles : voir ai-review.yml.
       OPENCODE_MODELS: ${{ vars.OPENCODE_MODELS }}
       OPENCODE_KEYLESS: ${{ vars.OPENCODE_KEYLESS }}
       GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
       GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
       OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
       OPENCODE_MODEL: ${{ vars.OPENCODE_MODEL || 'opencode/subq-savant-1.4-free' }}
-      OPENCODE_TIMEOUT_MIN: '18'
+      OPENCODE_TIMEOUT_MIN: '8'
+      OPENCODE_IDLE_S: '90'
       REPORT_NAME: ${{ inputs.report }}
+      FORCE_TRIAGE: ${{ inputs.force || 'false' }}
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version: '22'
-      - name: installer opencode (v2.4.6 épinglée)
-        # PAS le script opencode.ai/install (il n'installe que 1.19.6, dont
-        # `run` se bloque) ni npm (même 1.19.6) : binaire 2.x épinglé + SHA256.
-        run: |
-          scripts/ai/install-opencode.sh
-          echo "$HOME/.opencode/bin" >> "$GITHUB_PATH"
       - name: récupérer les rapports de bots
         id: reports
         run: |
           set -euo pipefail
           echo 'found=false' >> "$GITHUB_OUTPUT"
           if ! git ls-remote --exit-code --heads origin bot-reports >/dev/null 2>&1; then
-            echo "::notice::branche bot-reports absente : aucune session de bots pour l'instant, triage ignoré."
+            echo "::notice::branche bot-reports absente : triage ignoré."
             exit 0
           fi
-          # Clone DANS le workspace (bot-reports/ est gitignoré) : opencode refuse
-          # d'accéder à /tmp (permission external_directory) en mode non interactif.
           rm -rf bot-reports
           git clone -q --depth 1 --branch bot-reports \
             "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" bot-reports
@@ -86,23 +69,78 @@ jobs:
           echo "Tri de $REPORT_NAME"
           echo "REPORT_NAME=$REPORT_NAME" >> "$GITHUB_ENV"
           echo 'found=true' >> "$GITHUB_OUTPUT"
-      - name: labels AI
+      - name: préparer le bundle de triage + court-circuit sain
+        id: prep
         if: steps.reports.outputs.found == 'true'
+        run: |
+          set -euo pipefail
+          SUMMARY="bot-reports/$REPORT_NAME/summary.json"
+          DIGEST="bot-reports/$REPORT_NAME/triage-digest.md"
+          EVENTS="bot-reports/$REPORT_NAME/events.jsonl"
+          BUNDLE="bot-reports/.triage-bundle.md"
+
+          gh issue list --state open --limit 100 --json number,title,labels > /tmp/open-issues.json
+          OPEN_AMELIO=$(jq '[.[] | select(.labels | map(.name) | index("ai:amelioration"))] | length' /tmp/open-issues.json)
+          ANOMALY_COUNT=$(jq -r '.anomalyCount // 0' "$SUMMARY" 2>/dev/null || echo 0)
+          NEEDS_AI=$(jq -r '.needsAiTriage // false' "$SUMMARY" 2>/dev/null || echo 'true')
+          STATUS=$(jq -r '.status // "unknown"' "$SUMMARY" 2>/dev/null || echo 'unknown')
+          MODE=$(jq -r '.mode // "collect"' "$SUMMARY" 2>/dev/null || echo 'collect')
+
+          SKIP_LLM=false
+          if [ "$FORCE_TRIAGE" != "true" ] && [ "$MODE" = "collect" ] && [ "$NEEDS_AI" != "true" ] && [ "$ANOMALY_COUNT" -eq 0 ] && [ "$OPEN_AMELIO" -ge 2 ]; then
+            SKIP_LLM=true
+          fi
+
+          {
+            echo "# Bundle de triage pré-calculé"
+            echo "- Rapport cible: \`$REPORT_NAME\` (\`$MODE\`, statut \`$STATUS\`, anomalies=$ANOMALY_COUNT)"
+            echo "- Propositions \`ai:amelioration\` déjà ouvertes: **$OPEN_AMELIO**"
+            echo ""
+            if [ -f "$DIGEST" ]; then
+              cat "$DIGEST"
+              echo ""
+            fi
+            echo "## État summary.json"
+            cat "$SUMMARY"
+            echo ""
+            if [ -f "$EVENTS" ]; then
+              echo "## Extrait events.jsonl (anomalies / erreurs / quêtes / morts / fin)"
+              grep -E '"(anomaly|session_error|session_end|death|boss_defeated|quest_done)"' "$EVENTS" | tail -n 40 || true
+              echo ""
+            fi
+            echo "## Issues actuellement ouvertes (à dédoublonner strictement)"
+            jq -r '.[] | "- #\(.number) [\(.labels | map(.name) | join(","))]: \(.title)"' /tmp/open-issues.json
+          } > "$BUNDLE"
+
+          echo "open_amelio=$OPEN_AMELIO" >> "$GITHUB_OUTPUT"
+          echo "skip_llm=$SKIP_LLM" >> "$GITHUB_OUTPUT"
+          echo "OPEN_AMELIORATION_COUNT=$OPEN_AMELIO" >> "$GITHUB_ENV"
+          echo "skip_llm=$SKIP_LLM (mode=$MODE, needs=$NEEDS_AI, anomalies=$ANOMALY_COUNT, open_amelio=$OPEN_AMELIO)"
+      - name: labels AI
+        if: steps.reports.outputs.found == 'true' && steps.prep.outputs.skip_llm != 'true'
         run: |
           gh label create ai:candidate --color FBCA04 --description 'Issue candidate AI (triage bots)' --force
           gh label create ai:dev --color 0E8A16 --description 'Declenche le dev AI sur cette issue' --force
           gh label create ai:amelioration --color D93F0B --description 'Proposition d amelioration substantielle (grosse update)' --force
           gh label create ai:blocked --color B60205 --description 'Dev AI bloque : intervention humaine' --force
           gh label create ai --color 7057ff --description "Issue/PR produite par l'agent AI" --force
-      - name: contexte du rapport
-        if: steps.reports.outputs.found == 'true'
+      - uses: ./.github/actions/setup-opencode
+        if: steps.reports.outputs.found == 'true' && steps.prep.outputs.skip_llm != 'true'
+      - name: triage par opencode
+        id: llm
+        if: steps.reports.outputs.found == 'true' && steps.prep.outputs.skip_llm != 'true'
+        run: scripts/ai/run-opencode.sh scripts/ai/triage.md
+      - name: résumé
+        if: always() && steps.reports.outputs.found == 'true'
         run: |
           {
-            echo "### Triage du rapport \`$REPORT_NAME\`"
-            jq -r '"statut `\(.status // "?")` · anomalies \(.anomalyCount // 0) · bots clients \(.botsConnected // 0)/\(.botsPlanned // 0) · bots habitants \(.inGame.bots | length? // 0)"' "bot-reports/$REPORT_NAME/summary.json" 2>/dev/null || true
-            echo ''
-            jq -r '.anomalies[]? | "- [\(.type)] \(.detail)"' "bot-reports/$REPORT_NAME/summary.json" 2>/dev/null | head -15 || true
+            echo "### Triage \`$REPORT_NAME\`"
+            if [ -f "bot-reports/$REPORT_NAME/triage-digest.md" ]; then
+              cat "bot-reports/$REPORT_NAME/triage-digest.md"
+            fi
+            if [ "${{ steps.prep.outputs.skip_llm }}" = "true" ]; then
+              echo "- **Court-circuit rapide** : rapport sain, aucune anomalie et ${{ steps.prep.outputs.open_amelio }} amélioration(s) \`ai:amelioration\` déjà ouverte(s) (LLM économisé)."
+            elif [ -f /tmp/opencode-meta.json ]; then
+              jq -r '"- **Modèle** : `\(.model)` en `\(.elapsedSec)s` (tentative \(.attempt)/\(.totalModels))"' /tmp/opencode-meta.json || true
+            fi
           } >> "$GITHUB_STEP_SUMMARY"
-      - name: triage par opencode
-        if: steps.reports.outputs.found == 'true'
-        run: scripts/ai/run-opencode.sh scripts/ai/triage.md

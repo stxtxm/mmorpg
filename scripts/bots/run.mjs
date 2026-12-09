@@ -11,9 +11,10 @@
 //       WS_URL, BOTS_IN_GAME (2 quand le serveur est lancé par ce script), WORLD_RADIUS (50).
 import { spawn } from 'node:child_process';
 import { appendFileSync, existsSync, mkdirSync, writeFileSync } from 'node:fs';
-import { dirname, resolve } from 'node:path';
+import { basename, dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { WebSocket } from 'ws';
+import { buildTriageDigest, evaluateTriageNeed, normalizeAnomalies } from './triage-helper.mjs';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..');
 const PORT = Number(process.env.PORT ?? 2567);
@@ -25,6 +26,7 @@ const BOTS_IN_GAME = Math.max(0, Math.min(6, Number(process.env.BOTS_IN_GAME ?? 
 const WORLD_RADIUS = Number(process.env.WORLD_RADIUS ?? 50);
 const stamp = new Date().toISOString().replace(/[:.]/g, '-');
 const reportDir = resolve(root, process.env.REPORT_DIR ?? `bot-reports/${stamp}`);
+const reportName = basename(reportDir);
 mkdirSync(reportDir, { recursive: true });
 const eventsPath = resolve(reportDir, 'events.jsonl');
 writeFileSync(eventsPath, '');
@@ -119,24 +121,33 @@ class Bot {
     this.name = `CI-Bot-${index + 1}`;
     this.ws = null;
     this.connected = false;
+    this.everConnected = false;
     this.reconnects = 0;
     this.closedByUs = false;
     this.seq = 0;
+    this.lastAckSeq = 0;
     this.id = null;
     this.me = null;
     this.mobs = [];
+    this.boss = null;
     this.catalog = null;
     this.progress = null;
     this.sawMobs = false;
     this.spawnChecked = false;
+    this.sanitizationProbed = false;
     this.readyAt = { basic: 0, skill: 0, dodge: 0 };
     this.nextQuestAt = 0;
     this.nextPotionAt = 0;
+    this.nextShopAt = 0;
+    this.nextPingAt = Date.now() + 1000 + index * 300;
     this.nextChatAt = Date.now() + 4000 + index * 3000;
     this.lastPos = null;
+    this.deadAt = 0;
+    this.pingSamples = [];
     this.stats = {
-      kills: 0, questsAccepted: 0, questsDone: 0, deaths: 0, respawns: 0, potions: 0,
+      kills: 0, questsAccepted: 0, questsDone: 0, deaths: 0, respawns: 0, potions: 0, shopBuys: 0,
       damageDealt: 0, damageTaken: 0, distance: 0, casts: { basic: 0, skill: 0, dodge: 0 }, reconnects: 0,
+      wsErrors: 0,
     };
     this.wasDead = false;
     this.questDoneIds = new Set();
@@ -157,11 +168,16 @@ class Bot {
       ws.on('open', () => {
         clearTimeout(timer);
         this.connected = true;
+        this.everConnected = true;
         ws.send(JSON.stringify({ t: 'hello', name: this.name }));
         this.iv = setInterval(() => this.tick(), 50);
         resolvePromise();
       });
-      ws.on('error', (e) => { clearTimeout(timer); if (!this.connected) reject(e); });
+      ws.on('error', (e) => {
+        clearTimeout(timer);
+        this.stats.wsErrors += 1;
+        if (!this.connected) reject(e);
+      });
       ws.on('message', (d) => this.onMessage(d));
       ws.on('close', () => {
         clearTimeout(timer);
@@ -267,8 +283,33 @@ class Bot {
       }
       return { move: dirTo(me, npc) };
     }
-    // 3) Chasse.
+    // 2bis) Achat boutique (exerce l'endpoint shop quand potion basse et or >= 12).
+    if ((this.progress?.items?.['potion-soin'] ?? 0) < 2 && (this.progress?.gold ?? 0) >= 12 && now >= this.nextShopAt) {
+      const shop = (this.catalog.shops ?? []).find((s) => s.items?.some((it) => it.item === 'potion-soin' && (this.progress?.gold ?? 0) >= it.price));
+      const npc = shop ? npcs.find((n) => n.id === shop.npc) : null;
+      if (npc) {
+        if (Math.hypot(npc.x - me.x, npc.z - me.z) < 3.4) {
+          this.nextShopAt = now + 20_000;
+          this.send({ t: 'shop', item: 'potion-soin', npc: npc.id });
+          this.stats.shopBuys += 1;
+          return { move: { dx: 0, dz: 0 } };
+        }
+        return { move: dirTo(me, npc) };
+      }
+    }
+    // 3) Chasse (mobs puis boss éventuel).
     const near = this.nearestMob();
+    if (!near && this.boss && this.boss.hp > 0) {
+      const db = Math.hypot(this.boss.x - me.x, this.boss.z - me.z);
+      if ((this.boss.windupIn ?? 0) > 0 && (this.boss.windupIn ?? 0) < 900 && db < 5) {
+        this.cast('dodge', now);
+        return { move: dirTo(this.boss, me) };
+      }
+      if (db > 3.0) return { move: dirTo(me, this.boss) };
+      if (now >= this.readyAt.skill) this.cast('skill', now);
+      else this.cast('basic', now);
+      return { move: { dx: 0, dz: 0 } };
+    }
     if (!near) return { move: dirTo(me, { x: 0, z: 0 }) };
     const { mob, dist } = near;
     if (dist > 2.4) return { move: dirTo(me, mob) };
@@ -280,10 +321,21 @@ class Bot {
 
   tick() {
     if (!this.connected || !this.me) return;
+    const now = Date.now();
+    // Sonde unique de sanitisation côté serveur (NaN + valeur hors bornes).
+    if (this.index === 0 && !this.sanitizationProbed && this.seq >= 5) {
+      this.sanitizationProbed = true;
+      this.send({ t: 'input', dx: Number.NaN, dz: 999, seq: ++this.seq });
+      return;
+    }
     const action = this.decide();
     this.send({ t: 'input', dx: action.move.dx, dz: action.move.dz, seq: ++this.seq });
-    if (Date.now() >= this.nextChatAt && this.progress) {
-      this.nextChatAt = Date.now() + 60000 + Math.random() * 60000;
+    if (now >= this.nextPingAt) {
+      this.nextPingAt = now + 5000;
+      this.send({ t: 'ping', ts: now });
+    }
+    if (now >= this.nextChatAt && this.progress) {
+      this.nextChatAt = now + 60000 + Math.random() * 60000;
       this.send({ t: 'chat', text: CHAT_LINES[this.index % CHAT_LINES.length] });
     }
   }
@@ -316,6 +368,18 @@ class Bot {
       if (m.text.includes('vaincu')) this.stats.kills += 1;
       return;
     }
+    if (m.t === 'pong') {
+      const rtt = Math.max(0, Date.now() - Number(m.ts ?? Date.now()));
+      if (Number.isFinite(rtt) && rtt < 30_000) {
+        this.pingSamples.push(rtt);
+        if (rtt > 2000) anomaly('ping_spike', `${this.name} pong RTT=${rtt}ms`, { bot: this.name });
+      }
+      return;
+    }
+    if (m.t === 'bossDefeated') {
+      logEvent(this.name, 'boss_defeated', { tier: m.tier });
+      return;
+    }
     if (m.t === 'chat') return;
     if (m.t === 'damage') {
       checkDamage(m.events, this.name);
@@ -336,11 +400,21 @@ class Bot {
       if (Math.hypot(self.x - village.x, self.z - village.z) > 2) anomaly('spawn_off_center', `apparition à (${self.x},${self.z}) au lieu du village`, { bot: this.name });
     }
     this.me = self;
+    if (typeof self.ackSeq === 'number') {
+      if (self.ackSeq < this.lastAckSeq) anomaly('ack_seq_regression', `${this.name} ackSeq ${this.lastAckSeq} -> ${self.ackSeq}`, { bot: this.name, tick: m.tick });
+      this.lastAckSeq = self.ackSeq;
+    }
+    if (m.boss !== undefined) this.boss = m.boss;
     if (Array.isArray(m.mobs)) { this.mobs = m.mobs; this.sawMobs = true; }
     if (this.lastPos) this.stats.distance += Math.hypot(self.x - this.lastPos.x, self.z - this.lastPos.z);
     this.lastPos = { x: self.x, z: self.z };
-    if (self.dead === true && !this.wasDead) { this.wasDead = true; this.stats.deaths += 1; logEvent(this.name, 'death', { tick: m.tick }); }
-    if (self.dead === false && this.wasDead) { this.wasDead = false; this.stats.respawns += 1; logEvent(this.name, 'respawn', { tick: m.tick }); }
+    if (self.dead === true && !this.wasDead) { this.wasDead = true; this.deadAt = Date.now(); this.stats.deaths += 1; logEvent(this.name, 'death', { tick: m.tick }); }
+    if (self.dead === false && this.wasDead) {
+      this.wasDead = false;
+      this.stats.respawns += 1;
+      if (this.deadAt > 0 && Date.now() - this.deadAt > 9000) anomaly('respawn_slow', `${this.name} réapparu en ${Date.now() - this.deadAt}ms`, { bot: this.name });
+      logEvent(this.name, 'respawn', { tick: m.tick });
+    }
   }
 
   close() { this.closedByUs = true; try { clearInterval(this.iv); this.ws?.close(); } catch { /* noop */ } }
@@ -424,7 +498,16 @@ try {
   logEvent('system', 'session_error', { error: fatal });
 } finally {
   sessionOver = true;
-  const botStats = bots.map((b) => ({ name: b.name, connected: b.connected, ...b.stats }));
+  const botStats = bots.map((b) => ({
+    name: b.name,
+    connected: b.everConnected,
+    connectedAtEnd: b.connected,
+    pingSamples: b.pingSamples.length,
+    pingAvgMs: b.pingSamples.length > 0 ? Math.round(b.pingSamples.reduce((s, v) => s + v, 0) / b.pingSamples.length) : null,
+    pingMaxMs: b.pingSamples.length > 0 ? Math.max(...b.pingSamples) : null,
+    ...b.stats,
+  }));
+  const botsConnected = bots.filter((b) => b.everConnected).length;
   for (const b of bots) b.close();
   await delay(300);
 
@@ -433,22 +516,39 @@ try {
   if (!inGame) {
     anomaly('ingame_report_missing', `GET ${reportUrl()} injoignable ou vide`);
   } else {
-    for (const a of inGame.anomalies ?? []) anomaly(`ingame:${a.type}`, a.detail ?? '', { bot: a.bot });
+    for (const a of inGame.anomalies ?? []) anomaly(`ingame:${a.type}`, a.detail ?? '', { bot: a.bot, severity: a.severity, category: a.category });
     if (!EXTERNAL && BOTS_IN_GAME > 0 && (inGame.bots ?? []).length === 0) anomaly('ingame_bots_absent', 'aucun bot habitant dans le rapport serveur');
     if (EXTERNAL && (inGame.bots ?? []).length === 0) anomaly('ingame_bots_absent', 'aucun bot habitant dans le rapport du serveur externe');
   }
 
+  const allPings = bots.flatMap((b) => b.pingSamples);
   const coverage = {
     mobsVisible: bots.some((b) => b.sawMobs),
     questAccepted: bots.some((b) => b.stats.questsAccepted > 0),
     questDone: bots.some((b) => b.stats.questsDone > 0),
     mobKilled: bots.some((b) => b.stats.kills > 0),
+    skillUsed: bots.some((b) => b.stats.casts.skill > 0),
+    dodgeUsed: bots.some((b) => b.stats.casts.dodge > 0),
+    shopBought: bots.some((b) => b.stats.shopBuys > 0) || Boolean(inGame?.coverage?.shopUsed),
     damageTaken: bots.some((b) => b.stats.damageTaken > 0),
     potionUsed: bots.some((b) => b.stats.potions > 0),
+    pingMeasured: allPings.length > 0,
+    bossEngaged: Boolean(inGame?.coverage?.bossEngaged),
     inGameBots: (inGame?.bots ?? []).length > 0,
   };
   const coverageOk = coverage.mobsVisible && coverage.mobKilled && coverage.questAccepted;
   if (!coverageOk) anomaly('coverage_gap', `couverture incomplète : ${JSON.stringify(coverage)}`);
+
+  const normalizedAnomalies = normalizeAnomalies(anomalies);
+  const sortedPings = [...allPings].sort((a, b) => a - b);
+  const net = sortedPings.length > 0
+    ? {
+        samples: sortedPings.length,
+        avgPingMs: Math.round(sortedPings.reduce((s, v) => s + v, 0) / sortedPings.length),
+        p95PingMs: sortedPings[Math.min(sortedPings.length - 1, Math.floor(sortedPings.length * 0.95))],
+        maxPingMs: sortedPings[sortedPings.length - 1],
+      }
+    : null;
 
   const summary = {
     startedAt: stamp,
@@ -458,22 +558,39 @@ try {
     mode: EXTERNAL ? 'external' : 'local',
     wsUrl: WS_URL,
     botsPlanned: BOT_COUNT,
-    botsConnected: botStats.filter((b) => b.connected).length,
+    botsConnected,
+    net,
     coverage: { ...coverage, ok: coverageOk },
-    anomalyCount: anomalies.length,
-    anomalies,
+    anomalyCount: normalizedAnomalies.length,
+    anomalies: normalizedAnomalies,
     inGame: inGame ? {
-      server: inGame.server, world: inGame.world, anomalyCount: (inGame.anomalies ?? []).length,
-      bots: inGame.bots, anomalies: inGame.anomalies,
+      at: inGame.at,
+      server: inGame.server,
+      uptimeMs: inGame.uptimeMs,
+      tick: inGame.tick,
+      world: inGame.world,
+      perf: inGame.perf,
+      combat: inGame.combat,
+      economy: inGame.economy,
+      coverage: inGame.coverage,
+      signals: inGame.signals ?? [],
+      anomalyCount: (inGame.anomalies ?? []).length,
+      bots: inGame.bots,
+      anomalies: inGame.anomalies,
     } : null,
     bots: botStats,
   };
+  const triageDecision = evaluateTriageNeed(summary);
+  summary.needsAiTriage = triageDecision.needsAiTriage;
+  summary.triageReasons = triageDecision.reasons;
+
   writeFileSync(resolve(reportDir, 'summary.json'), JSON.stringify(summary, null, 2));
-  logEvent('system', 'session_end', { status, anomalyCount: anomalies.length, coverage: summary.coverage });
+  writeFileSync(resolve(reportDir, 'triage-digest.md'), buildTriageDigest(summary, reportName));
+  logEvent('system', 'session_end', { status, anomalyCount: normalizedAnomalies.length, coverage: summary.coverage });
 
   killServer();
-  console.log(`Session ${status} : ${bots.length} bot(s) client, ${inGame?.bots?.length ?? 0} bot(s) habitant, ${anomalies.length} anomalie(s) -> ${reportDir}`);
-  for (const a of anomalies.slice(0, 20)) console.log(`  [${a.type}] ${a.detail}`);
+  console.log(`Session ${status} : ${botsConnected}/${bots.length} bot(s) client, ${inGame?.bots?.length ?? 0} bot(s) habitant, ${normalizedAnomalies.length} anomalie(s) -> ${reportDir}`);
+  for (const a of normalizedAnomalies.slice(0, 20)) console.log(`  [${a.severity ?? 'warn'}] [${a.type}] ${a.detail}`);
   // Les anomalies sont des données pour le triage, pas un échec du run.
   process.exitCode = status === 'error' ? 1 : 0;
 }

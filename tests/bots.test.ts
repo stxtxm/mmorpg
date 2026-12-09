@@ -75,6 +75,26 @@ describe('bots habitants', () => {
     expect(b.action).toEqual(a.action);
     expect(b.memory).toEqual(a.memory);
   });
+
+  it('boutique : achète une potion si stock < 3 et or suffisant', () => {
+    const view = baseView({
+      items: { 'potion-soin': 1 },
+      gold: 30,
+      shops: [{ npc: 'npc-marchande', items: [{ item: 'potion-soin', price: 12 }] }],
+      npcs: [{ id: 'npc-marchande', x: 1.5, z: 0 }],
+    });
+    const r = node.botTick(view, mem(), NOW, seeded(2));
+    expect(r.action.buy).toEqual({ item: 'potion-soin', npc: 'npc-marchande' });
+    expect(r.action.talk).toBe('npc-marchande');
+  });
+
+  it('boss : esquive pendant le windup imminent puis attaque', () => {
+    const boss = { id: 'boss-t1', x: 2, z: 0, hp: 300, maxHp: 400, state: 'windup', windupIn: 400 };
+    const rDodge = node.botTick(baseView({ self: { id: 'b1', x: 0, z: 0, hp: 100, maxHp: 100, level: 3, dead: false }, boss }), mem(), NOW, seeded(3));
+    expect(rDodge.action.attack).toBe('dodge');
+    const rHit = node.botTick(baseView({ self: { id: 'b1', x: 0, z: 0, hp: 100, maxHp: 100, level: 3, dead: false }, boss: { ...boss, windupIn: 0, state: 'aggro' } }), mem(), NOW, seeded(3));
+    expect(rHit.action.attack).toBeDefined();
+  });
 });
 
 describe('audit du monde (QA des bots)', () => {
@@ -128,5 +148,50 @@ describe('audit du monde (QA des bots)', () => {
     const players = [{ ...cleanPlayer, hp: 300 }];
     const mobs = [{ ...cleanMob, x: 1 }];
     expect(cf.auditWorld(players, mobs, 50, 16)).toEqual(node.auditWorld(players, mobs, 50, 16));
+  });
+
+  it('détecte doublons, mort bloquée, boss invalide et accepte les quêtes journalières', () => {
+    const types = node.auditWorld(
+      [
+        cleanPlayer,
+        { ...cleanPlayer },
+        { ...cleanPlayer, id: 'p2', dead: true, hp: 0, respawnIn: 0, xp: -5, gold: -2, quests: [{ id: 'daily-kill-3-sanglier', progress: [1] }] },
+      ],
+      [cleanMob, { ...cleanMob }],
+      50,
+      16,
+      { id: 'boss-t1', x: 60, z: 0, hp: -1, maxHp: 400, tier: 0, state: 'aggro' },
+    ).map((f) => f.type);
+    expect(types).toContain('duplicate_player_id');
+    expect(types).toContain('duplicate_mob_id');
+    expect(types).toContain('dead_stuck');
+    expect(types).toContain('player_xp_invalid');
+    expect(types).toContain('player_gold_invalid');
+    expect(types).toContain('boss_out_of_bounds');
+    expect(types).toContain('boss_hp_invalid');
+    expect(types).toContain('boss_tier_invalid');
+    expect(types).not.toContain('quest_unknown');
+  });
+
+  it('télémétrie buildBotsTelemetry identique Node / Cloudflare et signaux actionnables', () => {
+    const sampleBots: node.BotReportBotInput[] = [
+      {
+        name: 'Bot-Aria', level: 10, xp: 500, gold: 400, hp: 200, maxHp: 200, dead: false,
+        kills: 80, deaths: 0, questsDone: 4, potions: 2, skills: 15, dodges: 5, shopBuys: 3, bossHits: 0,
+        damageDealt: 1200, damageTaken: 300, distance: 900, items: { 'defense-sanglier': 65, 'potion-soin': 4 },
+      },
+    ];
+    const perf = { tickAvgMs: 4.5, tickMaxMs: 52, slowTicks: 6, wsPeakPlayers: 4, wsInvalidMsgs: 1, wsRateLimited: 0 };
+    const tNode = node.buildBotsTelemetry(sampleBots, 240_000, true, perf);
+    const tCf = cf.buildBotsTelemetry(sampleBots, 240_000, true, perf);
+    expect(tCf).toEqual(tNode);
+    expect(tNode.coverage.shopUsed).toBe(true);
+    expect(tNode.coverage.skillsUsed).toBe(true);
+    expect(tNode.coverage.dodgeUsed).toBe(true);
+    const codes = tNode.signals.map((s) => s.code);
+    expect(codes).toContain('server_tick_slow');
+    expect(codes).toContain('economy_item_hoarding');
+    expect(codes).toContain('combat_zero_deaths');
+    expect(codes).toContain('boss_never_engaged');
   });
 });

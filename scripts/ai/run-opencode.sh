@@ -3,21 +3,16 @@
 #   - une chaîne de repli : modèles opencode Zen, puis providers SANS clé API
 #     (BlockRun, Kilo Gateway) quand le quota anonyme Zen est épuisé ;
 #   - un timeout par tentative (OPENCODE_TIMEOUT_MIN) ;
-#   - un passage immédiat au provider suivant dès que l'un refuse (quota,
-#     modèle retiré, auth) — sauf si toute la fin de la chaîne dépend du même
-#     provider : on retente alors le même modèle après une pause.
+#   - une détection rapide d'inactivité (OPENCODE_IDLE_S) : si le flux stdout/stderr
+#     reste muet > N s (modèle gratuit figé), on bascule aussitôt sur le modèle suivant
+#     au lieu d'attendre 15-30 min ;
+#   - une détection instantanée de quota/rate-limit dans le log avant même la fin du timeout.
 # Point d'entrée partagé de ai-triage / ai-dev / ai-review.
 set -uo pipefail
 
-# Modèles opencode Zen (`provider/modèle`). SubQ Savant 1.4 Free est le modèle
-# principal ; big-pickle, nemotron et iceman servent de repli (un modèle gratuit
-# peut rester figé ou être retiré du roster). OPENCODE_MODEL (variable de repo)
-# passe en tête de chaîne, OPENCODE_MODELS la remplace.
 DEFAULT_CHAIN="opencode/subq-savant-1.4-free opencode/big-pickle opencode/nemotron-3.5-lightning-free opencode/iceman-free"
-# Repli sans clé (voir opencode.json) : le quota gratuit Zen est compté par IP
-# sortante, donc souvent déjà épuisé sur les runners GitHub partagés. Ces
-# providers répondent sans compte ni secret ; OPENCODE_KEYLESS=0 les retire.
 KEYLESS_CHAIN="blockrun/nvidia/nemotron-3.5-bolt blockrun/poolside/laguna-xs-2.1 kilo-free/openrouter/free"
+
 if [ -n "${OPENCODE_MODELS:-}" ]; then
   CHAIN="$OPENCODE_MODELS"
 elif [ -n "${OPENCODE_MODEL:-}" ]; then
@@ -25,19 +20,23 @@ elif [ -n "${OPENCODE_MODEL:-}" ]; then
 else
   CHAIN="$DEFAULT_CHAIN"
 fi
-if [ "${OPENCODE_KEYLESS:-1}" != "0" ] && ! echo "$CHAIN" | grep -qE '^(blockrun|kilo-free)/'; then
+if [ "${OPENCODE_KEYLESS:-1}" != "0" ] && ! echo "$CHAIN" | grep -qE '(^|[[:space:]])(blockrun|kilo-free)/'; then
   CHAIN="$CHAIN $KEYLESS_CHAIN"
 fi
-# Espaces ou retours à la ligne comme séparateurs.
+
 read -r -a MODELS <<< "$(echo "$CHAIN" | tr -s ' \n' ' ')"
 PROMPT_FILE="${1:?prompt file requis}"
 MAX_ATTEMPTS=${OPENCODE_ATTEMPTS:-0}
 [ "$MAX_ATTEMPTS" -ge 1 ] 2>/dev/null || MAX_ATTEMPTS=${#MODELS[@]}
 ATTEMPTS=$(( MAX_ATTEMPTS < ${#MODELS[@]} ? MAX_ATTEMPTS : ${#MODELS[@]} ))
-# Durée maximale d'une tentative, en minutes (surchargée par les workflows).
-TIMEOUT_MIN="${OPENCODE_TIMEOUT_MIN:-25}"
+
+TIMEOUT_MIN="${OPENCODE_TIMEOUT_MIN:-15}"
 TIMEOUT_S=$(( ${TIMEOUT_MIN%.*} * 60 ))
-[ "$TIMEOUT_S" -ge 1 ] 2>/dev/null || TIMEOUT_S=1
+[ "$TIMEOUT_S" -ge 10 ] 2>/dev/null || TIMEOUT_S=60
+
+# Temps max sans croissance du fichier log avant de considérer le modèle figé.
+IDLE_S="${OPENCODE_IDLE_S:-150}"
+[ "$IDLE_S" -ge 15 ] 2>/dev/null || IDLE_S=150
 
 if [ ! -f "$PROMPT_FILE" ]; then
   echo "::error::prompt introuvable : $PROMPT_FILE"
@@ -45,32 +44,76 @@ if [ ! -f "$PROMPT_FILE" ]; then
 fi
 
 PROMPT=$(cat "$PROMPT_FILE")
-# Les prompts contiennent ${PR_NUMBER} / ${ISSUE_NUMBER} / ${REPORT_NAME} : on
-# substitue leurs valeurs ici, car opencode ne les interprète pas.
 PROMPT=${PROMPT//'${PR_NUMBER}'/${PR_NUMBER:-}}
 PROMPT=${PROMPT//'${ISSUE_NUMBER}'/${ISSUE_NUMBER:-}}
 PROMPT=${PROMPT//'${DEV_RETRY}'/${DEV_RETRY:-0}}
 PROMPT=${PROMPT//'${REPORT_NAME}'/${REPORT_NAME:-}}
+PROMPT=${PROMPT//'${CONTEXT_FILE}'/${CONTEXT_FILE:-}}
 
-# Refus côté provider : inutile d'attendre le timeout ni d'essayer les autres
-# modèles (même provider, même quota). On s'arrête tout de suite.
-# Refus transitoires seulement : les erreurs permanentes (modèle/provider
-# inconnu, pays non couvert, clé invalide) ne sont pas retentées.
 LIMIT_RE='Free usage limit reached|Free tier rate limit|Free model capacity exhausted|retry shortly|Usage limit|rate limit|quota'
+LIMIT_RETRIES=${OPENCODE_LIMIT_RETRIES:-1}
+LIMIT_WAIT=${OPENCODE_LIMIT_WAIT:-20}
+[ "$LIMIT_RETRIES" -ge 0 ] 2>/dev/null || LIMIT_RETRIES=1
+[ "$LIMIT_WAIT" -ge 1 ] 2>/dev/null || LIMIT_WAIT=20
 
-# Pas de --print-logs (logs verbeux, et flags différents entre 1.x et 2.x).
-# Redirection vers un fichier plutôt qu'un pipe vers tee : si opencode laisse
-# un process enfant détaché avec stdout ouvert, le pipe bloquerait le step.
-# `--auto` : approuve les permissions non explicitement refusées ; sans lui,
-# les tools restent bloqués en non interactif.
-# Le quota gratuit Zen est partagé par IP et se réinitialise par fenêtre :
-# réessayer le même modèle après une pause suffit presque toujours (le triage
-# du 08/12 est passé juste après l'échec du run voisin). On ne retente que si
-# plus aucun autre provider ne suit dans la chaîne (sinon on bascule dessus).
-LIMIT_RETRIES=${OPENCODE_LIMIT_RETRIES:-2}
-LIMIT_WAIT=${OPENCODE_LIMIT_WAIT:-90}
-[ "$LIMIT_RETRIES" -ge 0 ] 2>/dev/null || LIMIT_RETRIES=2
-[ "$LIMIT_WAIT" -ge 1 ] 2>/dev/null || LIMIT_WAIT=90
+kill_tree() {
+  local pid=$1
+  kill -TERM "$pid" 2>/dev/null || true
+  sleep 1
+  kill -KILL "$pid" 2>/dev/null || true
+}
+
+run_with_watchdog() {
+  local model=$1
+  rm -f /tmp/opencode-run.log
+  : > /tmp/opencode-run.log
+
+  local start_ts last_growth_ts now last_size cur_size elapsed idle
+  start_ts=$(date +%s)
+  last_growth_ts=$start_ts
+  last_size=0
+
+  opencode run --auto -m "$model" "$PROMPT" > /tmp/opencode-run.log 2>&1 < /dev/null &
+  local pid=$!
+  local reason=""
+
+  while kill -0 "$pid" 2>/dev/null; do
+    sleep 2
+    now=$(date +%s)
+    elapsed=$((now - start_ts))
+    cur_size=$(wc -c < /tmp/opencode-run.log 2>/dev/null || echo 0)
+    if [ "$cur_size" -gt "$last_size" ]; then
+      last_size=$cur_size
+      last_growth_ts=$now
+    fi
+    idle=$((now - last_growth_ts))
+
+    if grep -qE "$LIMIT_RE" /tmp/opencode-run.log 2>/dev/null; then
+      reason="quota"
+      kill_tree "$pid"
+      wait "$pid" 2>/dev/null || true
+      return 75
+    fi
+    if [ "$elapsed" -ge "$TIMEOUT_S" ]; then
+      reason="timeout"
+      kill_tree "$pid"
+      wait "$pid" 2>/dev/null || true
+      return 124
+    fi
+    if [ "$idle" -ge "$IDLE_S" ]; then
+      reason="idle"
+      echo "" >> /tmp/opencode-run.log
+      echo "[watchdog] aucune sortie depuis ${idle}s — abandon du modèle $model" >> /tmp/opencode-run.log
+      kill_tree "$pid"
+      wait "$pid" 2>/dev/null || true
+      return 125
+    fi
+  done
+
+  wait "$pid"
+  return $?
+}
+
 LIMITED=0
 n=0
 for MODEL in "${MODELS[@]}"; do
@@ -78,27 +121,26 @@ for MODEL in "${MODELS[@]}"; do
   [ "$n" -gt "$ATTEMPTS" ] && break
   tries=0
   while :; do
-    echo "::group::opencode run -m $MODEL (modèle $n/$ATTEMPTS, timeout ${TIMEOUT_S} s)"
-    rm -f /tmp/opencode-run.log
-    timeout -k 30 "$TIMEOUT_S" \
-      opencode run --auto -m "$MODEL" "$PROMPT" \
-      > /tmp/opencode-run.log 2>&1
+    t0=$(date +%s)
+    echo "::group::opencode run -m $MODEL (modèle $n/$ATTEMPTS, timeout ${TIMEOUT_S}s, idle ${IDLE_S}s)"
+    run_with_watchdog "$MODEL"
     status=$?
+    elapsed=$(( $(date +%s) - t0 ))
     tail -n 80 /tmp/opencode-run.log
     echo "::endgroup::"
+
     if [ "$status" -eq 0 ]; then
       break
     fi
+
     PROVIDER=${MODEL%%/*}
-    if grep -qE "$LIMIT_RE" /tmp/opencode-run.log; then
+    if [ "$status" -eq 75 ] || grep -qE "$LIMIT_RE" /tmp/opencode-run.log 2>/dev/null; then
       LIMITED=1
-      # Un autre provider reste dans la chaîne : sauter tout de suite dessus,
-      # inutile d'attendre. Sinon (même quota pour toute la fin) : on retente.
-      if [ "$n" -ge "${#MODELS[@]}" ] || \
+      if [ "$n" -ge "$ATTEMPTS" ] || \
          ! printf '%s\n' "${MODELS[@]:$n}" | grep -qE -v "^$PROVIDER/"; then
         if [ "$tries" -lt "$LIMIT_RETRIES" ]; then
           tries=$((tries + 1))
-          echo "::warning::quota gratuit épuisé pour $MODEL, nouvel essai dans ${LIMIT_WAIT}s ($tries/$LIMIT_RETRIES)"
+          echo "::warning::quota gratuit épuisé pour $MODEL (${elapsed}s), nouvel essai dans ${LIMIT_WAIT}s ($tries/$LIMIT_RETRIES)"
           sleep "$LIMIT_WAIT"
           continue
         fi
@@ -106,22 +148,26 @@ for MODEL in "${MODELS[@]}"; do
     fi
     break
   done
+
   if [ "$status" -eq 0 ]; then
     cp /tmp/opencode-run.log /tmp/opencode-run.ok.log
-    echo "opencode ($MODEL) terminé (modèle $n/$ATTEMPTS)"
+    printf '{"model":"%s","elapsedSec":%d,"attempt":%d,"totalModels":%d}\n' "$MODEL" "$elapsed" "$n" "$ATTEMPTS" > /tmp/opencode-meta.json
+    echo "opencode ($MODEL) terminé en ${elapsed}s (modèle $n/$ATTEMPTS)"
     exit 0
   fi
-  if [ "$status" -eq 124 ] || [ "$status" -eq 137 ]; then
-    echo "::warning::opencode ($MODEL) bloqué > ${TIMEOUT_S} s"
+
+  if [ "$status" -eq 124 ]; then
+    echo "::warning::opencode ($MODEL) timeout > ${TIMEOUT_S}s"
+  elif [ "$status" -eq 125 ]; then
+    echo "::warning::opencode ($MODEL) figé sans sortie > ${IDLE_S}s — bascule rapide"
   else
-    echo "::warning::opencode ($MODEL) a échoué (code $status)"
+    echo "::warning::opencode ($MODEL) a échoué (code $status, ${elapsed}s)"
   fi
-  # Tue les enfants éventuellement détachés par opencode (service local).
   pkill -f "opencode run --auto -m $MODEL" 2>/dev/null || true
 done
 
 if [ "$LIMITED" -eq 1 ]; then
-  echo "::error::quota gratuit épuisé pour tous les modèles testés ($CHAIN) — relancer le workflow plus tard, ou ajouter une clé d'un provider à tiers gratuit (GROQ_API_KEY, GEMINI_API_KEY, OPENROUTER_API_KEY…) et placer son modèle en tête de OPENCODE_MODELS"
+  echo "::error::quota gratuit épuisé pour tous les modèles testés ($CHAIN) — relancer plus tard ou configurer GROQ_API_KEY / GEMINI_API_KEY / OPENROUTER_API_KEY"
 else
   echo "::error::opencode : échec de la chaîne complète ($CHAIN)"
 fi

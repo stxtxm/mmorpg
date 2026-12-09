@@ -23,7 +23,9 @@ import {
   MOB_SPAWN_COUNT, MOB_HIT_RADIUS, makeMob, spawnPositions, stepMob, damageMob, rollMobLoot, mobGold, mobType,
   type Mob,
 } from './mobs.js';
-import { auditWorld, botName, botTick, createBotMemory, type BotMemory } from './bots.js';
+import { auditWorld, botName, botTick, buildBotsTelemetry, createBotMemory, type BotMemory } from './bots.js';
+
+const SHOPS_LIST = [{ npc: 'npc-marchande', items: [{ item: 'potion-soin', price: 12 }] }];
 import type { ClientToServer, ServerToClient, DamageEvent, PlayerProgress, MobView, GameCatalog, ServerPlayer, ToastKind } from './protocol.js';
 
 export interface Env {
@@ -36,7 +38,12 @@ const CHAT_MAX = 140;
 /** Boss désactivé : quêtes/mobs d'abord. Repasser à true (et redéployer) pour le réactiver. */
 const BOSS_ENABLED = false;
 
-interface BotStats { kills: number; deaths: number; questsDone: number; potions: number; lastAction: string; }
+interface BotStats {
+  kills: number; deaths: number; questsDone: number; potions: number;
+  skills?: number; dodges?: number; shopBuys?: number; bossHits?: number;
+  damageDealt?: number; damageTaken?: number;
+  lastAction: string;
+}
 
 interface Attach {
   id: string;
@@ -60,7 +67,7 @@ interface Attach {
   brain?: { memory: BotMemory; stats: BotStats };
 }
 
-interface Anomaly { at: string; type: string; detail: string; bot?: string; }
+interface Anomaly { at: string; type: string; detail: string; bot?: string; severity?: 'critical' | 'warn'; category?: string; }
 
 interface Entry { a: Attach; ws?: WebSocket; dirty: boolean; }
 
@@ -74,6 +81,9 @@ export default {
       // Rapport des bots consultable sans WebSocket (stats, progression, anomalies).
       if (url.pathname.startsWith('/bots/report') || url.searchParams.get('report') === '1') {
         return env.GAME.get(env.GAME.idFromName(url.searchParams.get('room') ?? 'world')).fetch(request);
+      }
+      if (url.pathname.startsWith('/health')) {
+        return new Response(JSON.stringify({ ok: true, worker: 'cloudflare' }), { headers: { 'content-type': 'application/json; charset=utf-8' } });
       }
       if (url.pathname === '/' || url.pathname === '') return new Response('MMORPG socket — WebSocket requis. /bots/report pour les stats des bots.', { status: 426 });
       return new Response('MMORPG socket — WebSocket requis.', { status: 426 });
@@ -93,6 +103,12 @@ export class GameRoom extends DurableObject<Env> {
   private anomalySeen = new Map<string, number>();
   private startedAt = Date.now();
   private loaded = false;
+  private tickSumMs = 0;
+  private tickSamples = 0;
+  private tickMaxMs = 0;
+  private slowTicks = 0;
+  private wsPeakPlayers = 0;
+  private wsInvalidMsgs = 0;
   /** Copies canoniques des entités pendant une opération : évite d'écraser un état frais. */
   private activeEntries: Entry[] | null = null;
 
@@ -136,7 +152,7 @@ export class GameRoom extends DurableObject<Env> {
       readyAt: { basic: 0, skill: 0, dodge: 0 },
       deadUntil: 0, lastDamagedAt: 0, gold: 0, items: {}, quests: [], lastChatAt: 0, lastWarnAt: 0,
       isBot: bot || undefined,
-      brain: bot ? { memory: createBotMemory(), stats: { kills: 0, deaths: 0, questsDone: 0, potions: 0, lastAction: 'spawn' } } : undefined,
+      brain: bot ? { memory: createBotMemory(), stats: { kills: 0, deaths: 0, questsDone: 0, potions: 0, skills: 0, dodges: 0, shopBuys: 0, bossHits: 0, damageDealt: 0, damageTaken: 0, lastAction: 'spawn' } } : undefined,
     };
   }
 
@@ -164,6 +180,8 @@ export class GameRoom extends DurableObject<Env> {
     const attach = this.newAttach(crypto.randomUUID(), 'Joueur', false);
     this.ctx.acceptWebSocket(server);
     server.serializeAttachment(attach);
+    const totalPlayers = this.bots.length + this.ctx.getWebSockets().length;
+    if (totalPlayers > this.wsPeakPlayers) this.wsPeakPlayers = totalPlayers;
 
     server.send(JSON.stringify({
       t: 'welcome', id: attach.id, players: this.snapshot(), worldRadius: WORLD_RADIUS, speed: SPEED,
@@ -182,8 +200,8 @@ export class GameRoom extends DurableObject<Env> {
     try {
       const raw = typeof message === 'string' ? message : new TextDecoder().decode(message);
       msg = JSON.parse(raw) as ClientToServer;
-    } catch { return; }
-    if (!msg || typeof msg !== 'object' || typeof (msg as { t?: unknown }).t !== 'string') return;
+    } catch { this.wsInvalidMsgs += 1; return; }
+    if (!msg || typeof msg !== 'object' || typeof (msg as { t?: unknown }).t !== 'string') { this.wsInvalidMsgs += 1; return; }
 
     const a = ws.deserializeAttachment() as Attach;
     // Pendant le traitement, `entries()` doit renvoyer LA même copie de `a`
@@ -251,6 +269,7 @@ export class GameRoom extends DurableObject<Env> {
   // Tick : 20 Hz avec joueurs, 2 Hz en veille (les bots continuent de vivre)
   // -----------------------------------------------------------------------
   async alarm(): Promise<void> {
+    const t0 = Date.now();
     await this.load();
     const sockets = this.ctx.getWebSockets();
     const now = Date.now();
@@ -326,6 +345,11 @@ export class GameRoom extends DurableObject<Env> {
     }
 
     await this.ctx.storage.setAlarm(now + interval);
+    const tickMs = Date.now() - t0;
+    this.tickSumMs += tickMs;
+    this.tickSamples += 1;
+    if (tickMs > this.tickMaxMs) this.tickMaxMs = tickMs;
+    if (tickMs > 25) this.slowTicks += 1;
     } finally {
       this.activeEntries = null;
     }
@@ -358,6 +382,7 @@ export class GameRoom extends DurableObject<Env> {
         available: canAcceptQuest(def, a.quests, a.level).ok,
       };
     });
+    const b = BOSS_ENABLED ? this.bossView() : null;
     const { action, memory } = botTick({
       self: { id: a.id, x: a.x, z: a.z, hp: a.hp, maxHp: a.maxHp, level: a.level, dead: a.deadUntil > 0 },
       mobs: this.mobs.filter((m) => m.state !== 'dead').map((m) => ({ id: m.id, x: m.x, z: m.z, hp: m.hp, state: m.state })),
@@ -365,6 +390,9 @@ export class GameRoom extends DurableObject<Env> {
       quests: questViews,
       items: a.items,
       safeRadius: VILLAGE_SAFE_RADIUS,
+      boss: b,
+      gold: a.gold,
+      shops: SHOPS_LIST,
     }, brain.memory, now, Math.random);
     brain.memory = memory;
     a.dx = action.move.dx;
@@ -374,6 +402,11 @@ export class GameRoom extends DurableObject<Env> {
       this.useItem(a, 'potion-soin');
       if (countItem(a.items, 'potion-soin') < before) brain.stats.potions += 1;
     }
+    if (action.buy) {
+      const before = countItem(a.items, action.buy.item);
+      this.shopBuy(a, action.buy.item, action.buy.npc);
+      if (countItem(a.items, action.buy.item) > before) brain.stats.shopBuys = (brain.stats.shopBuys ?? 0) + 1;
+    }
     if (action.accept) this.questAction(a, 'accept', action.accept, action.talk, now);
     if (action.turnIn) {
       const wasDone = isQuestCompleted(a.quests.find((q) => q.id === action.turnIn));
@@ -382,7 +415,7 @@ export class GameRoom extends DurableObject<Env> {
     }
     if (action.attack) this.attack(a, action.attack, now);
     if (action.chat) this.chat(a, action.chat, now);
-    brain.stats.lastAction = action.attack ? `attaque ${action.attack}` : action.accept ? 'accepte une quête' : action.turnIn ? 'rend une quête' : action.move.dx || action.move.dz ? 'se déplace' : 'observe';
+    brain.stats.lastAction = action.attack ? `attaque ${action.attack}` : action.buy ? `achète ${action.buy.item}` : action.accept ? 'accepte une quête' : action.turnIn ? 'rend une quête' : action.move.dx || action.move.dz ? 'se déplace' : 'observe';
   }
 
   // -----------------------------------------------------------------------
@@ -394,7 +427,12 @@ export class GameRoom extends DurableObject<Env> {
     if (now < (a.readyAt[ability] ?? 0)) return;
     const ab = ABILITY[ability];
     a.readyAt[ability] = now + ab.cooldownMs;
-    if (ability === 'dodge') { a.iframesUntil = now + (ab.iframesMs ?? 450); return; }
+    if (ability === 'dodge') {
+      a.iframesUntil = now + (ab.iframesMs ?? 450);
+      if (a.isBot) a.brain!.stats.dodges = (a.brain!.stats.dodges ?? 0) + 1;
+      return;
+    }
+    if (a.isBot && ability === 'skill') a.brain!.stats.skills = (a.brain!.stats.skills ?? 0) + 1;
     // Village = zone sûre : pas de combat (sinon on peut « cheeser » les mobs depuis l'enceinte).
     if (Math.hypot(a.x, a.z) < VILLAGE_SAFE_RADIUS) {
       if (now - a.lastWarnAt > 3000) { a.lastWarnAt = now; notify?.('Pas de combat dans le village — sors de l’enceinte.'); }
@@ -418,6 +456,7 @@ export class GameRoom extends DurableObject<Env> {
     const mob = this.mobs[index];
     const hit = rollHit(ability, a.level, mob.level, Math.random());
     const amount = Math.min(hit.amount, mob.hp);
+    if (a.isBot) a.brain!.stats.damageDealt = (a.brain!.stats.damageDealt ?? 0) + amount;
     const { mob: next, killed } = damageMob(mob, amount, a.id, now);
     this.mobs[index] = next;
     this.broadcast({ t: 'damage', events: [damageEvent(a.id, next.id, amount, hit.crit, ability, next.x, next.z)] });
@@ -463,6 +502,7 @@ export class GameRoom extends DurableObject<Env> {
     const real = Math.min(target.hp, amount);
     target.hp = Math.max(0, target.hp - amount);
     target.lastDamagedAt = now;
+    if (target.isBot) target.brain!.stats.damageTaken = (target.brain!.stats.damageTaken ?? 0) + real;
     if (target.hp === 0) {
       target.deadUntil = now + RESPAWN_MS;
       if (target.isBot) target.brain!.stats.deaths += 1;
@@ -575,40 +615,58 @@ export class GameRoom extends DurableObject<Env> {
   // -----------------------------------------------------------------------
   private audit(): void {
     const entities = this.entries();
+    const now = Date.now();
+    const bView = BOSS_ENABLED ? this.bossView() : null;
     const findings = auditWorld(
-      entities.map((e) => ({ id: e.a.id, name: e.a.name, x: e.a.x, z: e.a.z, hp: e.a.hp, maxHp: e.a.maxHp, level: e.a.level, dead: e.a.deadUntil > 0, respawnIn: Math.max(0, e.a.deadUntil - Date.now()), quests: e.a.quests })),
+      entities.map((e) => ({ id: e.a.id, name: e.a.name, x: e.a.x, z: e.a.z, hp: e.a.hp, maxHp: e.a.maxHp, level: e.a.level, dead: e.a.deadUntil > 0, respawnIn: e.a.deadUntil > 0 ? Math.max(0, e.a.deadUntil - now) : 0, xp: e.a.xp, gold: e.a.gold, quests: e.a.quests })),
       this.mobs,
       WORLD_RADIUS,
       VILLAGE_SAFE_RADIUS,
+      bView,
     );
-    for (const f of findings) this.anomaly(f.type, f.detail);
+    for (const f of findings) this.anomaly(f.type, f.detail, undefined, f.severity, f.category);
   }
 
-  private anomaly(type: string, detail: string, bot?: string): void {
+  private anomaly(type: string, detail: string, bot?: string, severity?: 'critical' | 'warn', category?: string): void {
     const sig = `${type}:${detail}`;
     const now = Date.now();
     if (now - (this.anomalySeen.get(sig) ?? 0) < 60_000) return;
     this.anomalySeen.set(sig, now);
-    this.anomalies.push({ at: new Date(now).toISOString(), type, detail, bot });
+    this.anomalies.push({ at: new Date(now).toISOString(), type, detail, bot, severity, category });
     if (this.anomalies.length > 120) this.anomalies.shift();
   }
 
   private botReport(): Record<string, unknown> {
     const sockets = this.ctx.getWebSockets().map((ws) => ws.deserializeAttachment() as Attach);
+    const uptimeMs = Date.now() - this.startedAt;
+    const botRows = this.bots.map((a) => ({
+      name: a.name, level: a.level, xp: a.xp, gold: a.gold, hp: Math.round(a.hp), maxHp: a.maxHp, dead: a.deadUntil > 0,
+      kills: a.brain!.stats.kills, deaths: a.brain!.stats.deaths, questsDone: a.brain!.stats.questsDone,
+      potions: a.brain!.stats.potions, skills: a.brain!.stats.skills ?? 0, dodges: a.brain!.stats.dodges ?? 0,
+      shopBuys: a.brain!.stats.shopBuys ?? 0, bossHits: a.brain!.stats.bossHits ?? 0,
+      damageDealt: a.brain!.stats.damageDealt ?? 0, damageTaken: a.brain!.stats.damageTaken ?? 0,
+      distance: Math.round(a.brain!.memory.distance), lastAction: a.brain!.stats.lastAction,
+      quests: a.quests.map((q) => ({ id: q.id, done: isQuestCompleted(q), progress: q.progress })),
+      items: a.items,
+    }));
+    const totalPlayers = this.bots.length + sockets.length;
+    const telemetry = buildBotsTelemetry(botRows, uptimeMs, BOSS_ENABLED, {
+      tickAvgMs: this.tickSamples > 0 ? this.tickSumMs / this.tickSamples : 0,
+      tickMaxMs: this.tickMaxMs,
+      slowTicks: this.slowTicks,
+      wsPeakPlayers: Math.max(this.wsPeakPlayers, totalPlayers),
+      wsInvalidMsgs: this.wsInvalidMsgs,
+      wsRateLimited: 0,
+    });
     return {
       at: Date.now(),
       server: 'cloudflare',
-      uptimeMs: Date.now() - this.startedAt,
+      uptimeMs,
       tick: this.tick,
-      world: { players: this.bots.length + sockets.length, bots: this.bots.length, mobs: this.mobs.filter((m) => m.state !== 'dead').length },
-      bots: this.bots.map((a) => ({
-        name: a.name, level: a.level, xp: a.xp, gold: a.gold, hp: Math.round(a.hp), maxHp: a.maxHp, dead: a.deadUntil > 0,
-        kills: a.brain!.stats.kills, deaths: a.brain!.stats.deaths, questsDone: a.brain!.stats.questsDone,
-        potions: a.brain!.stats.potions, distance: Math.round(a.brain!.memory.distance), lastAction: a.brain!.stats.lastAction,
-        quests: a.quests.map((q) => ({ id: q.id, done: isQuestCompleted(q), progress: q.progress })),
-        items: a.items,
-      })),
+      world: { players: totalPlayers, bots: this.bots.length, mobs: this.mobs.filter((m) => m.state !== 'dead').length, bossEnabled: BOSS_ENABLED },
+      bots: botRows,
       anomalies: this.anomalies,
+      ...telemetry,
     };
   }
 
@@ -686,6 +744,10 @@ export class GameRoom extends DurableObject<Env> {
     b.hp = Math.max(0, b.hp - hit.amount);
     b.contributors[a.id] = (b.contributors[a.id] ?? 0) + hit.amount;
     b.state = b.hp === 0 ? 'dead' : 'aggro';
+    if (a.isBot) {
+      a.brain!.stats.bossHits = (a.brain!.stats.bossHits ?? 0) + 1;
+      a.brain!.stats.damageDealt = (a.brain!.stats.damageDealt ?? 0) + hit.amount;
+    }
     this.broadcast({ t: 'damage', events: [damageEvent(a.id, 'boss', hit.amount, hit.crit, ability, b.x, b.z)] });
     if (b.hp === 0) {
       const rewards: Array<{ id: string; xp: number; level: number; leveledUp: boolean }> = [];

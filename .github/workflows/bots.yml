@@ -1,17 +1,14 @@
 name: Bots playtest
 
 # Deux modes complémentaires :
-# - COLLECTE (défaut, ~20 s, sur push/cron/manuel) : récupère le rapport des bots
-#   HABITANTS qui jouent 24/7 dans le serveur (Durable Object) et le publie pour le
-#   triage AI. Aucun runner monopolisé, rien d'autre n'est bloqué.
+# - COLLECTE (défaut, ~12 s, sur push/cron/manuel) : lit /bots/report des bots
+#   habitants, calcule les deltas vs le dernier rapport sur bot-reports, produit
+#   summary.json + triage-digest.md et ne déclenche ai-triage que si anomalie,
+#   panne/gel, mode playtest, forçage manuel ou fenêtre périodique (>= 4 h).
 # - PLAYTEST (manuel) : session complète locale (serveur Node + bots habitants +
-#   bots clients WS) pour tester plus profondément le protocole et le gameplay.
-# Les deux utilisent des groupes de concurrence DISTINCTS : une collecte rapide
-# n'attend jamais une session longue et ne la remplace pas.
+#   bots clients WS) pour tester en profondeur combat, boutique, ping et quêtes.
 on:
   schedule:
-    # Horaire : les crons GitHub sont souvent ignorés sur ce repo, le push et le
-    # watchdog prennent le relais. La collecte est bon marché.
     - cron: '23 * * * *'
   push:
     branches: [master]
@@ -22,6 +19,10 @@ on:
         type: choice
         options: [collect, playtest]
         default: collect
+      force_triage:
+        description: "Forcer le triage AI même si le rapport est sain"
+        type: boolean
+        default: false
       duration_minutes:
         description: 'Durée de la session de bots (playtest, minutes)'
         required: false
@@ -40,31 +41,38 @@ permissions:
   actions: write    # gh workflow run ai-triage.yml
 
 concurrency:
-  # Deux groupes : une collecte rapide ne doit jamais attendre/canceler une session
-  # longue (et inversement). `cancel-in-progress` évite d'empiler les collectes.
   group: bots-${{ inputs.mode || 'collect' }}
   cancel-in-progress: true
 
 jobs:
   # ---------------------------------------------------------------------------
-  # Collecte du rapport des bots 24/7 (rapide, sans session de jeu)
+  # Collecte rapide du rapport des bots 24/7 (deltas + filtrage intelligent)
   # ---------------------------------------------------------------------------
   collect:
     name: collecte du rapport des bots 24/7
     if: ${{ inputs.mode != 'playtest' }}
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 8
     env:
       GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-      # Optionnel : autre serveur (ex. Node local). Défaut = socket de prod.
       REPORT_URL: ${{ vars.BOTS_REPORT_URL }}
+      FORCE_TRIAGE: ${{ inputs.force_triage || 'false' }}
     steps:
       - uses: actions/checkout@v4
-      - name: préparer le dossier de rapport
-        run: echo "REPORT_DIR=bot-reports/$(date -u +%Y-%m-%dT%H-%M-%S)-${GITHUB_RUN_ID}-collect" >> "$GITHUB_ENV"
+      - name: préparer le dossier et récupérer le rapport précédent
+        run: |
+          set -euo pipefail
+          echo "REPORT_DIR=bot-reports/$(date -u +%Y-%m-%dT%H-%M-%S)-${GITHUB_RUN_ID}-collect" >> "$GITHUB_ENV"
+          if git ls-remote --exit-code --heads origin bot-reports >/dev/null 2>&1; then
+            git clone -q --depth 1 --branch bot-reports \
+              "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" /tmp/prev-bot-reports || true
+            LAST_DIR=$(ls -1 /tmp/prev-bot-reports 2>/dev/null | grep -v '^\.' | sort | tail -1 || true)
+            if [ -n "$LAST_DIR" ] && [ -f "/tmp/prev-bot-reports/$LAST_DIR/summary.json" ]; then
+              echo "PREV_REPORT_DIR=/tmp/prev-bot-reports/$LAST_DIR" >> "$GITHUB_ENV"
+            fi
+          fi
       - name: collecter le rapport des bots habitants
         id: collect
-        # Une panne d'endpoint écrit quand même un rapport d'erreur à publier/trier.
         continue-on-error: true
         run: node scripts/bots/collect.mjs
       - name: publier le rapport sur bot-reports
@@ -74,23 +82,50 @@ jobs:
         with:
           report-dir: ${{ env.REPORT_DIR }}
           token: ${{ secrets.GITHUB_TOKEN }}
+      - name: évaluer le déclenchement du triage AI
+        id: gate
+        if: steps.push.outcome == 'success' && env.REPORT_DIR != ''
+        run: |
+          set -euo pipefail
+          NEEDS_AI=$(jq -r '.needsAiTriage // false' "$REPORT_DIR/summary.json" 2>/dev/null || echo 'true')
+          REASONS=$(jq -r '(.triageReasons // []) | join(", ")' "$REPORT_DIR/summary.json" 2>/dev/null || true)
+          SHOULD=false
+          WHY="rapport sain (triage épargné)"
+          if [ "$FORCE_TRIAGE" = "true" ]; then
+            SHOULD=true
+            WHY="forçage manuel"
+          elif [ "$NEEDS_AI" = "true" ]; then
+            SHOULD=true
+            WHY="signal détecté ($REASONS)"
+          else
+            # Rafraîchissement proactif au plus toutes les 4 h si aucun triage récent.
+            LAST_TRIAGE=$(gh run list --workflow ai-triage.yml --limit 10 --json conclusion,createdAt \
+              -q '[.[] | select(.conclusion == "success")] | map(.createdAt) | max // ""' || true)
+            if [ -z "$LAST_TRIAGE" ] || [ $(( $(date -u +%s) - $(date -u -d "$LAST_TRIAGE" +%s) )) -ge 14400 ]; then
+              SHOULD=true
+              WHY="triage périodique (> 4 h sans exécution)"
+            fi
+          fi
+          echo "should_triage=$SHOULD" >> "$GITHUB_OUTPUT"
+          echo "reason=$WHY" >> "$GITHUB_OUTPUT"
+          echo "Triage AI : should_triage=$SHOULD ($WHY)"
       - name: résumé
         if: always() && env.REPORT_DIR != ''
         run: |
           {
             echo "### Collecte $REPORT_NAME"
-            if [ -f "$REPORT_DIR/summary.json" ]; then
+            if [ -f "$REPORT_DIR/triage-digest.md" ]; then
+              cat "$REPORT_DIR/triage-digest.md"
+            elif [ -f "$REPORT_DIR/summary.json" ]; then
               jq -r '"**statut** : `\(.status // "?")` · **anomalies** : \(.anomalyCount // 0) · **bots habitants** : \(.inGame.bots | length? // 0)"' "$REPORT_DIR/summary.json" || true
-              echo '```'
-              jq -r '.anomalies[]? | "[\(.type)] \(.detail)"' "$REPORT_DIR/summary.json" | head -20 || true
-              echo '```'
             else
               echo 'Aucun rapport écrit.'
             fi
+            echo "- **Triage AI** : ${{ steps.gate.outputs.should_triage || 'non évalué' }} (${{ steps.gate.outputs.reason || '-' }})"
           } >> "$GITHUB_STEP_SUMMARY"
       - name: déclencher le triage AI
-        if: steps.push.outcome == 'success'
-        run: gh workflow run ai-triage.yml -f report="$REPORT_NAME"
+        if: steps.push.outcome == 'success' && steps.gate.outputs.should_triage == 'true'
+        run: gh workflow run ai-triage.yml -f report="$REPORT_NAME" -f force="${FORCE_TRIAGE}"
       - name: marquer le run rouge si la collecte a échoué (après publication)
         if: steps.collect.outcome == 'failure'
         run: |
@@ -119,12 +154,9 @@ jobs:
       - run: npm ci
       - run: npm run build -w server
       - name: préparer le dossier de rapport
-        # Fixé AVANT la session : même un crash/timeout laisse un dossier à publier.
         run: echo "REPORT_DIR=bot-reports/$(date -u +%Y-%m-%dT%H-%M-%S)-${GITHUB_RUN_ID}" >> "$GITHUB_ENV"
       - name: faire jouer les bots
         id: playtest
-        # Un échec de session ne doit pas empêcher la publication du rapport :
-        # la suite du job pousse le rapport, le triage l'analyse, puis le job passe rouge.
         continue-on-error: true
         run: BOT_DURATION_MS=$(( DURATION_MIN * 60000 )) node scripts/bots/run.mjs
       - name: compléter un rapport manquant (crash/timeout du runner)
@@ -133,7 +165,7 @@ jobs:
           set -euo pipefail
           mkdir -p "$REPORT_DIR"
           if [ ! -f "$REPORT_DIR/summary.json" ]; then
-            node -e 'const fs=require("fs");fs.writeFileSync(process.argv[1],JSON.stringify({startedAt:new Date().toISOString(),status:"killed",fatal:`session interrompue avant la fin (timeout ou crash) : voir ${process.env.GITHUB_SERVER_URL}/${process.env.GITHUB_REPOSITORY}/actions/runs/${process.env.GITHUB_RUN_ID}`,anomalyCount:0,anomalies:[],bots:[]},null,2))' "$REPORT_DIR/summary.json"
+            node -e 'const fs=require("fs");fs.writeFileSync(process.argv[1],JSON.stringify({startedAt:new Date().toISOString(),status:"killed",mode:"playtest",needsAiTriage:true,triageReasons:["session_killed"],fatal:`session interrompue avant la fin (timeout ou crash) : voir ${process.env.GITHUB_SERVER_URL}/${process.env.GITHUB_REPOSITORY}/actions/runs/${process.env.GITHUB_RUN_ID}`,anomalyCount:0,anomalies:[],bots:[]},null,2))' "$REPORT_DIR/summary.json"
             echo "Rapport synthétique créé (session interrompue)."
           fi
       - name: archiver le rapport (même si le push échoue)
@@ -156,18 +188,15 @@ jobs:
         run: |
           {
             echo "### Session de bots $REPORT_NAME"
-            if [ -f "$REPORT_DIR/summary.json" ]; then
+            if [ -f "$REPORT_DIR/triage-digest.md" ]; then
+              cat "$REPORT_DIR/triage-digest.md"
+            elif [ -f "$REPORT_DIR/summary.json" ]; then
               jq -r '"**statut** : `\(.status // "?")` · **anomalies** : \(.anomalyCount // 0) · **bots clients** : \(.botsConnected // 0)/\(.botsPlanned // 0) · **bots habitants** : \(.inGame.bots | length? // 0)"' "$REPORT_DIR/summary.json" || true
-              echo '```'
-              jq -r '.anomalies[]? | "[\(.type)] \(.detail)"' "$REPORT_DIR/summary.json" | head -20 || true
-              echo '```'
-            else
-              echo 'Aucun rapport écrit.'
             fi
           } >> "$GITHUB_STEP_SUMMARY"
       - name: déclencher le triage AI
         if: steps.push.outcome == 'success'
-        run: gh workflow run ai-triage.yml -f report="$REPORT_NAME"
+        run: gh workflow run ai-triage.yml -f report="$REPORT_NAME" -f force="true"
       - name: marquer le run rouge si la session a échoué (après publication)
         if: steps.playtest.outcome == 'failure'
         run: |
