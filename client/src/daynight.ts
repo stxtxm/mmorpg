@@ -37,14 +37,18 @@ function mix(a: Rgb, b: Rgb, t: number): Rgb {
   return [a[0] + (b[0] - a[0]) * k, a[1] + (b[1] - a[1]) * k, a[2] + (b[2] - a[2]) * k];
 }
 
-const NIGHT_HEMI: Rgb = [0.38, 0.46, 0.72];
+// La nuit doit rester JOUABLE : un clair de lune franc (bleu froid) plutôt qu'un noir
+// profond. Le soleil directionnel passe à ~0,6 et l'hémisphérique à ~0,52 d'intensité
+// (voir main.ts pour la compensation d'exposition), assez pour lire le terrain, les
+// mobs et le village sans perdre l'ambiance nocturne.
+const NIGHT_HEMI: Rgb = [0.55, 0.63, 0.88];
 const DAY_HEMI: Rgb = [0.78, 0.86, 1];
-const NIGHT_GROUND: Rgb = [0.07, 0.09, 0.15];
+const NIGHT_GROUND: Rgb = [0.16, 0.18, 0.27];
 const DAY_GROUND: Rgb = [0.26, 0.3, 0.24];
-const NIGHT_SKY: Rgb = [0.34, 0.42, 0.78];
+const NIGHT_SKY: Rgb = [0.3, 0.4, 0.75];
 const DAY_SKY: Rgb = [1, 1, 1];
 const TWILIGHT_SKY: Rgb = [1.05, 0.72, 0.52];
-const NIGHT_FOG: Rgb = [0.05, 0.07, 0.14];
+const NIGHT_FOG: Rgb = [0.15, 0.19, 0.32];
 const DAY_FOG: Rgb = [0.55, 0.68, 0.82];
 const TWILIGHT_FOG: Rgb = [0.8, 0.58, 0.45];
 const SUN_LOW: Rgb = [1, 0.62, 0.36];
@@ -99,11 +103,11 @@ export function skyStateAt(t: number, cycle = 1): SkyState {
     night,
     sunDirection: finalDir,
     sunColor: mix(sunColor, MOON_COLOR, moonLight),
-    sunIntensity: sunIntensity + 0.5 * moonLight, // clair de lune : le monde reste lisible
+    sunIntensity: sunIntensity + 0.54 * moonLight, // clair de lune : le monde reste lisible
     moonLight,
     hemiDiffuse: mix(NIGHT_HEMI, DAY_HEMI, day),
     hemiGround: mix(NIGHT_GROUND, DAY_GROUND, day),
-    hemiIntensity: 0.3 + 0.6 * day,
+    hemiIntensity: 0.52 + 0.4 * day,
     skyTint: mix(mix(NIGHT_SKY, DAY_SKY, day), TWILIGHT_SKY, twilight * 0.7),
     fogColor: mix(mix(NIGHT_FOG, DAY_FOG, day), TWILIGHT_FOG, twilight * 0.45),
     stars: Math.pow(night, 1.6),
