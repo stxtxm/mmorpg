@@ -62,7 +62,7 @@ Serveur CF : `cd server/cloudflare && npm ci && npx wrangler deploy` (auth CF ho
 - `VITE_WS_URL` au build frontend.
 
 ## Pipeline AI auto-dev — voir docs/AI_PIPELINE.md
-- `bots.yml` (cron 6 h) : bots WS headless (`npm run bots`, `scripts/bots/run.mjs`) → rapports sur branche `bot-reports` → `ai-triage.yml` (opencode, modèles gratuits Zen) crée des issues `ai:candidate`.
+- `bots.yml` (cron 2 h) : bots WS headless (`npm run bots`, `scripts/bots/run.mjs`) → rapports sur branche `bot-reports` → `ai-triage.yml` (opencode, modèles gratuits Zen) crée des issues `ai:candidate` (correctifs mineurs : `ai:dev` posé automatiquement) et propose au plus une amélioration substantielle par run (`ai:amelioration`, décision humaine).
 - Issues mineures (correctifs/patchs à impact léger, périmètre confiné) : `ai:dev` posé automatiquement par le triage au moment de la création ; les autres attendent le label humain `ai:dev` → `ai-dev.yml` (opencode implémente, PR) → `ai-review.yml` (opencode review + CI → squash merge → deploy Pages/CF).
 - Pas de clé API : modèles gratuits opencode (`OPENCODE_MODEL`, défaut `opencode/big-pickle`). Optionnel : secret `AI_BOT_PAT` pour que la CI tourne sur les PR bots.
 

@@ -88,6 +88,7 @@ jobs:
         run: |
           gh label create ai:candidate --color FBCA04 --description 'Issue candidate AI (triage bots)' --force
           gh label create ai:dev --color 0E8A16 --description 'Declenche le dev AI sur cette issue' --force
+          gh label create ai:amelioration --color D93F0B --description 'Proposition d amelioration substantielle (grosse update)' --force
           gh label create ai --color 7057ff --description "Issue/PR produite par l'agent AI" --force
       - name: triage par opencode
         if: steps.reports.outputs.found == 'true'

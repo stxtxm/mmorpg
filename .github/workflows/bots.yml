@@ -5,7 +5,10 @@ name: Bots playtest
 # `bot-reports` et déclenchent le triage AI (ai-triage.yml).
 on:
   schedule:
-    - cron: '0 */6 * * *'
+    # Toutes les 2 h (décalé à :35 pour éviter la congestion des crons à
+    # l'heure ronde) : 12 sessions de bots par jour → beaucoup plus d'issues
+    # candidates et de propositions d'amélioration en autonomie.
+    - cron: '35 */2 * * *'
   workflow_dispatch:
     inputs:
       duration_minutes:
