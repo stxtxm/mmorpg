@@ -13,6 +13,14 @@ describe('combat rules', () => {
     expect(canUse(c({ cooldowns: { basic: 1000 } }), 'basic', 500)).toBe(false);
     expect(canUse(c({ cooldowns: { basic: 1000 } }), 'basic', 1500)).toBe(true);
   });
+  it('cooldowns par capacité : basic puis dodge immédiat accepté, skill puis basic accepté (pas de verrou partagé)', () => {
+    // Avec des cooldowns par capacité, utiliser basic ne bloque pas dodge
+    const afterBasic = c({ cooldowns: { basic: Date.now() + 450, dodge: 0, skill: 0 } });
+    expect(canUse(afterBasic, 'dodge', Date.now())).toBe(true); // dodge est accepté immédiatement après basic
+    // De même, skill n'impose pas de cooldown sur basic (pas de verrou partagé)
+    const afterSkill = c({ cooldowns: { basic: 0, skill: Date.now() + 4000, dodge: 0 } });
+    expect(canUse(afterSkill, 'basic', Date.now())).toBe(true); // basic est accepté immédiatement après skill
+  });
   it('inRange', () => { expect(inRange(0, 0, 2, 0, 2.8)).toBe(true); expect(inRange(0, 0, 5, 0, 2.8)).toBe(false); });
   it('damageFor : scaling doux', () => {
     expect(damageFor(ABILITIES.basic, 1)).toBe(10);

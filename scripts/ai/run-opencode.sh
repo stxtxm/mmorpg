@@ -9,10 +9,11 @@
 # Point d'entrée partagé de ai-triage / ai-dev / ai-review.
 set -uo pipefail
 
-# Modèles opencode Zen (`provider/modèle`). Big-pickle est le plus complet mais
-# peut rester figé ; nemotron et iceman concluent plus vite. OPENCODE_MODEL
-# (variable de repo) passe en tête de chaîne, OPENCODE_MODELS la remplace.
-DEFAULT_CHAIN="opencode/big-pickle opencode/nemotron-3.5-lightning-free opencode/iceman-free"
+# Modèles opencode Zen (`provider/modèle`). SubQ Savant 1.4 Free est le modèle
+# principal ; big-pickle, nemotron et iceman servent de repli (un modèle gratuit
+# peut rester figé ou être retiré du roster). OPENCODE_MODEL (variable de repo)
+# passe en tête de chaîne, OPENCODE_MODELS la remplace.
+DEFAULT_CHAIN="opencode/subq-savant-1.4-free opencode/big-pickle opencode/nemotron-3.5-lightning-free opencode/iceman-free"
 # Repli sans clé (voir opencode.json) : le quota gratuit Zen est compté par IP
 # sortante, donc souvent déjà épuisé sur les runners GitHub partagés. Ces
 # providers répondent sans compte ni secret ; OPENCODE_KEYLESS=0 les retire.

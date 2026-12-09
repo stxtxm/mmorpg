@@ -46,18 +46,53 @@ import { registerSW } from 'virtual:pwa-register';
 // PWA : enregistrement via virtual:pwa-register (injectRegister désactivé dans vite.config).
 // registerType 'autoUpdate' -> reload auto quand un nouveau SW prend la main (corrige le
 // script injecté minimal qui laissait la page tourner sur l'ancien précache).
-registerSW({ immediate: true });
+registerSW({
+  immediate: true,
+  // Un client resté ouvert des jours peut servir un vieux précache (sans les mobs/quêtes).
+  // On re-vérifie au retour d'onglet et toutes les 30 min ; autoUpdate recharge ensuite.
+  onRegisteredSW(_swUrl, registration) {
+    if (!registration) return;
+    const check = (): void => {
+      if (document.visibilityState === 'visible') registration.update().catch(() => undefined);
+    };
+    document.addEventListener('visibilitychange', check);
+    window.setInterval(check, 30 * 60 * 1000);
+  },
+});
 
 const WORLD_RADIUS_DEFAULT = 50;
 const SPEED_DEFAULT = 6;
 const SEND_HZ = 30;
 const MAX_PENDING = 120;
-const HANDSHAKE_TIMEOUT_MS = 10_000; // cold start Durable Object : peut dépasser 1,5 s
+const HANDSHAKE_TIMEOUT_MS = 20_000; // cold start Durable Object + réseau mobile : peut dépasser 1,5 s
 const MAX_RETRY_DELAY_MS = 8_000;
 const PING_INTERVAL_MS = 4_000;
 
 const canvas = document.getElementById('renderCanvas') as HTMLCanvasElement;
 const hudMount = document.getElementById('hud-root') as HTMLElement;
+
+// ---------------------------------------------------------------------------
+// Écran de chargement : la construction du monde Babylon est synchrone et peut
+// prendre plusieurs secondes sur mobile -> sans voile, on voit un canvas gris.
+// ---------------------------------------------------------------------------
+function showLoading(text: string): void {
+  let el = document.getElementById('mmo-loading');
+  if (!el) {
+    el = document.createElement('div');
+    el.id = 'mmo-loading';
+    el.setAttribute('role', 'status');
+    el.setAttribute('aria-live', 'polite');
+    el.style.cssText = 'position:fixed;inset:0;z-index:60;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;background:radial-gradient(120% 120% at 50% 0%,#16213e 0%,#0b1020 60%,#05070f 100%);color:#f4f6fb;font-family:system-ui,sans-serif;font-size:16px;text-align:center;padding:24px';
+    el.innerHTML = '<div aria-hidden="true" style="width:42px;height:42px;border-radius:50%;border:4px solid rgba(255,255,255,.18);border-top-color:#7aa7ff;animation:mmoSpin 1s linear infinite"></div><div id="mmo-loading-text"></div>';
+    const st = document.createElement('style');
+    st.textContent = '@keyframes mmoSpin{to{transform:rotate(360deg)}}@media (prefers-reduced-motion:reduce){#mmo-loading div[aria-hidden]{animation:none!important}}';
+    document.head.appendChild(st);
+    document.body.appendChild(el);
+  }
+  const label = document.getElementById('mmo-loading-text');
+  if (label) label.textContent = text;
+}
+function hideLoading(): void { document.getElementById('mmo-loading')?.remove(); }
 
 let settings: GameSettings = loadSettings();
 
@@ -210,6 +245,12 @@ async function enterWorld(design: CharacterDesign, name: string): Promise<void> 
   }
   // myXpToNext reste calculé depuis myLevel par setVitals / pub serveur.
   attempts = 0;
+  // Voile peint AVANT le travail synchrone (sinon canvas gris au premier rendu).
+  showLoading('Chargement du monde…');
+  await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
+  // Le canvas est masqué par l'écran de lancement : sans ça, la 3D reste invisible
+  // (régression introduite par #82, attrapée par le smoke navigateur).
+  canvas.style.display = 'block';
 
   const q = QUALITY_PRESETS[settings.quality];
   engine = new Engine(canvas, q.antialias, {
@@ -290,6 +331,8 @@ async function enterWorld(design: CharacterDesign, name: string): Promise<void> 
   buildWorld();
 
   scene.onBeforeRenderObservable.add(onFrame);
+  // Le voile tombe dès la première image réellement rendue.
+  scene.onAfterRenderObservable.addOnce(() => hideLoading());
   engine.runRenderLoop(() => scene?.render());
 
   // Redimensionnement : la résolution change le coût (le temps de frame suit le
