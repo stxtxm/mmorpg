@@ -1,13 +1,14 @@
-// Entités du monde côté client : mobs (sangliers) avec barre de vie, et PNJ du village
-// avec marqueurs de quête (! disponible, ? à rendre). Aucun asset externe.
-// Les positions viennent du serveur (autoritaire) ; on interpole à l'affichage.
+// Entités du monde côté client : mobs uniques et articulés avec barre de vie, et PNJ du village
+// avec modèles sur-mesure et marqueurs de quête 3D (! disponible, ? à rendre).
+// Les positions viennent du serveur (autoritaire) ; on interpole et anime à l'affichage.
 
 import {
-  Scene, MeshBuilder, PBRMaterial, StandardMaterial, DynamicTexture, Color3,
+  Scene, MeshBuilder, StandardMaterial, Color3,
   TransformNode, Mesh, ShadowGenerator, type Vector3,
 } from '@babylonjs/core';
 import type { MobView, NpcView } from './protocol';
-import { createCharacter, CHARACTER_PRESETS, type Character } from './character';
+import { buildUniqueMobModel, createMobSharedAssets, type UniqueMobModel } from './mob-models';
+import { buildQuestMarkers3D, createUniqueNpcModel, type UniqueNpcModel } from './npc-models';
 
 export type GroundY = (x: number, z: number) => number;
 
@@ -20,190 +21,170 @@ export interface MobSystem {
   nearest(x: number, z: number, maxDist?: number): { id: string; x: number; z: number; dist: number } | null;
   positionOf(id: string): Vector3 | null;
   flash(id: string): void;
+  triggerAttack(id: string): void;
   dispose(): void;
 }
 
 interface MobActor {
   root: TransformNode;
-  body: Mesh;
+  model: UniqueMobModel;
   hpBg: Mesh;
   hpFill: Mesh;
   targetX: number;
   targetZ: number;
   targetHp: number;
   maxHp: number;
+  state: 'idle' | 'chase' | 'return' | 'dead';
   flashUntil: number;
   dead: boolean;
-}
-
-function buildBoarTemplate(scene: Scene): Mesh {
-  const parts: Mesh[] = [];
-  const add = (m: Mesh, x: number, y: number, z: number): void => { m.position.set(x, y, z); parts.push(m); };
-
-  const body = MeshBuilder.CreateCapsule('boarBodySrc', { height: 1.15, radius: 0.36, tessellation: 10 }, scene);
-  body.rotation.x = Math.PI / 2;
-  body.scaling.set(1.1, 1, 1.05);
-  add(body, 0, 0.62, -0.05);
-
-  const hump = MeshBuilder.CreateSphere('boarHumpSrc', { diameter: 0.7, segments: 9 }, scene);
-  hump.scaling.set(1, 0.8, 1.2);
-  add(hump, 0, 0.86, -0.18);
-
-  const head = MeshBuilder.CreateSphere('boarHeadSrc', { diameter: 0.52, segments: 9 }, scene);
-  head.scaling.set(0.9, 0.9, 1.1);
-  add(head, 0, 0.66, 0.6);
-
-  const snout = MeshBuilder.CreateCylinder('boarSnoutSrc', { height: 0.22, diameterTop: 0.16, diameterBottom: 0.2, tessellation: 8 }, scene);
-  snout.rotation.x = Math.PI / 2;
-  add(snout, 0, 0.6, 0.92);
-
-  for (const sx of [-1, 1]) {
-    const ear = MeshBuilder.CreateCylinder(`boarEar${sx}Src`, { height: 0.18, diameterTop: 0, diameterBottom: 0.14, tessellation: 5 }, scene);
-    ear.rotation.z = sx * 0.5;
-    add(ear, sx * 0.16, 0.86, 0.5);
-    for (const sz of [-1, 1]) {
-      const leg = MeshBuilder.CreateCylinder(`boarLeg${sx}${sz}Src`, { height: 0.42, diameterTop: 0.11, diameterBottom: 0.08, tessellation: 6 }, scene);
-      add(leg, sx * 0.24, 0.22, sz * 0.32);
-    }
-  }
-
-  const merged = Mesh.MergeMeshes(parts, true, true, undefined, false, false);
-  if (!merged) return body;
-  merged.name = 'boarTemplate';
-  return merged;
-}
-
-function buildTuskTemplate(scene: Scene): Mesh {
-  const parts: Mesh[] = [];
-  for (const sx of [-1, 1]) {
-    const tusk = MeshBuilder.CreateCylinder(`tusk${sx}Src`, { height: 0.2, diameterTop: 0, diameterBottom: 0.045, tessellation: 5 }, scene);
-    tusk.rotation.x = -0.9;
-    tusk.rotation.z = sx * 0.25;
-    tusk.position.set(sx * 0.1, 0.55, 0.98);
-    parts.push(tusk);
-  }
-  const merged = Mesh.MergeMeshes(parts, true, true, undefined, false, false);
-  if (!merged) return parts[0];
-  merged.name = 'tuskTemplate';
-  return merged;
+  deadSince: number;
+  prevX: number;
+  prevZ: number;
 }
 
 export function createMobSystem(scene: Scene, groundY: GroundY, shadows?: ShadowGenerator | null): MobSystem {
   const actors = new Map<string, MobActor>();
-  const template = buildBoarTemplate(scene);
-  template.isVisible = false;
-  const tuskTemplate = buildTuskTemplate(scene);
-  tuskTemplate.isVisible = false;
-
-  const furMat = new PBRMaterial('boarFurMat', scene);
-  furMat.albedoColor = new Color3(0.32, 0.22, 0.14);
-  furMat.roughness = 0.92;
-  furMat.metallic = 0;
-  furMat.freeze();
-  const tuskMat = new PBRMaterial('boarTuskMat', scene);
-  tuskMat.albedoColor = new Color3(0.92, 0.9, 0.82);
-  tuskMat.roughness = 0.45;
-  tuskMat.freeze();
-
-  template.material = furMat;
-  tuskTemplate.material = tuskMat;
+  const shared = createMobSharedAssets(scene);
 
   const hpBgMat = new StandardMaterial('mobHpBgMat', scene);
   hpBgMat.disableLighting = true;
   hpBgMat.diffuseColor = new Color3(0.05, 0.06, 0.08);
-  hpBgMat.emissiveColor = new Color3(0.02, 0.02, 0.03);
+  hpBgMat.emissiveColor = new Color3(0.04, 0.04, 0.06);
   hpBgMat.freeze();
+
   const hpFillMat = new StandardMaterial('mobHpFillMat', scene);
   hpFillMat.disableLighting = true;
-  hpFillMat.diffuseColor = new Color3(0.65, 0.15, 0.12);
-  hpFillMat.emissiveColor = new Color3(0.75, 0.16, 0.12);
+  hpFillMat.diffuseColor = new Color3(0.75, 0.16, 0.12);
+  hpFillMat.emissiveColor = new Color3(0.86, 0.18, 0.14);
   hpFillMat.freeze();
 
-  const makeBar = (name: string, mat: StandardMaterial, width: number): Mesh => {
-    const m = MeshBuilder.CreatePlane(name, { width, height: 0.12 }, scene);
+  const makeBar = (name: string, mat: StandardMaterial, width: number, height: number): Mesh => {
+    const m = MeshBuilder.CreatePlane(name, { width, height }, scene);
     m.material = mat;
     m.isPickable = false;
     m.billboardMode = Mesh.BILLBOARDMODE_ALL;
     return m;
   };
 
-  const spawn = (id: string): MobActor => {
-    const root = new TransformNode(`mobRoot_${id}`, scene);
-    const body = template.clone(`mob_${id}`);
-    body.parent = root;
-    body.isPickable = false;
-    body.isVisible = true; // clone copie isVisible=false du template
-    const tusks = tuskTemplate.clone(`mobTusks_${id}`);
-    tusks.parent = root;
-    tusks.isPickable = false;
-    tusks.isVisible = true;
-    if (shadows) { shadows.addShadowCaster(body); }
+  const spawn = (m: MobView): MobActor => {
+    const model = buildUniqueMobModel(scene, m.id, m.type, shared);
+    const root = model.root;
+    if (shadows) {
+      for (const part of model.bodyParts) shadows.addShadowCaster(part);
+    }
 
-    const hpBg = makeBar(`mobHpBg_${id}`, hpBgMat, 1.0);
+    const barY = 1.48 * model.variant.scale;
+    const hpBg = makeBar(`mobHpBg_${m.id}`, hpBgMat, 1.04, 0.14);
     hpBg.parent = root;
-    hpBg.position.y = 1.55;
+    hpBg.position.y = barY;
     hpBg.setEnabled(false);
-    const hpFill = makeBar(`mobHpFill_${id}`, hpFillMat, 0.96);
+
+    const hpFill = makeBar(`mobHpFill_${m.id}`, hpFillMat, 0.96, 0.09);
     hpFill.parent = root;
-    hpFill.position.y = 1.55;
+    hpFill.position.set(0, barY, -0.01);
     hpFill.setEnabled(false);
 
-    return { root, body, hpBg, hpFill, targetX: 0, targetZ: 0, targetHp: 1, maxHp: 1, flashUntil: 0, dead: false };
+    return {
+      root,
+      model,
+      hpBg,
+      hpFill,
+      targetX: m.x,
+      targetZ: m.z,
+      targetHp: m.hp,
+      maxHp: Math.max(1, m.maxHp),
+      state: m.state,
+      flashUntil: 0,
+      dead: false,
+      deadSince: 0,
+      prevX: m.x,
+      prevZ: m.z,
+    };
   };
 
   const sync = (mobs: MobView[]): void => {
     const seen = new Set<string>();
+    const now = performance.now();
     for (const m of mobs) {
       if (m.state === 'dead') continue;
       seen.add(m.id);
       let actor = actors.get(m.id);
       if (!actor) {
-        actor = spawn(m.id);
+        actor = spawn(m);
         actor.root.position.set(m.x, groundY(m.x, m.z), m.z);
         actors.set(m.id, actor);
+      }
+      if (actor.dead) {
+        // Réapparition : repositionner immédiatement au point d'origine
+        actor.root.position.set(m.x, groundY(m.x, m.z), m.z);
+        actor.prevX = m.x;
+        actor.prevZ = m.z;
       }
       actor.targetX = m.x;
       actor.targetZ = m.z;
       actor.targetHp = m.hp;
       actor.maxHp = Math.max(1, m.maxHp);
+      actor.state = m.state;
       actor.dead = false;
+      actor.deadSince = 0;
       actor.root.setEnabled(true);
     }
     for (const [id, actor] of actors) {
       if (seen.has(id)) continue;
-      actor.dead = true;
-      actor.root.setEnabled(false);
+      if (!actor.dead) {
+        actor.dead = true;
+        actor.state = 'dead';
+        actor.deadSince = now;
+        actor.hpBg.setEnabled(false);
+        actor.hpFill.setEnabled(false);
+      }
     }
   };
 
   const update = (dt: number, nowMs: number): void => {
-    const k = Math.min(1, dt * 10);
+    const k = Math.min(1, dt * 11);
+    const invDt = dt > 0.0001 ? 1 / dt : 0;
     for (const [, a] of actors) {
-      if (a.dead) continue;
+      if (a.dead) {
+        if (nowMs - a.deadSince < 450) {
+          a.model.update(dt, nowMs, 'dead', 0, false);
+        } else if (a.root.isEnabled()) {
+          a.root.setEnabled(false);
+        }
+        continue;
+      }
+
       a.root.position.x += (a.targetX - a.root.position.x) * k;
       a.root.position.z += (a.targetZ - a.root.position.z) * k;
       a.root.position.y += (groundY(a.root.position.x, a.root.position.z) - a.root.position.y) * k;
-      // Orientation douce vers le déplacement (le museau pointe +Z).
+
+      const stepDist = Math.hypot(a.root.position.x - a.prevX, a.root.position.z - a.prevZ);
+      const speed = stepDist * invDt;
+      a.prevX = a.root.position.x;
+      a.prevZ = a.root.position.z;
+
       const dx = a.targetX - a.root.position.x;
       const dz = a.targetZ - a.root.position.z;
-      if (Math.hypot(dx, dz) > 0.02) {
+      if (Math.hypot(dx, dz) > 0.025) {
         let d = Math.atan2(dx, dz) - a.root.rotation.y;
         while (d > Math.PI) d -= Math.PI * 2;
         while (d < -Math.PI) d += Math.PI * 2;
-        a.root.rotation.y += d * Math.min(1, dt * 6);
+        a.root.rotation.y += d * Math.min(1, dt * 8);
       }
-      // Petit rebond de marche + flash quand on frappe.
-      const flash = nowMs < a.flashUntil ? 1.14 : 1;
-      a.body.scaling.setAll(flash);
-      a.body.position.y = Math.abs(Math.sin(nowMs / 170 + a.targetX)) * 0.03;
-      // Barre de vie : largeur = ratio, ancrée à gauche, visible seulement si blessé.
+
+      a.model.update(dt, nowMs, a.state, speed, nowMs < a.flashUntil);
+
       const ratio = Math.max(0, Math.min(1, a.targetHp / a.maxHp));
       a.hpFill.scaling.x = ratio;
       a.hpFill.position.x = -(1 - ratio) * 0.48;
-      const hurt = ratio < 1;
-      a.hpBg.setEnabled(hurt);
-      a.hpFill.setEnabled(hurt);
-      a.hpBg.position.y = 1.55 + Math.sin(nowMs / 400) * 0.03;
+      const showBar = ratio < 1 || a.state === 'chase';
+      a.hpBg.setEnabled(showBar);
+      a.hpFill.setEnabled(showBar);
+      if (showBar) {
+        const yBar = (1.48 * a.model.variant.scale) + Math.sin(nowMs / 400) * 0.025;
+        a.hpBg.position.y = yBar;
+        a.hpFill.position.y = yBar;
+      }
     }
   };
 
@@ -222,27 +203,25 @@ export function createMobSystem(scene: Scene, groundY: GroundY, shadows?: Shadow
     update,
     nearest,
     positionOf: (id) => { const a = actors.get(id); return a && !a.dead ? a.root.position.clone() : null; },
-    flash: (id) => { const a = actors.get(id); if (a) a.flashUntil = performance.now() + 130; },
+    flash: (id) => { const a = actors.get(id); if (a) a.flashUntil = performance.now() + 140; },
+    triggerAttack: (id) => { const a = actors.get(id); if (a && !a.dead) a.model.triggerAttack(performance.now()); },
     dispose: () => {
-      for (const [, a] of actors) a.root.dispose(false, true);
+      for (const [, a] of actors) a.model.dispose();
       actors.clear();
-      template.dispose();
-      tuskTemplate.dispose();
-      furMat.dispose();
-      tuskMat.dispose();
-      hpBgMat.dispose();
-      hpFillMat.dispose();
+      shared.dispose();
+      hpBgMat.dispose(false, false);
+      hpFillMat.dispose(false, false);
     },
   };
 }
 
 // ---------------------------------------------------------------------------
-// PNJ
+// PNJ DU VILLAGE
 // ---------------------------------------------------------------------------
 export type MarkerState = 'available' | 'turnin' | 'none';
 
 export interface NpcSystem {
-  update(dt: number, nowMs: number): void;
+  update(dt: number, nowMs: number, playerX?: number, playerZ?: number): void;
   setMarkers(states: Record<string, MarkerState>): void;
   nearest(x: number, z: number, maxDist?: number): { npc: NpcView; dist: number } | null;
   dispose(): void;
@@ -251,76 +230,68 @@ export interface NpcSystem {
 interface NpcActor {
   npc: NpcView;
   root: TransformNode;
-  char: Character;
-  marker: Mesh;
-}
-
-function glyphMaterial(scene: Scene, name: string, glyph: string, color: string): StandardMaterial {
-  const size = 128;
-  const tex = new DynamicTexture(name, { width: size, height: size }, scene, true);
-  const ctx = tex.getContext() as CanvasRenderingContext2D;
-  ctx.clearRect(0, 0, size, size);
-  ctx.font = 'bold 96px system-ui, sans-serif';
-  ctx.textAlign = 'center';
-  ctx.textBaseline = 'middle';
-  ctx.lineWidth = 10;
-  ctx.strokeStyle = 'rgba(0,0,0,0.85)';
-  ctx.strokeText(glyph, size / 2, size / 2 + 4);
-  ctx.fillStyle = color;
-  ctx.fillText(glyph, size / 2, size / 2 + 4);
-  tex.update();
-  tex.hasAlpha = true;
-  const mat = new StandardMaterial(name, scene);
-  mat.diffuseTexture = tex;
-  mat.emissiveTexture = tex;
-  mat.opacityTexture = tex;
-  mat.emissiveColor = Color3.White();
-  mat.diffuseColor = Color3.Black();
-  mat.specularColor = Color3.Black();
-  mat.disableLighting = true;
-  mat.backFaceCulling = false;
-  return mat;
+  model: UniqueNpcModel;
+  markers: ReturnType<typeof buildQuestMarkers3D>;
+  baseRotY: number;
 }
 
 export function createNpcSystem(scene: Scene, npcs: NpcView[], groundY: GroundY, shadows?: ShadowGenerator | null): NpcSystem {
   const actors = new Map<string, NpcActor>();
-  const availableMat = glyphMaterial(scene, 'npcMarkerAvailable', '!', '#ffd24d');
-  const turninMat = glyphMaterial(scene, 'npcMarkerTurnin', '?', '#7ad0ff');
 
-  npcs.forEach((npc, i) => {
-    const design = CHARACTER_PRESETS[i % CHARACTER_PRESETS.length].design;
-    const char = createCharacter(scene, design, `npc-${npc.id}`);
-    const root = char.root;
+  npcs.forEach((npc) => {
+    const model = createUniqueNpcModel(scene, npc.id);
+    const root = model.root;
     root.position.set(npc.x, groundY(npc.x, npc.z), npc.z);
-    // Le PNJ regarde vers le centre du village.
-    root.rotation.y = Math.atan2(-npc.x, -npc.z);
-    if (shadows) char.root.getChildMeshes().forEach((m) => shadows?.addShadowCaster(m));
+    const baseRotY = Math.atan2(-npc.x, -npc.z);
+    root.rotation.y = baseRotY;
+    if (shadows) root.getChildMeshes().forEach((m) => shadows.addShadowCaster(m));
 
-    const marker = MeshBuilder.CreatePlane(`npcMarker_${npc.id}`, { size: 0.85 }, scene);
-    marker.parent = root;
-    marker.position.y = 2.7;
-    marker.billboardMode = Mesh.BILLBOARDMODE_ALL;
-    marker.isPickable = false;
-    marker.applyFog = false;
-    marker.material = availableMat;
-    marker.setEnabled(false);
+    const markers = buildQuestMarkers3D(scene, `npcMark_${npc.id}`);
+    markers.available.parent = root;
+    markers.turnin.parent = root;
+    markers.available.position.y = 2.65;
+    markers.turnin.position.y = 2.65;
+    markers.available.setEnabled(false);
+    markers.turnin.setEnabled(false);
 
-    actors.set(npc.id, { npc, root, char, marker });
+    actors.set(npc.id, { npc, root, model, markers, baseRotY });
   });
 
   return {
-    update: (dt, nowMs) => {
+    update: (dt, nowMs, playerX, playerZ) => {
       for (const [, a] of actors) {
-        a.char.update(dt, false, nowMs);
-        a.marker.position.y = 2.7 + Math.sin(nowMs / 480 + a.npc.x) * 0.08;
+        let near = false;
+        if (typeof playerX === 'number' && typeof playerZ === 'number') {
+          const dx = playerX - a.npc.x;
+          const dz = playerZ - a.npc.z;
+          const d = Math.hypot(dx, dz);
+          near = d <= 4.5;
+          // Se tourne doucement vers le joueur quand celui-ci s'approche
+          const goalRot = near ? Math.atan2(dx, dz) : a.baseRotY;
+          let diff = goalRot - a.root.rotation.y;
+          while (diff > Math.PI) diff -= Math.PI * 2;
+          while (diff < -Math.PI) diff += Math.PI * 2;
+          a.root.rotation.y += diff * Math.min(1, dt * 6);
+        }
+        a.model.update(dt, nowMs, near);
+
+        const bob = 2.68 + Math.sin(nowMs / 460 + a.npc.x) * 0.08;
+        const spin = nowMs / 950;
+        if (a.markers.available.isEnabled()) {
+          a.markers.available.position.y = bob;
+          a.markers.available.rotation.y = spin;
+        }
+        if (a.markers.turnin.isEnabled()) {
+          a.markers.turnin.position.y = bob;
+          a.markers.turnin.rotation.y = spin;
+        }
       }
     },
     setMarkers: (states) => {
       for (const [id, a] of actors) {
         const state = states[id] ?? 'none';
-        a.marker.setEnabled(state !== 'none');
-        if (state === 'available') a.marker.material = availableMat;
-        else if (state === 'turnin') a.marker.material = turninMat;
+        a.markers.available.setEnabled(state === 'available');
+        a.markers.turnin.setEnabled(state === 'turnin');
       }
     },
     nearest: (x, z, maxDist = Infinity) => {
@@ -332,10 +303,11 @@ export function createNpcSystem(scene: Scene, npcs: NpcView[], groundY: GroundY,
       return best;
     },
     dispose: () => {
-      for (const [, a] of actors) { a.char.dispose(); a.marker.dispose(); }
+      for (const [, a] of actors) {
+        a.markers.dispose();
+        a.model.dispose();
+      }
       actors.clear();
-      availableMat.dispose(true, true);
-      turninMat.dispose(true, true);
     },
   };
 }

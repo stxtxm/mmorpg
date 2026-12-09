@@ -1,16 +1,17 @@
-// Écran de LANCEMENT accessible : splash + slots de personnage + création/choix + design + aperçu + PWA.
+// Écran de LANCEMENT accessible : splash + slots de personnage + création/choix + design + aperçu 3D + PWA.
 // Slots persistés en localStorage. Pas de secret. Préparé pour sync serveur plus tard.
 // UI : desktop 2 colonnes (formulaire + aperçu 3D sticky), mobile empilé avec aperçu en premier
 // et bouton Jouer fixe en bas. Tous les contrôles ≥44px, safe-area, focus visible, ARIA.
 
 import {
-  Scene, Vector3, Color3, Color4, ArcRotateCamera, HemisphericLight, Engine,
+  Scene, Vector3, Color3, Color4, ArcRotateCamera, HemisphericLight, DirectionalLight, Engine,
   MeshBuilder, PBRMaterial,
 } from '@babylonjs/core';
 import {
-  createCharacter, CHARACTER_PRESETS, DEFAULT_DESIGN,
-  type CharacterDesign, type Character, type RaceStyle, type BodyType,
+  createCharacter, CHARACTER_PRESETS, DEFAULT_DESIGN, resolveArchetype, resolveHairStyle,
+  type CharacterDesign, type Character, type RaceStyle, type BodyType, type CharacterArchetype, type HairStyle,
 } from './character';
+import { cobbleTexture, stoneBlocksTexture } from './textures';
 
 export interface LaunchResult {
   slot: number;
@@ -36,10 +37,24 @@ function saveSlots(slots: (StoredSlot | null)[]): void {
 
 const RACE_LABELS: Record<RaceStyle, string> = { human: 'Humain', elf: 'Elfe', dwarf: 'Nain', orc: 'Orc' };
 const BODY_LABELS: Record<BodyType, string> = { slim: 'Svelte', stocky: 'Costaud' };
+const ARCH_LABELS: Record<CharacterArchetype, string> = {
+  warrior: 'Guerrier (Épée & écu)',
+  ranger: 'Rôdeur (Arc & carquois)',
+  brawler: 'Cogneur (Marteau runique)',
+  brute: 'Brute (Hache d’armes)',
+  mage: 'Mage (Bâton & grimoire)',
+};
+const HAIR_LABELS: Record<HairStyle, string> = {
+  hero: 'Mèche héroïque',
+  braids: 'Tresses & bandeau',
+  mohawk: 'Crête guerrière',
+  hood: 'Capuche de rôdeur',
+  wizard: 'Chapeau de mage',
+};
 
 function presetLabel(design: CharacterDesign): string {
   const p = CHARACTER_PRESETS.find((x) => x.id === design.presetId);
-  return p?.label ?? RACE_LABELS[design.race] ?? 'Personnage';
+  return p?.label ?? `${RACE_LABELS[design.race] ?? 'Héros'} · ${ARCH_LABELS[resolveArchetype(design)].split(' ')[0]}`;
 }
 
 const STYLE_ID = 'launch-styles';
@@ -61,6 +76,7 @@ const CSS = `
 
 /* --- Layout --- */
 #launch .layout{display:grid;grid-template-columns:1fr;gap:16px;align-items:stretch}
+@media (min-width:900px){#launch .layout{grid-template-columns:1.1fr .9fr;align-items:start}}
 #launch .col-main{display:grid;gap:14px;min-width:0}
 
 /* --- Cartes génériques --- */
@@ -152,6 +168,7 @@ const CSS = `
   padding:6px 14px 6px 10px;cursor:pointer;font-size:14px;
 }
 #launch .presets button:hover{background:rgba(255,255,255,.12)}
+#launch .presets button[aria-pressed="true"]{border-color:#72a3ff;background:rgba(79,140,255,.22)}
 #launch .presets button:focus-visible{outline:3px solid #ffd24d}
 #launch .presets .pdot{width:14px;height:14px;border-radius:50%;border:1px solid rgba(255,255,255,.4);flex:none}
 
@@ -170,22 +187,28 @@ const CSS = `
 #launch .swatch .hex{font-size:12px;font-variant-numeric:tabular-nums;opacity:.7;min-width:64px}
 
 /* --- Aperçu 3D --- */
-#launch .preview-stage{position:relative;padding:0;overflow:hidden;min-height:280px;width:100%}
-@media (min-width:900px){#launch .preview-stage{position:sticky;top:12px}}
-#launch .preview{position:absolute;inset:0;min-height:280px}
+#launch .preview-stage{position:relative;padding:0;overflow:hidden;min-height:360px;width:100%}
+@media (min-width:900px){#launch .preview-stage{position:sticky;top:12px;min-height:460px}}
+#launch .preview{position:absolute;inset:0;min-height:360px}
 #launch .preview canvas{display:block;width:100%;height:100%;touch-action:none}
 #launch .preview-tag{
   position:absolute;left:12px;bottom:10px;font-size:12px;font-weight:600;letter-spacing:.04em;
   background:rgba(8,12,24,.72);border:1px solid rgba(255,255,255,.2);border-radius:8px;
-  padding:4px 10px;pointer-events:none;max-width:calc(100% - 24px);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;
+  padding:4px 10px;pointer-events:none;max-width:calc(100% - 140px);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;
 }
 #launch .preview-hint{
-  position:absolute;right:12px;top:10px;font-size:11px;opacity:.75;background:rgba(8,12,24,.6);
-  border-radius:8px;padding:3px 8px;pointer-events:none;
+  position:absolute;right:12px;top:10px;font-size:11px;opacity:.8;background:rgba(8,12,24,.64);
+  border-radius:8px;padding:4px 8px;pointer-events:none;
 }
+#launch .preview-pose{
+  position:absolute;right:12px;bottom:10px;min-height:44px;padding:6px 12px;border-radius:10px;
+  border:1px solid rgba(255,255,255,.28);background:rgba(12,18,36,.82);color:#fff;font-size:12px;font-weight:600;cursor:pointer;
+}
+#launch .preview-pose:hover{background:rgba(46,107,255,.45)}
+#launch .preview-pose:focus-visible{outline:3px solid #ffd24d;outline-offset:2px}
 #launch .preview-name{
-  position:absolute;left:14px;bottom:38px;font-size:clamp(17px,4.5vw,22px);font-weight:800;letter-spacing:.03em;
-  text-shadow:0 2px 10px rgba(0,0,0,.9);pointer-events:none;max-width:calc(100% - 28px);
+  position:absolute;left:14px;bottom:42px;font-size:clamp(17px,4.5vw,22px);font-weight:800;letter-spacing:.03em;
+  text-shadow:0 2px 10px rgba(0,0,0,.9);pointer-events:none;max-width:calc(100% - 140px);
   overflow:hidden;text-overflow:ellipsis;white-space:nowrap;
 }
 
@@ -209,12 +232,12 @@ const CSS = `
   #launch .hero .sub{font-size:13px}
   /* Aperçu = hero visuel en haut d'écran */
   #launch .preview-stage{
-    order:-1;min-height:0;height:clamp(200px,30vh,280px);
+    order:-1;min-height:0;height:clamp(220px,32vh,300px);
     border-radius:20px;border:1px solid rgba(255,255,255,.18);
     box-shadow:0 14px 34px rgba(0,0,0,.4);
   }
   #launch .preview{min-height:0}
-  #launch .preview-name{bottom:40px;font-size:20px}
+  #launch .preview-name{bottom:42px;font-size:20px}
   /* Slots : carrousel horizontal avec snap */
   #launch .slots{
     display:flex;gap:10px;overflow-x:auto;scroll-snap-type:x mandatory;
@@ -257,6 +280,13 @@ const CSS = `
 }
 `;
 
+type PreviewPose = 'idle' | 'walk' | 'attack';
+const POSE_LABELS: Record<PreviewPose, string> = {
+  idle: 'Pose : Repos',
+  walk: 'Pose : Course',
+  attack: 'Pose : Combat',
+};
+
 export class Launch {
   private root: HTMLElement;
   private slots = loadSlots();
@@ -265,6 +295,7 @@ export class Launch {
   private previewScene: Scene | null = null;
   private previewChar: Character | null = null;
   private previewTag: HTMLElement | null = null;
+  private previewPose: PreviewPose = 'idle';
   private working: CharacterDesign = { ...DEFAULT_DESIGN };
   private workingPresetId: string | undefined;
 
@@ -277,14 +308,13 @@ export class Launch {
 
   dispose(): void { this.stopPreview(); this.root.remove(); }
 
-  // -------------------------------------------------------------------------
-  // Rendu
-  // -------------------------------------------------------------------------
   private render(): void {
-    // Mobile : sections de l'éditeur repliées par défaut (évite le scroll forcé).
     const compact = window.matchMedia('(max-width:899px),(pointer:coarse)').matches;
     const s = this.slots[this.selected];
-    this.working = { ...(s?.design ?? DEFAULT_DESIGN) };
+    const base = s?.design ?? DEFAULT_DESIGN;
+    const arch = resolveArchetype(base);
+    const hair = resolveHairStyle(base, arch);
+    this.working = { ...DEFAULT_DESIGN, ...base, archetype: arch, hairStyle: hair };
     this.workingPresetId = s?.design.presetId;
     const name = s?.name ?? '';
 
@@ -323,6 +353,12 @@ export class Launch {
                 <div class="row"><label for="race">Peuple</label>
                   <div class="ctl"><select id="race">${(Object.keys(RACE_LABELS) as RaceStyle[]).map((r) => `<option value="${r}" ${this.working.race === r ? 'selected' : ''}>${RACE_LABELS[r]}</option>`).join('')}</select></div>
                 </div>
+                <div class="row"><label for="archetype">Archétype</label>
+                  <div class="ctl"><select id="archetype">${(Object.keys(ARCH_LABELS) as CharacterArchetype[]).map((a) => `<option value="${a}" ${arch === a ? 'selected' : ''}>${ARCH_LABELS[a]}</option>`).join('')}</select></div>
+                </div>
+                <div class="row"><label for="hairstyle">Coiffure</label>
+                  <div class="ctl"><select id="hairstyle">${(Object.keys(HAIR_LABELS) as HairStyle[]).map((h) => `<option value="${h}" ${hair === h ? 'selected' : ''}>${HAIR_LABELS[h]}</option>`).join('')}</select></div>
+                </div>
                 <div class="row"><label for="body">Corpulence</label>
                   <div class="ctl"><select id="body">${(Object.keys(BODY_LABELS) as BodyType[]).map((b) => `<option value="${b}" ${this.working.bodyType === b ? 'selected' : ''}>${BODY_LABELS[b]}</option>`).join('')}</select></div>
                 </div>
@@ -349,6 +385,7 @@ export class Launch {
             <div class="preview-hint">Glisser : pivoter · pincer : zoom</div>
             <div class="preview-name" id="preview-name">${escapeHtml(name || 'Nouveau héros')}</div>
             <div class="preview-tag" id="preview-tag">${escapeHtml(presetLabel(this.working))}</div>
+            <button type="button" class="preview-pose" id="preview-pose">${POSE_LABELS[this.previewPose]}</button>
           </aside>
         </div>
 
@@ -383,6 +420,14 @@ export class Launch {
         this.updateTag();
       }));
 
+    // --- pose preview cycle ---
+    const poseBtn = this.root.querySelector<HTMLButtonElement>('#preview-pose');
+    poseBtn?.addEventListener('click', () => {
+      const order: PreviewPose[] = ['idle', 'walk', 'attack'];
+      this.previewPose = order[(order.indexOf(this.previewPose) + 1) % order.length];
+      poseBtn.textContent = POSE_LABELS[this.previewPose];
+    });
+
     // --- champs ---
     const bind = (id: string, ev: string, fn: (el: HTMLElement) => void) => {
       const el = this.root.querySelector<HTMLElement>('#' + id);
@@ -390,6 +435,16 @@ export class Launch {
     };
     bind('race', 'change', (el) => {
       this.working.race = (el as HTMLSelectElement).value as RaceStyle;
+      this.workingPresetId = undefined; this.syncPresetPressed();
+      this.rebuildCharacter(); this.updateTag();
+    });
+    bind('archetype', 'change', (el) => {
+      this.working.archetype = (el as HTMLSelectElement).value as CharacterArchetype;
+      this.workingPresetId = undefined; this.syncPresetPressed();
+      this.rebuildCharacter(); this.updateTag();
+    });
+    bind('hairstyle', 'change', (el) => {
+      this.working.hairStyle = (el as HTMLSelectElement).value as HairStyle;
       this.workingPresetId = undefined; this.syncPresetPressed();
       this.rebuildCharacter(); this.updateTag();
     });
@@ -405,7 +460,6 @@ export class Launch {
     bind('cape', 'change', (el) => { this.working.cape = (el as HTMLInputElement).checked; this.workingPresetId = undefined; this.syncPresetPressed(); this.applyDesignOnly(); this.updateTag(); });
     bind('weapon', 'change', (el) => { this.working.weapon = (el as HTMLInputElement).checked; this.workingPresetId = undefined; this.syncPresetPressed(); this.applyDesignOnly(); this.updateTag(); });
 
-    // Nom : met à jour l'aperçu et le libellé du bouton en direct.
     const pname = this.root.querySelector<HTMLInputElement>('#pname');
     pname?.addEventListener('input', () => {
       const v = pname.value.trim().slice(0, 24);
@@ -472,8 +526,16 @@ export class Launch {
 
   private applyWorkingToDom(): void {
     const set = (id: string, v: string) => { const el = this.root.querySelector<HTMLInputElement | HTMLSelectElement>('#' + id); if (el) el.value = v; };
-    set('race', this.working.race); set('body', this.working.bodyType); set('skin', this.working.skinTone);
-    set('hair', this.working.hairColor); set('outfit', this.working.outfitColor); set('accent', this.working.accentColor);
+    const arch = resolveArchetype(this.working);
+    const hair = resolveHairStyle(this.working, arch);
+    set('race', this.working.race);
+    set('archetype', arch);
+    set('hairstyle', hair);
+    set('body', this.working.bodyType);
+    set('skin', this.working.skinTone);
+    set('hair', this.working.hairColor);
+    set('outfit', this.working.outfitColor);
+    set('accent', this.working.accentColor);
     const cap = this.root.querySelector<HTMLInputElement>('#cape'); if (cap) cap.checked = this.working.cape;
     const wep = this.root.querySelector<HTMLInputElement>('#weapon'); if (wep) wep.checked = this.working.weapon;
     const colorKeys = { skin: 'skinTone', hair: 'hairColor', outfit: 'outfitColor', accent: 'accentColor' } as const;
@@ -484,9 +546,7 @@ export class Launch {
   }
 
   // -------------------------------------------------------------------------
-  // Aperçu 3D : moteur/scène conservés, seul le personnage est reconstruit
-  // (avant : nouvel Engine à chaque frappe = flicker + GPU). Couleurs/cape/arme
-  // passent par applyDesign (léger) ; race/corpulence reconstruisent le mesh.
+  // Aperçu 3D : caméra face 3/4, socle pavé runique, éclairage 3 points
   // -------------------------------------------------------------------------
   private startPreview(): void {
     this.stopPreview();
@@ -501,31 +561,76 @@ export class Launch {
 
     const engine = new Engine(canvas, true, { preserveDrawingBuffer: false, antialias: true, adaptToDeviceRatio: true });
     const scene = new Scene(engine);
-    scene.clearColor = new Color4(0.04, 0.06, 0.12, 1);
+    scene.clearColor = new Color4(0.05, 0.08, 0.16, 1);
 
-    // socle discret pour lire la silhouette
-    const disc = MeshBuilder.CreateCylinder('pv-disc', { height: 0.04, diameter: 3.2, tessellation: 48 }, scene);
-    disc.position.y = -0.02;
-    const dm = new PBRMaterial('pv-disc-mat', scene);
-    dm.albedoColor = new Color3(0.12, 0.16, 0.2); dm.metallic = 0; dm.roughness = 0.9;
-    disc.material = dm; disc.isPickable = false;
+    // Socle scénique : dalle pavée octogonale + rebord de pierre + anneau doré
+    const stoneMat = new PBRMaterial('pv-stone-mat', scene);
+    stoneMat.albedoTexture = stoneBlocksTexture(scene, 31);
+    stoneMat.albedoColor = new Color3(0.75, 0.78, 0.84);
+    stoneMat.roughness = 0.88;
+    stoneMat.freeze();
 
-    const cam = new ArcRotateCamera('pc', -Math.PI / 2, Math.PI / 2.7, 4.6, new Vector3(0, 0.95, 0), scene);
-    cam.lowerRadiusLimit = 2.6; cam.upperRadiusLimit = 8;
-    cam.lowerBetaLimit = 0.6; cam.upperBetaLimit = 1.35;
+    const cobbleMat = new PBRMaterial('pv-cobble-mat', scene);
+    cobbleMat.albedoTexture = cobbleTexture(scene, 14);
+    cobbleMat.albedoColor = new Color3(0.84, 0.82, 0.78);
+    cobbleMat.roughness = 0.85;
+    cobbleMat.freeze();
+
+    const rimMat = new PBRMaterial('pv-rim-mat', scene);
+    rimMat.albedoColor = new Color3(0.45, 0.68, 1);
+    rimMat.emissiveColor = new Color3(0.18, 0.36, 0.68);
+    rimMat.roughness = 0.3;
+    rimMat.freeze();
+
+    const baseRim = MeshBuilder.CreateCylinder('pv-base', { height: 0.16, diameterTop: 2.9, diameterBottom: 3.3, tessellation: 10 }, scene);
+    baseRim.position.y = -0.09; baseRim.material = stoneMat; baseRim.isPickable = false;
+
+    const topDisc = MeshBuilder.CreateCylinder('pv-top', { height: 0.05, diameter: 2.55, tessellation: 10 }, scene);
+    topDisc.position.y = -0.01; topDisc.material = cobbleMat; topDisc.isPickable = false;
+
+    const runeRing = MeshBuilder.CreateTorus('pv-rune', { diameter: 2.75, thickness: 0.05, tessellation: 24 }, scene);
+    runeRing.position.y = 0.01; runeRing.material = rimMat; runeRing.isPickable = false;
+
+    // Caméra orientée FACE 3/4 (+Z est devant le personnage)
+    const cam = new ArcRotateCamera('pc', Math.PI * 0.38, Math.PI / 2.38, 2.85, new Vector3(0, 0.94, 0), scene);
+    cam.lowerRadiusLimit = 2.0; cam.upperRadiusLimit = 5.5;
+    cam.lowerBetaLimit = 0.65; cam.upperBetaLimit = 1.4;
     cam.attachControl(canvas, true);
     cam.useAutoRotationBehavior = true;
     if (cam.autoRotationBehavior) {
-      cam.autoRotationBehavior.idleRotationSpeed = 0.45;
-      cam.autoRotationBehavior.idleRotationWaitTime = 1600;
+      cam.autoRotationBehavior.idleRotationSpeed = 0.36;
+      cam.autoRotationBehavior.idleRotationWaitTime = 2400;
     }
-    new HemisphericLight('pl', new Vector3(0.3, 1, 0.2), scene).intensity = 1.0;
+
+    const hemi = new HemisphericLight('pl', new Vector3(0.2, 1, 0.4), scene);
+    hemi.intensity = 0.82;
+    hemi.diffuse = new Color3(0.84, 0.9, 1);
+    hemi.groundColor = new Color3(0.26, 0.28, 0.32);
+
+    const keyLight = new DirectionalLight('pk', new Vector3(-0.6, -0.8, -0.9), scene);
+    keyLight.intensity = 1.35;
+    keyLight.diffuse = new Color3(1, 0.94, 0.84);
+
+    const rimLight = new DirectionalLight('pr', new Vector3(0.9, -0.25, 0.85), scene);
+    rimLight.intensity = 0.95;
+    rimLight.diffuse = new Color3(0.55, 0.78, 1);
 
     this.previewChar = createCharacter(scene, this.working, 'preview');
     this.previewChar.root.position.set(0, 0, 0);
 
     engine.runRenderLoop(() => {
-      this.previewChar?.update(engine.getDeltaTime() / 1000, false, performance.now());
+      const now = performance.now();
+      const dt = Math.min(0.05, engine.getDeltaTime() / 1000);
+      if (this.previewChar) {
+        if (this.previewPose === 'walk') {
+          this.previewChar.update(dt, { moving: true, action: 'walk' }, now);
+        } else if (this.previewPose === 'attack') {
+          const cyc = (now % 1100) / 1100;
+          this.previewChar.update(dt, { moving: false, action: cyc < 0.6 ? 'attack' : 'idle', actionProgress: Math.min(1, cyc / 0.6) }, now);
+        } else {
+          this.previewChar.update(dt, false, now);
+        }
+      }
       scene.render();
     });
     const ro = new ResizeObserver(() => engine.resize());
@@ -534,12 +639,10 @@ export class Launch {
     this.previewEngine = engine; this.previewScene = scene;
   }
 
-  /** Couleurs / cape / arme : applyDesign suffit, pas de rebuild. */
   private applyDesignOnly(): void {
     this.previewChar?.applyDesign(this.working);
   }
 
-  /** Race / corpulence : proportions différentes -> reconstruction du mesh dans la même scène. */
   private rebuildCharacter(): void {
     if (!this.previewScene || !this.previewChar) { this.startPreview(); return; }
     this.previewChar.dispose();
@@ -558,7 +661,6 @@ export class Launch {
     this.previewEngine = null;
   }
 
-  // -------------------------------------------------------------------------
   private play(): void {
     const nameEl = this.root.querySelector<HTMLInputElement>('#pname');
     const name = (nameEl?.value ?? '').trim().slice(0, 24) || `Joueur ${this.selected + 1}`;
