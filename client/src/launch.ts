@@ -1,8 +1,16 @@
 // Écran de LANCEMENT accessible : splash + slots de personnage + création/choix + design + aperçu + PWA.
 // Slots persistés en localStorage. Pas de secret. Préparé pour sync serveur plus tard.
+// UI : desktop 2 colonnes (formulaire + aperçu 3D sticky), mobile empilé avec aperçu en premier
+// et bouton Jouer fixe en bas. Tous les contrôles ≥44px, safe-area, focus visible, ARIA.
 
-import { Scene, Vector3, Color4, ArcRotateCamera, HemisphericLight, Engine } from '@babylonjs/core';
-import { createCharacter, CHARACTER_PRESETS, DEFAULT_DESIGN, type CharacterDesign, type Character } from './character';
+import {
+  Scene, Vector3, Color3, Color4, ArcRotateCamera, HemisphericLight, Engine,
+  MeshBuilder, PBRMaterial,
+} from '@babylonjs/core';
+import {
+  createCharacter, CHARACTER_PRESETS, DEFAULT_DESIGN,
+  type CharacterDesign, type Character, type RaceStyle, type BodyType,
+} from './character';
 
 export interface LaunchResult {
   slot: number;
@@ -26,34 +34,154 @@ function saveSlots(slots: (StoredSlot | null)[]): void {
   try { localStorage.setItem(SLOTS_KEY, JSON.stringify(slots)); } catch { /* noop */ }
 }
 
+const RACE_LABELS: Record<RaceStyle, string> = { human: 'Humain', elf: 'Elfe', dwarf: 'Nain', orc: 'Orc' };
+const BODY_LABELS: Record<BodyType, string> = { slim: 'Svelte', stocky: 'Costaud' };
+
+function presetLabel(design: CharacterDesign): string {
+  const p = CHARACTER_PRESETS.find((x) => x.id === design.presetId);
+  return p?.label ?? RACE_LABELS[design.race] ?? 'Personnage';
+}
+
 const STYLE_ID = 'launch-styles';
 const CSS = `
-#launch{position:fixed;inset:0;z-index:50;display:grid;grid-template-columns:1fr;gap:12px;
-  background:radial-gradient(120% 120% at 50% 0%, #16213e 0%, #0b1020 60%, #05070f 100%);
-  color:#f4f6fb;font-family:system-ui,sans-serif;padding:max(16px,env(safe-area-inset-top)) max(16px,env(safe-area-inset-right)) max(16px,env(safe-area-inset-bottom)) max(16px,env(safe-area-inset-left));overflow:auto}
-#launch h1{margin:.2em 0;font-size:clamp(22px,5vw,34px);text-align:center}
-#launch .sub{text-align:center;opacity:.85;margin-top:0}
-#launch .wrap{max-width:1000px;margin:0 auto;display:grid;gap:14px}
-#launch .slots{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px}
-#launch .slot{border:2px solid rgba(255,255,255,.2);border-radius:12px;background:rgba(255,255,255,.05);padding:10px;cursor:pointer;min-height:120px;text-align:left;color:#fff}
-#launch .slot[aria-pressed="true"]{border-color:#4f8cff;background:rgba(79,140,255,.18)}
-#launch .slot:focus-visible{outline:3px solid #ffd24d;outline-offset:2px}
-#launch .slot .tag{font-size:12px;opacity:.7}
-#launch .editor{display:grid;grid-template-columns:1fr;gap:12px;border:1px solid rgba(255,255,255,.15);border-radius:12px;padding:12px;background:rgba(0,0,0,.25)}
-#launch .row{display:flex;flex-wrap:wrap;gap:10px;align-items:center}
-#launch label{font-size:14px;min-width:120px}
-#launch input[type=text]{flex:1;min-width:160px;min-height:44px;border-radius:8px;border:1px solid rgba(255,255,255,.3);background:#0b1020;color:#fff;padding:6px 10px}
-#launch select{min-height:44px;border-radius:8px;background:#0b1020;color:#fff;border:1px solid rgba(255,255,255,.3);padding:6px}
-#launch input[type=color]{width:48px;height:44px;border:none;background:none;padding:0;cursor:pointer}
-#launch .preview{width:100%;height:240px;border-radius:12px;overflow:hidden;border:1px solid rgba(255,255,255,.15);background:#0b1020}
+#launch{position:fixed;inset:0;z-index:50;overflow:auto;
+  background:
+    radial-gradient(90% 50% at 50% -10%, rgba(64,110,220,.28) 0%, transparent 60%),
+    radial-gradient(120% 120% at 50% 0%, #16213e 0%, #0b1020 60%, #05070f 100%);
+  color:#f4f6fb;font-family:system-ui,sans-serif;
+  padding:max(16px,env(safe-area-inset-top)) max(16px,env(safe-area-inset-right)) max(24px,env(safe-area-inset-bottom)) max(16px,env(safe-area-inset-left))}
+#launch ::selection{background:rgba(79,140,255,.4)}
+#launch .wrap{max-width:1060px;margin:0 auto;display:flex;flex-direction:column;gap:16px}
+
+/* --- En-tête --- */
+#launch .hero{text-align:center;padding:8px 0 4px}
+#launch h1{margin:0;font-size:clamp(26px,6vw,40px);font-weight:800;letter-spacing:.5px;
+  background:linear-gradient(180deg,#fff 20%,#9db8ff 90%);-webkit-background-clip:text;background-clip:text;color:transparent}
+#launch .sub{margin:6px auto 0;max-width:56ch;opacity:.82;font-size:clamp(13px,2.6vw,15px);line-height:1.45}
+
+/* --- Layout --- */
+#launch .layout{display:grid;grid-template-columns:1fr;gap:16px;align-items:start}
+#launch .col-main{display:grid;gap:14px;min-width:0}
+
+/* --- Cartes génériques --- */
+#launch .card{background:rgba(10,15,30,.72);border:1px solid rgba(255,255,255,.13);border-radius:16px;
+  padding:14px;backdrop-filter:blur(8px);box-shadow:0 10px 30px rgba(0,0,0,.25)}
+#launch .card h2{margin:0 0 10px;font-size:15px;letter-spacing:.06em;text-transform:uppercase;opacity:.85}
+#launch .card h3{margin:14px 0 8px;font-size:13px;letter-spacing:.05em;text-transform:uppercase;opacity:.7}
+#launch .card h3:first-child{margin-top:0}
+
+/* --- Slots --- */
+#launch .slots{display:grid;grid-template-columns:repeat(2,1fr);gap:10px}
+#launch .slot{
+  position:relative;display:flex;flex-direction:column;gap:4px;text-align:left;
+  border:2px solid rgba(255,255,255,.16);border-radius:14px;background:rgba(255,255,255,.045);
+  padding:12px 34px 12px 12px;min-height:86px;cursor:pointer;color:#fff;
+  transition:border-color .15s,background .15s,transform .1s;
+}
+#launch .slot:hover{border-color:rgba(255,255,255,.35);background:rgba(255,255,255,.08)}
+#launch .slot:active{transform:scale(.985)}
+#launch .slot.sel{border-color:#4f8cff;background:rgba(79,140,255,.16);box-shadow:0 0 0 1px rgba(79,140,255,.4) inset}
+#launch .slot .slot-main:focus-visible{outline:3px solid #ffd24d;outline-offset:2px;border-radius:10px}
+#launch .slot .s-name{font-weight:700;font-size:15px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#launch .slot .s-meta{font-size:12px;opacity:.72;display:flex;align-items:center;gap:6px}
+#launch .slot .dot{width:10px;height:10px;border-radius:50%;display:inline-block;flex:none;border:1px solid rgba(255,255,255,.35)}
+#launch .slot .empty-tag{opacity:.6;font-style:italic}
+#launch .slot .badge{position:absolute;top:8px;right:40px;font-size:10px;font-weight:700;letter-spacing:.05em;
+  background:#2e6bff;color:#fff;border-radius:6px;padding:2px 6px}
+#launch .slot-del{
+  position:absolute;top:6px;right:6px;width:32px;height:32px;border-radius:8px;border:1px solid rgba(255,255,255,.2);
+  background:rgba(0,0,0,.3);color:#ffb3ad;font-size:15px;cursor:pointer;line-height:1;
+}
+#launch .slot-del:hover{background:rgba(168,52,44,.55);color:#fff}
+#launch .slot-del:focus-visible{outline:3px solid #ffd24d;outline-offset:1px}
+
+/* --- Éditeur --- */
+#launch .row{display:flex;flex-wrap:wrap;gap:8px 12px;align-items:center;padding:5px 0}
+#launch .row > label,#launch .row > .lbl{font-size:14px;font-weight:600;min-width:104px;flex:none}
+#launch .row .ctl{flex:1;min-width:0;display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+#launch input[type=text]{flex:1;min-width:150px;min-height:46px;border-radius:10px;
+  border:1px solid rgba(255,255,255,.3);background:rgba(5,8,18,.9);color:#fff;padding:8px 12px;font-size:16px}
+#launch input[type=text]:focus-visible,#launch select:focus-visible,#launch input[type=color]:focus-visible{outline:3px solid #ffd24d;outline-offset:1px}
+#launch select{min-height:46px;flex:1;min-width:130px;border-radius:10px;background:rgba(5,8,18,.9);color:#fff;
+  border:1px solid rgba(255,255,255,.3);padding:8px 10px;font-size:15px}
+#launch input[type=checkbox]{width:24px;height:24px;accent-color:#4f8cff;cursor:pointer}
+#launch .toggles{display:flex;gap:18px;flex-wrap:wrap;padding:8px 0 2px}
+#launch .toggles label{display:flex;gap:8px;align-items:center;font-size:14px;min-height:44px;cursor:pointer}
+
+/* --- Presets : chips avec pastille couleur --- */
 #launch .presets{display:flex;flex-wrap:wrap;gap:8px}
-#launch .presets button{min-height:44px;border-radius:10px;border:1px solid rgba(255,255,255,.3);background:rgba(255,255,255,.06);color:#fff;padding:6px 10px;cursor:pointer}
+#launch .presets button{
+  display:inline-flex;align-items:center;gap:8px;min-height:44px;border-radius:999px;
+  border:1px solid rgba(255,255,255,.25);background:rgba(255,255,255,.06);color:#fff;
+  padding:6px 14px 6px 10px;cursor:pointer;font-size:14px;
+}
+#launch .presets button:hover{background:rgba(255,255,255,.12)}
 #launch .presets button:focus-visible{outline:3px solid #ffd24d}
-#launch .play{min-height:52px;font-size:18px;font-weight:700;border-radius:12px;border:none;background:#2e7d32;color:#fff;cursor:pointer;width:100%}
+#launch .presets .pdot{width:14px;height:14px;border-radius:50%;border:1px solid rgba(255,255,255,.4);flex:none}
+
+/* --- Couleurs : pastilles larges et lisibles --- */
+#launch .swatches{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px;padding-top:6px}
+#launch .swatch{display:flex;flex-direction:column;gap:6px}
+#launch .swatch .s-label{font-size:13px;font-weight:600;opacity:.9}
+#launch .swatch .s-field{display:flex;align-items:center;gap:8px}
+#launch .swatch input[type=color]{
+  -webkit-appearance:none;appearance:none;width:52px;height:46px;padding:0;border:1px solid rgba(255,255,255,.35);
+  border-radius:10px;background:none;cursor:pointer;flex:none;
+}
+#launch .swatch input[type=color]::-webkit-color-swatch-wrapper{padding:3px}
+#launch .swatch input[type=color]::-webkit-color-swatch{border:none;border-radius:7px}
+#launch .swatch input[type=color]::-moz-color-swatch{border:none;border-radius:7px}
+#launch .swatch .hex{font-size:12px;font-variant-numeric:tabular-nums;opacity:.7;min-width:64px}
+
+/* --- Aperçu 3D --- */
+#launch .preview-stage{position:relative;padding:0;overflow:hidden;min-height:280px}
+@media (min-width:900px){#launch .preview-stage{position:sticky;top:12px}}
+#launch .preview{position:absolute;inset:0;min-height:280px}
+#launch .preview canvas{display:block;width:100%;height:100%;touch-action:none}
+#launch .preview-tag{
+  position:absolute;left:12px;bottom:10px;font-size:12px;font-weight:600;letter-spacing:.04em;
+  background:rgba(8,12,24,.72);border:1px solid rgba(255,255,255,.2);border-radius:8px;
+  padding:4px 10px;pointer-events:none;max-width:calc(100% - 24px);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;
+}
+#launch .preview-hint{
+  position:absolute;right:12px;top:10px;font-size:11px;opacity:.75;background:rgba(8,12,24,.6);
+  border-radius:8px;padding:3px 8px;pointer-events:none;
+}
+
+/* --- Bouton jouer --- */
+#launch .playbar{display:grid;gap:8px}
+#launch .play{
+  min-height:56px;font-size:19px;font-weight:800;letter-spacing:.04em;border-radius:14px;border:none;
+  background:linear-gradient(180deg,#43a047,#2e7d32);color:#fff;cursor:pointer;width:100%;
+  box-shadow:0 8px 22px rgba(46,125,50,.4);transition:transform .08s,filter .15s;
+}
+#launch .play:hover{filter:brightness(1.08)}
+#launch .play:active{transform:scale(.985)}
 #launch .play:focus-visible{outline:3px solid #ffd24d;outline-offset:2px}
-#launch .note{font-size:12px;opacity:.75;text-align:center}
-@media (min-width:760px){#launch .editor{grid-template-columns:1.1fr 1fr}.preview{height:320px}}
-@media (prefers-reduced-motion:reduce){#launch *{scroll-behavior:auto}}
+#launch .note{font-size:12px;opacity:.7;text-align:center;margin:0;line-height:1.5}
+
+/* --- Mobile : aperçu en premier, jouer fixé en bas --- */
+@media (max-width:899px),(pointer:coarse){
+  #launch{padding-bottom:max(110px,calc(96px + env(safe-area-inset-bottom)))}
+  #launch .layout{display:flex;flex-direction:column}
+  #launch .preview-stage{order:-1;min-height:230px}
+  #launch .preview{min-height:230px}
+  #launch .slots{grid-template-columns:repeat(2,1fr)}
+  #launch .playbar{
+    position:fixed;left:0;right:0;bottom:0;z-index:52;
+    padding:10px max(14px,env(safe-area-inset-right)) max(10px,env(safe-area-inset-bottom)) max(14px,env(safe-area-inset-left));
+    background:linear-gradient(180deg,rgba(5,7,15,0) 0%,rgba(5,7,15,.92) 35%,#05070f 100%);
+  }
+  #launch .note{display:none}
+  #launch input[type=text]{font-size:16px} /* évite le zoom iOS */
+}
+@media (max-width:380px){
+  #launch .slots{grid-template-columns:1fr 1fr;gap:8px}
+  #launch .slot{min-height:78px;padding:10px 30px 10px 10px}
+}
+@media (prefers-reduced-motion:reduce){
+  #launch *{scroll-behavior:auto;transition:none!important}
+}
 `;
 
 export class Launch {
@@ -63,7 +191,9 @@ export class Launch {
   private previewEngine: Engine | null = null;
   private previewScene: Scene | null = null;
   private previewChar: Character | null = null;
+  private previewTag: HTMLElement | null = null;
   private working: CharacterDesign = { ...DEFAULT_DESIGN };
+  private workingPresetId: string | undefined;
 
   constructor(mount: HTMLElement, private onPlay: (r: LaunchResult) => void) {
     if (!document.getElementById(STYLE_ID)) { const s = document.createElement('style'); s.id = STYLE_ID; s.textContent = CSS; document.head.appendChild(s); }
@@ -74,64 +204,179 @@ export class Launch {
 
   dispose(): void { this.stopPreview(); this.root.remove(); }
 
+  // -------------------------------------------------------------------------
+  // Rendu
+  // -------------------------------------------------------------------------
   private render(): void {
     const s = this.slots[this.selected];
     this.working = { ...(s?.design ?? DEFAULT_DESIGN) };
+    this.workingPresetId = s?.design.presetId;
     const name = s?.name ?? '';
 
     this.root.innerHTML = `
       <div class="wrap" role="dialog" aria-label="Écran de lancement">
-        <h1>MMORPG Web</h1>
-        <p class="sub">Monde type World of Warcraft, simplifié &amp; accessible · desktop clavier + mobile tactile · PWA</p>
+        <header class="hero">
+          <h1>MMORPG Web</h1>
+          <p class="sub">Monde heroic-fantasy, simplifié &amp; accessible · clavier ZQSD / tactile · PWA installable</p>
+        </header>
 
-        <section aria-label="Slots de personnage">
-          <h2>Personnages (slots)</h2>
-          <div class="slots" role="listbox" aria-label="Slots">${this.slots.map((slot, i) => `
-            <button class="slot" role="option" aria-pressed="${i === this.selected}" data-slot="${i}">
-              <div><strong>Slot ${i + 1}</strong></div>
-              <div class="tag">${slot ? escapeHtml(slot.name || 'Sans nom') : 'Vide — créer'}</div>
-              <div class="tag">${slot ? escapeHtml(slot.design.presetId ?? slot.design.race) : 'nouveau personnage'}</div>
-            </button>`).join('')}</div>
-        </section>
+        <div class="layout">
+          <div class="col-main">
+            <section class="card" aria-label="Slots de personnage">
+              <h2>Personnages</h2>
+              <div class="slots" role="listbox" aria-label="Slots de personnage">${this.slots.map((slot, i) => this.slotHtml(slot, i)).join('')}</div>
+            </section>
 
-        <section class="editor" aria-label="Création / design">
-          <div>
-            <div class="row"><label for="pname">Nom</label><input id="pname" type="text" maxlength="24" value="${escapeAttr(name)}" placeholder="Nom du personnage" /></div>
-            <div class="row"><span class="label" id="lbl-preset">Personnages prêts</span>
-              <div class="presets" aria-labelledby="lbl-preset">${CHARACTER_PRESETS.map((p) => `<button type="button" data-preset="${p.id}">${escapeHtml(p.label)}</button>`).join('')}</div></div>
-            <div class="row"><label for="race">Style</label><select id="race">${['human','elf','dwarf','orc'].map((r) => `<option value="${r}" ${this.working.race === r ? 'selected' : ''}>${r}</option>`).join('')}</select></div>
-            <div class="row"><label for="body">Corpulence</label><select id="body">${['slim','stocky'].map((b) => `<option value="${b}" ${this.working.bodyType === b ? 'selected' : ''}>${b}</option>`).join('')}</select></div>
-            <div class="row"><label for="skin">Peau</label><input id="skin" type="color" value="${this.working.skinTone}"></div>
-            <div class="row"><label for="hair">Cheveux</label><input id="hair" type="color" value="${this.working.hairColor}"></div>
-            <div class="row"><label for="outfit">Tenue</label><input id="outfit" type="color" value="${this.working.outfitColor}"></div>
-            <div class="row"><label for="accent">Accent</label><input id="accent" type="color" value="${this.working.accentColor}"></div>
-            <div class="row"><label><input id="cape" type="checkbox" ${this.working.cape ? 'checked' : ''}> Cape</label>
-                       <label><input id="weapon" type="checkbox" ${this.working.weapon ? 'checked' : ''}> Arme</label></div>
+            <section class="card" aria-label="Création et design du personnage">
+              <h2>Nouveau personnage</h2>
+
+              <h3>Identité</h3>
+              <div class="row"><label for="pname">Nom</label>
+                <div class="ctl"><input id="pname" type="text" maxlength="24" value="${escapeAttr(name)}" placeholder="Nom du personnage" autocomplete="off" /></div>
+              </div>
+
+              <h3>Modèle</h3>
+              <div class="row"><span class="lbl" id="lbl-preset">Personnages prêts</span>
+                <div class="ctl"><div class="presets" role="group" aria-labelledby="lbl-preset">${CHARACTER_PRESETS.map((p) => `
+                  <button type="button" data-preset="${p.id}" aria-pressed="${p.id === this.workingPresetId}">
+                    <span class="pdot" style="background:${p.design.outfitColor}" aria-hidden="true"></span>${escapeHtml(p.label)}
+                  </button>`).join('')}</div></div>
+              </div>
+              <div class="row"><label for="race">Peuple</label>
+                <div class="ctl"><select id="race">${(Object.keys(RACE_LABELS) as RaceStyle[]).map((r) => `<option value="${r}" ${this.working.race === r ? 'selected' : ''}>${RACE_LABELS[r]}</option>`).join('')}</select></div>
+              </div>
+              <div class="row"><label for="body">Corpulence</label>
+                <div class="ctl"><select id="body">${(Object.keys(BODY_LABELS) as BodyType[]).map((b) => `<option value="${b}" ${this.working.bodyType === b ? 'selected' : ''}>${BODY_LABELS[b]}</option>`).join('')}</select></div>
+              </div>
+
+              <h3>Apparence</h3>
+              <div class="swatches">
+                ${this.swatch('skin', 'Peau', this.working.skinTone)}
+                ${this.swatch('hair', 'Cheveux', this.working.hairColor)}
+                ${this.swatch('outfit', 'Tenue', this.working.outfitColor)}
+                ${this.swatch('accent', 'Accent', this.working.accentColor)}
+              </div>
+              <div class="toggles">
+                <label><input id="cape" type="checkbox" ${this.working.cape ? 'checked' : ''}> Cape</label>
+                <label><input id="weapon" type="checkbox" ${this.working.weapon ? 'checked' : ''}> Arme</label>
+              </div>
+            </section>
           </div>
-          <div><div class="preview" id="preview" aria-label="Aperçu 3D du personnage"></div></div>
-        </section>
 
-        <button class="play" id="play" type="button">Jouer ce personnage</button>
-        <p class="note">Contrôles : clavier ZQSD (AZERTY) / flèches · Espace pour attaquer · Échap pour le menu · mobile joystick + bouton · PWA installable.</p>
+          <aside class="preview-stage card" aria-label="Aperçu 3D du personnage">
+            <div class="preview" id="preview"></div>
+            <div class="preview-hint">Glisser : pivoter · pincer : zoom</div>
+            <div class="preview-tag" id="preview-tag">${escapeHtml(presetLabel(this.working))}</div>
+          </aside>
+        </div>
+
+        <div class="playbar">
+          <button class="play" id="play" type="button">Jouer</button>
+          <p class="note">Clavier : Z Q S D / flèches pour bouger · Espace attaque · E compétence · F esquive · Échap menu. Mobile : joystick + boutons.</p>
+        </div>
       </div>`;
 
-    // slots
-    this.root.querySelectorAll<HTMLButtonElement>('[data-slot]').forEach((b) => b.addEventListener('click', () => { this.selected = Number(b.dataset.slot); this.render(); }));
-    // presets
-    this.root.querySelectorAll<HTMLButtonElement>('[data-preset]').forEach((b) => b.addEventListener('click', () => { const p = CHARACTER_PRESETS.find((x) => x.id === b.dataset.preset); if (p) { this.working = { ...p.design }; this.applyWorkingToDom(); this.refreshPreview(); } }));
+    this.previewTag = this.root.querySelector('#preview-tag');
 
-    const bind = (id: string, ev: string, fn: (el: HTMLElement) => void) => { const el = this.root.querySelector<HTMLElement>('#' + id); el?.addEventListener(ev, () => fn(el)); };
-    bind('race', 'change', (el) => { this.working.race = (el as HTMLSelectElement).value as CharacterDesign['race']; this.refreshPreview(); });
-    bind('body', 'change', (el) => { this.working.bodyType = (el as HTMLSelectElement).value as CharacterDesign['bodyType']; this.refreshPreview(); });
-    bind('skin', 'input', (el) => { this.working.skinTone = (el as HTMLInputElement).value; this.refreshPreview(); });
-    bind('hair', 'input', (el) => { this.working.hairColor = (el as HTMLInputElement).value; this.refreshPreview(); });
-    bind('outfit', 'input', (el) => { this.working.outfitColor = (el as HTMLInputElement).value; this.refreshPreview(); });
-    bind('accent', 'input', (el) => { this.working.accentColor = (el as HTMLInputElement).value; this.refreshPreview(); });
-    bind('cape', 'change', (el) => { this.working.cape = (el as HTMLInputElement).checked; this.refreshPreview(); });
-    bind('weapon', 'change', (el) => { this.working.weapon = (el as HTMLInputElement).checked; this.refreshPreview(); });
+    // --- slots ---
+    this.root.querySelectorAll<HTMLElement>('.slot[data-slot]').forEach((b) =>
+      b.addEventListener('click', (e) => {
+        if ((e.target as HTMLElement).closest('[data-slot-del]')) return;
+        this.selected = Number(b.dataset.slot);
+        this.render();
+      }));
+    this.root.querySelectorAll<HTMLButtonElement>('[data-slot-del]').forEach((b) =>
+      b.addEventListener('click', (e) => { e.stopPropagation(); this.deleteSlot(Number(b.dataset.slotDel)); }));
+
+    // --- presets ---
+    this.root.querySelectorAll<HTMLButtonElement>('[data-preset]').forEach((b) =>
+      b.addEventListener('click', () => {
+        const p = CHARACTER_PRESETS.find((x) => x.id === b.dataset.preset);
+        if (!p) return;
+        this.working = { ...p.design };
+        this.workingPresetId = p.id;
+        this.applyWorkingToDom();
+        this.syncPresetPressed();
+        this.rebuildCharacter();
+        this.updateTag();
+      }));
+
+    // --- champs ---
+    const bind = (id: string, ev: string, fn: (el: HTMLElement) => void) => {
+      const el = this.root.querySelector<HTMLElement>('#' + id);
+      el?.addEventListener(ev, () => fn(el));
+    };
+    bind('race', 'change', (el) => {
+      this.working.race = (el as HTMLSelectElement).value as RaceStyle;
+      this.workingPresetId = undefined; this.syncPresetPressed();
+      this.rebuildCharacter(); this.updateTag();
+    });
+    bind('body', 'change', (el) => {
+      this.working.bodyType = (el as HTMLSelectElement).value as BodyType;
+      this.workingPresetId = undefined; this.syncPresetPressed();
+      this.rebuildCharacter(); this.updateTag();
+    });
+    this.bindColor('skin', 'skinTone');
+    this.bindColor('hair', 'hairColor');
+    this.bindColor('outfit', 'outfitColor');
+    this.bindColor('accent', 'accentColor');
+    bind('cape', 'change', (el) => { this.working.cape = (el as HTMLInputElement).checked; this.workingPresetId = undefined; this.syncPresetPressed(); this.applyDesignOnly(); this.updateTag(); });
+    bind('weapon', 'change', (el) => { this.working.weapon = (el as HTMLInputElement).checked; this.workingPresetId = undefined; this.syncPresetPressed(); this.applyDesignOnly(); this.updateTag(); });
 
     this.root.querySelector<HTMLButtonElement>('#play')!.addEventListener('click', () => this.play());
     this.startPreview();
+  }
+
+  private slotHtml(slot: StoredSlot | null, i: number): string {
+    const sel = i === this.selected;
+    const meta = slot
+      ? `<span class="dot" style="background:${slot.design.outfitColor}" aria-hidden="true"></span>${escapeHtml(presetLabel(slot.design))}`
+      : '<span class="empty-tag">Nouveau personnage</span>';
+    return `
+      <div class="slot${sel ? ' sel' : ''}" data-slot="${i}" role="option" aria-selected="${sel}">
+        <button type="button" class="slot-main" aria-pressed="${sel}" style="all:unset;display:flex;flex-direction:column;gap:4px;flex:1;min-width:0;cursor:pointer">
+          <span class="s-name">${slot ? escapeHtml(slot.name || `Slot ${i + 1}`) : `Slot ${i + 1} — vide`}</span>
+          <span class="s-meta">${meta}</span>
+        </button>
+        ${slot ? `<button type="button" class="slot-del" data-slot-del="${i}" aria-label="Supprimer le personnage du slot ${i + 1}">✕</button>` : ''}
+        ${sel ? '<span class="badge">Sélectionné</span>' : ''}
+      </div>`;
+  }
+
+  private swatch(id: string, label: string, value: string): string {
+    return `<label class="swatch"><span class="s-label">${label}</span>
+      <span class="s-field"><input id="${id}" type="color" value="${value}" /><output class="hex" data-hex="${id}">${value}</output></span>
+    </label>`;
+  }
+
+  private bindColor(id: string, key: 'skinTone' | 'hairColor' | 'outfitColor' | 'accentColor'): void {
+    const el = this.root.querySelector<HTMLInputElement>('#' + id);
+    el?.addEventListener('input', () => {
+      this.working[key] = el.value;
+      const hex = this.root.querySelector<HTMLOutputElement>(`.swatch [data-hex="${id}"]`);
+      if (hex) hex.textContent = el.value;
+      this.applyDesignOnly();
+      this.updateTag();
+    });
+  }
+
+  private deleteSlot(i: number): void {
+    const s = [...this.slots];
+    s[i] = null;
+    this.slots = s;
+    saveSlots(s);
+    const next = s.findIndex((x) => x !== null);
+    this.selected = next === -1 ? 0 : next;
+    this.render();
+  }
+
+  private syncPresetPressed(): void {
+    this.root.querySelectorAll<HTMLButtonElement>('[data-preset]').forEach((b) =>
+      b.setAttribute('aria-pressed', String(b.dataset.preset === this.workingPresetId)));
+  }
+
+  private updateTag(): void {
+    if (this.previewTag) this.previewTag.textContent = presetLabel(this.working);
   }
 
   private applyWorkingToDom(): void {
@@ -140,44 +385,102 @@ export class Launch {
     set('hair', this.working.hairColor); set('outfit', this.working.outfitColor); set('accent', this.working.accentColor);
     const cap = this.root.querySelector<HTMLInputElement>('#cape'); if (cap) cap.checked = this.working.cape;
     const wep = this.root.querySelector<HTMLInputElement>('#weapon'); if (wep) wep.checked = this.working.weapon;
+    const colorKeys = { skin: 'skinTone', hair: 'hairColor', outfit: 'outfitColor', accent: 'accentColor' } as const;
+    for (const id of Object.keys(colorKeys) as (keyof typeof colorKeys)[]) {
+      const hex = this.root.querySelector<HTMLOutputElement>(`.swatch [data-hex="${id}"]`);
+      if (hex) hex.textContent = this.working[colorKeys[id]];
+    }
   }
 
+  // -------------------------------------------------------------------------
+  // Aperçu 3D : moteur/scène conservés, seul le personnage est reconstruit
+  // (avant : nouvel Engine à chaque frappe = flicker + GPU). Couleurs/cape/arme
+  // passent par applyDesign (léger) ; race/corpulence reconstruisent le mesh.
+  // -------------------------------------------------------------------------
   private startPreview(): void {
     this.stopPreview();
-    const host = this.root.querySelector<HTMLElement>('#preview'); if (!host) return;
-    const canvas = document.createElement('canvas'); canvas.style.width = '100%'; canvas.style.height = '100%'; host.appendChild(canvas);
-    const engine = new Engine(canvas, true, { preserveDrawingBuffer: false, antialias: true });
+    const host = this.root.querySelector<HTMLElement>('#preview');
+    if (!host || !host.clientWidth) return;
+
+    const canvas = document.createElement('canvas');
+    canvas.style.width = '100%';
+    canvas.style.height = '100%';
+    canvas.style.touchAction = 'none';
+    host.appendChild(canvas);
+
+    const engine = new Engine(canvas, true, { preserveDrawingBuffer: false, antialias: true, adaptToDeviceRatio: true });
     const scene = new Scene(engine);
     scene.clearColor = new Color4(0.04, 0.06, 0.12, 1);
-    const cam = new ArcRotateCamera('pc', -Math.PI / 2, Math.PI / 2.6, 4.5, new Vector3(0, 0.9, 0), scene);
-    cam.lowerRadiusLimit = 3; cam.upperRadiusLimit = 8; cam.attachControl(canvas, true);
-    new HemisphericLight('pl', new Vector3(0, 1, 0), scene).intensity = 1.0;
-    const ch = createCharacter(scene, this.working, 'preview');
-    ch.root.position.set(0, 0, 0);
-    engine.runRenderLoop(() => { ch.update(engine.getDeltaTime() / 1000, false, performance.now()); scene.render(); });
-    const ro = new ResizeObserver(() => engine.resize()); ro.observe(host);
+
+    // socle discret pour lire la silhouette
+    const disc = MeshBuilder.CreateCylinder('pv-disc', { height: 0.04, diameter: 3.2, tessellation: 48 }, scene);
+    disc.position.y = -0.02;
+    const dm = new PBRMaterial('pv-disc-mat', scene);
+    dm.albedoColor = new Color3(0.12, 0.16, 0.2); dm.metallic = 0; dm.roughness = 0.9;
+    disc.material = dm; disc.isPickable = false;
+
+    const cam = new ArcRotateCamera('pc', -Math.PI / 2, Math.PI / 2.7, 4.6, new Vector3(0, 0.95, 0), scene);
+    cam.lowerRadiusLimit = 2.6; cam.upperRadiusLimit = 8;
+    cam.lowerBetaLimit = 0.6; cam.upperBetaLimit = 1.35;
+    cam.attachControl(canvas, true);
+    cam.useAutoRotationBehavior = true;
+    if (cam.autoRotationBehavior) {
+      cam.autoRotationBehavior.idleRotationSpeed = 0.45;
+      cam.autoRotationBehavior.idleRotationWaitTime = 1600;
+    }
+    new HemisphericLight('pl', new Vector3(0.3, 1, 0.2), scene).intensity = 1.0;
+
+    this.previewChar = createCharacter(scene, this.working, 'preview');
+    this.previewChar.root.position.set(0, 0, 0);
+
+    engine.runRenderLoop(() => {
+      this.previewChar?.update(engine.getDeltaTime() / 1000, false, performance.now());
+      scene.render();
+    });
+    const ro = new ResizeObserver(() => engine.resize());
+    ro.observe(host);
     (engine as unknown as { _ro?: ResizeObserver })._ro = ro;
-    this.previewEngine = engine; this.previewScene = scene; this.previewChar = ch;
+    this.previewEngine = engine; this.previewScene = scene;
   }
 
-  private refreshPreview(): void { this.previewChar?.applyDesign(this.working); /* race/bodyType reconstruit au play */ this.rebuildPreview(); }
+  /** Couleurs / cape / arme : applyDesign suffit, pas de rebuild. */
+  private applyDesignOnly(): void {
+    this.previewChar?.applyDesign(this.working);
+  }
 
-  private rebuildPreview(): void { this.startPreview(); }
+  /** Race / corpulence : proportions différentes -> reconstruction du mesh dans la même scène. */
+  private rebuildCharacter(): void {
+    if (!this.previewScene || !this.previewChar) { this.startPreview(); return; }
+    this.previewChar.dispose();
+    this.previewChar = createCharacter(this.previewScene, this.working, 'preview');
+    this.previewChar.root.position.set(0, 0, 0);
+  }
 
   private stopPreview(): void {
-    const ro = (this.previewEngine as unknown as { _ro?: ResizeObserver } | null)?._ro; ro?.disconnect();
-    this.previewChar?.dispose(); this.previewScene?.dispose(); this.previewEngine?.dispose();
-    this.previewChar = null; this.previewScene = null; this.previewEngine = null;
+    const eng = this.previewEngine as unknown as { _ro?: ResizeObserver } | null;
+    eng?._ro?.disconnect();
+    this.previewChar?.dispose();
+    this.previewScene?.dispose();
+    this.previewEngine?.dispose();
+    this.previewChar = null;
+    this.previewScene = null;
+    this.previewEngine = null;
   }
 
+  // -------------------------------------------------------------------------
   private play(): void {
     const nameEl = this.root.querySelector<HTMLInputElement>('#pname');
     const name = (nameEl?.value ?? '').trim().slice(0, 24) || `Joueur ${this.selected + 1}`;
-    const design: CharacterDesign = { ...this.working, name };
-    const slots = [...this.slots]; slots[this.selected] = { design, name }; this.slots = slots; saveSlots(slots);
+    const design: CharacterDesign = { ...this.working, presetId: this.workingPresetId, name };
+    const slots = [...this.slots];
+    slots[this.selected] = { design, name };
+    this.slots = slots;
+    saveSlots(slots);
     this.onPlay({ slot: this.selected, design, name });
   }
 }
 
-function escapeHtml(s: string): string { return s.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c] ?? c)); }
+function escapeHtml(s: string): string {
+  return s.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c] ?? c));
+}
 function escapeAttr(s: string): string { return escapeHtml(s); }
