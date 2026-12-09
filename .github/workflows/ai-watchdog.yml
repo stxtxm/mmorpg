@@ -1,0 +1,128 @@
+name: AI watchdog
+
+# Filet de sécurité du pipeline AI : GitHub ne garde qu'UN SEUL run en
+# attente par groupe de concurrence et la file peut retarder/annuler des
+# runs sans jobs. Toutes les 30 min, ce workflow relance ce qui a été perdu :
+#   - une issue `ai:dev` jamais prise en charge (pas de branche, pas de PR) ;
+#   - une PR `ai/issue-*` ouverte, propre, sans review AI encore passée
+#     (ou restée ouverte plus de 45 min après une review réussie) ;
+#   - un rapport de bots jamais analysé par le triage ;
+#   - une CI `push` rouge sur master (alerte en issue, une seule fois).
+on:
+  schedule:
+    - cron: '*/30 * * * *'
+  workflow_dispatch: {}
+
+permissions:
+  contents: read
+  actions: write      # dispatch ai-dev / ai-triage / ai-review
+  issues: write       # alerte CI master
+  pull-requests: read
+
+# Groupe dédié : le watchdog ne court-circuite en rien les autres workflows.
+concurrency:
+  group: ai-watchdog
+  cancel-in-progress: false
+
+jobs:
+  heal:
+    name: auto-réparation du pipeline AI
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      GH_TOKEN: ${{ secrets.AI_BOT_PAT || secrets.GITHUB_TOKEN }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: relancer ce qui a été perdu dans la file
+        run: |
+          set -uo pipefail
+          REPO="$GITHUB_REPOSITORY"
+          ACTIVE_JQ='[.[] | select(.status=="in_progress" or .status=="pending" or .status=="queued" or .status=="waiting")] | length'
+
+          # ---------- 1) dev non démarré sur une issue `ai:dev` ----------
+          DEV_ACTIVE=$(gh run list --workflow ai-dev.yml --limit 10 --json status -q "$ACTIVE_JQ" | tr -d '[:space:]')
+          if [ "$DEV_ACTIVE" = "0" ]; then
+            for ISSUE in $(gh issue list --state open --label ai:dev --json number -q '.[].number'); do
+              BR="ai/issue-$ISSUE"
+              [ "$(gh pr list --state open --head "$BR" --json number -q 'length')" != "0" ] && continue
+              LABELED_AT=$(gh api "repos/$REPO/issues/$ISSUE/events?per_page=100" \
+                -q '[.[] | select(.event=="labeled" and .label.name=="ai:dev") | .created_at] | last // empty')
+              [ -z "$LABELED_AT" ] && continue
+              # Un run ai-dev réel (non annulé sans job) après le label suffit.
+              LATEST_DEV=$(gh run list --workflow ai-dev.yml --limit 30 --json createdAt,conclusion \
+                -q '[.[] | select(.conclusion != "cancelled")] | map(.createdAt) | max // ""')
+              if [ -n "$LATEST_DEV" ] && [ "$LATEST_DEV" '>' "$LABELED_AT" ]; then
+                echo "issue #$ISSUE : dev déjà lancé après le label ($LATEST_DEV) — ok."
+                continue
+              fi
+              # Une branche existe déjà ? On ne relance que si elle est vieille
+              # (> 60 min), sinon une tentative est encore en cours côté push.
+              if git ls-remote --exit-code --heads origin "$BR" >/dev/null 2>&1; then
+                BR_DATE=$(gh api "repos/$REPO/branches/$BR" -q '.commit.commit.committer.date // empty')
+                NOW=$(date -u +%Y-%m-%dT%H:%M:%SZ)
+                AGE=$(( $(date -u -d "$NOW" +%s) - $(date -u -d "${BR_DATE:-$NOW}" +%s) ))
+                [ "$AGE" -lt 3600 ] && { echo "issue #$ISSUE : branche récente ($AGE s) — on laisse le dev finir."; continue; }
+              fi
+              echo "issue #$ISSUE : ai:dev posé à $LABELED_AT sans PR ni job → relance du dev"
+              gh workflow run ai-dev.yml -f issue="$ISSUE"
+              sleep 5
+            done
+          fi
+
+          # ---------- 2) PR ai/* ouverte, propre, sans review AI effective ----------
+          REV_ACTIVE=$(gh run list --workflow ai-review.yml --limit 10 --json status -q "$ACTIVE_JQ" | tr -d '[:space:]')
+          if [ "$REV_ACTIVE" = "0" ]; then
+            for PR in $(gh pr list --state open --base master \
+              --json number,headRefName,mergeStateStatus \
+              -q '.[] | select(.headRefName | startswith("ai/issue-")) | select(.mergeStateStatus == "CLEAN") | .number'); do
+              HEAD_SHA=$(gh pr view "$PR" --json headRefOid -q .headRefOid)
+              COMMIT_AT=$(gh api "repos/$REPO/commits/$HEAD_SHA" -q '.commit.committer.date')
+              LATEST_REV_OK=$(gh run list --workflow ai-review.yml --limit 20 --json createdAt,conclusion \
+                -q '[.[] | select(.conclusion == "success")] | map(.createdAt) | max // ""')
+              if [ -n "$LATEST_REV_OK" ] && [ "$LATEST_REV_OK" '>' "$COMMIT_AT" ]; then
+                # Review déjà passée après ce commit : si la PR reste ouverte et
+                # propre depuis > 45 min (ex. course BEHIND non résolue), repasse.
+                NOW=$(date -u +%s)
+                if [ $(( NOW - $(date -u -d "$LATEST_REV_OK" +%s) )) -lt 2700 ]; then
+                  echo "PR #$PR : review déjà passée récemment — ok."
+                  continue
+                fi
+              fi
+              echo "PR #$PR : propre et sans review effective → dispatch review"
+              gh workflow run ai-review.yml -f pr="$PR"
+              sleep 5
+            done
+          fi
+
+          # ---------- 3) rapport de bots jamais analysé ----------
+          TRIAGE_ACTIVE=$(gh run list --workflow ai-triage.yml --limit 10 --json status -q "$ACTIVE_JQ" | tr -d '[:space:]')
+          if [ "$TRIAGE_ACTIVE" = "0" ]; then
+            REPORT=$(gh api "repos/$REPO/contents/bot-reports?ref=bot-reports" \
+              -q '[.[] | select(.type=="dir")] | sort_by(.name) | last | .name // empty')
+            if [ -n "$REPORT" ]; then
+              REPORT_AT=$(gh api "repos/$REPO/commits?path=bot-reports/$REPORT&per_page=1" -q '.[0].commit.committer.date // empty')
+              LATEST_TRIAGE=$(gh run list --workflow ai-triage.yml --limit 20 --json createdAt,conclusion \
+                -q '[.[] | select(.conclusion == "success")] | map(.createdAt) | max // ""')
+              if [ -n "$REPORT_AT" ] && { [ -z "$LATEST_TRIAGE" ] || [ "$LATEST_TRIAGE" '<' "$REPORT_AT" ]; }; then
+                echo "rapport $REPORT jamais trié → dispatch triage"
+                gh workflow run ai-triage.yml -f report="$REPORT"
+              else
+                echo "triage à jour pour $REPORT."
+              fi
+            fi
+          fi
+
+          # ---------- 4) CI push rouge sur master → alerte (une seule fois) ----------
+          LAST_CI=$(gh run list --branch master --workflow ci.yml --limit 1 --json conclusion,databaseId -q '.[0].conclusion // ""')
+          RUN_ID=$(gh run list --branch master --workflow ci.yml --limit 1 --json databaseId -q '.[0].databaseId // ""')
+          if [ "$LAST_CI" = "failure" ]; then
+            if [ "$(gh issue list --state open --search 'CI rouge sur master in:title' --json number -q 'length')" = "0" ]; then
+              gh issue create --title "CI rouge sur master (run $RUN_ID)" \
+                --label "ai:candidate" \
+                --body "La CI \`push\` sur master est rouge (run $RUN_ID). \`ai-review\` aurait déjà ouvert un revert pour son propre merge ; sinon, corriger en priorité. Créée automatiquement par le watchdog."
+              echo 'alerte créée.'
+            else
+              echo 'alerte CI master déjà ouverte.'
+            fi
+          fi
+          echo 'watchdog terminé.'

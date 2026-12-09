@@ -5,6 +5,15 @@ name: AI dev
 on:
   issues:
     types: [labeled]
+  # Déclenchement manuel/programmatique (watchdog) : relance le dev d'une
+  # issue sans la dé-selector/re-selector (ce qui annule le run pending
+  # précédent : GitHub ne garde qu'un pending par groupe de concurrence).
+  workflow_dispatch:
+    inputs:
+      issue:
+        description: "Numéro de l'issue à développer"
+        required: true
+        type: string
 
 permissions:
   contents: write
@@ -28,7 +37,7 @@ jobs:
     runs-on: ubuntu-latest
     # Marge au-dessus d'une chaîne de 3 modèles x 30 min (génération de code = plus long).
     timeout-minutes: 120
-    if: github.event.label.name == 'ai:dev'
+    if: github.event.label.name == 'ai:dev' || github.event_name == 'workflow_dispatch'
     env:
       # AI_BOT_PAT (optionnel) : une PAT fine débloque les événements pull_request
       # (la CI se déclenche alors normalement sur les PR créées par le bot).
@@ -44,7 +53,7 @@ jobs:
       OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
       OPENCODE_MODEL: ${{ vars.OPENCODE_MODEL || 'opencode/big-pickle' }}
       OPENCODE_TIMEOUT_MIN: '30'
-      ISSUE_NUMBER: ${{ github.event.issue.number }}
+      ISSUE_NUMBER: ${{ inputs.issue || github.event.issue.number }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -64,8 +73,19 @@ jobs:
         run: |
           git config user.name 'github-actions[bot]'
           git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+      - name: supprimer une branche ai/issue-N obsolète (PR précédente mergée/abandonnée)
+        # Sinon l'agent risque de réutiliser une branche existante (cf. PR #58).
+        run: git push origin --delete "ai/issue-$ISSUE_NUMBER" 2>/dev/null || true
       - name: implémenter via opencode
         run: scripts/ai/run-opencode.sh scripts/ai/dev.md
+      # File d'attente/quota : une tentative peut finir sans PR (modèle figé,
+      # quota épuisé) — on enchaîne une deuxième passe avant d'abandonner.
+      - name: deuxième tentative si aucune PR
+        run: |
+          if ! gh pr list --head "ai/issue-$ISSUE_NUMBER" --state open --json number -q 'length' | grep -qv '^0$'; then
+            echo "Aucune PR après la 1re passe — nouvelle tentative (DEV_RETRY=1)"
+            DEV_RETRY=1 scripts/ai/run-opencode.sh scripts/ai/dev.md
+          fi
       - name: déclencher la review AI sur la PR
         run: |
           set -euo pipefail

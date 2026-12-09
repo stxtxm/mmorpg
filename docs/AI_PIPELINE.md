@@ -64,6 +64,8 @@ Pour fiabiliser davantage, ajouter une **clé gratuite** d'un provider à tiers 
 
 Le roster tourne : revérifier avec `opencode models` avant de changer de modèle.
 
+| `ai-watchdog.yml` | cron `*/30`, `workflow_dispatch` | filet de sécurité : relance les dev jamais démarrés (`ai-dev.yml -f issue=N`), les reviews de PR `ai/issue-*` propres jamais passées (ou restées ouvertes > 45 min après une review validée), le triage d'un rapport jamais analysé ; alerte en issue si CI push rouge sur master |
+
 ## Secrets / variables
 
 - `CLOUDFLARE_API_TOKEN`, `CLOUDFLARE_ACCOUNT_ID`, `VITE_WS_URL` : déjà requis par les workflows existants.

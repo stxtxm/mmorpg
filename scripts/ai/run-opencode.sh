@@ -48,6 +48,7 @@ PROMPT=$(cat "$PROMPT_FILE")
 # substitue leurs valeurs ici, car opencode ne les interprète pas.
 PROMPT=${PROMPT//'${PR_NUMBER}'/${PR_NUMBER:-}}
 PROMPT=${PROMPT//'${ISSUE_NUMBER}'/${ISSUE_NUMBER:-}}
+PROMPT=${PROMPT//'${DEV_RETRY}'/${DEV_RETRY:-0}}
 PROMPT=${PROMPT//'${REPORT_NAME}'/${REPORT_NAME:-}}
 
 # Refus côté provider : inutile d'attendre le timeout ni d'essayer les autres
