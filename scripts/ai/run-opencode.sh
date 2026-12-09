@@ -10,8 +10,10 @@
 # Point d'entrée partagé de ai-triage / ai-dev / ai-review.
 set -uo pipefail
 
-DEFAULT_CHAIN="opencode/subq-savant-1.4-free opencode/big-pickle opencode/nemotron-3.5-lightning-free opencode/iceman-free"
-KEYLESS_CHAIN="blockrun/nvidia/nemotron-3.5-bolt blockrun/poolside/laguna-xs-2.1 kilo-free/openrouter/free"
+# Chaîne par défaut priorisant les modèles gratuits sans clé les plus rapides/fiables
+# avec tool_calls vérifiés (BlockRun + Kilo Gateway), puis repli Zen.
+DEFAULT_CHAIN="blockrun/poolside/laguna-xs-2.1 blockrun/nvidia/nemotron-3.5-bolt kilo-free/nvidia/nemotron-3.5-lightning:free blockrun/nvidia/nemotron-3-super-120b kilo-free/nvidia/nemotron-3-ultra-550b-a55b:free blockrun/nvidia/minimax-m3.1-flash kilo-free/openrouter/free opencode/big-pickle"
+KEYLESS_CHAIN="blockrun/poolside/laguna-xs-2.1 blockrun/nvidia/nemotron-3.5-bolt kilo-free/nvidia/nemotron-3.5-lightning:free blockrun/nvidia/nemotron-3-super-120b kilo-free/openrouter/free"
 
 if [ -n "${OPENCODE_MODELS:-}" ]; then
   CHAIN="$OPENCODE_MODELS"
@@ -115,10 +117,18 @@ run_with_watchdog() {
 }
 
 LIMITED=0
+EXHAUSTED_PROVIDERS=" "
 n=0
 for MODEL in "${MODELS[@]}"; do
   n=$((n + 1))
   [ "$n" -gt "$ATTEMPTS" ] && break
+  PROVIDER=${MODEL%%/*}
+  if [[ "$EXHAUSTED_PROVIDERS" == *" $PROVIDER "* ]] && \
+     [ "$n" -lt "$ATTEMPTS" ] && \
+     printf '%s\n' "${MODELS[@]:$n:$((ATTEMPTS - n))}" | grep -qE -v "^$PROVIDER/"; then
+    echo "::notice::provider $PROVIDER déjà saturé sur cette exécution — saut immédiat de $MODEL"
+    continue
+  fi
   tries=0
   while :; do
     t0=$(date +%s)
@@ -133,11 +143,11 @@ for MODEL in "${MODELS[@]}"; do
       break
     fi
 
-    PROVIDER=${MODEL%%/*}
     if [ "$status" -eq 75 ] || grep -qE "$LIMIT_RE" /tmp/opencode-run.log 2>/dev/null; then
       LIMITED=1
+      EXHAUSTED_PROVIDERS="${EXHAUSTED_PROVIDERS}${PROVIDER} "
       if [ "$n" -ge "$ATTEMPTS" ] || \
-         ! printf '%s\n' "${MODELS[@]:$n}" | grep -qE -v "^$PROVIDER/"; then
+         ! printf '%s\n' "${MODELS[@]:$n:$((ATTEMPTS - n))}" | grep -qE -v "^$PROVIDER/"; then
         if [ "$tries" -lt "$LIMIT_RETRIES" ]; then
           tries=$((tries + 1))
           echo "::warning::quota gratuit épuisé pour $MODEL (${elapsed}s), nouvel essai dans ${LIMIT_WAIT}s ($tries/$LIMIT_RETRIES)"

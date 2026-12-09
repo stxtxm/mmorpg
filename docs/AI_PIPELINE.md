@@ -25,10 +25,11 @@ bots.yml (collect ~12 s ou playtest)
    - `ci.yml` & `deploy-cloudflare.yml` mettent en cache les dépendances Cloudflare (`server/cloudflare/package-lock.json`).
    - `smoke-browser` s'exécute **en parallèle** sans bloquer les checks requis de `CI` (gate requis réduit à ~20-30 s).
 
-2. **Failover opencode ultra-rapide (`scripts/ai/run-opencode.sh`)** :
-   - **Watchdog d'inactivité (`OPENCODE_IDLE_S`)** : si un modèle gratuit reste bloqué sans produire de log pendant 90-180 s, il est interrompu et bascule tout de suite sur le suivant (au lieu d'attendre 18-30 min).
-   - Détection instantanée des messages de quota (`LIMIT_RE`) pendant l'exécution.
-   - Chaîne : `OPENCODE_MODELS` -> Zen fallback -> providers sans clé (`blockrun`, `kilo-free` dans `opencode.json`).
+2. **Modèles gratuits rapides et spécialisés par rôle (`opencode.json` + `run-opencode.sh`)** :
+   - **Triage & Review** (`blockrun/poolside/laguna-xs-2.1`, `blockrun/nvidia/nemotron-3.5-bolt`, `kilo-free/nvidia/nemotron-3.5-lightning:free`, `blockrun/nvidia/nemotron-3-super-120b`) : réponses < 1-2 s, sans clé API et avec `tool_calls` natifs vérifiés.
+   - **Dev (`ai-dev.yml`)** : priorise les modèles gratuits à forte capacité code/raisonnement (`blockrun/nvidia/nemotron-3-super-120b`, `kilo-free/nvidia/nemotron-3-ultra-550b-a55b:free`, `blockrun/poolside/laguna-xs-2.1`, `blockrun/nvidia/minimax-m3.1-flash`).
+   - **Watchdog d'inactivité (`OPENCODE_IDLE_S`)** : si un modèle gratuit reste bloqué sans log pendant 90-180 s, il bascule tout de suite.
+   - **Saut de provider saturé (`LIMIT_RE`)** : dès qu'un provider retourne quota épuisé (`opencode/*`), les autres modèles du même provider sont sautés sans appel inutile vers le provider suivant (`blockrun`, `kilo-free`).
 
 3. **Review parallèle (`ai-review.yml`)** :
    - Met à jour la branche `BEHIND` **avant** la review pour que la CI s'exécute pendant l'analyse LLM.
