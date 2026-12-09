@@ -15,9 +15,7 @@ import {
   FreeCamera,
   TransformNode,
   MeshBuilder,
-  PBRMaterial,
   StandardMaterial,
-  PointLight,
   DefaultRenderingPipeline,
   ImageProcessingConfiguration,
   Matrix,
@@ -31,11 +29,16 @@ import { Launch } from './launch';
 import { Menu } from './menu';
 import { summarizeFrames, recommendQuality, describeSample, qualityLabel, shouldRemeasure, adaptiveDowngrade, MEASURE_MS } from './perf';
 import { addEntry, formatEntry, recentEntries, type CombatLogEntry } from './combatlog';
-import { buildWoWWorld, glowMaterial, terrainHeight, type World } from './world';
+import { buildWoWWorld, terrainHeight, type World } from './world';
 import { createMobSystem, createNpcSystem, type MobSystem, type NpcSystem, type MarkerState } from './entities';
-import { createCharacter, parseDesign, type Character, type CharacterDesign } from './character';
+import {
+  createCharacter, parseDesign, designForAdventurer, resolveArchetype,
+  type Character, type CharacterDesign, type CharacterAction,
+} from './character';
+import { createBossRenderer, type BossRenderer } from './boss';
+import { createVfxSystem, type VfxSystem } from './vfx';
 import { QUALITY_PRESETS, hardwareScaling, loadSettings, saveSettings, sanitizeSettings, type GameSettings, loadPlayerProgress, savePlayerProgress } from './settings';
-import { ABILITIES, BOSS_TELEGRAPH_MS, type AbilityId } from './combat';
+import { ABILITIES, type AbilityId } from './combat';
 import { skyStateAt, DAY_CYCLE_SECONDS } from './daynight';
 import type { ClientToServer, GameCatalog, MobView, PlayerProgress, QuestStateView, ServerBoss, ServerPlayer, ServerToClient } from './protocol';
 import {
@@ -131,6 +134,13 @@ interface Actor {
   targetRot: number;
   name: string;
   buf?: Snapshot[];
+  dead?: boolean;
+  moving?: boolean;
+  lastX?: number;
+  lastZ?: number;
+  actionType?: Exclude<CharacterAction, 'idle' | 'walk' | 'dead'>;
+  actionStart?: number;
+  actionUntil?: number;
 }
 
 let engine: Engine | null = null;
@@ -143,6 +153,8 @@ let hud: Hud | null = null;
 let menu: Menu | null = null;
 let input: InputManager | null = null;
 let world: World | null = null;
+let bossRenderer: BossRenderer | null = null;
+let vfxSystem: VfxSystem | null = null;
 let teardown: Array<() => void> = [];
 
 let self: Actor | null = null;
@@ -168,29 +180,14 @@ let handshakeTimer = 0;
 let pingTimer = 0;
 
 // boss
-let bossMesh: Mesh | null = null;
-let bossRing: Mesh | null = null;
-let bossLight: PointLight | null = null;
 let bossInfo: { name: string; hp: number; maxHp: number; level: number; tier: number; marker: string } | null = null;
 let bossPos = new Vector3(0, 0, 0);
 let bossRange = 3.5;
 
 // combat (le serveur reste autoritaire : on ne fait qu'envoyer l'intention)
 const cooldowns: Record<AbilityId, number> = { basic: 0, skill: 0, dodge: 0 };
-let swingUntil = 0;
-let dodgeUntil = 0;
 let bossFlashUntil = 0;
-// Halo + éclat sur les yeux du boss (remplacent le GlowLayer plein écran).
-let bossEyeHalos: Mesh[] = [];
-let bossEyeCores: Mesh[] = [];
-let bossGlowMats: StandardMaterial[] = [];
-// Télégraphe de l'attaque du boss : disque au sol rempli jusqu'à l'impact.
-let bossTelegraph: Mesh | null = null;
-let telegraphUntil = 0;
-let telegraphRadius = 4;
 let lastAttackAt = 0;
-// Vrai dès qu'un `{t:'damage'}` est reçu : le serveur décrit alors les coups exactement.
-// Tant qu'il est faux (vieux Worker pas encore redéployé), on retombe sur l'estimation par delta de PV.
 let serverDamageSeen = false;
 
 // PV du joueur (vérité serveur)
@@ -325,10 +322,12 @@ async function enterWorld(design: CharacterDesign, name: string): Promise<void> 
   pipeline.imageProcessing.vignetteStretch = 0.4;
   pipeline.imageProcessing.vignetteColor = new Color4(0, 0, 0, 0);
 
-  // personnage
+  // personnage + systèmes VFX/boss
   const char = createCharacter(scene, design, name);
   self = { root: char.root, char, targetPos: new Vector3(0, 0, 0), targetRot: 0, name };
   predicted = { x: 0, z: 0 };
+  vfxSystem = createVfxSystem(scene);
+  bossRenderer = createBossRenderer(scene);
 
   buildWorld();
 
@@ -421,8 +420,9 @@ function buildWorld(): void {
   if (settings.shadows && sun && settings.quality !== 'low') {
     shadows = new ShadowGenerator(q.shadowMap, sun);
     shadows.useBlurExponentialShadowMap = !settings.reducedMotion;
-    shadows.blurKernel = 16;
-    shadows.bias = 0.0025;
+    shadows.blurKernel = 14;
+    shadows.bias = 0.0012;
+    shadows.normalBias = 0.02;
   }
 
   world = buildWoWWorld(scene, {
@@ -436,7 +436,7 @@ function buildWorld(): void {
   if (shadows) {
     self?.root.getChildMeshes().forEach((m) => shadows?.addShadowCaster(m));
     for (const a of remotes.values()) a.root.getChildMeshes().forEach((m) => shadows?.addShadowCaster(m));
-    if (bossMesh) shadows.addShadowCaster(bossMesh);
+    bossRenderer?.addShadowCaster(shadows);
   }
 
   // Entités RPG (recréées avec le monde : elles dépendent des ombres/du terrain).
@@ -501,16 +501,11 @@ function leaveWorld(): void {
   self = null;
   for (const [, a] of remotes) a.char.dispose();
   remotes.clear();
-  bossMesh?.dispose();
-  bossRing?.dispose();
-  bossLight?.dispose();
-  bossTelegraph?.dispose();
-  // Matériaux des halos du boss : ils ne sont pas attachés au mesh, on les libère à part.
-  for (const m of bossGlowMats) m.dispose(true, true);
-  bossGlowMats = [];
-  bossEyeHalos = [];
-  bossEyeCores = [];
-  bossMesh = null; bossRing = null; bossLight = null; bossInfo = null; bossTelegraph = null; telegraphUntil = 0;
+  bossRenderer?.dispose();
+  bossRenderer = null;
+  vfxSystem?.dispose();
+  vfxSystem = null;
+  bossInfo = null;
   mobSystem?.dispose(); mobSystem = null;
   npcSystem?.dispose(); npcSystem = null;
   catalog = null; myGold = 0; myItems = {}; myQuests = []; lastMobs = []; currentNpcId = null;
@@ -595,39 +590,40 @@ function onFrame(): void {
     const len = Math.hypot(move.x, move.z) || 1;
     self.targetRot = Math.atan2(move.x / len, move.z / len);
   }
-  self.targetPos.set(predicted.x, 0, predicted.z);
+  self.targetPos.set(predicted.x, groundY(predicted.x, predicted.z), predicted.z);
   smoothActor(self, dt, 14);
-  self.char.update(dt, moving, now);
-
-  // Feedback visuel du coup (le personnage est animé après update -> on écrase le bras droit).
-  if (now < swingUntil) {
-    const t = 1 - (swingUntil - now) / 240; // 0 -> 1
-    self.char.armR.rotation.x = -1.5 + t * 2.2;
-  }
+  self.dead = isDead;
+  self.moving = moving;
+  updateActorAnim(self, dt, now);
 
   const renderTime = interpRenderTime(now);
   for (const [, a] of remotes) {
     if (a.buf) {
       const s = sampleSnapshot(a.buf, renderTime);
-      if (s) { a.root.position.set(s.x, 0, s.z); a.targetRot = s.rot; }
+      if (s) {
+        const moveD = a.lastX !== undefined && a.lastZ !== undefined ? Math.hypot(s.x - a.lastX, s.z - a.lastZ) : 0;
+        a.moving = dt > 0 ? (moveD / dt) > 0.25 : false;
+        a.lastX = s.x;
+        a.lastZ = s.z;
+        a.root.position.set(s.x, groundY(s.x, s.z), s.z);
+        a.targetRot = s.rot;
+      }
     }
     smoothRot(a, dt, 12);
-    a.char.update(dt, true, now);
+    updateActorAnim(a, dt, now);
   }
 
   // caméra
   const target = self.root.position;
   const off = (camera as unknown as { _off: Vector3 })._off;
   camera.position = Vector3.Lerp(camera.position, target.add(off), settings.reducedMotion ? 1 : Math.min(1, dt * 6));
-  camera.setTarget(target.add(new Vector3(0, 1.2, 0)));
-
-  // esquive : petit retrait du buste
-  self.char.body.rotation.x = now < dodgeUntil ? -0.32 : 0;
+  camera.setTarget(target.add(new Vector3(0, 1.25, 0)));
 
   // ambiance
   world?.update(dt, now);
   mobSystem?.update(dt, now);
-  npcSystem?.update(dt, now);
+  npcSystem?.update(dt, now, self.root.position.x, self.root.position.z);
+  vfxSystem?.update(now, settings.reducedMotion);
 
   // Bouton contextuel « Parler à X » (PNJ le plus proche), throttlé.
   if (now - lastPromptAt > 150) {
@@ -644,38 +640,8 @@ function onFrame(): void {
   if (settings.dayNight) cycleT = (cycleT + dt / DAY_CYCLE_SECONDS) % 1;
   applyTimeOfDay(cycleT);
 
-  // boss : flottement + anneau + impact quand il encaisse
-  if (bossMesh?.isEnabled()) {
-    bossMesh.position.y = 2.1 + Math.sin(now / 620) * 0.12;
-    const impact = now < bossFlashUntil ? 1 - (bossFlashUntil - now) / 140 : 0;
-    // pendant le télégraphe il « charge » : léger battement, lisible même de loin
-    const charging = now < telegraphUntil ? 0.05 * Math.max(0, Math.sin(now / 55)) : 0;
-    bossMesh.scaling.setAll(1 + impact * 0.07 + charging);
-    if (bossRing) {
-      bossRing.rotation.y = now / 2600;
-      bossRing.scaling.setAll(1 + Math.sin(now / 900) * 0.03 + impact * 0.12);
-    }
-    // Halo + éclat des yeux : discrets au repos, ils montent pendant le télégraphe
-    // et flashent à l'impact — lisibles de loin sans pass plein écran.
-    const glowBase = settings.halos ? QUALITY_PRESETS[settings.quality].halo : 0;
-    const windup = now < telegraphUntil ? 0.35 + 0.3 * Math.max(0, Math.sin(now / 70)) : 0;
-    const eyeVis = Math.min(1, glowBase * (0.55 + 0.9 * impact + windup));
-    for (const h of bossEyeHalos) h.visibility = eyeVis;
-    const coreScale = 1 + impact * 0.9 + (now < telegraphUntil ? 0.25 : 0);
-    for (const c of bossEyeCores) { c.visibility = eyeVis; c.scaling.setAll(coreScale); }
-  }
-
-  // télégraphe du boss : disque qui se remplit jusqu'à l'impact (animation fluide, pas à 20 Hz)
-  if (bossTelegraph?.isEnabled()) {
-    const remain = telegraphUntil - now;
-    if (remain <= 0) bossTelegraph.setEnabled(false);
-    else {
-      const progress = 1 - Math.min(1, remain / BOSS_TELEGRAPH_MS);
-      bossTelegraph.scaling.setAll(telegraphRadius * (0.92 + 0.08 * progress));
-      const mat = bossTelegraph.material as StandardMaterial | null;
-      if (mat) mat.alpha = 0.14 + 0.36 * progress;
-    }
-  }
+  // boss : animation articulée, halos et télégraphe
+  bossRenderer?.update(now, settings.halos ? QUALITY_PRESETS[settings.quality].halo : 0, bossFlashUntil);
 
   if (settings.showFps) hud.setFps(engine.getFps(), true);
   else if (hud) hud.setFps(0, false);
@@ -824,30 +790,34 @@ function applyTimeOfDay(t: number): void {
   // l'exposition et baisser un peu le contraste garde les noirs lisibles (terrain,
   // mobs, PNJ) au lieu de l'écran quasi noir qui rendait le jeu injouable.
   if (pipeline) {
-    pipeline.imageProcessing.exposure = 1.06 + 0.5 * s.night;
-    pipeline.imageProcessing.contrast = 1.14 - 0.14 * s.night;
+    pipeline.imageProcessing.exposure = 1.05 + 0.48 * s.night;
+    pipeline.imageProcessing.contrast = 1.09 - 0.11 * s.night;
   }
 }
 
-/** Disque au sol annonçant la zone de l'attaque du boss (créé une seule fois). */
-function ensureTelegraph(): void {
-  if (bossTelegraph || !scene) return;
-  const disc = MeshBuilder.CreateDisc('bossTelegraph', { radius: 1, tessellation: 64 }, scene);
-  disc.rotation.x = Math.PI / 2;
-  disc.isPickable = false;
-  // Légèrement au-dessus du sol : le relief bosselé ne doit pas rogner la zone.
-  disc.position.y = 0.35;
-  const mat = new StandardMaterial('bossTelegraphMat', scene);
-  mat.disableLighting = true;
-  mat.zOffset = -4; // lisible même en terrain inégal (polygon offset)
-  mat.backFaceCulling = false; // visible quel que soit le sens du disque
-  mat.diffuseColor = new Color3(0, 0, 0);
-  mat.specularColor = new Color3(0, 0, 0);
-  mat.emissiveColor = new Color3(1, 0.28, 0.1);
-  mat.alpha = 0.14;
-  disc.material = mat;
-  disc.setEnabled(false);
-  bossTelegraph = disc;
+function updateActorAnim(a: Actor, dt: number, now: number): void {
+  if (a.dead) {
+    a.char.update(dt, { moving: false, action: 'dead' }, now);
+    return;
+  }
+  if (a.actionType && a.actionStart !== undefined && a.actionUntil !== undefined && now < a.actionUntil) {
+    const dur = Math.max(1, a.actionUntil - a.actionStart);
+    const progress = Math.max(0, Math.min(1, (now - a.actionStart) / dur));
+    a.char.update(dt, { moving: Boolean(a.moving), action: a.actionType, actionProgress: progress }, now);
+    return;
+  }
+  a.char.update(dt, Boolean(a.moving), now);
+}
+
+function triggerActorAction(
+  a: Actor,
+  type: Exclude<CharacterAction, 'idle' | 'walk' | 'dead'>,
+  durationMs: number,
+  now: number,
+): void {
+  a.actionType = type;
+  a.actionStart = now;
+  a.actionUntil = now + durationMs;
 }
 
 /** Projette un point du monde à l'écran et y fait apparaître un nombre flottant. */
@@ -979,9 +949,10 @@ function onServerMessage(raw: string): void {
       if (msg.mobs) { lastMobs = msg.mobs; mobSystem?.sync(msg.mobs); }
       const me = msg.players.find((p) => p.id === selfId);
       if (me) {
+        const y0 = groundY(me.x, me.z);
         predicted = { x: me.x, z: me.z };
-        self?.targetPos.set(me.x, 0, me.z);
-        self?.root.position.set(me.x, 0, me.z);
+        self?.targetPos.set(me.x, y0, me.z);
+        self?.root.position.set(me.x, y0, me.z);
         myHp = me.hp ?? myHp;
         myMaxHp = me.maxHp ?? myMaxHp;
         myLevel = me.level ?? myLevel;
@@ -1030,7 +1001,7 @@ function onServerMessage(raw: string): void {
             // Réapparu : on recale la prédiction sur la position serveur et on purge l'attente.
             predicted = { x: me.x, z: me.z };
             pending = [];
-            self?.root.position.set(me.x, 0, me.z);
+            self?.root.position.set(me.x, groundY(me.x, me.z), me.z);
             hud?.setStatus('De retour en jeu.', online ? 'online' : 'offline');
           }
         }
@@ -1074,28 +1045,60 @@ function onServerMessage(raw: string): void {
         combatLog = addEntry(combatLog, entry);
         hud?.pushCombatLine(formatEntry(entry), e.target === selfId ? 'in' : e.crit ? 'crit' : 'out');
 
+        if (e.attacker === 'mob' || e.ability === 'mob') {
+          mobSystem?.triggerAttack(e.attacker);
+        } else {
+          const att = remotes.get(e.attacker);
+          if (att && (e.ability === 'basic' || e.ability === 'skill')) {
+            const dx = e.x - att.root.position.x, dz = e.z - att.root.position.z;
+            if (Math.hypot(dx, dz) > 0.1) att.targetRot = Math.atan2(dx, dz);
+            const dur = e.ability === 'skill' ? 420 : 280;
+            triggerActorAction(att, e.ability === 'skill' ? 'skill' : 'attack', dur, now);
+            vfxSystem?.spawnSlash(
+              att.root.position.x,
+              att.root.position.y,
+              att.root.position.z,
+              att.targetRot,
+              resolveArchetype(att.char.design),
+              e.ability === 'skill',
+            );
+          }
+        }
+
         if (e.target === 'boss') {
           spawnWorldFloat(new Vector3(e.x, 5.2, e.z), e.crit ? `${e.amount} CRIT` : `-${e.amount}`, e.crit ? 'crit' : 'hit');
           bossFlashUntil = Math.max(bossFlashUntil, now + (e.crit ? 220 : 140));
+          vfxSystem?.spawnHit(e.x, groundY(e.x, e.z) + 1.4, e.z, e.crit);
         } else if (e.target === selfId) {
-          spawnWorldFloat(new Vector3(predicted.x, 2.6, predicted.z), `-${e.amount}`, 'hurt');
+          spawnWorldFloat(new Vector3(predicted.x, groundY(predicted.x, predicted.z) + 2.6, predicted.z), `-${e.amount}`, 'hurt');
           hud?.flashHurt();
+          if (self && !isDead) triggerActorAction(self, 'hurt', 220, now);
+          vfxSystem?.spawnHit(predicted.x, groundY(predicted.x, predicted.z), predicted.z, e.crit);
         } else if (mobSystem?.positionOf(e.target)) {
-          // Coup porté à un mob : nombre flottant au-dessus de lui + flash du modèle.
+          // Coup porté à un mob : nombre flottant au-dessus de lui + flash du modèle + étincelles.
           const pos = mobSystem.positionOf(e.target)!;
           spawnWorldFloat(pos.add(new Vector3(0, 1.9, 0)), e.crit ? `${e.amount} CRIT` : `-${e.amount}`, e.crit ? 'crit' : 'hit');
           mobSystem.flash(e.target);
+          vfxSystem?.spawnHit(pos.x, pos.y, pos.z, e.crit);
         } else {
           // Dégâts subis par un autre joueur : visible au-dessus de sa position autoritaire.
           const other = remotes.get(e.target);
-          const pos = other ? other.root.position : new Vector3(e.x, 0, e.z);
+          const pos = other ? other.root.position : new Vector3(e.x, groundY(e.x, e.z), e.z);
+          if (other && !other.dead) triggerActorAction(other, 'hurt', 220, now);
           spawnWorldFloat(pos.add(new Vector3(0, 2.6, 0)), `-${e.amount}`, 'hurt');
+          vfxSystem?.spawnHit(pos.x, pos.y, pos.z, e.crit);
         }
       }
       break;
     }
     case 'progress': applyProgress(msg.progress); break;
-    case 'toast': hud?.toast(msg.kind, msg.text); break;
+    case 'toast': {
+      hud?.toast(msg.kind, msg.text);
+      if (msg.kind === 'level' && self) {
+        vfxSystem?.spawnLevelUp(self.root.position.x, self.root.position.y, self.root.position.z);
+      }
+      break;
+    }
     case 'chat': hud?.addChat(msg.name, msg.text, msg.from === selfId); break;
     case 'pong': pingMs = Math.max(0, performance.now() - lastPingSentAt); break;
     case 'bossDefeated': {
@@ -1126,15 +1129,28 @@ function upsertRemote(p: ServerPlayer, now = performance.now()): void {
   if (p.id === selfId || !scene || !self) return;
   let a = remotes.get(p.id);
   if (!a) {
-    const design = parseDesign((p as { design?: string }).design) ?? { ...self.char.design };
+    const rawDesign = (p as { design?: string }).design;
+    const design = rawDesign ? parseDesign(rawDesign) : designForAdventurer(p.name || p.id);
     const ch = createCharacter(scene, design, p.id);
     if (shadows) ch.root.getChildMeshes().forEach((m) => shadows?.addShadowCaster(m));
+    ch.root.position.set(p.x, groundY(p.x, p.z), p.z);
     // Étiquette de nom : on distingue les bots habitants des autres joueurs.
     makeNameplate(ch.root, p.bot ? `🤖 ${p.name}` : p.name, p.bot ? '#7ad0ff' : '#ffd24d');
-    a = { root: ch.root, char: ch, targetPos: ch.root.position.clone(), targetRot: 0, name: p.name, buf: [] };
+    a = {
+      root: ch.root,
+      char: ch,
+      targetPos: ch.root.position.clone(),
+      targetRot: p.rot ?? 0,
+      name: p.name,
+      buf: [],
+      dead: Boolean(p.dead),
+      lastX: p.x,
+      lastZ: p.z,
+    };
     remotes.set(p.id, a);
   }
   a.name = p.name;
+  a.dead = Boolean(p.dead);
   if (a.buf) pushSnapshot(a.buf, { time: now, x: p.x, z: p.z, rot: p.rot });
 }
 
@@ -1165,7 +1181,7 @@ function makeNameplate(root: TransformNode, text: string, color: string): void {
   mat.backFaceCulling = false;
   const plane = MeshBuilder.CreatePlane(`nameplate_${text}`, { width: 1.9, height: 0.48 }, scene);
   plane.parent = root;
-  plane.position.y = 2.55;
+  plane.position.y = 2.74;
   plane.billboardMode = Mesh.BILLBOARDMODE_ALL;
   plane.material = mat;
   plane.isPickable = false;
@@ -1188,7 +1204,17 @@ function tryAbility(id: AbilityId, now: number): void {
       : false;
     if (!(near && near.dist <= mobReach) && !bossReach) {
       hud?.setStatus(`Trop loin pour ${id === 'skill' ? 'la compétence' : 'frapper'} — approche-toi d'un ennemi.`, online ? 'online' : 'offline');
-      swingUntil = now + 160; // retour visuel même hors de portée
+      if (self) {
+        triggerActorAction(self, id === 'skill' ? 'skill' : 'attack', 240, now);
+        vfxSystem?.spawnSlash(
+          self.root.position.x,
+          self.root.position.y,
+          self.root.position.z,
+          self.targetRot,
+          resolveArchetype(self.char.design),
+          id === 'skill',
+        );
+      }
       return;
     }
     // Oriente le personnage vers la cible visée (retour visuel).
@@ -1197,9 +1223,25 @@ function tryAbility(id: AbilityId, now: number): void {
 
   send({ t: 'attack', ability: id });
   cooldowns[id] = now + ability.cooldownMs;
-  swingUntil = now + (id === 'skill' ? 320 : 240);
-  if (id === 'dodge') dodgeUntil = now + (ability.iframesMs ?? 450);
-  else lastAttackAt = now;
+  if (self) {
+    const arch = resolveArchetype(self.char.design);
+    if (id === 'dodge') {
+      triggerActorAction(self, 'dodge', ability.iframesMs ?? 450, now);
+      vfxSystem?.spawnDodge(self.root.position.x, self.root.position.y, self.root.position.z);
+    } else {
+      const dur = id === 'skill' ? 420 : 280;
+      triggerActorAction(self, id === 'skill' ? 'skill' : 'attack', dur, now);
+      vfxSystem?.spawnSlash(
+        self.root.position.x,
+        self.root.position.y,
+        self.root.position.z,
+        self.targetRot,
+        arch,
+        id === 'skill',
+      );
+      lastAttackAt = now;
+    }
+  }
 }
 
 // ---------------------------------------------------------------------------
@@ -1391,119 +1433,30 @@ function mobName(id: string): string {
 // BOSS (rendu client ; la vérité reste serveur)
 // ---------------------------------------------------------------------------
 function applyBoss(b: ServerBoss | null): void {
-  if (!scene) return;
+  if (!scene || !bossRenderer) return;
   if (!b || b.hp <= 0) {
     bossInfo = null;
-    bossMesh?.setEnabled(false);
-    bossRing?.setEnabled(false);
-    bossLight?.setEnabled(false);
+    bossRenderer.apply({ enabled: false, x: 0, z: 0, range: bossRange, windupMs: 0, windupRadius: 0, windupX: 0, windupZ: 0 });
     hud?.setBoss(null);
-    bossTelegraph?.setEnabled(false);
     return;
   }
   bossInfo = { name: b.name, hp: b.hp, maxHp: b.maxHp, level: b.level, tier: b.tier, marker: b.marker };
   bossPos.set(b.x, 0, b.z);
   bossRange = b.range > 0 ? b.range : bossRange;
 
-  // Télégraphe : le serveur annonce le coup 650 ms avant l'impact, zone figée sur la cible.
   const windupMs = b.state === 'windup' ? (b.windupIn ?? 0) : 0;
-  if (windupMs > 0) {
-    ensureTelegraph();
-    telegraphUntil = performance.now() + windupMs;
-    telegraphRadius = b.windupRadius && b.windupRadius > 0 ? b.windupRadius : bossRange + 0.6;
-    const tx = typeof b.windupX === 'number' ? b.windupX : b.x;
-    const tz = typeof b.windupZ === 'number' ? b.windupZ : b.z;
-    if (bossTelegraph) {
-      bossTelegraph.setEnabled(true);
-      bossTelegraph.position.set(tx, 0.35, tz);
-    }
-  } else {
-    bossTelegraph?.setEnabled(false);
-  }
-
-  if (!bossMesh) {
-    const body = MeshBuilder.CreateCapsule('boss', { height: 4.2, radius: 1.15, tessellation: 18 }, scene);
-    const mat = new PBRMaterial('bossMat', scene);
-    mat.albedoColor = new Color3(0.28, 0.07, 0.1);
-    mat.roughness = 0.62;
-    mat.emissiveColor = new Color3(0.12, 0.015, 0.02);
-    body.material = mat;
-    bossMesh = body;
-
-    // piques qui DÉPASSENT du corps -> silhouette menaçante lisible de loin
-    const spikeMat = new PBRMaterial('bossSpikeMat', scene);
-    spikeMat.albedoColor = new Color3(0.12, 0.05, 0.06);
-    spikeMat.roughness = 0.8;
-    for (let i = 0; i < 9; i++) {
-      const spike = MeshBuilder.CreateCylinder(`bossSpike${i}`, { height: 1.3, diameterTop: 0, diameterBottom: 0.42, tessellation: 5 }, scene);
-      spike.parent = body;
-      const a = (i / 9) * Math.PI * 2;
-      const y = 0.5 + (i % 3) * 0.55;
-      spike.position.set(Math.cos(a) * 1.25, y, Math.sin(a) * 1.25);
-      spike.rotation.z = -Math.cos(a) * 1.2;
-      spike.rotation.x = Math.sin(a) * 1.2;
-      spike.material = spikeMat;
-    }
-    // yeux lumineux : sphère émissive + halo + éclat additifs (remplacent le GlowLayer)
-    const eyeMat = new PBRMaterial('bossEyeMat', scene);
-    eyeMat.albedoColor = new Color3(1, 0.35, 0.2);
-    eyeMat.emissiveColor = new Color3(1, 0.3, 0.15);
-    eyeMat.roughness = 1;
-    // Halo rougeoyant (comme l'œil) + éclat blanc plus petit au centre.
-    const eyeHaloMat = glowMaterial(scene, 'bossEyeHalo', [255, 138, 78], [255, 60, 24, 0]);
-    const eyeCoreMat = glowMaterial(scene, 'bossEyeCore', [255, 248, 226], [255, 160, 70, 0]);
-    bossGlowMats.push(eyeHaloMat, eyeCoreMat);
-    for (const sx of [-1, 1]) {
-      const eye = MeshBuilder.CreateSphere(`bossEye${sx}`, { diameter: 0.34, segments: 8 }, scene);
-      eye.parent = body;
-      eye.position.set(sx * 0.4, 0.85, 1.2);
-      eye.material = eyeMat;
-
-      const halo = MeshBuilder.CreatePlane(`bossEyeHalo${sx}`, { size: 1.25 }, scene);
-      halo.parent = body;
-      halo.position.set(sx * 0.4, 0.85, 1.34);
-      halo.billboardMode = 7;
-      halo.material = eyeHaloMat;
-      halo.isPickable = false;
-      halo.applyFog = false;
-      halo.visibility = 0; // réglé chaque frame (preset + télégraphe + impact)
-      bossEyeHalos.push(halo);
-
-      const core = MeshBuilder.CreatePlane(`bossEyeCore${sx}`, { size: 0.42 }, scene);
-      core.parent = body;
-      core.position.set(sx * 0.4, 0.85, 1.4);
-      core.billboardMode = 7;
-      core.material = eyeCoreMat;
-      core.isPickable = false;
-      core.applyFog = false;
-      core.visibility = 0;
-      bossEyeCores.push(core);
-    }
-
-    // anneau au sol : marqueur lisible sans couleur seule
-    const ring = MeshBuilder.CreateTorus('bossRing', { diameter: 7.5, thickness: 0.18, tessellation: 40 }, scene);
-    const ringMat = new PBRMaterial('bossRingMat', scene);
-    ringMat.albedoColor = new Color3(0.9, 0.2, 0.2);
-    ringMat.emissiveColor = new Color3(0.8, 0.12, 0.12);
-    ringMat.roughness = 1;
-    ring.material = ringMat;
-    ring.isPickable = false;
-    bossRing = ring;
-
-    bossLight = new PointLight('bossLight', new Vector3(0, 3, 0), scene);
-    bossLight.diffuse = new Color3(1, 0.35, 0.3);
-    bossLight.intensity = 1.1;
-    bossLight.range = 20;
-
-    if (shadows) shadows.addShadowCaster(body);
-  }
-
-  bossMesh.setEnabled(true);
-  bossMesh.position.set(bossPos.x, 2.1, bossPos.z);
-  bossRing?.setEnabled(true);
-  if (bossRing) bossRing.position.set(bossPos.x, 0.1, bossPos.z);
-  if (bossLight) { bossLight.setEnabled(true); bossLight.position.set(bossPos.x, 3, bossPos.z); }
-  if (bossInfo) hud?.setBoss({ ...bossInfo, windupIn: windupMs, windup: windupMs > 0 });
+  bossRenderer.apply({
+    enabled: true,
+    x: b.x,
+    z: b.z,
+    range: bossRange,
+    windupMs,
+    windupRadius: b.windupRadius ?? 0,
+    windupX: typeof b.windupX === 'number' ? b.windupX : b.x,
+    windupZ: typeof b.windupZ === 'number' ? b.windupZ : b.z,
+    shadows,
+  });
+  hud?.setBoss({ ...bossInfo, windupIn: windupMs, windup: windupMs > 0 });
 }
 
 // ---------------------------------------------------------------------------
