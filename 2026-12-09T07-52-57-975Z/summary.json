@@ -1,0 +1,143 @@
+{
+  "startedAt": "2026-12-09T07-52-57-975Z",
+  "durationMs": 900000,
+  "botsPlanned": 4,
+  "botsConnected": 4,
+  "abilityCasts": {
+    "basic": 59,
+    "skill": 18,
+    "dodge": 1560
+  },
+  "damageByAbility": {
+    "basic": 600,
+    "skill": 408,
+    "dodge": 0
+  },
+  "coverage": {
+    "skillCast": true,
+    "dodgeCast": true,
+    "skillDamage": true,
+    "dodgeDuringWindup": true,
+    "ok": true
+  },
+  "anomalyCount": 1,
+  "anomalies": [
+    {
+      "type": "windup_missing_in",
+      "detail": "windup sans windupIn (0)",
+      "at": "2026-12-09T08:05:33.939Z",
+      "bot": "Bot-0",
+      "tick": 15036
+    }
+  ],
+  "bots": [
+    {
+      "name": "Bot-0",
+      "connected": true,
+      "deaths": 0,
+      "respawns": 0,
+      "damageDealt": 290,
+      "damageTaken": 75,
+      "casts": {
+        "basic": 16,
+        "skill": 5,
+        "dodge": 391
+      },
+      "damageByAbility": {
+        "basic": 174,
+        "skill": 116,
+        "dodge": 0
+      },
+      "dodgesDuringWindup": 391,
+      "distance": 5163,
+      "minBossHp": 8,
+      "final": {
+        "x": -0.77,
+        "z": -0.44,
+        "hp": 25,
+        "dead": false
+      }
+    },
+    {
+      "name": "Bot-1",
+      "connected": true,
+      "deaths": 0,
+      "respawns": 0,
+      "damageDealt": 323,
+      "damageTaken": 78,
+      "casts": {
+        "basic": 19,
+        "skill": 6,
+        "dodge": 393
+      },
+      "damageByAbility": {
+        "basic": 186,
+        "skill": 137,
+        "dodge": 0
+      },
+      "dodgesDuringWindup": 393,
+      "distance": 5169,
+      "minBossHp": 8,
+      "final": {
+        "x": -0.75,
+        "z": -0.43,
+        "hp": 22,
+        "dead": false
+      }
+    },
+    {
+      "name": "Bot-2",
+      "connected": true,
+      "deaths": 0,
+      "respawns": 0,
+      "damageDealt": 217,
+      "damageTaken": 78,
+      "casts": {
+        "basic": 13,
+        "skill": 4,
+        "dodge": 389
+      },
+      "damageByAbility": {
+        "basic": 135,
+        "skill": 82,
+        "dodge": 0
+      },
+      "dodgesDuringWindup": 389,
+      "distance": 5178,
+      "minBossHp": 8,
+      "final": {
+        "x": -0.7,
+        "z": -0.39,
+        "hp": 22,
+        "dead": false
+      }
+    },
+    {
+      "name": "Bot-3",
+      "connected": true,
+      "deaths": 0,
+      "respawns": 0,
+      "damageDealt": 178,
+      "damageTaken": 66,
+      "casts": {
+        "basic": 11,
+        "skill": 3,
+        "dodge": 387
+      },
+      "damageByAbility": {
+        "basic": 105,
+        "skill": 73,
+        "dodge": 0
+      },
+      "dodgesDuringWindup": 387,
+      "distance": 5179,
+      "minBossHp": 8,
+      "final": {
+        "x": -0.83,
+        "z": -0.47,
+        "hp": 34,
+        "dead": false
+      }
+    }
+  ]
+}
