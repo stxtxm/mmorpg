@@ -177,9 +177,16 @@ class Bot {
       }
       return { dx: -ux, dz: -uz };
     }
-    // PV bas : fuir le boss
+    // PV bas : fuir vers le centre du monde pour sortir de la zone de danger
+    // au lieu de fuir directement opposée au boss (qui pousse vers le bord).
     if ((me.maxHp ?? 1) > 0 && me.hp / me.maxHp < FLEE_HP_RATIO) {
-      return { dx: -ux, dz: -uz };
+      const centerDx = -me.x;
+      const centerDz = -me.z;
+      const centerDist = Math.hypot(centerDx, centerDz);
+      if (centerDist > 0) {
+        return { dx: centerDx / centerDist, dz: centerDz / centerDist };
+      }
+      return { dx: 0, dz: 0 };
     }
     if (dist > ATTACK_RANGE) {
       // Encore à portée de compétence : l'utiliser en approchant.
