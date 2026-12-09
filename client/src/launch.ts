@@ -60,12 +60,12 @@ const CSS = `
 #launch .sub{margin:6px auto 0;max-width:56ch;opacity:.82;font-size:clamp(13px,2.6vw,15px);line-height:1.45}
 
 /* --- Layout --- */
-#launch .layout{display:grid;grid-template-columns:1fr;gap:16px;align-items:start}
+#launch .layout{display:grid;grid-template-columns:1fr;gap:16px;align-items:stretch}
 #launch .col-main{display:grid;gap:14px;min-width:0}
 
 /* --- Cartes génériques --- */
 #launch .card{background:rgba(10,15,30,.72);border:1px solid rgba(255,255,255,.13);border-radius:16px;
-  padding:14px;backdrop-filter:blur(8px);box-shadow:0 10px 30px rgba(0,0,0,.25)}
+  padding:14px;backdrop-filter:blur(8px);box-shadow:0 10px 30px rgba(0,0,0,.25);min-width:0}
 #launch .card h2{margin:0 0 10px;font-size:15px;letter-spacing:.06em;text-transform:uppercase;opacity:.85}
 #launch .card h3{margin:14px 0 8px;font-size:13px;letter-spacing:.05em;text-transform:uppercase;opacity:.7}
 #launch .card h3:first-child{margin-top:0}
@@ -84,7 +84,7 @@ const CSS = `
 #launch .acc > .row:first-of-type,#launch .acc > .swatches{margin-top:2px}
 
 /* --- Slots : grille desktop, carrousel horizontal sur mobile --- */
-#launch .slots{display:grid;grid-template-columns:repeat(auto-fill,minmax(160px,1fr));gap:10px}
+#launch .slots{display:grid;grid-template-columns:repeat(auto-fill,minmax(160px,1fr));gap:10px;min-width:0;max-width:100%}
 #launch .slot{
   position:relative;display:flex;flex-direction:column;gap:4px;text-align:left;
   border:2px solid rgba(255,255,255,.16);border-radius:14px;background:rgba(255,255,255,.045);
@@ -99,7 +99,7 @@ const CSS = `
 #launch .slot .s-meta{font-size:12px;opacity:.72;display:flex;align-items:center;gap:6px}
 #launch .slot .dot{width:10px;height:10px;border-radius:50%;display:inline-block;flex:none;border:1px solid rgba(255,255,255,.35)}
 #launch .slot .empty-tag{opacity:.6;font-style:italic}
-#launch .slot .badge{position:absolute;top:8px;right:40px;font-size:10px;font-weight:700;letter-spacing:.05em;
+#launch .slot .badge{position:absolute;top:8px;right:40px;font-size:11px;font-weight:700;letter-spacing:.05em;
   background:#2e6bff;color:#fff;border-radius:6px;padding:2px 6px}
 #launch .slot-del{
   position:absolute;top:6px;right:6px;width:32px;height:32px;border-radius:8px;border:1px solid rgba(255,255,255,.2);
@@ -117,12 +117,12 @@ const CSS = `
 #launch input[type=text]:focus-visible,#launch select:focus-visible,#launch input[type=color]:focus-visible{outline:3px solid #ffd24d;outline-offset:1px}
 #launch select{min-height:46px;flex:1;min-width:130px;border-radius:10px;background:rgba(5,8,18,.9);color:#fff;
   border:1px solid rgba(255,255,255,.3);padding:8px 10px;font-size:15px}
-#launch input[type=checkbox]{width:24px;height:24px;accent-color:#4f8cff;cursor:pointer}
+#launch input[type=checkbox]{width:28px;height:28px;accent-color:#4f8cff;cursor:pointer}
 #launch .toggles{display:flex;gap:18px;flex-wrap:wrap;padding:8px 0 2px}
 #launch .toggles label{display:flex;gap:8px;align-items:center;font-size:14px;min-height:44px;cursor:pointer}
 
 /* --- Presets : chips avec pastille couleur --- */
-#launch .presets{display:flex;flex-wrap:wrap;gap:8px}
+#launch .presets{display:flex;flex-wrap:wrap;gap:8px;min-width:0;max-width:100%}
 #launch .presets button{
   display:inline-flex;align-items:center;gap:8px;min-height:44px;border-radius:999px;
   border:1px solid rgba(255,255,255,.25);background:rgba(255,255,255,.06);color:#fff;
@@ -147,7 +147,7 @@ const CSS = `
 #launch .swatch .hex{font-size:12px;font-variant-numeric:tabular-nums;opacity:.7;min-width:64px}
 
 /* --- Aperçu 3D --- */
-#launch .preview-stage{position:relative;padding:0;overflow:hidden;min-height:280px}
+#launch .preview-stage{position:relative;padding:0;overflow:hidden;min-height:280px;width:100%}
 @media (min-width:900px){#launch .preview-stage{position:sticky;top:12px}}
 #launch .preview{position:absolute;inset:0;min-height:280px}
 #launch .preview canvas{display:block;width:100%;height:100%;touch-action:none}
