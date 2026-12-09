@@ -9,24 +9,41 @@ le client affiche, prédit son déplacement et envoie des intentions.
 - Le village est une **zone sûre** (rayon 16) : les mobs n'y entrent jamais, même poursuivis.
 - Habitants (PNJ) : **Maire Aldric**, **Mira la marchande**, **Rowan le chasseur**, **Bruni la forgeronne**.
   Un marqueur flotte au-dessus d'eux : `!` = quête disponible, `?` = quête à rendre.
-- Autour : une **harde de sangliers** (18 par défaut) apparaît en anneau (rayon 18 à 32).
+- **Garde Tomas**, éclaireur installé à l'avant-poste du Bois des Ombres (hors village), donne les quêtes des loups et des ours.
+
+## Zones et carte
+
+Le monde est découpé en **zones à fourchette de niveaux**. Chaque zone ne contient que les monstres
+et les quêtes de sa fourchette ; le serveur fait foi.
+
+| Zone | Niveaux | Anneau (distance du village) | Habitants |
+|---|---|---|---|
+| Lisière de Clairière | 1 à 3 | 18 à 30 | 18 sangliers des bois |
+| Bois des Ombres | 4 à 7 | 32 à 40 | 12 loups gris, 8 ours bruns |
+
+- Le **village** (rayon 16) est une zone sûre ; entre les deux anneaux, les mobs ne s'approchent jamais du village.
+- **Carte du monde** : touche **M** (ou bouton 🗺 en haut à droite sur mobile). Elle montre les zones,
+  le village, les PNJ (losanges), les monstres (points rouges) et votre position (point blanc).
+  La liste dessous indique la zone où vous êtes. Elle se met à jour en direct.
 
 ## Contrôles
 
 **Desktop** (remappables dans le menu → Commandes) :
 - Se déplacer : **Z Q S D** (AZERTY) ou flèches.
 - **Espace** attaque de base · **E** compétence · **F** esquive (i-frames).
-- **T** parler au PNJ le plus proche · **J** journal de quêtes / sac · **C** chat · **Échap** menu.
+- **T** parler au PNJ le plus proche · **J** journal de quêtes / sac · **M** carte · **C** chat · **Échap** menu.
 
 **Mobile** (PWA, boutons ≥ 44 px, safe-area) :
 - Joystick de déplacement à gauche, boutons de compétence à droite.
 - Bouton contextuel **« Parler à … »** quand un PNJ est proche.
-- Boutons 📜 (journal/sac), 💬 (chat), ☰ (menu), ⛶ (plein écran).
-- Le journal et les dialogues s'ouvrent en **feuille plein écran** (bottom sheet).
+- Boutons 🗺 (carte), 📜 (journal/sac), 💬 (chat), ☰ (menu), ⛶ (plein écran).
+- Le journal, la carte et les dialogues s'ouvrent en **feuille plein écran** (bottom sheet).
 
 ## Les mobs
 
-- **Sanglier des bois** : niveau 2, 36 PV, passif au repos.
+- **Sanglier des bois** : niveau 2, 36 PV, 7 dégâts. Lisière uniquement.
+- **Loup gris** : niveau 4, 52 PV, 9 dégâts. Chasse en meute dans le Bois des Ombres ; croc de loup (70 %).
+- **Ours brun** : niveau 6, 84 PV, 13 dégâts. Solitaire, plus rare ; croc de loup (30 %), potion (25 %).
 - **Ils ne sont PAS agressifs tant qu'on ne les attaque pas.** Un coup reçu déclenche leur riposte.
 - Une fois provoqué, le mob poursuit son attaquant, mord à portée (7 dégâts, 1,3 s), **puis rentre
   chez lui et se soigne** s'il dépasse son leash (14) ou si la cible se réfugie au village.
@@ -45,16 +62,22 @@ le client affiche, prédit son déplacement et envoie des intentions.
   avec PV pleins et brève invulnérabilité.
 - **XP** : mobs, quêtes. `XP requise = 100 × niveau`.
 
-## Quêtes (première série)
+## Quêtes
 
 Journal limité à 6 quêtes actives. On accepte/rend les quêtes **en parlant au bon PNJ** (portée 4).
 
-| Quête | Type | Donneur → Rendeur | Objectif | Récompense |
-|---|---|---|---|---|
-| Bienvenue à Clairière-du-Vent | fedex | Aldric → Mira | Remettre la lettre | 40 XP, 8 or |
-| Sangliers en pagaille | chasse | Rowan → Rowan | Vaincre 6 sangliers | 90 XP, 12 or, potion |
-| Les défenses du forgeron | collecte (débloquée par la précédente) | Bruni → Bruni | 4 défenses de sanglier | 120 XP, 18 or |
-| La lame du village | fedex (débloquée par la précédente) | Bruni → Aldric | Remettre la lame | 150 XP, 25 or, potion |
+| Quête | Type | Donneur → Rendeur | Objectif | Niveau | Récompense |
+|---|---|---|---|---|---|
+| Bienvenue à Clairière-du-Vent | fedex | Aldric → Mira | Remettre la lettre | 1 | 40 XP, 8 or |
+| Sangliers en pagaille | chasse | Rowan → Rowan | Vaincre 6 sangliers (lisière) | 1 | 90 XP, 12 or, potion |
+| Les défenses du forgeron | collecte (débloquée par la précédente) | Bruni → Bruni | 4 défenses de sanglier | 1 | 120 XP, 18 or |
+| La lame du village | fedex (débloquée par la précédente) | Bruni → Aldric | Remettre la lame | 1 | 150 XP, 25 or, potion |
+| La meute des Ombres | chasse | Tomas → Tomas | Vaincre 6 loups gris | 4 | 200 XP, 20 or |
+| Trophées de meute | collecte | Tomas → Tomas | 5 crocs de loup | 4 | 170 XP, 22 or |
+| Le roi des Ombres | chasse (débloquée par La meute des Ombres) | Tomas → Tomas | Vaincre 4 ours bruns | 6 | 320 XP, 35 or, 2 potions |
+
+**Quotidiennes** (renouvelées chaque jour à minuit UTC, selon le niveau) : tuer 3 sangliers (Rowan),
+chasser 3 loups gris (Tomas, niv. 4), récupérer une défense de sanglier, remettre la lettre au maire.
 
 - Les objectifs `kill` sont suivis par le serveur ; les objectifs `collect`/`deliver` comptent
   l'inventaire réel (l'objet est consommé au rendu).
@@ -87,6 +110,6 @@ reste en place et testé : repasser le drapeau à `true` puis redéployer pour l
 
 - Pas de collision avec les bâtiments (on peut les traverser) : les positions restent bornées au monde.
 - Pas de persistance des personnages joueurs (comptes/inventaire) : seule celle des bots CF existe.
-- Un seul type de mob et une seule zone (le village et sa clairière).
+- Deux zones de chasse seulement (Lisière de Clairière, Bois des Ombres) et trois types de monstres ; les zones de chasse s'arrêtent à 40 m du village.
 - Pas d'anti-triche avancé, pas de groupes/guilde/économie entre joueurs.
 - Rendus et ressenti non mesurés dans un navigateur ici (tests automatisés + build seulement).

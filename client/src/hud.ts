@@ -15,6 +15,7 @@ export interface HudOptions {
   onFullscreen?: () => void;
   onMenu?: () => void;
   onJournal?: () => void;
+  onMap?: () => void;
 }
 
 export type ConnectionState = 'connecting' | 'online' | 'offline';
@@ -65,6 +66,27 @@ export interface NpcHandlers {
   onBuy(item: string): void;
 }
 
+/** Carte du monde : données statiques fixées à l'ouverture (zones, repères). */
+export interface MapZone { id: string; name: string; description: string; levelMin: number; levelMax: number; rMin: number; rMax: number; }
+export interface MapPoint { id: string; name: string; where: string; x: number; z: number; }
+export interface MapData { zones: MapZone[]; npcs: MapPoint[]; safeRadius: number; worldRadius: number; }
+/** Positions vivantes (joueur, monstres vivants), rafraîchies pendant l'ouverture. */
+export interface MapLive { player: { x: number; z: number }; mobs: { id: string; x: number; z: number }[]; }
+
+const MAP_VIEW = 52; // viewBox -52..52 ; le monde fait 50 de rayon
+/** Monde -> écran : écran-droite = -X, écran-bas = +Z (cf. input.ts). */
+const mapPos = (x: number, z: number): [number, number] => [-x, z];
+const circlePath = (r: number): string => `M${-r} 0a${r} ${r} 0 1 0 ${2 * r} 0a${r} ${r} 0 1 0 ${-2 * r} 0Z`;
+const ringPath = (rIn: number, rOut: number): string => `${circlePath(rOut)}${rIn > 0 ? circlePath(rIn) : ''}`;
+const mapWhere = (d: MapData, live: MapLive): string => {
+  const r = Math.hypot(live.player.x, live.player.z);
+  if (r <= d.safeRadius) return 'Vous êtes au village (zone sûre).';
+  const zone = d.zones.find((z) => r >= z.rMin && r <= z.rMax);
+  return zone
+    ? `Vous êtes dans ${zone.name} (niveaux ${zone.levelMin} à ${zone.levelMax}).`
+    : 'Vous êtes hors des zones de chasse.';
+};
+
 const SIGILS: Record<AbilityId, string> = { basic: '⚔', skill: '✦', dodge: '⇢' };
 const DEFAULT_KEYS: Record<AbilityId, string> = { basic: 'Espace', skill: 'E', dodge: 'F' };
 
@@ -103,7 +125,9 @@ export class Hud {
   private modalEl: HTMLElement;
   private questBadgeEl: HTMLElement;
   private interactHandler: (() => void) | null = null;
-  private modalMode: 'journal' | 'npc' | null = null;
+  private modalMode: 'journal' | 'npc' | 'map' | null = null;
+  private mapData: MapData | null = null;
+  private mapLive: MapLive | null = null;
   private journalTab: 'quests' | 'bag' = 'quests';
   private lastJournal: JournalView | null = null;
   private lastNpc: NpcDialogView | null = null;
@@ -129,6 +153,7 @@ export class Hud {
         <div class="status" id="hud-status" role="status" aria-live="polite"><span id="hud-status-text">Connexion…</span><button type="button" id="hud-retry" hidden>Réessayer</button></div>
         <div class="fps" id="hud-fps" aria-hidden="true" hidden>-- FPS</div>
         <div class="corner">
+          <button type="button" id="btn-map" aria-label="Carte du monde" aria-keyshortcuts="M">🗺</button>
           <button type="button" id="btn-quests" aria-label="Journal de quêtes et sac">📜<span id="hud-quest-badge" aria-hidden="true"></span></button>
           <button type="button" id="btn-chat" aria-label="Chat">💬</button>
           <button type="button" id="btn-menu" aria-label="Menu du jeu">☰</button>
@@ -176,7 +201,7 @@ export class Hud {
         <div class="log" id="hud-log" role="log" aria-live="polite" aria-label="Journal de combat" aria-relevant="additions"></div>
         <div class="hurt" id="hud-hurt" aria-hidden="true"></div>
         <div class="modal" id="hud-modal" hidden></div>
-        <div class="hint">Z Q S D / flèches · <b>Espace</b> attaque · <b>E</b> compétence · <b>F</b> esquive · <b>T</b> parler · <b>J</b> journal · <b>Échap</b> menu</div>
+        <div class="hint">Z Q S D / flèches · <b>Espace</b> attaque · <b>E</b> compétence · <b>F</b> esquive · <b>T</b> parler · <b>J</b> journal · <b>M</b> carte · <b>Échap</b> menu</div>
       </div>`;
 
     this.statusEl = mount.querySelector('#hud-status')!;
@@ -206,6 +231,7 @@ export class Hud {
 
     mount.querySelector<HTMLButtonElement>('#btn-fullscreen')!.addEventListener('click', () => this.opts.onFullscreen?.());
     mount.querySelector<HTMLButtonElement>('#btn-menu')!.addEventListener('click', () => this.opts.onMenu?.());
+    mount.querySelector<HTMLButtonElement>('#btn-map')!.addEventListener('click', () => this.opts.onMap?.());
     mount.querySelector<HTMLButtonElement>('#btn-quests')!.addEventListener('click', () => this.opts.onJournal?.());
     mount.querySelector<HTMLButtonElement>('#btn-chat')!.addEventListener('click', () => this.toggleChat());
     mount.querySelector<HTMLButtonElement>('#hud-chat-close')!.addEventListener('click', () => this.closeChat());
@@ -458,6 +484,7 @@ export class Hud {
   get isModalOpen(): boolean { return this.modalMode !== null; }
   get isJournalOpen(): boolean { return this.modalMode === 'journal'; }
   get isNpcOpen(): boolean { return this.modalMode === 'npc'; }
+  get isMapOpen(): boolean { return this.modalMode === 'map'; }
   get isChatOpen(): boolean { return this.chatEl.dataset.open === 'true'; }
 
   openJournal(view: JournalView, handlers: JournalHandlers): void {
@@ -485,10 +512,25 @@ export class Hud {
     if (this.modalMode === 'npc') this.renderModal();
   }
 
+  openMap(data: MapData, live: MapLive): void {
+    this.modalMode = 'map';
+    this.mapData = data;
+    this.mapLive = live;
+    this.renderModal();
+  }
+
+  /** Met à jour seulement la couche vivante (joueur, monstres) sans reconstruire la modale. */
+  refreshMap(live: MapLive): void {
+    this.mapLive = live;
+    if (this.modalMode === 'map') this.applyMapLive();
+  }
+
   closeModal(): void {
     this.modalMode = null;
     this.lastJournal = null;
     this.lastNpc = null;
+    this.mapData = null;
+    this.mapLive = null;
     this.modalEl.hidden = true;
     this.modalEl.innerHTML = '';
   }
@@ -498,7 +540,62 @@ export class Hud {
     this.modalEl.hidden = false;
     if (this.modalMode === 'journal' && this.lastJournal) this.modalEl.innerHTML = this.journalHtml(this.lastJournal);
     else if (this.modalMode === 'npc' && this.lastNpc) this.modalEl.innerHTML = this.npcHtml(this.lastNpc);
+    else if (this.modalMode === 'map' && this.mapData) {
+      this.modalEl.innerHTML = this.mapHtml(this.mapData);
+      this.applyMapLive();
+    }
     this.wireModal();
+  }
+
+  private applyMapLive(): void {
+    if (!this.mapData || !this.mapLive) return;
+    const layer = this.modalEl.querySelector('[data-map-live]');
+    if (layer) {
+      const mobs = this.mapLive.mobs.map((m) => {
+        const [x, y] = mapPos(m.x, m.z);
+        return `<circle cx="${x.toFixed(2)}" cy="${y.toFixed(2)}" r="1.1" class="map-mob"/>`;
+      }).join('');
+      const [px, py] = mapPos(this.mapLive.player.x, this.mapLive.player.z);
+      layer.innerHTML = `${mobs}<circle cx="${px.toFixed(2)}" cy="${py.toFixed(2)}" r="2.2" class="map-player"/>`;
+    }
+    const where = this.modalEl.querySelector('[data-map-where]');
+    if (where) where.textContent = mapWhere(this.mapData, this.mapLive);
+  }
+
+  private mapHtml(d: MapData): string {
+    const V = MAP_VIEW;
+    const zones = d.zones.map((z, i) => `<path d="${ringPath(z.rMin, z.rMax)}" fill-rule="evenodd" class="map-zone" data-style="${i % 2}"><title>${escapeText(z.name)}</title></path>`).join('');
+    const labels = d.zones.map((z) => `<text x="0" y="${(-(z.rMin + z.rMax) / 2 + 1).toFixed(1)}" class="map-label">${escapeText(`${z.name} · niv. ${z.levelMin}–${z.levelMax}`)}</text>`).join('');
+    const npcs = d.npcs.map((n) => {
+      const [x, y] = mapPos(n.x, n.z);
+      return `<path d="M${x} ${y - 1.4}L${x + 1.4} ${y}L${x} ${y + 1.4}L${x - 1.4} ${y}Z" class="map-npc"><title>${escapeText(n.name)}</title></path>`;
+    }).join('');
+    const svg = `
+      <svg class="map-svg" viewBox="-${V} -${V} ${2 * V} ${2 * V}" role="img" aria-label="Carte du monde : le village au centre, les zones de chasse en anneaux autour, les habitants en losange, les monstres vivants en rouge, et vous en blanc.">
+        <path d="${circlePath(d.worldRadius)}" class="map-world"/>
+        ${zones}
+        <path d="${circlePath(d.safeRadius)}" class="map-village"/>
+        <text x="0" y="${(-d.safeRadius - 1.5).toFixed(1)}" class="map-label map-small">Village</text>
+        ${labels}
+        ${npcs}
+        <g data-map-live></g>
+      </svg>`;
+    const zoneList = d.zones.map((z) => `
+      <li><b>${escapeText(z.name)}</b> · niveaux ${z.levelMin} à ${z.levelMax}<br><span class="map-note">${escapeText(z.description)}</span></li>`).join('');
+    const npcList = d.npcs.map((n) => `<li><b>${escapeText(n.name)}</b> · ${escapeText(n.where)}</li>`).join('');
+    return `
+      <div class="sheet map-sheet" role="dialog" aria-modal="true" aria-label="Carte du monde">
+        <header><h2>Carte du monde</h2><button type="button" class="close" aria-label="Fermer">✕</button></header>
+        <div class="body">
+          ${svg}
+          <p class="map-where" data-map-where aria-live="polite"></p>
+          <p class="map-legend"><span>◆ habitants</span><span>● monstres vivants</span><span>◉ vous</span><span>Pointillés : limite du monde</span></p>
+          <h3>Zones de chasse</h3>
+          <ul class="map-list">${zoneList}</ul>
+          <h3>Repères</h3>
+          <ul class="map-list">${npcList}</ul>
+        </div>
+      </div>`;
   }
 
   private questCardHtml(q: QuestFullView, action: 'accept' | 'turnin' | null): string {

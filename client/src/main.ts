@@ -24,7 +24,7 @@ import {
 } from '@babylonjs/core';
 
 import { InputManager } from './input';
-import { Hud, type JournalView, type NpcDialogView, type QuestFullView, type TrackedQuest } from './hud';
+import { Hud, type JournalView, type MapData, type MapLive, type NpcDialogView, type QuestFullView, type TrackedQuest } from './hud';
 import { Launch } from './launch';
 import { Menu } from './menu';
 import { summarizeFrames, recommendQuality, describeSample, qualityLabel, shouldRemeasure, adaptiveDowngrade, MEASURE_MS } from './perf';
@@ -274,6 +274,7 @@ async function enterWorld(design: CharacterDesign, name: string): Promise<void> 
     onFullscreen: toggleFullscreen,
     onMenu: () => menu?.toggle(),
     onJournal: () => toggleJournal(),
+    onMap: () => toggleMap(),
   });
   hud.bindChat((text) => send({ t: 'chat', text }));
 
@@ -555,6 +556,8 @@ function onFrame(): void {
   else {
     if (input.consumeUi('chat')) { if (hud.isChatOpen) hud.closeChat(); else hud.openChat(); }
     if (input.consumeUi('journal')) { if (hud.isJournalOpen) hud.closeModal(); else if (!modalOpen) toggleJournal(); }
+    if (input.consumeUi('map')) toggleMap();
+    if (hud.isMapOpen && now - lastMapPaint > 200) { lastMapPaint = now; hud.refreshMap(mapLive()); }
     if (input.consumeUi('interact') && !blocked) interactNearest();
   }
 
@@ -1410,6 +1413,43 @@ function interactNearest(): void {
   const near = nearestNpc();
   if (near) openNpc(near.id);
   else hud?.toast('info', 'Aucun habitant à portée.');
+}
+
+let lastMapPaint = 0;
+
+/** Données statiques de la carte (zones, avant-postes, village) depuis le catalogue serveur. */
+function mapData(): MapData | null {
+  if (!catalog) return null;
+  const cat = catalog;
+  return {
+    zones: cat.zones,
+    npcs: cat.npcs.map((n) => ({
+      id: n.id,
+      name: n.name,
+      x: n.x,
+      z: n.z,
+      where: n.zone ? `avant-poste · ${cat.zones.find((z) => z.id === n.zone)?.name ?? n.zone}` : 'village',
+    })),
+    safeRadius: cat.village.safeRadius,
+    worldRadius,
+  };
+}
+
+/** Positions vivantes : joueur et monstres vivants. */
+function mapLive(): MapLive {
+  return {
+    player: { x: predicted.x, z: predicted.z },
+    mobs: lastMobs.filter((m) => m.state !== 'dead').map((m) => ({ id: m.id, x: m.x, z: m.z })),
+  };
+}
+
+function toggleMap(): void {
+  if (!hud) return;
+  if (hud.isMapOpen) { hud.closeModal(); return; }
+  if (hud.isModalOpen) return;
+  const data = mapData();
+  if (!data) { hud.toast('info', 'Carte indisponible : monde pas encore chargé.'); return; }
+  hud.openMap(data, mapLive());
 }
 
 function toggleJournal(): void {

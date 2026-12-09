@@ -65,9 +65,12 @@ export interface MobView {
   state: 'idle' | 'chase' | 'return' | 'dead';
 }
 
-export interface NpcView { id: string; name: string; role: string; x: number; z: number; greeting: string; }
+export interface NpcView { id: string; name: string; role: string; x: number; z: number; greeting: string; zone?: string; }
 
 export interface MobTypeView { type: string; name: string; level: number; maxHp: number; }
+
+/** Zone de chasse : anneau [rMin, rMax] autour du village, réservé à une fourchette de niveaux. */
+export interface ZoneView { id: string; name: string; description: string; levelMin: number; levelMax: number; rMin: number; rMax: number; }
 
 export interface ItemView { id: string; name: string; icon: string; description: string; }
 
@@ -83,6 +86,7 @@ export interface QuestView {
   rewards: { xp: number; gold: number; items?: Array<{ id: string; count: number }> };
   requires?: string[];
   minLevel?: number;
+  zone?: string;
 }
 
 export interface ShopView { npc: string; items: Array<{ item: string; price: number }>; }
@@ -93,6 +97,7 @@ export interface GameCatalog {
   items: ItemView[];
   npcs: NpcView[];
   mobs: MobTypeView[];
+  zones: ZoneView[];
   shops: ShopView[];
   village: { x: number; z: number; safeRadius: number };
 }
