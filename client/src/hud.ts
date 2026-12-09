@@ -33,6 +33,12 @@ const CSS = `
   min-width:44px;min-height:44px;border-radius:10px;border:1px solid rgba(255,255,255,.3);
   background:rgba(8,12,24,.78);color:#fff;font-size:16px;cursor:pointer;padding:6px 10px;
 }
+#hud #btn-quests{position:relative}
+#hud #hud-quest-badge{
+  position:absolute;top:-3px;right:-3px;min-width:18px;height:18px;border-radius:9px;background:#e8590c;
+  color:#fff;font-size:11px;font-weight:800;display:flex;align-items:center;justify-content:center;padding:0 4px;
+}
+#hud #hud-quest-badge:empty{display:none}
 /* --- PV joueur --- */
 #hud .vitals{
   position:absolute;left:max(12px,env(safe-area-inset-left));bottom:max(12px,env(safe-area-inset-bottom));
@@ -151,9 +157,116 @@ const CSS = `
   #hud .ability{width:68px;height:68px}
 }
 @media (max-width:480px){#hud .vitals .who{font-size:11px}#hud .status{font-size:12px;padding:5px 10px}}
+/* --- or / progression --- */
+#hud .gold{margin-top:4px;font-size:12px;color:#ffd24d;font-weight:700;letter-spacing:.02em}
+/* --- suivi de quêtes (desktop ; sur mobile le journal s'ouvre en plein écran) --- */
+#hud .tracker{
+  position:absolute;right:max(12px,env(safe-area-inset-right));top:max(64px,calc(env(safe-area-inset-top) + 56px));
+  width:min(250px,30vw);display:flex;flex-direction:column;gap:6px;pointer-events:none;text-align:right;
+}
+#hud .tracker .tq{background:rgba(8,12,24,.62);border-radius:8px;padding:5px 9px;border-right:3px solid #7aa7ff}
+#hud .tracker .tq[data-ready="true"]{border-right-color:#7ad0ff;box-shadow:0 0 0 1px rgba(122,208,255,.35) inset}
+#hud .tracker .tq b{display:block;font-size:12px;color:#fff}
+#hud .tracker .tq span{font-size:11px;opacity:.85;display:block}
+/* --- notifications --- */
+#hud .toasts{
+  position:absolute;top:max(52px,calc(env(safe-area-inset-top) + 44px));left:50%;transform:translateX(-50%);
+  display:flex;flex-direction:column;gap:6px;align-items:center;max-width:min(520px,92vw);pointer-events:none;
+}
+#hud .toast{
+  background:rgba(8,12,24,.9);border:1px solid rgba(255,255,255,.2);border-left:4px solid #7aa7ff;
+  border-radius:8px;padding:6px 12px;font-size:13px;line-height:1.3;text-align:center;
+  animation:toastIn .18s ease-out;box-shadow:0 6px 18px rgba(0,0,0,.35);
+}
+#hud .toast[data-kind="quest"]{border-left-color:#ffd24d}
+#hud .toast[data-kind="loot"]{border-left-color:#6fdc7a}
+#hud .toast[data-kind="level"]{border-left-color:#a78bfa;font-weight:700}
+#hud .toast[data-kind="danger"]{border-left-color:#ff6b5e}
+#hud .toast[data-kind="chat"]{border-left-color:#7ad0ff}
+@keyframes toastIn{from{opacity:0;transform:translateY(-6px)}to{opacity:1;transform:none}}
+/* --- bouton contextuel (parler) --- */
+#hud .interact{
+  pointer-events:auto;position:absolute;left:50%;transform:translateX(-50%);
+  bottom:max(112px,calc(env(safe-area-inset-bottom) + 100px));display:none;
+  min-height:48px;padding:10px 18px;border-radius:999px;border:2px solid #ffd24d;
+  background:rgba(8,12,24,.9);color:#fff;font-size:14px;font-weight:700;cursor:pointer;
+}
+#hud .interact[data-on="true"]{display:block}
+/* --- chat --- */
+#hud .chat{position:absolute;left:max(12px,env(safe-area-inset-left));top:max(44px,calc(env(safe-area-inset-top) + 36px));width:min(340px,46vw);display:flex;flex-direction:column;gap:4px;pointer-events:none}
+#hud .chat-feed{display:flex;flex-direction:column;gap:2px;max-height:98px;overflow:hidden;font-size:12px}
+#hud .chat-line{background:rgba(8,12,24,.6);border-radius:6px;padding:2px 8px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#hud .chat-line b{color:#ffd24d;font-weight:700}
+#hud .chat-line[data-self="true"] b{color:#7ad0ff}
+#hud .chat-input{
+  pointer-events:auto;display:none;min-height:40px;border-radius:8px;border:1px solid rgba(255,255,255,.3);
+  background:rgba(5,8,18,.92);color:#fff;padding:6px 10px;font-size:14px;
+}
+#hud .chat[data-open="true"] .chat-input{display:block}
+#hud .chat-input:focus-visible{outline:3px solid #ffd24d;outline-offset:1px}
+/* --- modale journal / dialogue PNJ --- */
+#hud .modal{position:fixed;inset:0;z-index:30;display:flex;align-items:center;justify-content:center;background:rgba(2,4,10,.58);pointer-events:auto;padding:12px}
+#hud .modal[hidden]{display:none}
+#hud .sheet{
+  width:min(640px,100%);max-height:min(82vh,720px);display:flex;flex-direction:column;
+  background:rgba(9,14,28,.97);border:1px solid rgba(255,255,255,.18);border-radius:16px;overflow:hidden;
+  box-shadow:0 24px 60px rgba(0,0,0,.55);color:#f4f6fb;
+}
+#hud .sheet header{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:12px 14px;border-bottom:1px solid rgba(255,255,255,.12)}
+#hud .sheet header h2{margin:0;font-size:17px}
+#hud .sheet header .sub{font-size:12px;opacity:.7;margin-left:6px}
+#hud .sheet .close{min-width:44px;min-height:44px;border-radius:10px;border:1px solid rgba(255,255,255,.25);background:rgba(255,255,255,.06);color:#fff;font-size:18px;cursor:pointer}
+#hud .sheet .tabs{display:flex;gap:6px;padding:10px 14px 0}
+#hud .sheet .tabs button{min-height:44px;border-radius:10px;border:1px solid rgba(255,255,255,.2);background:rgba(255,255,255,.05);color:#fff;padding:6px 16px;font-size:14px;cursor:pointer}
+#hud .sheet .tabs button[aria-pressed="true"]{background:#2e6bff;border-color:#2e6bff;font-weight:700}
+#hud .sheet .body{padding:12px 14px max(14px,env(safe-area-inset-bottom));overflow:auto;display:grid;gap:10px}
+#hud .qcard{border:1px solid rgba(255,255,255,.14);border-radius:10px;padding:10px;display:grid;gap:6px;background:rgba(255,255,255,.04)}
+#hud .qcard[data-ready="true"]{border-color:#7ad0ff;box-shadow:0 0 0 1px rgba(122,208,255,.28) inset}
+#hud .qcard h3{margin:0;font-size:14px}
+#hud .qcard p{margin:0;font-size:12px;opacity:.8;line-height:1.4}
+#hud .qcard .obj{font-size:13px;display:flex;justify-content:space-between;gap:8px;border-top:1px dashed rgba(255,255,255,.12);padding-top:4px}
+#hud .qcard .obj[data-done="true"]{color:#9be7a8}
+#hud .qcard .reward{font-size:12px;color:#ffd24d}
+#hud .qcard .actions{display:flex;gap:8px;flex-wrap:wrap}
+#hud .sheet .btn{min-height:44px;border-radius:8px;border:1px solid rgba(255,255,255,.22);background:rgba(255,255,255,.07);color:#fff;padding:8px 14px;font-size:14px;cursor:pointer}
+#hud .sheet .btn.primary{background:#2e7d32;border-color:#2e7d32;font-weight:700}
+#hud .sheet .btn.buy{background:#7a5a12;border-color:#a87c1c}
+#hud .sheet .btn:disabled{opacity:.45;cursor:not-allowed}
+#hud .inv-item{display:flex;align-items:center;gap:10px;border:1px solid rgba(255,255,255,.12);border-radius:10px;padding:8px 10px;background:rgba(255,255,255,.03)}
+#hud .inv-item .ico{font-size:22px;flex:none}
+#hud .inv-item .txt{flex:1;min-width:0}
+#hud .inv-item b{display:block;font-size:13px}
+#hud .inv-item small{opacity:.7;font-size:11px}
+#hud .empty{font-size:12px;opacity:.7;text-align:center;padding:8px}
+@media (pointer:coarse){
+  #hud .tracker{display:none}
+  /* Statut compact à gauche, pour laisser la colonne de boutons à droite. */
+  #hud .status{left:max(8px,env(safe-area-inset-left));right:auto;transform:none;text-align:left;
+    max-width:calc(100vw - 172px);font-size:11px;line-height:1.25;padding:4px 8px}
+  #hud #btn-fullscreen{display:none} /* PWA plein écran : le bouton n'a pas sa place sur mobile */
+  #hud .fps{top:max(52px,calc(env(safe-area-inset-top) + 44px))}
+  #hud .chat{width:min(220px,42vw);top:max(84px,calc(env(safe-area-inset-top) + 76px))}
+  #hud .chat-feed{max-height:46px;font-size:11px}
+  #hud .toasts{left:auto;right:max(8px,env(safe-area-inset-right));transform:none;align-items:flex-end;
+    top:max(84px,calc(env(safe-area-inset-top) + 76px));max-width:min(54vw,320px)}
+  #hud .toast{text-align:right;font-size:11px;padding:4px 8px}
+  #hud .modal{align-items:flex-end;padding:0}
+  #hud .sheet{max-height:86vh;border-radius:16px 16px 0 0;border-bottom:none}
+  #hud .interact{bottom:max(118px,calc(env(safe-area-inset-bottom) + 108px));font-size:13px}
+}
+@media (pointer:coarse) and (max-height:500px){
+  /* Paysage : peu de hauteur, on cache le chat et le statut long pour laisser voir le jeu. */
+  #hud .chat{display:none}
+  #hud .toasts{top:max(56px,calc(env(safe-area-inset-top) + 48px))}
+}
+@media (max-width:480px){
+  #hud .toast{font-size:12px;padding:5px 9px}
+  #hud .sheet header h2{font-size:15px}
+}
 @media (prefers-reduced-motion:reduce){
   #hud .ability:active{transform:none}
   #hud .float{animation-duration:.5s}
+  #hud .toast{animation:none}
 }
 #hud button:focus-visible{outline:3px solid #ffd24d;outline-offset:2px}
 `;
@@ -161,10 +274,56 @@ const CSS = `
 export interface HudOptions {
   onFullscreen?: () => void;
   onMenu?: () => void;
+  onJournal?: () => void;
 }
 
 export type ConnectionState = 'connecting' | 'online' | 'offline';
 export type FloatKind = 'hit' | 'hurt' | 'crit';
+export type ToastKind = 'quest' | 'loot' | 'level' | 'info' | 'danger' | 'chat';
+
+/** Quête suivie dans le tracker compact (desktop). */
+export interface TrackedQuest { id: string; title: string; lines: string[]; ready: boolean; }
+
+/** Quête complète affichée dans le journal ou un dialogue PNJ. */
+export interface QuestFullView {
+  id: string;
+  title: string;
+  summary: string;
+  giverName: string;
+  turnInName: string;
+  objectives: Array<{ label: string; have: number; need: number }>;
+  rewards: string;
+  ready: boolean;
+}
+
+export interface JournalItemView { id: string; name: string; icon: string; description: string; count: number; usable: boolean; }
+
+export interface JournalView {
+  gold: number;
+  active: QuestFullView[];
+  completed: QuestFullView[];
+  items: JournalItemView[];
+}
+
+export interface JournalHandlers {
+  onAbandon(id: string): void;
+  onUse(item: string): void;
+}
+
+export interface NpcDialogView {
+  npc: { id: string; name: string; role: string };
+  greeting: string;
+  offers: QuestFullView[];
+  turnIns: QuestFullView[];
+  inProgress: QuestFullView[];
+  shop: Array<{ item: string; name: string; description: string; price: number; canAfford: boolean }>;
+}
+
+export interface NpcHandlers {
+  onAccept(id: string): void;
+  onTurnIn(id: string): void;
+  onBuy(item: string): void;
+}
 
 const SIGILS: Record<AbilityId, string> = { basic: '⚔', skill: '✦', dodge: '⇢' };
 const DEFAULT_KEYS: Record<AbilityId, string> = { basic: 'Espace', skill: 'E', dodge: 'F' };
@@ -188,6 +347,27 @@ export class Hud {
   private lastKoSec = -1;
   private opts: HudOptions;
   private mount: HTMLElement;
+  // --- RPG : or, suivi de quêtes, notifications, interaction, chat, modale ---
+  private goldEl: HTMLElement;
+  private trackerEl: HTMLElement;
+  private toastsEl: HTMLElement;
+  private interactEl: HTMLButtonElement;
+  private chatEl: HTMLElement;
+  private chatFeedEl: HTMLElement;
+  private chatInput: HTMLInputElement;
+  private chatForm: HTMLFormElement;
+  private modalEl: HTMLElement;
+  private questBadgeEl: HTMLElement;
+  private interactHandler: (() => void) | null = null;
+  private modalMode: 'journal' | 'npc' | null = null;
+  private journalTab: 'quests' | 'bag' = 'quests';
+  private lastJournal: JournalView | null = null;
+  private lastNpc: NpcDialogView | null = null;
+  private journalHandlers: JournalHandlers | null = null;
+  private npcHandlers: NpcHandlers | null = null;
+  private chatSend: ((text: string) => void) | null = null;
+  private coarse = typeof matchMedia === 'function' && matchMedia('(pointer:coarse)').matches;
+  private lastInteractLabel: string | null = null;
 
   constructor(mount: HTMLElement, input: InputManager, opts?: HudOptions) {
     this.opts = opts ?? {};
@@ -205,6 +385,8 @@ export class Hud {
         <div class="status" id="hud-status" role="status" aria-live="polite">Connexion…</div>
         <div class="fps" id="hud-fps" aria-hidden="true" hidden>-- FPS</div>
         <div class="corner">
+          <button type="button" id="btn-quests" aria-label="Journal de quêtes et sac">📜<span id="hud-quest-badge" aria-hidden="true"></span></button>
+          <button type="button" id="btn-chat" aria-label="Chat">💬</button>
           <button type="button" id="btn-menu" aria-label="Menu du jeu">☰</button>
           <button type="button" id="btn-fullscreen" aria-label="Plein écran">⛶</button>
         </div>
@@ -217,7 +399,18 @@ export class Hud {
           <div class="xp-bar" id="hud-xpbar" role="progressbar" aria-label="Expérience" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" hidden>
             <div class="xp-fill" id="hud-xp-fill"></div>
           </div>
+          <div class="gold" id="hud-gold">0 or</div>
         </div>
+
+        <div class="tracker" id="hud-tracker" aria-label="Quêtes suivies"></div>
+        <div class="toasts" id="hud-toasts" role="status" aria-live="polite"></div>
+
+        <form class="chat" id="hud-chat">
+          <div class="chat-feed" id="hud-chat-feed" role="log" aria-live="polite" aria-label="Chat du village"></div>
+          <input class="chat-input" id="hud-chat-input" type="text" maxlength="140" autocomplete="off" placeholder="Message… (Entrée pour envoyer)" aria-label="Message de chat">
+        </form>
+
+        <button type="button" class="interact" id="hud-interact"></button>
 
         <div class="abilities" role="group" aria-label="Compétences">
           ${ABILITY_ORDER.map((id) => `
@@ -237,7 +430,8 @@ export class Hud {
         <div class="floats" id="hud-floats" aria-hidden="true"></div>
         <div class="log" id="hud-log" role="log" aria-live="polite" aria-label="Journal de combat" aria-relevant="additions"></div>
         <div class="hurt" id="hud-hurt" aria-hidden="true"></div>
-        <div class="hint">Z Q S D / flèches · <b>Espace</b> attaque · <b>E</b> compétence · <b>F</b> esquive · <b>Échap</b> menu</div>
+        <div class="modal" id="hud-modal" hidden></div>
+        <div class="hint">Z Q S D / flèches · <b>Espace</b> attaque · <b>E</b> compétence · <b>F</b> esquive · <b>T</b> parler · <b>J</b> journal · <b>Échap</b> menu</div>
       </div>`;
 
     this.statusEl = mount.querySelector('#hud-status')!;
@@ -250,9 +444,30 @@ export class Hud {
     this.xpBar = mount.querySelector('#hud-xpbar')!;
     this.xpFill = mount.querySelector('#hud-xp-fill')!;
     this.levelEl = mount.querySelector('#hud-level')!;
+    this.goldEl = mount.querySelector('#hud-gold')!;
+    this.trackerEl = mount.querySelector('#hud-tracker')!;
+    this.toastsEl = mount.querySelector('#hud-toasts')!;
+    this.interactEl = mount.querySelector('#hud-interact')!;
+    this.chatEl = mount.querySelector('#hud-chat')!;
+    this.chatFeedEl = mount.querySelector('#hud-chat-feed')!;
+    this.chatInput = mount.querySelector('#hud-chat-input')!;
+    this.chatForm = mount.querySelector('#hud-chat')! as HTMLFormElement;
+    this.modalEl = mount.querySelector('#hud-modal')!;
+    this.questBadgeEl = mount.querySelector('#hud-quest-badge')!;
 
     mount.querySelector<HTMLButtonElement>('#btn-fullscreen')!.addEventListener('click', () => this.opts.onFullscreen?.());
     mount.querySelector<HTMLButtonElement>('#btn-menu')!.addEventListener('click', () => this.opts.onMenu?.());
+    mount.querySelector<HTMLButtonElement>('#btn-quests')!.addEventListener('click', () => this.opts.onJournal?.());
+    mount.querySelector<HTMLButtonElement>('#btn-chat')!.addEventListener('click', () => this.toggleChat());
+    this.interactEl.addEventListener('click', () => this.interactHandler?.());
+    this.chatForm.addEventListener('submit', (e) => {
+      e.preventDefault();
+      const value = this.chatInput.value.trim();
+      if (!value) return;
+      this.chatSend?.(value.slice(0, 140));
+      this.chatInput.value = '';
+      if (this.coarse) this.closeChat();
+    });
 
     for (const id of ABILITY_ORDER) {
       const btn = mount.querySelector<HTMLButtonElement>(`[data-ability="${id}"]`)!;
@@ -399,7 +614,225 @@ export class Hud {
     window.setTimeout(() => { this.hurtEl.dataset.on = 'false'; }, 140);
   }
 
+  // -------------------------------------------------------------------------
+  // RPG : or, quêtes, notifications, PNJ, sac, chat
+  // -------------------------------------------------------------------------
+  setGold(gold: number): void {
+    this.goldEl.textContent = `${Math.max(0, Math.round(gold))} or`;
+  }
+
+  /** Tracker compact des quêtes suivies + pastille sur le bouton Journal. */
+  setQuestTracker(entries: TrackedQuest[]): void {
+    this.trackerEl.innerHTML = entries.slice(0, 3).map((q) => `
+      <div class="tq" data-ready="${q.ready}">
+        <b>${escapeText(q.title)}</b>
+        ${q.lines.map((l) => `<span>${escapeText(l)}</span>`).join('')}
+      </div>`).join('');
+    const ready = entries.filter((q) => q.ready).length;
+    this.questBadgeEl.textContent = ready > 0 ? String(ready) : '';
+    const btn = this.mount.querySelector<HTMLButtonElement>('#btn-quests');
+    if (btn) btn.setAttribute('aria-label', ready > 0 ? `Journal de quêtes et sac (${ready} quête(s) à rendre)` : 'Journal de quêtes et sac');
+  }
+
+  /** Notification éphémère (quête, butin, niveau, erreur). */
+  toast(kind: ToastKind, text: string): void {
+    const el = document.createElement('div');
+    el.className = 'toast';
+    el.dataset.kind = kind;
+    el.textContent = text;
+    this.toastsEl.appendChild(el);
+    while (this.toastsEl.childElementCount > 4) this.toastsEl.firstElementChild?.remove();
+    window.setTimeout(() => el.remove(), 5200);
+  }
+
+  /** Bouton contextuel « Parler à X » (null pour le cacher). */
+  setInteract(label: string | null, handler?: () => void): void {
+    this.interactHandler = handler ?? null;
+    if (label === this.lastInteractLabel) return; // pas de churn DOM à chaque frame
+    this.lastInteractLabel = label;
+    if (!label) {
+      this.interactEl.dataset.on = 'false';
+      this.interactEl.textContent = '';
+      return;
+    }
+    this.interactEl.dataset.on = 'true';
+    this.interactEl.textContent = label;
+  }
+
+  addChat(name: string, text: string, self: boolean): void {
+    const line = document.createElement('div');
+    line.className = 'chat-line';
+    line.dataset.self = String(self);
+    const who = document.createElement('b');
+    who.textContent = `${name} : `;
+    line.appendChild(who);
+    line.appendChild(document.createTextNode(text));
+    this.chatFeedEl.appendChild(line);
+    while (this.chatFeedEl.childElementCount > 4) this.chatFeedEl.firstElementChild?.remove();
+  }
+
+  bindChat(send: (text: string) => void): void { this.chatSend = send; }
+
+  openChat(): void {
+    this.chatEl.dataset.open = 'true';
+    this.chatInput.focus();
+  }
+  closeChat(): void {
+    this.chatEl.dataset.open = 'false';
+    this.chatInput.blur();
+  }
+  toggleChat(): void {
+    if (this.chatEl.dataset.open === 'true') this.closeChat(); else this.openChat();
+  }
+
+  get isModalOpen(): boolean { return this.modalMode !== null; }
+  get isJournalOpen(): boolean { return this.modalMode === 'journal'; }
+  get isNpcOpen(): boolean { return this.modalMode === 'npc'; }
+  get isChatOpen(): boolean { return this.chatEl.dataset.open === 'true'; }
+
+  openJournal(view: JournalView, handlers: JournalHandlers): void {
+    this.modalMode = 'journal';
+    this.journalTab = 'quests';
+    this.lastJournal = view;
+    this.journalHandlers = handlers;
+    this.renderModal();
+  }
+
+  refreshJournal(view: JournalView): void {
+    this.lastJournal = view;
+    if (this.modalMode === 'journal') this.renderModal();
+  }
+
+  openNpcDialog(view: NpcDialogView, handlers: NpcHandlers): void {
+    this.modalMode = 'npc';
+    this.lastNpc = view;
+    this.npcHandlers = handlers;
+    this.renderModal();
+  }
+
+  refreshNpcDialog(view: NpcDialogView): void {
+    this.lastNpc = view;
+    if (this.modalMode === 'npc') this.renderModal();
+  }
+
+  closeModal(): void {
+    this.modalMode = null;
+    this.lastJournal = null;
+    this.lastNpc = null;
+    this.modalEl.hidden = true;
+    this.modalEl.innerHTML = '';
+  }
+
+  private renderModal(): void {
+    if (!this.modalMode) { this.modalEl.hidden = true; this.modalEl.innerHTML = ''; return; }
+    this.modalEl.hidden = false;
+    if (this.modalMode === 'journal' && this.lastJournal) this.modalEl.innerHTML = this.journalHtml(this.lastJournal);
+    else if (this.modalMode === 'npc' && this.lastNpc) this.modalEl.innerHTML = this.npcHtml(this.lastNpc);
+    this.wireModal();
+  }
+
+  private questCardHtml(q: QuestFullView, action: 'accept' | 'turnin' | null): string {
+    const objectives = q.objectives.map((o) => `
+      <div class="obj" data-done="${o.have >= o.need}"><span>${escapeText(o.label)}</span><span>${o.have}/${o.need}</span></div>`).join('');
+    const btn = action === 'accept'
+      ? `<button type="button" class="btn primary" data-accept="${escapeText(q.id)}">Accepter la quête</button>`
+      : action === 'turnin'
+        ? `<button type="button" class="btn primary" data-turnin="${escapeText(q.id)}">Remettre la quête</button>`
+        : '';
+    return `
+      <article class="qcard" data-ready="${q.ready}">
+        <h3>${escapeText(q.title)}</h3>
+        <p>${escapeText(q.summary)}</p>
+        ${objectives}
+        <div class="reward">Récompense : ${escapeText(q.rewards)}</div>
+        ${q.giverName ? `<p>Donneur : ${escapeText(q.giverName)} · À rendre à : ${escapeText(q.turnInName)}</p>` : ''}
+        ${btn ? `<div class="actions">${btn}</div>` : ''}
+      </article>`;
+  }
+
+  private journalHtml(v: JournalView): string {
+    const quests = this.journalTab === 'quests'
+      ? `<div class="empty">Aucune quête active. Parle aux habitants du village (bouton « Parler »).</div>`
+      : '';
+    const questBody = v.active.length > 0
+      ? v.active.map((q) => this.questCardHtml(q, null)).join('')
+      : quests;
+    const completed = v.completed.length > 0
+      ? `<h3 style="margin:6px 0 0;font-size:13px;opacity:.8">Quêtes terminées</h3>` + v.completed.map((q) => `
+        <div class="qcard"><h3>✓ ${escapeText(q.title)}</h3><p>${escapeText(q.summary)}</p></div>`).join('')
+      : '';
+    const bag = v.items.length > 0
+      ? v.items.map((it) => `
+        <div class="inv-item">
+          <span class="ico" aria-hidden="true">${escapeText(it.icon)}</span>
+          <div class="txt"><b>${escapeText(it.name)} ×${it.count}</b><small>${escapeText(it.description)}</small></div>
+          ${it.usable ? `<button type="button" class="btn primary" data-use="${escapeText(it.id)}">Utiliser</button>` : ''}
+        </div>`).join('')
+      : '<div class="empty">Sac vide. Les sangliers lâchent parfois des défenses et des potions.</div>';
+    return `
+      <div class="sheet" role="dialog" aria-modal="true" aria-label="Journal de quêtes et sac">
+        <header><h2>Journal <span class="sub">${v.gold} or</span></h2><button type="button" class="close" aria-label="Fermer">✕</button></header>
+        <div class="tabs">
+          <button type="button" data-jtab="quests" aria-pressed="${this.journalTab === 'quests'}">Quêtes (${v.active.length})</button>
+          <button type="button" data-jtab="bag" aria-pressed="${this.journalTab === 'bag'}">Sac (${v.items.length})</button>
+        </div>
+        <div class="body">${this.journalTab === 'quests' ? questBody + completed : bag}</div>
+      </div>`;
+  }
+
+  private npcHtml(v: NpcDialogView): string {
+    const turnIns = v.turnIns.map((q) => this.questCardHtml(q, 'turnin')).join('');
+    const offers = v.offers.map((q) => this.questCardHtml(q, 'accept')).join('');
+    const ongoing = v.inProgress.map((q) => this.questCardHtml(q, null)).join('');
+    const shop = v.shop.length > 0
+      ? `<h3 style="margin:6px 0 0;font-size:13px;opacity:.8">Boutique</h3>` + v.shop.map((s) => `
+        <div class="inv-item">
+          <span class="ico" aria-hidden="true">🧪</span>
+          <div class="txt"><b>${escapeText(s.name)}</b><small>${escapeText(s.description)}</small></div>
+          <button type="button" class="btn buy" data-buy="${escapeText(s.item)}" ${s.canAfford ? '' : 'disabled'}>${s.price} or</button>
+        </div>`).join('')
+      : '';
+    return `
+      <div class="sheet" role="dialog" aria-modal="true" aria-label="Dialogue avec ${escapeText(v.npc.name)}">
+        <header><h2>${escapeText(v.npc.name)} <span class="sub">${escapeText(v.npc.role)}</span></h2><button type="button" class="close" aria-label="Fermer">✕</button></header>
+        <div class="body">
+          <p>« ${escapeText(v.greeting)} »</p>
+          ${turnIns}${offers}${ongoing}${shop}
+          ${turnIns + offers + ongoing + shop === '' ? '<div class="empty">Rien à faire ici pour le moment.</div>' : ''}
+        </div>
+      </div>`;
+  }
+
+  private wireModal(): void {
+    this.modalEl.querySelector<HTMLButtonElement>('.close')?.addEventListener('click', () => this.closeModal());
+    this.modalEl.addEventListener('click', (e) => {
+      if (e.target === this.modalEl) this.closeModal(); // clic sur le fond
+    });
+    this.modalEl.querySelectorAll<HTMLButtonElement>('[data-jtab]').forEach((b) => {
+      b.addEventListener('click', () => {
+        this.journalTab = b.dataset.jtab === 'bag' ? 'bag' : 'quests';
+        this.renderModal();
+      });
+    });
+    this.modalEl.querySelectorAll<HTMLButtonElement>('[data-abandon]').forEach((b) => {
+      b.addEventListener('click', () => this.journalHandlers?.onAbandon(b.dataset.abandon!));
+    });
+    this.modalEl.querySelectorAll<HTMLButtonElement>('[data-use]').forEach((b) => {
+      b.addEventListener('click', () => this.journalHandlers?.onUse(b.dataset.use!));
+    });
+    this.modalEl.querySelectorAll<HTMLButtonElement>('[data-accept]').forEach((b) => {
+      b.addEventListener('click', () => this.npcHandlers?.onAccept(b.dataset.accept!));
+    });
+    this.modalEl.querySelectorAll<HTMLButtonElement>('[data-turnin]').forEach((b) => {
+      b.addEventListener('click', () => this.npcHandlers?.onTurnIn(b.dataset.turnin!));
+    });
+    this.modalEl.querySelectorAll<HTMLButtonElement>('[data-buy]').forEach((b) => {
+      b.addEventListener('click', () => this.npcHandlers?.onBuy(b.dataset.buy!));
+    });
+  }
+
   dispose(): void {
+    this.closeModal();
     document.getElementById('hud-boss')?.remove();
     this.mount.innerHTML = '';
   }

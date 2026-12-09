@@ -1,0 +1,132 @@
+import { describe, it, expect } from 'vitest';
+import * as node from '../server/src/bots';
+import * as cf from '../server/cloudflare/src/bots';
+
+// IA des bots habitants + audit du monde (QA vivant) : pure, déterministe avec un rng injecté.
+
+function seeded(seed: number): () => number {
+  let s = seed >>> 0;
+  return () => { s = (s * 1664525 + 1013904223) >>> 0; return s / 4294967296; };
+}
+
+const NOW = 50_000;
+
+const baseView = (over: Partial<node.BotWorldView> = {}): node.BotWorldView => ({
+  self: { id: 'b1', x: 0, z: 0, hp: 100, maxHp: 100, level: 1, dead: false },
+  mobs: [], npcs: [], quests: [], items: {}, safeRadius: 16,
+  ...over,
+});
+
+const mem = () => node.createBotMemory();
+
+describe('bots habitants', () => {
+  it('mort : aucune action (le serveur gère la réapparition)', () => {
+    const r = node.botTick(baseView({ self: { id: 'b1', x: 0, z: 0, hp: 0, maxHp: 100, level: 1, dead: true } }), mem(), NOW, seeded(1));
+    expect(r.action).toEqual({ move: { dx: 0, dz: 0 } });
+    expect(r.memory.targetId).toBeNull();
+  });
+
+  it('survie : boit une potion si blessé et qu\'il en a une', () => {
+    const r = node.botTick(baseView({ self: { id: 'b1', x: 0, z: 0, hp: 10, maxHp: 100, level: 1, dead: false }, items: { 'potion-soin': 1 } }), mem(), NOW, seeded(1));
+    expect(r.action.usePotion).toBe(true);
+  });
+
+  it('survie : fuit vers le village sans potion', () => {
+    const r = node.botTick(baseView({ self: { id: 'b1', x: 30, z: 0, hp: 10, maxHp: 100, level: 1, dead: false } }), mem(), NOW, seeded(1));
+    expect(r.action.move.dx).toBeLessThan(0);
+    expect(r.action.usePotion).toBeUndefined();
+  });
+
+  it('quête prête : marche vers le rendeur puis rend la quête', () => {
+    const quests = [{ id: 'q1', giver: 'npc-a', turnIn: 'npc-b', title: 'Q1', accepted: true, completed: false, ready: true, available: false }];
+    const far = node.botTick(baseView({ quests, npcs: [{ id: 'npc-b', x: 10, z: 0 }] }), mem(), NOW, seeded(1));
+    expect(far.action.move.dx).toBeGreaterThan(0);
+    const near = node.botTick(baseView({ quests, npcs: [{ id: 'npc-b', x: 2, z: 0 }] }), mem(), NOW, seeded(1));
+    expect(near.action.turnIn).toBe('q1');
+    expect(near.action.talk).toBe('npc-b');
+  });
+
+  it('quête disponible : va voir le donneur et l\'accepte', () => {
+    const quests = [{ id: 'q1', giver: 'npc-a', turnIn: 'npc-a', title: 'Q1', accepted: false, completed: false, ready: false, available: true }];
+    const r = node.botTick(baseView({ quests, npcs: [{ id: 'npc-a', x: 1, z: 0 }] }), mem(), NOW, seeded(1));
+    expect(r.action.accept).toBe('q1');
+  });
+
+  it('chasse : se rapproche du mob le plus proche puis attaque à portée', () => {
+    const view = baseView({ mobs: [{ id: 'm1', x: 10, z: 0, hp: 30, state: 'idle' }] });
+    const approach = node.botTick(view, mem(), NOW, seeded(1));
+    expect(approach.action.move.dx).toBeGreaterThan(0);
+    expect(approach.action.attack).toBeUndefined();
+    const inRange = node.botTick(baseView({ mobs: [{ id: 'm1', x: 1, z: 0, hp: 30, state: 'idle' }] }), mem(), NOW, seeded(1));
+    expect(inRange.action.attack).toBeDefined();
+  });
+
+  it('distance parcourue suivie', () => {
+    let memory = { ...mem(), lastX: 0, lastZ: 0 };
+    const r = node.botTick(baseView({ self: { id: 'b1', x: 3, z: 4, hp: 100, maxHp: 100, level: 1, dead: false } }), memory, NOW, seeded(1));
+    memory = r.memory;
+    expect(memory.distance).toBeCloseTo(5, 5);
+  });
+
+  it('Node / Cloudflare : mêmes décisions à rng égal', () => {
+    const view = baseView({ mobs: [{ id: 'm1', x: 6, z: 2, hp: 20, state: 'idle' }], quests: [{ id: 'q1', giver: 'npc-a', turnIn: 'npc-a', title: 'Q1', accepted: false, completed: false, ready: false, available: true }], npcs: [{ id: 'npc-a', x: -2, z: 0 }] });
+    const a = node.botTick(view, mem(), NOW, seeded(11));
+    const b = cf.botTick(view, cf.createBotMemory(), NOW, seeded(11));
+    expect(b.action).toEqual(a.action);
+    expect(b.memory).toEqual(a.memory);
+  });
+});
+
+describe('audit du monde (QA des bots)', () => {
+  const cleanPlayer = { id: 'p1', name: 'Joueur', x: 0, z: 0, hp: 100, maxHp: 100, level: 1, dead: false, respawnIn: 0, quests: [] };
+  const cleanMob = { id: 'm1', type: 'sanglier', x: 20, z: 0, hp: 30, maxHp: 36, state: 'idle' };
+
+  it('monde sain : aucun constat', () => {
+    expect(node.auditWorld([cleanPlayer], [cleanMob], 50, 16)).toEqual([]);
+  });
+
+  it('détecte mob dans le village, PV invalides, positions non finies', () => {
+    const types = node.auditWorld(
+      [
+        { ...cleanPlayer, hp: 120 },
+        { ...cleanPlayer, id: 'p2', x: Number.NaN },
+      ],
+      [
+        { ...cleanMob, x: 3, z: 0 },
+        { ...cleanMob, id: 'm2', hp: -1 },
+        { ...cleanMob, id: 'm3', z: Number.POSITIVE_INFINITY },
+      ],
+      50,
+      16,
+    ).map((f) => f.type);
+    expect(types).toContain('player_hp_out_of_range');
+    expect(types).toContain('player_pos_nan');
+    expect(types).toContain('mob_in_village');
+    expect(types).toContain('mob_hp_invalid');
+    expect(types).toContain('mob_pos_nan');
+  });
+
+  it('détecte mort/vivant incohérent et progression de quête hors bornes', () => {
+    const types = node.auditWorld(
+      [
+        { ...cleanPlayer, dead: true, hp: 50 },
+        { ...cleanPlayer, id: 'p2', dead: false, respawnIn: 4000 },
+        { ...cleanPlayer, id: 'p3', quests: [{ id: 'q-sangliers', progress: [999] }] },
+        { ...cleanPlayer, id: 'p4', quests: [{ id: 'q-inconnue', progress: [] }] },
+      ],
+      [],
+      50,
+      16,
+    ).map((f) => f.type);
+    expect(types).toContain('dead_with_hp');
+    expect(types).toContain('alive_with_respawn');
+    expect(types).toContain('quest_progress_invalid');
+    expect(types).toContain('quest_unknown');
+  });
+
+  it('Node / Cloudflare identiques', () => {
+    const players = [{ ...cleanPlayer, hp: 300 }];
+    const mobs = [{ ...cleanMob, x: 1 }];
+    expect(cf.auditWorld(players, mobs, 50, 16)).toEqual(node.auditWorld(players, mobs, 50, 16));
+  });
+});

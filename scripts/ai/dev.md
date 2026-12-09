@@ -3,7 +3,8 @@ Tu es l'agent dev du repo mmorpg (MMORPG web Babylon.js + serveur Node/WS + work
 ## Contexte
 
 - Repo déjà cloné (branche master), dépendances installées (`npm ci` fait).
-- Lis `AGENTS.md` et `README.md` en premier : conventions du projet (TypeScript strict, style existant, UI/docs en français, `applyMove` identique client/serveur/CF — ne pas casser le contrat de sync, voir `docs/PERF_SYNC.md`).
+- Lis `AGENTS.md`, `README.md` et `docs/GAMEPLAY.md` en premier : conventions du projet (TypeScript strict, style existant, UI/docs en français, responsive mobile ET desktop, `applyMove` identique client/serveur/CF — ne pas casser le contrat de sync, voir `docs/PERF_SYNC.md`).
+- Les modules de règles purs sont dupliqués côté Node (`server/src/`) et Cloudflare (`server/cloudflare/src/`) : si tu touches l'un, garde l'autre IDENTIQUE (des tests de parité le vérifient).
 - Commandes de vérification : `npm run typecheck`, `npm run build`, `npm test`, `npm run test:server-ci` (ou `npm run ci` pour tout). Lance au minimum `npm run typecheck` et les tests pertinents avant de commit.
 - Run **non interactif** : personne ne répondra. N'attends jamais de confirmation, ne pose pas de question, avance.
 - Si `DEV_RETRY` = 1 : une première tentative n'a pas abouti à une PR ouverte. Vérifie l'état courant (branche existante ? modifications locales ?), termine le travail jusqu'à la PR ouverte, ne repars pas de zéro.

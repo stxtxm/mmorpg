@@ -21,21 +21,23 @@ import {
   DefaultRenderingPipeline,
   ImageProcessingConfiguration,
   Matrix,
-  type Mesh,
+  DynamicTexture,
+  Mesh,
 } from '@babylonjs/core';
 
 import { InputManager } from './input';
-import { Hud } from './hud';
+import { Hud, type JournalView, type NpcDialogView, type QuestFullView, type TrackedQuest } from './hud';
 import { Launch } from './launch';
 import { Menu } from './menu';
 import { summarizeFrames, recommendQuality, describeSample, qualityLabel, shouldRemeasure, adaptiveDowngrade, MEASURE_MS } from './perf';
 import { addEntry, formatEntry, recentEntries, type CombatLogEntry } from './combatlog';
-import { buildWoWWorld, glowMaterial, type World } from './world';
+import { buildWoWWorld, glowMaterial, terrainHeight, type World } from './world';
+import { createMobSystem, createNpcSystem, type MobSystem, type NpcSystem, type MarkerState } from './entities';
 import { createCharacter, parseDesign, type Character, type CharacterDesign } from './character';
 import { QUALITY_PRESETS, hardwareScaling, loadSettings, saveSettings, sanitizeSettings, type GameSettings } from './settings';
 import { ABILITIES, BOSS_TELEGRAPH_MS, type AbilityId } from './combat';
 import { skyStateAt, DAY_CYCLE_SECONDS } from './daynight';
-import type { ClientToServer, ServerBoss, ServerPlayer, ServerToClient } from './protocol';
+import type { ClientToServer, GameCatalog, MobView, PlayerProgress, QuestStateView, ServerBoss, ServerPlayer, ServerToClient } from './protocol';
 import {
   applyMove, reconcile, pushSnapshot, sampleSnapshot, interpRenderTime, type PendingInput, type Snapshot,
 } from './net/sync';
@@ -165,6 +167,17 @@ let isDead = false;
 // Journal de combat (borné) : derniers coups, critiques et auteurs.
 let combatLog: CombatLogEntry[] = [];
 
+// RPG : catalogue statique fourni par le serveur, progression personnelle et entités.
+let mobSystem: MobSystem | null = null;
+let npcSystem: NpcSystem | null = null;
+let catalog: GameCatalog | null = null;
+let myGold = 0;
+let myItems: Record<string, number> = {};
+let myQuests: QuestStateView[] = [];
+let lastMobs: MobView[] = [];
+let currentNpcId: string | null = null;
+let lastPromptAt = 0;
+
 // cycle jour/nuit
 let hemiLight: HemisphericLight | null = null;
 let cycleT = 0.28;
@@ -210,7 +223,12 @@ async function enterWorld(design: CharacterDesign, name: string): Promise<void> 
   scene.fogColor = new Color3(0.55, 0.68, 0.82);
 
   input = new InputManager(window);
-  hud = new Hud(hudMount, input, { onFullscreen: toggleFullscreen, onMenu: () => menu?.toggle() });
+  hud = new Hud(hudMount, input, {
+    onFullscreen: toggleFullscreen,
+    onMenu: () => menu?.toggle(),
+    onJournal: () => toggleJournal(),
+  });
+  hud.bindChat((text) => send({ t: 'chat', text }));
 
   menu = new Menu(hudMount, {
     settings,
@@ -287,7 +305,10 @@ async function enterWorld(design: CharacterDesign, name: string): Promise<void> 
   const onEscape = (e: KeyboardEvent): void => {
     if (e.key !== 'Escape') return;
     e.preventDefault();
-    menu?.toggle();
+    // Priorité : modale (journal/dialogue) > chat > menu.
+    if (hud?.isModalOpen) hud.closeModal();
+    else if (document.activeElement?.id === 'hud-chat-input') hud?.closeChat();
+    else menu?.toggle();
   };
   window.addEventListener('resize', onResize);
   window.addEventListener('orientationchange', onOrient);
@@ -336,6 +357,7 @@ function updateAbilityKeys(): void {
 /** (Re)construit le monde pour la qualité courante et réinstalle les ombres. */
 function buildWorld(): void {
   if (!scene) return;
+  resetRpgSystems();
   world?.dispose();
   world = null;
   shadows?.dispose();
@@ -361,6 +383,13 @@ function buildWorld(): void {
     self?.root.getChildMeshes().forEach((m) => shadows?.addShadowCaster(m));
     for (const a of remotes.values()) a.root.getChildMeshes().forEach((m) => shadows?.addShadowCaster(m));
     if (bossMesh) shadows.addShadowCaster(bossMesh);
+  }
+
+  // Entités RPG (recréées avec le monde : elles dépendent des ombres/du terrain).
+  ensureRpgSystems();
+  if (catalog) {
+    updateQuestUi();
+    if (lastMobs.length > 0) mobSystem?.sync(lastMobs);
   }
 }
 
@@ -424,6 +453,9 @@ function leaveWorld(): void {
   bossEyeHalos = [];
   bossEyeCores = [];
   bossMesh = null; bossRing = null; bossLight = null; bossInfo = null; bossTelegraph = null; telegraphUntil = 0;
+  mobSystem?.dispose(); mobSystem = null;
+  npcSystem?.dispose(); npcSystem = null;
+  catalog = null; myGold = 0; myItems = {}; myQuests = []; lastMobs = []; currentNpcId = null;
   world?.dispose();
   world = null;
   pipeline?.dispose();
@@ -457,11 +489,21 @@ function onFrame(): void {
   const dt = Math.min(rawFrameMs / 1000, 0.05);
   prevTime = now;
 
-  // Menu ouvert ou joueur à terre : on n'envoie ni déplacement ni attaque (le monde continue de se synchroniser).
+  // Menu, modale (journal/dialogue), saisie de chat ou joueur à terre : on gèle les entrées.
   const menuOpen = menu?.isOpen ?? false;
-  const blocked = menuOpen || isDead;
+  const modalOpen = hud.isModalOpen;
+  const chatTyping = document.activeElement?.id === 'hud-chat-input';
+  const blocked = menuOpen || isDead || modalOpen || chatTyping;
   const move = blocked ? { x: 0, z: 0 } : input.getMove();
   const moving = Math.hypot(move.x, move.z) > 0.001;
+
+  // Actions d'UI (clavier) : chat, journal, interaction. Jamais pendant une saisie de chat.
+  if (chatTyping) input.clearQueuedAbility();
+  else {
+    if (input.consumeUi('chat')) { if (hud.isChatOpen) hud.closeChat(); else hud.openChat(); }
+    if (input.consumeUi('journal')) { if (hud.isJournalOpen) hud.closeModal(); else if (!modalOpen) toggleJournal(); }
+    if (input.consumeUi('interact') && !blocked) interactNearest();
+  }
 
   // Compétences : Espace / E / F (clavier) ou boutons tactiles -> intention envoyée au serveur autoritaire.
   const ability = input.consumeAbility();
@@ -526,6 +568,19 @@ function onFrame(): void {
 
   // ambiance
   world?.update(dt, now);
+  mobSystem?.update(dt, now);
+  npcSystem?.update(dt, now);
+
+  // Bouton contextuel « Parler à X » (PNJ le plus proche), throttlé.
+  if (now - lastPromptAt > 150) {
+    lastPromptAt = now;
+    if (blocked) hud.setInteract(null);
+    else {
+      const near = nearestNpc();
+      if (near) hud.setInteract(`Parler à ${near.name} (T)`, () => openNpc(near.id));
+      else hud.setInteract(null);
+    }
+  }
 
   // cycle jour/nuit
   if (settings.dayNight) cycleT = (cycleT + dt / DAY_CYCLE_SECONDS) % 1;
@@ -677,7 +732,7 @@ function updateMenuStats(): void {
     players: remotes.size + (selfId ? 1 : 0),
     x: predicted.x,
     z: predicted.z,
-    boss: bossInfo ? bossInfo.name : null,
+    boss: bossInfo ? bossInfo.name : 'désactivé (quêtes & mobs)',
     quality: settings.quality,
     timeOfDay: currentSkyLabel,
     screen: `${window.innerWidth}×${window.innerHeight} @${Math.round((window.devicePixelRatio || 1) * 100) / 100}`,
@@ -851,6 +906,10 @@ function onServerMessage(raw: string): void {
       attempts = 0;
       selfId = msg.id;
       if (msg.worldRadius > 0) worldRadius = msg.worldRadius;
+      // Contenu RPG fourni par le serveur (source de vérité unique) + progression perso.
+      if (msg.catalog) { catalog = msg.catalog; ensureRpgSystems(); }
+      if (msg.me) applyProgress(msg.me);
+      if (msg.mobs) { lastMobs = msg.mobs; mobSystem?.sync(msg.mobs); }
       const me = msg.players.find((p) => p.id === selfId);
       if (me) {
         predicted = { x: me.x, z: me.z };
@@ -919,6 +978,8 @@ function onServerMessage(raw: string): void {
 
       const prevBossHp = bossInfo?.hp ?? null;
       applyBoss(msg.boss ?? null);
+      // Mobs : le serveur envoie la liste à 10 Hz (absente les ticks impairs).
+      if (msg.mobs) { lastMobs = msg.mobs; mobSystem?.sync(msg.mobs); }
       // Repli (serveur sans `damage`) : dégâts déduits du delta de PV, attribués au joueur
       // s'il vient de frapper. Approximatif, mais on ne perd pas le retour visuel.
       if (!serverDamageSeen && prevBossHp !== null && bossInfo && bossInfo.hp < prevBossHp && now - lastAttackAt < 800) {
@@ -950,13 +1011,23 @@ function onServerMessage(raw: string): void {
         } else if (e.target === selfId) {
           spawnWorldFloat(new Vector3(predicted.x, 2.6, predicted.z), `-${e.amount}`, 'hurt');
           hud?.flashHurt();
+        } else if (mobSystem?.positionOf(e.target)) {
+          // Coup porté à un mob : nombre flottant au-dessus de lui + flash du modèle.
+          const pos = mobSystem.positionOf(e.target)!;
+          spawnWorldFloat(pos.add(new Vector3(0, 1.9, 0)), e.crit ? `${e.amount} CRIT` : `-${e.amount}`, e.crit ? 'crit' : 'hit');
+          mobSystem.flash(e.target);
         } else {
           // Dégâts subis par un autre joueur : visible au-dessus de sa position autoritaire.
-          spawnWorldFloat(new Vector3(e.x, 2.6, e.z), `-${e.amount}`, 'hurt');
+          const other = remotes.get(e.target);
+          const pos = other ? other.root.position : new Vector3(e.x, 0, e.z);
+          spawnWorldFloat(pos.add(new Vector3(0, 2.6, 0)), `-${e.amount}`, 'hurt');
         }
       }
       break;
     }
+    case 'progress': applyProgress(msg.progress); break;
+    case 'toast': hud?.toast(msg.kind, msg.text); break;
+    case 'chat': hud?.addChat(msg.name, msg.text, msg.from === selfId); break;
     case 'pong': pingMs = Math.max(0, performance.now() - lastPingSentAt); break;
     case 'bossDefeated': {
       const mine = msg.rewards?.find((r) => r.id === selfId);
@@ -969,10 +1040,11 @@ function onServerMessage(raw: string): void {
   }
 }
 
-/** Nom lisible d'un acteur (soi, boss, autre joueur) pour le journal de combat. */
+/** Nom lisible d'un acteur (soi, boss, mob, autre joueur) pour le journal de combat. */
 function actorName(id: string): string {
   if (id === selfId) return 'Toi';
   if (id === 'boss') return 'Boss';
+  if (lastMobs.some((m) => m.id === id)) return mobName(id);
   return remotes.get(id)?.name ?? id.slice(0, 6);
 }
 
@@ -983,11 +1055,47 @@ function upsertRemote(p: ServerPlayer, now = performance.now()): void {
     const design = parseDesign((p as { design?: string }).design) ?? { ...self.char.design };
     const ch = createCharacter(scene, design, p.id);
     if (shadows) ch.root.getChildMeshes().forEach((m) => shadows?.addShadowCaster(m));
+    // Étiquette de nom : on distingue les bots habitants des autres joueurs.
+    makeNameplate(ch.root, p.bot ? `🤖 ${p.name}` : p.name, p.bot ? '#7ad0ff' : '#ffd24d');
     a = { root: ch.root, char: ch, targetPos: ch.root.position.clone(), targetRot: 0, name: p.name, buf: [] };
     remotes.set(p.id, a);
   }
   a.name = p.name;
   if (a.buf) pushSnapshot(a.buf, { time: now, x: p.x, z: p.z, rot: p.rot });
+}
+
+/** Étiquette de nom lisible au-dessus d'un personnage distant (bot = teinte distincte). */
+function makeNameplate(root: TransformNode, text: string, color: string): void {
+  if (!scene) return;
+  const tex = new DynamicTexture(`nameplate_${text}`, { width: 256, height: 64 }, scene, true);
+  const ctx = tex.getContext() as CanvasRenderingContext2D;
+  ctx.clearRect(0, 0, 256, 64);
+  ctx.font = 'bold 34px system-ui, sans-serif';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.lineWidth = 7;
+  ctx.strokeStyle = 'rgba(0,0,0,0.9)';
+  ctx.strokeText(text, 128, 34);
+  ctx.fillStyle = color;
+  ctx.fillText(text, 128, 34);
+  tex.update();
+  tex.hasAlpha = true;
+  const mat = new StandardMaterial(`nameplateMat_${text}`, scene);
+  mat.diffuseTexture = tex;
+  mat.emissiveTexture = tex;
+  mat.opacityTexture = tex;
+  mat.emissiveColor = Color3.White();
+  mat.diffuseColor = Color3.Black();
+  mat.specularColor = Color3.Black();
+  mat.disableLighting = true;
+  mat.backFaceCulling = false;
+  const plane = MeshBuilder.CreatePlane(`nameplate_${text}`, { width: 1.9, height: 0.48 }, scene);
+  plane.parent = root;
+  plane.position.y = 2.55;
+  plane.billboardMode = Mesh.BILLBOARDMODE_ALL;
+  plane.material = mat;
+  plane.isPickable = false;
+  plane.applyFog = false;
 }
 
 // ---------------------------------------------------------------------------
@@ -997,14 +1105,20 @@ function tryAbility(id: AbilityId, now: number): void {
   if (now < cooldowns[id]) return;
   const ability = ABILITIES[id];
 
-  // L'esquive ne cible personne ; les attaques exigent la portée (attaque + boss).
-  if (id !== 'dodge' && bossInfo) {
-    const d = Math.hypot(predicted.x - bossPos.x, predicted.z - bossPos.z);
-    if (d > ability.range + bossRange + 0.5) {
-      hud?.setStatus(`Trop loin pour ${id === 'skill' ? 'la compétence' : 'frapper'} — approche-toi du boss.`, online ? 'online' : 'offline');
+  // L'esquive ne cible personne ; les attaques exigent une portée (mob le plus proche ou boss).
+  if (id !== 'dodge') {
+    const near = mobSystem?.nearest(predicted.x, predicted.z) ?? null;
+    const mobReach = ability.range + 0.9 + (id === 'skill' ? (ability.aoe ?? 0) : 0);
+    const bossReach = bossInfo
+      ? Math.hypot(predicted.x - bossPos.x, predicted.z - bossPos.z) <= ability.range + bossRange + 0.5
+      : false;
+    if (!(near && near.dist <= mobReach) && !bossReach) {
+      hud?.setStatus(`Trop loin pour ${id === 'skill' ? 'la compétence' : 'frapper'} — approche-toi d'un ennemi.`, online ? 'online' : 'offline');
       swingUntil = now + 160; // retour visuel même hors de portée
       return;
     }
+    // Oriente le personnage vers la cible visée (retour visuel).
+    if (near && near.dist <= mobReach && self) self.targetRot = Math.atan2(near.x - predicted.x, near.z - predicted.z);
   }
 
   send({ t: 'attack', ability: id });
@@ -1013,6 +1127,191 @@ function tryAbility(id: AbilityId, now: number): void {
   if (id === 'dodge') dodgeUntil = now + (ability.iframesMs ?? 450);
   else lastAttackAt = now;
 }
+
+// ---------------------------------------------------------------------------
+// RPG : quêtes, PNJ, sac, chat (les données viennent du serveur autoritaire)
+// ---------------------------------------------------------------------------
+function groundY(x: number, z: number): number {
+  return terrainHeight(x, z, 1337, worldRadius);
+}
+
+function ensureRpgSystems(): void {
+  if (!scene) return;
+  if (!mobSystem) mobSystem = createMobSystem(scene, groundY, shadows);
+  if (!npcSystem && catalog) npcSystem = createNpcSystem(scene, catalog.npcs, groundY, shadows);
+}
+
+function resetRpgSystems(): void {
+  mobSystem?.dispose(); mobSystem = null;
+  npcSystem?.dispose(); npcSystem = null;
+}
+
+function questDef(id: string) { return catalog?.quests.find((q) => q.id === id); }
+function itemDef(id: string) { return catalog?.items.find((i) => i.id === id); }
+function npcDef(id: string) { return catalog?.npcs.find((n) => n.id === id); }
+
+function objectiveHave(state: QuestStateView, index: number, target: string, kind: 'kill' | 'collect' | 'deliver'): number {
+  if (kind === 'kill') return Math.max(0, state.progress[index] ?? 0);
+  return Math.max(0, myItems[target] ?? 0);
+}
+
+function rewardText(def: { rewards: { xp: number; gold: number; items?: Array<{ id: string; count: number }> } }): string {
+  const parts = [`${def.rewards.xp} XP`, `${def.rewards.gold} or`];
+  for (const it of def.rewards.items ?? []) parts.push(`${itemDef(it.id)?.name ?? it.id} ×${it.count}`);
+  return parts.join(' · ');
+}
+
+/** Vue d'une quête (active avec état, ou simplement proposée). */
+function questViewFrom(def: NonNullable<ReturnType<typeof questDef>>, state?: QuestStateView): QuestFullView {
+  const objectives = def.objectives.map((o, i) => ({
+    label: o.label,
+    have: state
+      ? Math.min(o.count, objectiveHave(state, i, o.target, o.kind))
+      : Math.min(o.count, o.kind === 'kill' ? 0 : (myItems[o.target] ?? 0)),
+    need: o.count,
+  }));
+  return {
+    id: def.id,
+    title: def.title,
+    summary: def.summary,
+    giverName: npcDef(def.giver)?.name ?? def.giver,
+    turnInName: npcDef(def.turnIn)?.name ?? def.turnIn,
+    objectives,
+    rewards: rewardText(def),
+    ready: state !== undefined && state.completedAt === undefined && objectives.every((o) => o.have >= o.need),
+  };
+}
+
+function journalView(): JournalView {
+  const active = myQuests.filter((q) => q.completedAt === undefined)
+    .map((q) => { const d = questDef(q.id); return d ? questViewFrom(d, q) : null; })
+    .filter((v): v is QuestFullView => v !== null);
+  const completed = myQuests.filter((q) => q.completedAt !== undefined)
+    .map((q) => { const d = questDef(q.id); return d ? questViewFrom(d, q) : null; })
+    .filter((v): v is QuestFullView => v !== null);
+  const items = Object.entries(myItems)
+    .filter(([, count]) => count > 0)
+    .map(([id, count]) => {
+      const d = itemDef(id);
+      return { id, name: d?.name ?? id, icon: d?.icon ?? '•', description: d?.description ?? '', count, usable: id === 'potion-soin' };
+    });
+  return { gold: myGold, active, completed, items };
+}
+
+function npcDialogView(npcId: string): NpcDialogView | null {
+  const npc = npcDef(npcId);
+  if (!npc) return null;
+  const activeStates = myQuests.filter((q) => q.completedAt === undefined);
+  const views = activeStates
+    .map((q) => { const d = questDef(q.id); return d ? { def: d, view: questViewFrom(d, q) } : null; })
+    .filter((v): v is { def: NonNullable<ReturnType<typeof questDef>>; view: QuestFullView } => v !== null);
+  const turnIns = views.filter((v) => v.def.turnIn === npcId && v.view.ready).map((v) => v.view);
+  const inProgress = views.filter((v) => (v.def.giver === npcId || v.def.turnIn === npcId) && !(v.def.turnIn === npcId && v.view.ready)).map((v) => v.view);
+  const offers = (catalog?.quests ?? [])
+    .filter((d) => d.giver === npcId
+      && !myQuests.some((q) => q.id === d.id)
+      && (d.requires ?? []).every((r) => myQuests.some((q) => q.id === r && q.completedAt !== undefined))
+      && (d.minLevel ?? 1) <= myLevel)
+    .map((d) => questViewFrom(d));
+  const shop = (catalog?.shops.find((s) => s.npc === npcId)?.items ?? []).map((e) => ({
+    item: e.item,
+    name: itemDef(e.item)?.name ?? e.item,
+    description: itemDef(e.item)?.description ?? '',
+    price: e.price,
+    canAfford: myGold >= e.price,
+  }));
+  return {
+    npc: { id: npc.id, name: npc.name, role: npc.role },
+    greeting: npc.greeting,
+    offers, turnIns, inProgress, shop,
+  };
+}
+
+function updateQuestUi(): void {
+  hud?.setGold(myGold);
+  const tracked: TrackedQuest[] = [];
+  for (const q of myQuests) {
+    if (q.completedAt !== undefined) continue;
+    const def = questDef(q.id);
+    if (!def) continue;
+    const view = questViewFrom(def, q);
+    tracked.push({ id: view.id, title: view.title, lines: view.objectives.map((o) => `${o.label} ${o.have}/${o.need}`), ready: view.ready });
+  }
+  hud?.setQuestTracker(tracked);
+
+  if (!catalog) return;
+  const markers: Record<string, MarkerState> = {};
+  for (const npc of catalog.npcs) {
+    const turnIn = myQuests.some((q) => {
+      if (q.completedAt !== undefined) return false;
+      const d = questDef(q.id);
+      if (!d) return false;
+      return d.turnIn === npc.id && questViewFrom(d, q).ready;
+    });
+    const offer = catalog.quests.some((d) => d.giver === npc.id
+      && !myQuests.some((q) => q.id === d.id)
+      && (d.requires ?? []).every((r) => myQuests.some((q) => q.id === r && q.completedAt !== undefined))
+      && (d.minLevel ?? 1) <= myLevel);
+    markers[npc.id] = turnIn ? 'turnin' : offer ? 'available' : 'none';
+  }
+  npcSystem?.setMarkers(markers);
+}
+
+function applyProgress(progress: PlayerProgress): void {
+  myGold = progress.gold;
+  myItems = progress.items;
+  myQuests = progress.quests;
+  updateQuestUi();
+  if (hud?.isJournalOpen) hud.refreshJournal(journalView());
+  if (hud?.isNpcOpen && currentNpcId) {
+    const view = npcDialogView(currentNpcId);
+    if (view) hud.refreshNpcDialog(view);
+  }
+}
+
+function nearestNpc(): { id: string; name: string } | null {
+  if (!catalog) return null;
+  let best: { id: string; name: string; dist: number } | null = null;
+  for (const n of catalog.npcs) {
+    const d = Math.hypot(n.x - predicted.x, n.z - predicted.z);
+    if (!best || d < best.dist) best = { id: n.id, name: n.name, dist: d };
+  }
+  return best && best.dist <= 4 ? { id: best.id, name: best.name } : null;
+}
+
+function openNpc(npcId: string): void {
+  const view = npcDialogView(npcId);
+  if (!view || !hud) return;
+  currentNpcId = npcId;
+  hud.openNpcDialog(view, {
+    onAccept: (id) => send({ t: 'quest', action: 'accept', id, npc: npcId }),
+    onTurnIn: (id) => send({ t: 'quest', action: 'turnin', id, npc: npcId }),
+    onBuy: (item) => send({ t: 'shop', action: 'buy', item, npc: npcId }),
+  });
+}
+
+function interactNearest(): void {
+  const near = nearestNpc();
+  if (near) openNpc(near.id);
+  else hud?.toast('info', 'Aucun habitant à portée.');
+}
+
+function toggleJournal(): void {
+  if (!hud) return;
+  if (hud.isJournalOpen) { hud.closeModal(); return; }
+  if (hud.isNpcOpen) hud.closeModal();
+  hud.openJournal(journalView(), {
+    onAbandon: (id) => send({ t: 'quest', action: 'abandon', id }),
+    onUse: (item) => send({ t: 'use', item }),
+  });
+}
+
+function mobName(id: string): string {
+  const mob = lastMobs.find((m) => m.id === id);
+  if (!mob) return 'Monstre';
+  return catalog?.mobs.find((m) => m.type === mob.type)?.name ?? 'Monstre';
+}
+
 
 // ---------------------------------------------------------------------------
 // BOSS (rendu client ; la vérité reste serveur)

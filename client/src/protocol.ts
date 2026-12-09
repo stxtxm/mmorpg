@@ -1,12 +1,16 @@
-// Protocole minimal partagé client <-> serveur (JSON sur WebSocket).
-// TODO hardening : validation runtime (ex. zod), anti-triche, rate-limit.
+// Protocole partagé client <-> serveur (JSON sur WebSocket).
+// Miroir dans client/, server/ (Node) et server/cloudflare/ : garder les trois identiques.
 
-export type Vec2 = { x: number; z: number };
+export type AbilityId = 'basic' | 'skill' | 'dodge';
 
 export type ClientToServer =
   | { t: 'hello'; name: string }
   | { t: 'input'; dx: number; dz: number; seq: number }
-  | { t: 'attack'; ability: 'basic' | 'skill' | 'dodge' }
+  | { t: 'attack'; ability: AbilityId }
+  | { t: 'quest'; action: 'accept' | 'turnin' | 'abandon'; id: string; npc?: string }
+  | { t: 'use'; item: string }
+  | { t: 'shop'; action: 'buy'; item: string; npc: string }
+  | { t: 'chat'; text: string }
   | { t: 'ping'; ts: number };
 
 export type ServerPlayer = {
@@ -14,37 +18,95 @@ export type ServerPlayer = {
   name: string;
   x: number;
   z: number;
-  rot: number; // radians, orientation sur le plan XZ
-  ackSeq?: number; // dernier `seq` input accusé/servi (sync/réconciliation)
-  hp?: number; maxHp?: number; level?: number; iframesUntil?: number; // combat
+  rot: number;
+  ackSeq?: number;
+  hp?: number; maxHp?: number; level?: number; iframesUntil?: number;
   xp?: number;         // XP accumulée dans le niveau courant
   xpToNext?: number;   // XP nécessaire pour le niveau suivant
   dead?: boolean;      // PV à 0 : en attente de réapparition
   respawnIn?: number;  // ms restantes avant réapparition (0 = vivant)
+  bot?: boolean;       // joueur contrôlé par l'IA du serveur (visible en jeu)
 };
 
 /** Récompense de progression attribuée à un participant à la mort du boss. */
 export type BossReward = { id: string; xp: number; level: number; leveledUp: boolean };
 
 // Événement de dégât AUTORITAIRE : le client n'a plus à deviner qui a frappé quoi.
-// `target` vaut `'boss'` ou l'id d'un joueur ; `attacker` vaut `'boss'` ou l'id d'un joueur.
+// `attacker`/`target` : id de joueur, id de mob (m1…), 'boss' ou 'npc'.
 export type DamageEvent = {
   attacker: string;
   target: string;
   amount: number;
   crit: boolean;
-  ability: 'basic' | 'skill' | 'dodge' | 'boss';
+  ability: 'basic' | 'skill' | 'dodge' | 'boss' | 'mob';
   x: number;
   z: number;
 };
 
 export interface ServerBoss { id: string; name: string; x: number; z: number; hp: number; maxHp: number; level: number; tier: number; marker: string; range: number; damage: number; state: 'idle' | 'aggro' | 'windup' | 'attacking' | 'dead'; contributors: Record<string, number>; windupIn?: number; windupRadius?: number; windupX?: number; windupZ?: number; }
 
+// --- RPG : quêtes, inventaire, mobs, catalogue ------------------------------
+export interface QuestStateView { id: string; progress: number[]; acceptedAt: number; completedAt?: number; }
+
+export interface PlayerProgress {
+  gold: number;
+  items: Record<string, number>;
+  quests: QuestStateView[];
+}
+
+export interface MobView {
+  id: string;
+  type: string;
+  x: number;
+  z: number;
+  hp: number;
+  maxHp: number;
+  level: number;
+  state: 'idle' | 'chase' | 'return' | 'dead';
+}
+
+export interface NpcView { id: string; name: string; role: string; x: number; z: number; greeting: string; }
+
+export interface MobTypeView { type: string; name: string; level: number; maxHp: number; }
+
+export interface ItemView { id: string; name: string; icon: string; description: string; }
+
+export interface QuestObjectiveView { kind: 'kill' | 'collect' | 'deliver'; target: string; count: number; label: string; }
+
+export interface QuestView {
+  id: string;
+  title: string;
+  summary: string;
+  giver: string;
+  turnIn: string;
+  objectives: QuestObjectiveView[];
+  rewards: { xp: number; gold: number; items?: Array<{ id: string; count: number }> };
+  requires?: string[];
+  minLevel?: number;
+}
+
+export interface ShopView { npc: string; items: Array<{ item: string; price: number }>; }
+
+/** Contenu statique envoyé une fois au client (le serveur reste la source de vérité). */
+export interface GameCatalog {
+  quests: QuestView[];
+  items: ItemView[];
+  npcs: NpcView[];
+  mobs: MobTypeView[];
+  shops: ShopView[];
+  village: { x: number; z: number; safeRadius: number };
+}
+
+export type ToastKind = 'quest' | 'loot' | 'level' | 'info' | 'danger' | 'chat';
+
 export type ServerToClient =
-  | { t: 'welcome'; id: string; players: ServerPlayer[]; worldRadius: number; speed: number; serverTime?: number; boss?: ServerBoss | null }
+  | { t: 'welcome'; id: string; players: ServerPlayer[]; worldRadius: number; speed: number; serverTime?: number; boss?: ServerBoss | null; catalog?: GameCatalog; me?: PlayerProgress; mobs?: MobView[] }
   | { t: 'join'; player: ServerPlayer }
   | { t: 'leave'; id: string }
-  | { t: 'state'; players: ServerPlayer[]; tick: number; serverTime?: number; boss?: ServerBoss | null }
+  | { t: 'state'; players: ServerPlayer[]; tick: number; serverTime?: number; boss?: ServerBoss | null; mobs?: MobView[] }
   | { t: 'damage'; events: DamageEvent[] }
   | { t: 'bossDefeated'; tier: number; leaderboard: Array<{ id: string; damage: number }>; rewards?: BossReward[] }
+  | { t: 'progress'; progress: PlayerProgress }
+  | { t: 'toast'; kind: ToastKind; text: string }
+  | { t: 'chat'; from: string; name: string; text: string; at: number }
   | { t: 'pong'; ts: number };

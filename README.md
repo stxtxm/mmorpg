@@ -2,7 +2,7 @@
 
 MMORPG navigateur **3D**, style **WoW mais plus simple & accessible** (moins de compétences, lisibilité, contrôles symétriques), **desktop clavier + mobile tactile**, livré en **PWA propre**.
 
-> **Statut honnête.** Ceci est un **scaffold MVP jouable** (« MMO-lite »), pas un MMORPG complet. Le squelette multijoueur temps réel + PWA est en place et **vérifié** (build + serveur testé). Contenu, combat, persistance, anti-triche, scaling : voir [Roadmap](#roadmap). Un vrai MMORPG persistant reste un projet long.
+> **Statut honnête.** Ceci est un **MMO-lite jouable**, pas un MMORPG complet : le squelette multijoueur temps réel + PWA est vérifié, et une **première boucle RPG** existe (village, PNJ, quêtes, mobs, inventaire, or, bots habitants). Persistance des joueurs, anti-triche, groupes/guilde et scaling restent à faire : voir [Roadmap](#roadmap) et [`docs/GAMEPLAY.md`](docs/GAMEPLAY.md).
 
 ## Stack
 
@@ -48,12 +48,13 @@ npm run start -w server   # node server/dist/index.js  (PORT=2567)
 **Desktop clavier** (symétriques, **remappables** dans `client/src/input.ts` → `DEFAULT_KEYMAP`, pas de timing serré) :
 
 - Déplacer : **Z Q S D** (AZERTY, France) ou **flèches**. (WASD retiré.) Matching `event.key` (AZERTY-safe), remappable.
-- Compétence : **Espace** / **Entrée**. (Modificateurs navigateur non bloqués.)
+- Compétence : **Espace** / **Entrée** (attaque de base) · **E** (compétence) · **F** (esquive).
+- Vie du village : **T** parler au PNJ le plus proche · **J** journal de quêtes / sac · **C** chat.
 - Focus clavier visible ; zoom navigateur **non** bloqué.
 
 **Mobile tactile** (PWA, `touch-action:none` sur le canvas seul) :
 
-- **Joystick virtuel** gauche (pointer events, capture, reset), **bouton d'action** droit, cibles **≥44px**, safe-area (`env()`), plein écran.
+- **Joystick virtuel** gauche (pointer events, capture, reset), **boutons d'action** droit (attaque, compétence, esquive), bouton contextuel « Parler », journal/sac, chat, cibles **≥44px**, safe-area (`env()`), plein écran.
 
 ## Accessibilité (intégrée, pas en ajout)
 
@@ -67,20 +68,26 @@ npm run start -w server   # node server/dist/index.js  (PORT=2567)
 
 ```
 client/src/
-  main.ts      scène Babylon, caméra suivi, acteurs, sync réseau, compétence placeholder, repli offline
-  input.ts     InputManager clavier (AZERTY/QWERTY) + tactile, remappable
-  hud.ts       HUD accessible + joystick/bouton tactile + plein écran + aria-live
+  main.ts      scène Babylon, caméra suivi, acteurs, sync réseau, HUD RPG, repli offline
+  input.ts     InputManager clavier (AZERTY/QWERTY) + tactile, remappable (déplacement, capacités, parler/journal/chat)
+  hud.ts       HUD accessible + joystick/boutons + journal, dialogue PNJ, sac, chat, notifications
+  entities.ts  rendu des mobs (sangliers) et des PNJ (personnages 3D + marqueurs de quête)
   protocol.ts  types protocole WS
 server/src/
-  index.ts     WebSocketServer ws, tick autoritaire, sanitisation, broadcast
+  index.ts     WS + HTTP (rapport des bots), tick autoritaire, joueurs, bots, quêtes, mobs
+  gameplay.ts  contenu RPG (objets, PNJ, quêtes, boutique, potions) + règles pures
+  mobs.ts      apparition autour du village + IA des mobs + butin
+  bots.ts      IA des bots habitants + audit du monde (QA)
+  combat.ts    combat pur (capacités, critiques, XP, boss)
   protocol.ts  types protocole WS (miroir)
+  ratelimit.ts limiteur anti-spam
 client/public/icons/  PWA (générées par scripts/gen-icons.mjs, sans dépendance)
 scripts/gen-icons.mjs générateur PNG (zlib natif)
 ```
 
-**Protocole WS (JSON).** Client→serveur : `hello{name}`, `input{dx,dz,seq}`, `ping{ts}`.
-Serveur→client : `welcome{id,players,worldRadius,speed}`, `join`, `leave`, `state{players,tick}`, `pong`.
-État joueur : `{id,name,x,z,rot}`. Déplacement : `dx,dz` normalisés, `SPEED=6`, `WORLD_RADIUS=50`, tick 20 Hz.
+**Protocole WS (JSON).** Client→serveur : `hello{name}`, `input{dx,dz,seq}`, `attack{ability}`, `quest{action,id,npc}`, `use{item}`, `shop{action,item,npc}`, `chat{text}`, `ping{ts}`.
+Serveur→client : `welcome{id,players,worldRadius,speed,serverTime,catalog,me,mobs}`, `join`, `leave`, `state{players,tick,serverTime,mobs}`, `damage{events}`, `progress{progress}`, `toast{kind,text}`, `chat{from,name,text,at}`, `pong`. État joueur : `{id,name,x,z,rot,hp,maxHp,level,xp,xpToNext,dead,respawnIn,bot?}`.
+Déplacement : `dx,dz` normalisés, `SPEED=6`, `WORLD_RADIUS=50`, tick 20 Hz (mobs diffusés à 10 Hz). Contenu et autorité côté serveur : voir [`docs/GAMEPLAY.md`](docs/GAMEPLAY.md).
 
 **Perf 3D.** `ScenePerformancePriority.Intermediate`, shadows 1024 (désactivées si reduced-motion), fog, `powerPreference:high-performance`, `adaptToDeviceRatio`, resize. *Piste* : code-splitting, imports profonds Babylon pour réduire le bundle (~7 Mo actuellement), KTX2/Basis, instancing, LOD, `engine.setHardwareScalingLevel` adaptatif.
 
@@ -102,7 +109,10 @@ Serveur→client : `welcome{id,players,worldRadius,speed}`, `join`, `leave`, `st
 - **Reconnexion auto** (handshake 10 s, backoff 1→8 s, `hello` rejoué) ; repli solo **explicite et temporaire** si le socket est injoignable.
 - **Menu en jeu** (Échap / ☰) : retour à la sélection de personnages, qualité/ombres/halos/vignette, distance caméra, animations réduites, **cycle jour/nuit**, remap clavier, infos live (FPS, ping, joueurs, position, boss, moment de la journée). Réglages persistés en `localStorage`.
 - **Combat** : `Espace` attaque · `E` compétence · `F` esquive (boutons tactiles + cooldowns dans le HUD) ; PV du joueur, dégâts flottants et **journal de combat** (5 derniers coups dans le HUD, historique complet dans le menu → Infos : auteur, cible, montant, capacité, critiques). Serveur autoritaire.
-- **Boss** : attaques **télégraphiées** — zone au sol annoncée 0,75 s avant l'impact, résolue par le serveur (être dans la zone et pas en esquive au moment fatal). On évite au timing avec `F` ou en sortant de la zone, au lieu de seulement fuir.
+- **Boss** : attaques **télégraphiées** — zone au sol annoncée 0,75 s avant l'impact, résolue par le serveur (être dans la zone et pas en esquive au moment fatal). On évite au timing avec `F` ou en sortant de la zone, au lieu de seulement fuir. **Désactivé pour le moment** (`BOSS_ENABLED=false`) au profit des quêtes et des mobs ; réactivation par un simple drapeau.
+- **Village & RPG** : apparition **au centre du village**, 4 PNJ avec marqueurs de quête, journal de quêtes (fedex + chasse + collecte), dialogue PNJ, sac, or, boutique de potions, chat, montée de niveau avec PV max accrus et régénération hors combat.
+- **Mobs** : harde de sangliers autour du village, **passifs tant qu'on ne les attaque pas**, riposte bornée (leash), jamais dans le village, butin + respawn. Serveur autoritaire, partagé entre joueurs.
+- **Bots habitants** : joués par le serveur, visibles et jouables avec les humains, ils persistent côté Cloudflare (Durable Object) et publient leurs stats/anomalies (`/bots/report`) même sans workflow.
 - **Mort / réapparition** : à 0 PV le joueur passe K.O. (écran + compte à rebours), ne bouge plus et n'est plus ciblé par le boss ; il réapparaît 5 s plus tard à un autre endroit, PV pleins et brève invulnérabilité. Entièrement décidé par le serveur.
 - **Perf** : une mesure réelle de 3 s est faite automatiquement à l'entrée dans le monde (et refaite si la fenêtre change de ≥ 35 % de pixels), puis à la demande via « Mesurer les FPS et adapter la qualité ». Le preset (basse/moyenne/haute) décide aussi de la **densité de rendu sur HiDPI** (`dprCap`). Le menu (Infos) affiche FPS, frame p95, taille d'écran, DPR, cœurs et renderer GPU.
 - **Qualité adaptative** (activée par défaut, menu → Graphismes) : en jeu, le FPS glissant est surveillé 1×/s et la qualité est **allégée d'un cran** si l'appareil rate son palier (< 48 fps en haute, < 30 fps en moyenne, ou des à-coups au-delà du budget p95). Répit de 10 s après chaque changement, et pas de remontée automatique (remonter = menu ou bouton de mesure).

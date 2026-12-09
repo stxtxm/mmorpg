@@ -12,7 +12,9 @@ import type { AbilityId } from './combat';
 
 export type MoveInput = { x: number; z: number }; // -1..1, normalisé (x=écran-droite, z=écran-bas)
 
-export type KeyAction = 'forward' | 'back' | 'left' | 'right' | 'action' | 'skill' | 'dodge';
+export type KeyAction = 'forward' | 'back' | 'left' | 'right' | 'action' | 'skill' | 'dodge' | 'interact' | 'journal' | 'chat';
+
+type UiAction = 'interact' | 'journal' | 'chat';
 
 // Remapping-ready : lettres (event.key) + codes (event.code) pour touches sans lettre, insensible à la casse.
 export type Keymap = Record<KeyAction, string[]>;
@@ -26,10 +28,13 @@ export const DEFAULT_KEYMAP: Keymap = {
   action: ['Space', 'Enter', ' ', 'space', 'enter'], // attaque de base
   skill: ['e'],   // compétence (cooldown long)
   dodge: ['f'],   // esquive (i-frames)
+  interact: ['t'], // parler au PNJ le plus proche
+  journal: ['j'],  // journal de quêtes / sac
+  chat: ['c'],     // chat
 };
 
 /** Action clavier -> capacité envoyée au serveur. */
-export const ABILITY_BY_ACTION: Record<Exclude<KeyAction, 'forward' | 'back' | 'left' | 'right'>, AbilityId> = {
+export const ABILITY_BY_ACTION: Record<'action' | 'skill' | 'dodge', AbilityId> = {
   action: 'basic',
   skill: 'skill',
   dodge: 'dodge',
@@ -62,6 +67,7 @@ export class InputManager {
   private pressedCodes = new Set<string>();
   private pressedKeys = new Set<string>(); // event.key normalisé
   private queuedAbilities: AbilityId[] = [];
+  private queuedUi = new Set<UiAction>();
 
   // Joystick tactile : vecteur -1..1
   touchMove: MoveInput = { x: 0, z: 0 };
@@ -93,6 +99,9 @@ export class InputManager {
     if (!e.repeat) {
       for (const action of ['action', 'skill', 'dodge'] as const) {
         if (this.matches(action, e.code, e.key)) this.queueAbility(ABILITY_BY_ACTION[action]);
+      }
+      for (const ui of ['interact', 'journal', 'chat'] as const) {
+        if (this.matches(ui, e.code, e.key)) this.queuedUi.add(ui);
       }
     }
     if (this.matches('action', e.code, e.key)) {
@@ -168,6 +177,14 @@ export class InputManager {
   /** Vide la file d'intentions (ex. menu ouvert). */
   clearQueuedAbility(): void {
     this.queuedAbilities = [];
+    this.queuedUi.clear();
+  }
+
+  /** Consomme une action d'UI (parler / journal / chat) si elle a été demandée. */
+  consumeUi(action: UiAction): boolean {
+    if (!this.queuedUi.has(action)) return false;
+    this.queuedUi.delete(action);
+    return true;
   }
 
   /** Applique un keymap remappé (menu) + persiste. */

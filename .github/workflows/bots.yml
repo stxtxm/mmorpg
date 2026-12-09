@@ -1,14 +1,13 @@
 name: Bots playtest
 
-# Toutes les 6 h + manuel : des bots headless jouent au jeu via le protocole WS
-# réel contre le serveur Node local, puis archivent leur rapport sur la branche
-# `bot-reports` et déclenchent le triage AI (ai-triage.yml).
+# Toutes les 4 h + manuel : les bots HABITANTS jouent dans le serveur Node local
+# (ils persistent en jeu et les joueurs les voient), des bots clients jouent via
+# le protocole WS réel, puis le rapport est TOUJOURS archivé sur la branche
+# `bot-reports` et le triage AI (ai-triage.yml) est déclenché.
 on:
   schedule:
-    # Toutes les 4 h, décalées à :23 (évite la congestion des crons à l'heure
-    # ronde et des pas réguliers très fréquentés) : 6 sessions de bots par
-    # jour. Le watchdog (ai-watchdog.yml, hourly) relance la chaîne si un créneau
-    # est sauté par GitHub (les crons peuvent être retardés/ignorés en charge).
+    # Décalé à :23 pour éviter la congestion des crons à l'heure ronde.
+    # Le watchdog (ai-watchdog.yml) relance la chaîne si un créneau est sauté.
     - cron: '23 */4 * * *'
   workflow_dispatch:
     inputs:
@@ -17,9 +16,13 @@ on:
         required: false
         default: '15'
       bot_count:
-        description: 'Nombre de bots'
+        description: 'Nombre de bots clients'
         required: false
         default: '4'
+      bots_in_game:
+        description: "Nombre de bots habitants dans le serveur"
+        required: false
+        default: '3'
 
 permissions:
   contents: write   # push sur la branche bot-reports
@@ -34,40 +37,63 @@ jobs:
     name: session de bots + rapport
     runs-on: ubuntu-latest
     timeout-minutes: 90
+    env:
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      DURATION_MIN: ${{ inputs.duration_minutes || '15' }}
+      BOT_COUNT: ${{ inputs.bot_count || '4' }}
+      BOTS_IN_GAME: ${{ inputs.bots_in_game || '3' }}
     steps:
       - uses: actions/checkout@v4
       - name: garde anti-doublon (cron retardé + relance watchdog)
-        # Si une session a déjà réussi il y a moins de 3 h 30 (relance du
-        # watchdog après un cron en retard), on saute pour garder le rythme.
+        # Si une session a déjà RÉUSSI il y a moins de 3 h 30, on saute vraiment
+        # (sortie du job via un output, pas seulement du step).
+        id: guard
         run: |
+          SKIP=false
           LAST=$(gh run list --workflow bots.yml --limit 10 --json conclusion,createdAt \
             -q '[.[] | select(.conclusion == "success")] | map(.createdAt) | max // ""')
           if [ -n "$LAST" ]; then
             AGE=$(( $(date -u +%s) - $(date -u -d "$LAST" +%s) ))
             if [ "$AGE" -lt 12600 ]; then
               echo "::notice::dernière session réussie il y a $((AGE / 60)) min (< 3 h 30) : session sautée."
-              exit 0
+              SKIP=true
             fi
           fi
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          echo "skip=$SKIP" >> "$GITHUB_OUTPUT"
       - uses: actions/setup-node@v4
+        if: steps.guard.outputs.skip != 'true'
         with:
           node-version: '22'
           cache: 'npm'
-      - run: npm ci
-      - run: npm run build -w server
+      - if: steps.guard.outputs.skip != 'true'
+        run: npm ci
+      - if: steps.guard.outputs.skip != 'true'
+        run: npm run build -w server
+      - name: préparer le dossier de rapport
+        if: steps.guard.outputs.skip != 'true'
+        # Fixé AVANT la session : même un crash/timeout laisse un dossier à publier.
+        run: echo "REPORT_DIR=bot-reports/$(date -u +%Y-%m-%dT%H-%M-%S)-${GITHUB_RUN_ID}" >> "$GITHUB_ENV"
       - name: faire jouer les bots
-        env:
-          BOT_COUNT: ${{ inputs.bot_count || '4' }}
-          DURATION_MIN: ${{ inputs.duration_minutes || '15' }}
+        id: playtest
+        if: steps.guard.outputs.skip != 'true'
+        # Un échec de session ne doit pas empêcher la publication du rapport :
+        # la suite du job pousse le rapport, le triage l'analyse, puis le job passe rouge.
+        continue-on-error: true
         run: BOT_DURATION_MS=$(( DURATION_MIN * 60000 )) node scripts/bots/run.mjs
-      - name: pousser le rapport sur bot-reports
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      - name: compléter un rapport manquant (crash/timeout du runner)
+        if: always() && steps.guard.outputs.skip != 'true' && env.REPORT_DIR != ''
         run: |
           set -euo pipefail
-          REPORT_DIR=$(ls -dt bot-reports/*/ | head -1)
+          mkdir -p "$REPORT_DIR"
+          if [ ! -f "$REPORT_DIR/summary.json" ]; then
+            node -e 'const fs=require("fs");fs.writeFileSync(process.argv[1],JSON.stringify({startedAt:new Date().toISOString(),status:"killed",fatal:`session interrompue avant la fin (timeout ou crash) : voir ${process.env.GITHUB_SERVER_URL}/${process.env.GITHUB_REPOSITORY}/actions/runs/${process.env.GITHUB_RUN_ID}`,anomalyCount:0,anomalies:[],bots:[]},null,2))' "$REPORT_DIR/summary.json"
+            echo "Rapport synthétique créé (session interrompue)."
+          fi
+      - name: pousser le rapport sur bot-reports
+        id: push
+        if: always() && steps.guard.outputs.skip != 'true' && env.REPORT_DIR != ''
+        run: |
+          set -euo pipefail
           REPORT_NAME=$(basename "$REPORT_DIR")
           echo "REPORT_NAME=$REPORT_NAME" >> "$GITHUB_ENV"
           rm -rf /tmp/bot-reports && mkdir -p /tmp/bot-reports
@@ -87,7 +113,25 @@ jobs:
           git add -A
           git commit -qm "Session bots $REPORT_NAME (${GITHUB_RUN_ID})"
           git push origin bot-reports
+      - name: résumé de la session
+        if: always() && steps.guard.outputs.skip != 'true' && env.REPORT_DIR != ''
+        run: |
+          {
+            echo "### Session de bots $REPORT_NAME"
+            if [ -f "$REPORT_DIR/summary.json" ]; then
+              jq -r '"**statut** : `\(.status // "?")` · **anomalies** : \(.anomalyCount // 0) · **bots clients** : \(.botsConnected // 0)/\(.botsPlanned // 0) · **bots habitants** : \(.inGame.bots | length? // 0)"' "$REPORT_DIR/summary.json" || true
+              echo '```'
+              jq -r '.anomalies[]? | "[\(.type)] \(.detail)"' "$REPORT_DIR/summary.json" | head -20 || true
+              echo '```'
+            else
+              echo 'Aucun rapport écrit.'
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"
       - name: déclencher le triage AI
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        if: steps.push.outcome == 'success'
         run: gh workflow run ai-triage.yml -f report="$REPORT_NAME"
+      - name: marquer le run rouge si la session a échoué (après publication)
+        if: steps.playtest.outcome == 'failure'
+        run: |
+          echo "::error::la session de bots a échoué ; le rapport a quand même été publié pour le triage."
+          exit 1

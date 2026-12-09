@@ -8,7 +8,9 @@ const PORT = process.env.PORT ?? '2567';
 
 const srv = spawn('node', ['server/dist/index.js'], {
   cwd: root,
-  env: { ...process.env, PORT },
+  // BOTS_IN_GAME=0 : le test d'intégration doit être déterministe (pas de bots qui
+  // tuent les mobs ou rendent les quêtes pendant qu'il joue).
+  env: { ...process.env, PORT, BOTS_IN_GAME: '0' },
   stdio: 'ignore',
 });
 let exited = false;

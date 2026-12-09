@@ -1,17 +1,42 @@
 // Cloudflare Worker + Durable Objects — socket MMO-lite AUTORITAIRE, MÊME protocole que server/ (Node/ws).
 // WebSocket hibernation + alarm tick 20 Hz. Un DO "GameRoom" = un monde/room partagé.
-// Sync : ackSeq + serverTime ; movement pur IDENTIQUE client/Node (test de parité). 
+// RPG : village (PNJ, quêtes, boutique), mobs passifs autour du village, mort/respawn.
+// Bots « habitants » joués PAR LE DO : visibles et jouables avec les humains, persistés
+// dans le storage (ils reprennent leur progression), et publiés sur GET /bots/report.
+// Apparition (et réapparition) TOUJOURS au centre du village. Boss DÉSACTIVÉ (BOSS_ENABLED=false).
 // Déploiement : wrangler deploy (cf. wrangler.toml). Sécrets/vars CF : PAS dans le repo.
 
 import { DurableObject } from 'cloudflare:workers';
 import { applyMove, clamp, facingRot, finite, SPEED, WORLD_RADIUS, TICK_HZ } from './movement.js';
-import { ABILITY, makeBoss, dist, leaderboard, rollHit, canRespawn, RESPAWN_MS, canStartStrike, hitsAtImpact, BOSS_WINDUP_MS, xpReward, xpToNext, awardXp, type Boss, type AbilityId } from './combat.js';
+import {
+  ABILITY, canRespawn, RESPAWN_MS, awardXp, maxHpForLevel, makeBoss, canStartStrike, hitsAtImpact,
+  BOSS_WINDUP_MS, dist, rollHit, leaderboard, xpReward, xpToNext,
+  type AbilityId, type Boss,
+} from './combat.js';
+import {
+  ITEMS, NPCS, QUESTS, VILLAGE_CENTER, VILLAGE_SAFE_RADIUS, NPC_TALK_RANGE,
+  acceptQuest, addItem, applyQuestRewards, buyItem, canAcceptQuest, countItem, isQuestCompleted,
+  questById, questReady, recordKill, removeItem, turnInQuest, usePotion,
+  type QuestState,
+} from './gameplay.js';
+import {
+  MOB_SPAWN_COUNT, MOB_HIT_RADIUS, makeMob, spawnPositions, stepMob, damageMob, rollMobLoot, mobGold, mobType,
+  type Mob,
+} from './mobs.js';
+import { auditWorld, botName, botTick, createBotMemory, type BotMemory } from './bots.js';
+import type { ClientToServer, ServerToClient, DamageEvent, PlayerProgress, MobView, GameCatalog, ServerPlayer, ToastKind } from './protocol.js';
 
 export interface Env {
   GAME: DurableObjectNamespace<GameRoom>;
 }
 
 const MAX_NAME = 24;
+const BOT_COUNT = 3;
+const CHAT_MAX = 140;
+/** Boss désactivé : quêtes/mobs d'abord. Repasser à true (et redéployer) pour le réactiver. */
+const BOSS_ENABLED = false;
+
+interface BotStats { kills: number; deaths: number; questsDone: number; potions: number; lastAction: string; }
 
 interface Attach {
   id: string;
@@ -21,38 +46,38 @@ interface Attach {
   rot: number;
   dx: number;
   dz: number;
-  ackSeq: number; // dernier `seq` accusé/servi
-  hp: number; maxHp: number; level: number; xp: number; iframesUntil: number; lastAttack: number;
-  deadUntil: number; // 0 = vivant ; sinon timestamp de réapparition
-  dodgesDuringWindup?: number;
+  ackSeq: number;
+  hp: number; maxHp: number; level: number; xp: number; iframesUntil: number;
+  readyAt: Record<AbilityId, number>;
+  deadUntil: number;
+  lastDamagedAt: number;
+  gold: number;
+  items: Record<string, number>;
+  quests: QuestState[];
+  lastChatAt: number;
+  lastWarnAt: number;
+  isBot?: boolean;
+  brain?: { memory: BotMemory; stats: BotStats };
 }
 
-// Événement de dégât AUTORITAIRE (même forme que server/src/protocol.ts).
-type DamageEvent = {
-  attacker: string;
-  target: string;
-  amount: number;
-  crit: boolean;
-  ability: 'basic' | 'skill' | 'dodge' | 'boss';
-  x: number;
-  z: number;
-};
+interface Anomaly { at: string; type: string; detail: string; bot?: string; }
 
-/** Récompense de progression (miroir de server/src/protocol.ts). */
-type BossReward = { id: string; xp: number; level: number; leveledUp: boolean };
+interface Entry { a: Attach; ws?: WebSocket; dirty: boolean; }
 
-type ClientToServer =
-  | { t: 'hello'; name: string }
-  | { t: 'input'; dx: number; dz: number; seq: number }
-  | { t: 'attack'; ability: AbilityId }
-  | { t: 'ping'; ts: number };
+interface CoreResult { ok: boolean; text: string; kind: ToastKind; }
 
 export default {
   async fetch(request: Request, env: Env): Promise<Response> {
-    if (request.headers.get('Upgrade') !== 'websocket') {
-      return new Response('MMORPG socket — connexion WebSocket requise.', { status: 426 });
-    }
     const url = new URL(request.url);
+    const upgrade = request.headers.get('Upgrade') === 'websocket';
+    if (!upgrade) {
+      // Rapport des bots consultable sans WebSocket (stats, progression, anomalies).
+      if (url.pathname.startsWith('/bots/report') || url.searchParams.get('report') === '1') {
+        return env.GAME.get(env.GAME.idFromName(url.searchParams.get('room') ?? 'world')).fetch(request);
+      }
+      if (url.pathname === '/' || url.pathname === '') return new Response('MMORPG socket — WebSocket requis. /bots/report pour les stats des bots.', { status: 426 });
+      return new Response('MMORPG socket — WebSocket requis.', { status: 426 });
+    }
     const room = url.searchParams.get('room') ?? 'world';
     const id = env.GAME.idFromName(room);
     return env.GAME.get(id).fetch(request);
@@ -62,86 +87,155 @@ export default {
 export class GameRoom extends DurableObject<Env> {
   private tick = 0;
   private boss: Boss | null = null;
+  private mobs: Mob[] = [];
+  private bots: Attach[] = [];
+  private anomalies: Anomaly[] = [];
+  private anomalySeen = new Map<string, number>();
+  private startedAt = Date.now();
+  private loaded = false;
+  /** Copies canoniques des entités pendant une opération : évite d'écraser un état frais. */
+  private activeEntries: Entry[] | null = null;
 
   constructor(ctx: DurableObjectState, env: Env) {
     super(ctx, env);
   }
 
+  // -----------------------------------------------------------------------
+  // Chargement / création du monde persistant
+  // -----------------------------------------------------------------------
+  private async load(): Promise<void> {
+    if (this.loaded) return;
+    this.loaded = true;
+    this.bots = (await this.ctx.storage.get<Attach[]>('bots')) ?? [];
+    this.mobs = (await this.ctx.storage.get<Mob[]>('mobs')) ?? [];
+    this.anomalies = (await this.ctx.storage.get<Anomaly[]>('anomalies')) ?? [];
+    this.startedAt = (await this.ctx.storage.get<number>('startedAt')) ?? Date.now();
+    if (this.bots.length === 0 && this.mobs.length === 0) await this.seedWorld();
+  }
+
+  /** Première création : les bots habitants et la harde de sangliers autour du village. */
+  private async seedWorld(): Promise<void> {
+    this.bots = [];
+    for (let i = 0; i < BOT_COUNT; i += 1) {
+      const a = this.newAttach(`b${i + 1}`, botName(i), true);
+      const angle = (i / Math.max(1, BOT_COUNT)) * Math.PI * 2;
+      a.x = VILLAGE_CENTER.x + Math.cos(angle) * 1.6;
+      a.z = VILLAGE_CENTER.z + Math.sin(angle) * 1.6;
+      this.bots.push(a);
+    }
+    this.mobs = spawnPositions(MOB_SPAWN_COUNT, Math.random).map((pos, i) => makeMob(`m${i + 1}`, 'sanglier', pos.x, pos.z));
+    await this.ctx.storage.put('startedAt', this.startedAt);
+    await this.persistWorld();
+  }
+
+  private newAttach(id: string, name: string, bot: boolean): Attach {
+    const maxHp = maxHpForLevel(1);
+    return {
+      id, name, x: VILLAGE_CENTER.x, z: VILLAGE_CENTER.z, rot: 0, dx: 0, dz: 0, ackSeq: 0,
+      hp: maxHp, maxHp, level: 1, xp: 0, iframesUntil: 0,
+      readyAt: { basic: 0, skill: 0, dodge: 0 },
+      deadUntil: 0, lastDamagedAt: 0, gold: 0, items: {}, quests: [], lastChatAt: 0, lastWarnAt: 0,
+      isBot: bot || undefined,
+      brain: bot ? { memory: createBotMemory(), stats: { kills: 0, deaths: 0, questsDone: 0, potions: 0, lastAction: 'spawn' } } : undefined,
+    };
+  }
+
+  private async persistWorld(): Promise<void> {
+    await this.ctx.storage.put('bots', this.bots);
+    await this.ctx.storage.put('mobs', this.mobs);
+    await this.ctx.storage.put('anomalies', this.anomalies);
+  }
+
+  // -----------------------------------------------------------------------
+  // Entrées : WebSocket (humains) + bots (sans socket)
+  // -----------------------------------------------------------------------
   async fetch(request: Request): Promise<Response> {
+    await this.load();
     if (request.headers.get('Upgrade') !== 'websocket') {
-      return new Response('expected websocket', { status: 426 });
+      // Une consultation du rapport réveille la room : les bots persistants reprennent vie.
+      await this.ensureAlarm();
+      return new Response(JSON.stringify(this.botReport()), { headers: { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' } });
     }
 
     const pair = new WebSocketPair();
     const client = pair[0];
     const server = pair[1];
 
-    const attach: Attach = {
-      id: crypto.randomUUID(),
-      name: 'Joueur',
-      x: randPos(),
-      z: randPos(),
-      rot: 0,
-      dx: 0,
-      dz: 0,
-      ackSeq: 0,
-      hp: 100, maxHp: 100, level: 1, xp: 0, iframesUntil: 0, lastAttack: 0, deadUntil: 0,
-    };
-
+    const attach = this.newAttach(crypto.randomUUID(), 'Joueur', false);
     this.ctx.acceptWebSocket(server);
     server.serializeAttachment(attach);
 
-    server.send(
-      JSON.stringify({
-        t: 'welcome',
-        id: attach.id,
-        players: this.snapshot(),
-        worldRadius: WORLD_RADIUS,
-        speed: SPEED,
-        serverTime: Date.now(),
-        boss: await this.ensureBoss(),
-      }),
-    );
-    this.broadcast({ t: 'join', player: pub(attach) }, server);
+    server.send(JSON.stringify({
+      t: 'welcome', id: attach.id, players: this.snapshot(), worldRadius: WORLD_RADIUS, speed: SPEED,
+      serverTime: Date.now(), boss: BOSS_ENABLED ? this.bossView() : null,
+      catalog: this.catalog(), me: this.progressOf(attach), mobs: this.mobsView(),
+    } satisfies ServerToClient));
+    this.broadcast({ t: 'join', player: this.pub(attach) }, server);
     await this.ensureAlarm();
 
     return new Response(null, { status: 101, webSocket: client });
   }
 
   async webSocketMessage(ws: WebSocket, message: string | ArrayBuffer): Promise<void> {
+    await this.load();
     let msg: ClientToServer;
     try {
       const raw = typeof message === 'string' ? message : new TextDecoder().decode(message);
       msg = JSON.parse(raw) as ClientToServer;
-    } catch {
-      return;
-    }
+    } catch { return; }
     if (!msg || typeof msg !== 'object' || typeof (msg as { t?: unknown }).t !== 'string') return;
 
     const a = ws.deserializeAttachment() as Attach;
+    // Pendant le traitement, `entries()` doit renvoyer LA même copie de `a`
+    // (sinon un kill récompense une copie puis on réécrit l'ancienne).
+    this.activeEntries = [
+      ...this.bots.map((bot) => ({ a: bot, dirty: false })),
+      { a, ws, dirty: false },
+      ...this.ctx.getWebSockets().filter((s) => s !== ws).map((s) => ({ a: s.deserializeAttachment() as Attach, ws: s, dirty: false })),
+    ];
+    try {
 
     switch (msg.t) {
       case 'hello':
         a.name = sanitizeName(msg.name);
-        ws.serializeAttachment(a);
         break;
       case 'input':
         a.dx = clamp(finite(msg.dx), -1, 1);
         a.dz = clamp(finite(msg.dz), -1, 1);
-        {
-          const seq = finite(msg.seq);
-          if (seq > a.ackSeq) a.ackSeq = seq;
-        }
-        ws.serializeAttachment(a);
+        { const seq = finite(msg.seq); if (seq > a.ackSeq) a.ackSeq = seq; }
         break;
       case 'attack':
-        if (a.deadUntil > 0) break; // un mort n'attaque pas
-        await this.onAttack(ws, a, msg.ability);
+        this.attack(a, msg.ability, Date.now(), (text) => ws.send(JSON.stringify({ t: 'toast', kind: 'danger', text } satisfies ServerToClient)));
+        break;
+      case 'quest': {
+        const r = this.questAction(a, msg.action, msg.id, msg.npc, Date.now());
+        ws.send(JSON.stringify({ t: 'toast', kind: r.kind, text: r.text } satisfies ServerToClient));
+        ws.send(JSON.stringify({ t: 'progress', progress: this.progressOf(a) } satisfies ServerToClient));
+        break;
+      }
+      case 'use': {
+        const r = this.useItem(a, msg.item);
+        ws.send(JSON.stringify({ t: 'toast', kind: r.kind, text: r.text } satisfies ServerToClient));
+        ws.send(JSON.stringify({ t: 'progress', progress: this.progressOf(a) } satisfies ServerToClient));
+        break;
+      }
+      case 'shop': {
+        const r = this.shopBuy(a, msg.item, msg.npc);
+        ws.send(JSON.stringify({ t: 'toast', kind: r.kind, text: r.text } satisfies ServerToClient));
+        ws.send(JSON.stringify({ t: 'progress', progress: this.progressOf(a) } satisfies ServerToClient));
+        break;
+      }
+      case 'chat':
+        this.chat(a, msg.text, Date.now());
         break;
       case 'ping':
         ws.send(JSON.stringify({ t: 'pong', ts: finite(msg.ts) }));
         break;
     }
+    } finally {
+      this.activeEntries = null;
+    }
+    ws.serializeAttachment(a);
   }
 
   async webSocketClose(ws: WebSocket, code: number, reason: string, _wasClean: boolean): Promise<void> {
@@ -153,16 +247,24 @@ export class GameRoom extends DurableObject<Env> {
     this.leave(ws);
   }
 
+  // -----------------------------------------------------------------------
+  // Tick : 20 Hz avec joueurs, 2 Hz en veille (les bots continuent de vivre)
+  // -----------------------------------------------------------------------
   async alarm(): Promise<void> {
+    await this.load();
     const sockets = this.ctx.getWebSockets();
-    if (sockets.length === 0) return;
+    const now = Date.now();
+    const interval = sockets.length > 0 ? 1000 / TICK_HZ : 500;
+    const dt = interval / 1000;
+    // Une seule copie canonique par entité pendant tout le tick (cf. activeEntries).
+    this.activeEntries = this.freshEntries();
+    try {
+    const entries = this.entries();
 
-    const dt = 1 / TICK_HZ;
-    for (const ws of sockets) {
-      const a = ws.deserializeAttachment() as Attach;
-      // Mort : on ne bouge plus, et on réapparaît au bout de RESPAWN_MS.
+    for (const e of entries) {
+      const a = e.a;
       if (a.deadUntil > 0) {
-        if (canRespawn(a.deadUntil, Date.now())) { respawnAttach(a, Date.now()); ws.serializeAttachment(a); }
+        if (canRespawn(a.deadUntil, now)) { this.respawn(a, now); e.dirty = true; }
         continue;
       }
       const before = { x: a.x, z: a.z };
@@ -172,148 +274,385 @@ export class GameRoom extends DurableObject<Env> {
         if (!Number.isNaN(r)) a.rot = r;
         a.x = after.x;
         a.z = after.z;
-        ws.serializeAttachment(a);
+        e.dirty = true;
       }
     }
 
-    // BOSS AI : poursuit le joueur le plus proche + attaque (accès auth)
-    await this.updateBoss(sockets, dt);
-
-    this.tick += 1;
-    const data = JSON.stringify({ t: 'state', players: this.snapshot(), tick: this.tick, serverTime: Date.now(), boss: this.boss ? this.bossView() : null });
-    for (const ws of sockets) {
-      try { ws.send(data); } catch { /* socket fermé */ }
+    // Bots : même règles que les humains, décidées par l'IA pure (bots.ts).
+    for (const e of entries) {
+      if (e.a.isBot && e.a.deadUntil <= 0) { this.runBot(e.a, now); e.dirty = true; }
     }
 
-    await this.ctx.storage.setAlarm(Date.now() + 1000 / TICK_HZ);
+    // IA des mobs : passifs au repos, riposte seulement si attaqués, jamais dans le village.
+    const targets = entries.filter((e) => e.a.deadUntil <= 0).map((e) => ({ id: e.a.id, x: e.a.x, z: e.a.z, dead: false }));
+    for (let i = 0; i < this.mobs.length; i += 1) {
+      const r = stepMob(this.mobs[i], targets, now, dt, Math.random);
+      this.mobs[i] = r.mob;
+      if (!r.attack) continue;
+      const target = entries.find((e) => e.a.id === r.attack!.targetId);
+      if (!target) continue;
+      const ev = this.damagePlayer(target.a, r.attack.damage, r.mob.id, r.mob.x, r.mob.z, now);
+      if (ev) {
+        if (target.ws) target.dirty = true;
+        this.broadcast({ t: 'damage', events: [ev] });
+      }
+    }
+
+    // Régénération hors combat.
+    for (const e of entries) {
+      const a = e.a;
+      if (a.deadUntil > 0 || a.hp >= a.maxHp || now - a.lastDamagedAt < 6000) continue;
+      a.hp = Math.min(a.maxHp, a.hp + 3 * dt);
+      if (e.ws) e.dirty = true;
+    }
+
+    if (BOSS_ENABLED) await this.updateBoss(entries, dt);
+
+    for (const e of entries) if (e.ws && e.dirty) e.ws.serializeAttachment(e.a);
+
+    this.tick += 1;
+    if (this.tick % TICK_HZ === 0) this.audit();
+    // Persistance régulière : l'état des bots survit à l'hibernation/éviction.
+    // Toutes les 100 alarmes (5 s en jeu actif, 50 s en veille) : compromis coût/durabilité.
+    if (this.tick % 100 === 0) await this.persistWorld();
+
+    if (sockets.length > 0) {
+      const data = JSON.stringify({
+        t: 'state', players: this.snapshot(), tick: this.tick, serverTime: Date.now(),
+        boss: BOSS_ENABLED ? this.bossView() : null,
+        mobs: this.tick % 2 === 0 ? this.mobsView() : undefined,
+      } satisfies ServerToClient);
+      for (const ws of sockets) { try { ws.send(data); } catch { /* socket fermé */ } }
+    }
+
+    await this.ctx.storage.setAlarm(now + interval);
+    } finally {
+      this.activeEntries = null;
+    }
+  }
+
+  private entries(): Entry[] {
+    if (this.activeEntries) return this.activeEntries;
+    return this.freshEntries();
+  }
+
+  private freshEntries(): Entry[] {
+    return [
+      ...this.bots.map((a) => ({ a, dirty: false })),
+      ...this.ctx.getWebSockets().map((ws) => ({ a: ws.deserializeAttachment() as Attach, ws, dirty: false })),
+    ];
   }
 
   // -----------------------------------------------------------------------
-  private async onAttack(ws: WebSocket, a: Attach, abilityRaw: unknown): Promise<void> {
-    const now = Date.now();
+  // Bots : décision pure puis application des règles du jeu
+  // -----------------------------------------------------------------------
+  private runBot(a: Attach, now: number): void {
+    const brain = a.brain!;
+    const questViews = QUESTS.map((def) => {
+      const st = a.quests.find((q) => q.id === def.id);
+      return {
+        id: def.id, giver: def.giver, turnIn: def.turnIn, title: def.title,
+        accepted: st !== undefined && !isQuestCompleted(st),
+        completed: isQuestCompleted(st),
+        ready: st !== undefined && questReady(def, st, a.items),
+        available: canAcceptQuest(def, a.quests, a.level).ok,
+      };
+    });
+    const { action, memory } = botTick({
+      self: { id: a.id, x: a.x, z: a.z, hp: a.hp, maxHp: a.maxHp, level: a.level, dead: a.deadUntil > 0 },
+      mobs: this.mobs.filter((m) => m.state !== 'dead').map((m) => ({ id: m.id, x: m.x, z: m.z, hp: m.hp, state: m.state })),
+      npcs: NPCS.map((n) => ({ id: n.id, x: n.x, z: n.z })),
+      quests: questViews,
+      items: a.items,
+      safeRadius: VILLAGE_SAFE_RADIUS,
+    }, brain.memory, now, Math.random);
+    brain.memory = memory;
+    a.dx = action.move.dx;
+    a.dz = action.move.dz;
+    if (action.usePotion) {
+      const before = countItem(a.items, 'potion-soin');
+      this.useItem(a, 'potion-soin');
+      if (countItem(a.items, 'potion-soin') < before) brain.stats.potions += 1;
+    }
+    if (action.accept) this.questAction(a, 'accept', action.accept, action.talk, now);
+    if (action.turnIn) {
+      const wasDone = isQuestCompleted(a.quests.find((q) => q.id === action.turnIn));
+      this.questAction(a, 'turnin', action.turnIn, action.talk, now);
+      if (!wasDone && isQuestCompleted(a.quests.find((q) => q.id === action.turnIn))) brain.stats.questsDone += 1;
+    }
+    if (action.attack) this.attack(a, action.attack, now);
+    if (action.chat) this.chat(a, action.chat, now);
+    brain.stats.lastAction = action.attack ? `attaque ${action.attack}` : action.accept ? 'accepte une quête' : action.turnIn ? 'rend une quête' : action.move.dx || action.move.dz ? 'se déplace' : 'observe';
+  }
+
+  // -----------------------------------------------------------------------
+  // Combat autoritaire (humains + bots)
+  // -----------------------------------------------------------------------
+  private attack(a: Attach, abilityRaw: unknown, now: number, notify?: (text: string) => void): void {
+    if (a.deadUntil > 0) return;
     const ability = (['basic', 'skill', 'dodge'].includes(abilityRaw as string) ? abilityRaw : 'basic') as AbilityId;
-
-    if (ability === 'dodge') {
-      const boss = await this.ensureBoss();
-      const inWindup = boss.state === 'windup';
-      if (inWindup) {
-        a.dodgesDuringWindup = (a.dodgesDuringWindup ?? 0) + 1;
-        // Limiter à 2 esquives max pendant une phase de windup du boss
-        if (a.dodgesDuringWindup > 2) { return; }
-      }
-      if (now >= a.lastAttack) { a.iframesUntil = now + (ABILITY.dodge.iframesMs ?? 450); a.lastAttack = now + ABILITY.dodge.cooldownMs; ws.serializeAttachment(a); }
-      return;
-    }
-    if (now < a.lastAttack) return; // cooldown serveur
+    if (now < (a.readyAt[ability] ?? 0)) return;
     const ab = ABILITY[ability];
-    a.lastAttack = now + ab.cooldownMs;
-
-    const boss = await this.ensureBoss();
-    if (boss.hp > 0 && dist(a.x, a.z, boss.x, boss.z) <= ab.range + boss.range + (ab.aoe ?? 0)) {
-      const hit = rollHit(ability, a.level, boss.level, Math.random());
-      const amount = hit.amount;
-      boss.hp = Math.max(0, boss.hp - amount);
-      // Événement de dégât : le client affiche le nombre exact, l'auteur et le critique.
-      this.broadcast({ t: 'damage', events: [damageEvent(a.id, 'boss', amount, hit.crit, ability, boss.x, boss.z)] });
-      boss.contributors[a.id] = (boss.contributors[a.id] ?? 0) + amount;
-      boss.state = boss.hp === 0 ? 'dead' : 'aggro';
-      // recul léger
-      if (ab.knockback) { const d = dist(a.x, a.z, boss.x, boss.z) || 1; boss.x += ((boss.x - a.x) / d) * ab.knockback; boss.z += ((boss.z - a.z) / d) * ab.knockback; }
-      await this.ctx.storage.put('boss', boss);
-
-      if (boss.hp === 0) {
-        const rewards = this.awardBossXp(boss.tier, boss.contributors);
-        this.broadcast({ t: 'bossDefeated', tier: boss.tier, leaderboard: leaderboard(boss), rewards });
-        const next = makeBoss(boss.tier + 1, WORLD_RADIUS); this.boss = next; await this.ctx.storage.put('boss', next); // plus fort (tier plafonné)
-      }
-    }
-    ws.serializeAttachment(a);
-  }
-
-  /** Récompense les contributeurs (dégâts > 0) et met à jour leur niveau (autorité serveur). */
-  private awardBossXp(tier: number, contributors: Record<string, number>): BossReward[] {
-    const rewards: BossReward[] = [];
-    const gain = xpReward(tier);
-    for (const ws of this.ctx.getWebSockets()) {
-      const a = ws.deserializeAttachment() as Attach;
-      if ((contributors[a.id] ?? 0) <= 0) continue;
-      const before = a.level;
-      const next = awardXp(a.level, a.xp, gain);
-      a.level = next.level;
-      a.xp = next.xp;
-      ws.serializeAttachment(a);
-      rewards.push({ id: a.id, xp: gain, level: a.level, leveledUp: a.level > before });
-    }
-    return rewards;
-  }
-
-  private async updateBoss(sockets: WebSocket[], dt: number): Promise<void> {
-    const boss = await this.ensureBoss();
-    if (boss.hp <= 0 || sockets.length === 0) { await this.ctx.storage.put('boss', boss); return; }
-    const now = Date.now();
-
-    // 1) Coup ANNONCÉ : le boss s'immobilise pendant le télégraphe, l'impact se résout à l'échéance.
-    if (boss.strike) {
-      if (now < boss.strike.at) { boss.state = 'windup'; await this.ctx.storage.put('boss', boss); return; }
-      const strike = boss.strike;
-      boss.strike = null;
-      boss.state = 'aggro';
-      // Reset du compteur d'esquives pendant windup pour la prochaine phase
-      for (const ws of sockets) { const a = ws.deserializeAttachment() as Attach; a.dodgesDuringWindup = undefined; }
-      for (const ws of sockets) {
-        const a = ws.deserializeAttachment() as Attach;
-        if (!hitsAtImpact(a, strike, now)) continue; // sorti de la zone, ou esquive (i-frames) au bon moment
-        const amount = Math.min(a.hp, strike.damage);
-        a.hp = Math.max(0, a.hp - strike.damage);
-        if (a.hp === 0) a.deadUntil = now + RESPAWN_MS;
-        ws.serializeAttachment(a);
-        this.broadcast({ t: 'damage', events: [damageEvent('boss', a.id, amount, false, 'boss', a.x, a.z)] });
-      }
-      await this.ctx.storage.put('boss', boss);
+    a.readyAt[ability] = now + ab.cooldownMs;
+    if (ability === 'dodge') { a.iframesUntil = now + (ab.iframesMs ?? 450); return; }
+    // Village = zone sûre : pas de combat (sinon on peut « cheeser » les mobs depuis l'enceinte).
+    if (Math.hypot(a.x, a.z) < VILLAGE_SAFE_RADIUS) {
+      if (now - a.lastWarnAt > 3000) { a.lastWarnAt = now; notify?.('Pas de combat dans le village — sors de l’enceinte.'); }
       return;
     }
 
-    // cible = joueur le plus proche
-    let best: Attach | null = null; let bestD = Infinity;
-    // Les joueurs à terre ne sont plus ciblés : le boss repart en chasse des vivants.
-    for (const ws of sockets) { const a = ws.deserializeAttachment() as Attach; if (a.deadUntil > 0) continue; const d = dist(a.x, a.z, boss.x, boss.z); if (d < bestD) { bestD = d; best = a; } }
-    boss.state = best && bestD < boss.range * 4 ? 'aggro' : 'idle';
-    if (best) {
-      const speed = 2.2 * dt; const d = bestD || 1;
-      if (bestD > boss.range) { boss.x += ((best.x - boss.x) / d) * speed; boss.z += ((best.z - boss.z) / d) * speed; }
-      // 2) À portée et cooldown écoulé : on PRÉVIENT (zone figée sur la position de la cible, 650 ms de réaction).
-      //    La zone est centrée sur le joueur visé (pas sur le boss) pour qu'un simple
-      //    pas en arrière ne suffise pas : il faut s'engager (esquive i-frames) ou courir franchement.
-      if (bestD <= boss.range + 0.3 && canStartStrike(now, boss.lastAttack)) {
-        boss.lastAttack = now;
-        boss.strike = { at: now + BOSS_WINDUP_MS, x: best.x, z: best.z, radius: boss.range + 0.6, damage: boss.damage };
-        boss.state = 'windup';
-      }
+    const reach = ab.range + MOB_HIT_RADIUS + (ability === 'skill' ? (ab.aoe ?? 0) : 0);
+    const inRange = this.mobs
+      .map((m, i) => ({ m, i, d: dist(a.x, a.z, m.x, m.z) }))
+      .filter((c) => c.m.state !== 'dead' && c.m.hp > 0 && c.d <= reach)
+      .sort((u, v) => u.d - v.d);
+    if (inRange.length > 0) {
+      const targets = ability === 'skill' ? inRange : [inRange[0]];
+      for (const c of targets) this.hitMob(a, c.i, ability, now);
+      return;
     }
-    await this.ctx.storage.put('boss', boss);
+    if (BOSS_ENABLED) this.attackBoss(a, ability, now);
   }
 
-  private bossView(): Omit<Boss, 'lastAttack' | 'strike'> & { windupIn: number; windupRadius: number; windupX: number; windupZ: number } {
-    const b = this.boss!;
-    const { lastAttack, strike, ...rest } = b;
-    void lastAttack;
-    // `windupIn` (ms restantes) plutôt qu'un timestamp : insensible au décalage d'horloge client.
+  private hitMob(a: Attach, index: number, ability: AbilityId, now: number): void {
+    const mob = this.mobs[index];
+    const hit = rollHit(ability, a.level, mob.level, Math.random());
+    const amount = Math.min(hit.amount, mob.hp);
+    const { mob: next, killed } = damageMob(mob, amount, a.id, now);
+    this.mobs[index] = next;
+    this.broadcast({ t: 'damage', events: [damageEvent(a.id, next.id, amount, hit.crit, ability, next.x, next.z)] });
+    if (killed) this.onMobKilled(next);
+  }
+
+  private onMobKilled(mob: Mob): void {
+    const def = mobType(mob.type);
+    const contributors = Object.entries(mob.contributors).filter(([, d]) => d > 0).sort((u, v) => v[1] - u[1]);
+    const topId = contributors[0]?.[0];
+    const loot = rollMobLoot(mob.type, Math.random);
+    const gold = mobGold(mob.type, Math.random);
+    const entities = this.entries();
+    for (const [id] of contributors) {
+      const e = entities.find((x) => x.a.id === id);
+      if (!e) continue;
+      const a = e.a;
+      this.awardXp(a, def.xp);
+      const kill = recordKill(a.quests, mob.type);
+      a.quests = kill.quests;
+      let toast = `${def.name} vaincu · +${def.xp} XP`;
+      if (id === topId) {
+        a.gold += gold;
+        for (const l of loot) a.items = addItem(a.items, l.item, l.count);
+        if (gold > 0) toast += ` · +${gold} or`;
+        for (const l of loot) toast += ` · ${ITEMS[l.item]?.name ?? l.item} ×${l.count}`;
+      }
+      if (a.isBot) a.brain!.stats.kills += 1;
+      if (e.ws) {
+        e.ws.serializeAttachment(a);
+        e.ws.send(JSON.stringify({ t: 'toast', kind: 'loot', text: toast } satisfies ServerToClient));
+        for (const questId of kill.touched) {
+          const q = questById(questId);
+          if (q) e.ws.send(JSON.stringify({ t: 'toast', kind: 'quest', text: `Quête « ${q.title} » : progression enregistrée.` } satisfies ServerToClient));
+        }
+        e.ws.send(JSON.stringify({ t: 'progress', progress: this.progressOf(a) } satisfies ServerToClient));
+      }
+    }
+  }
+
+  private damagePlayer(target: Attach, amount: number, attackerId: string, x: number, z: number, now: number): DamageEvent | null {
+    if (target.deadUntil > 0 || target.iframesUntil > now) return null;
+    const real = Math.min(target.hp, amount);
+    target.hp = Math.max(0, target.hp - amount);
+    target.lastDamagedAt = now;
+    if (target.hp === 0) {
+      target.deadUntil = now + RESPAWN_MS;
+      if (target.isBot) target.brain!.stats.deaths += 1;
+    }
+    return damageEvent(attackerId, target.id, real, false, 'mob', x, z);
+  }
+
+  private awardXp(a: Attach, gain: number): void {
+    const before = a.level;
+    const next = awardXp(a.level, a.xp, gain);
+    a.level = next.level;
+    a.xp = next.xp;
+    if (next.level > before) {
+      a.maxHp = maxHpForLevel(a.level);
+      a.hp = a.maxHp;
+      for (const ws of this.ctx.getWebSockets()) {
+        const other = ws.deserializeAttachment() as Attach;
+        if (other.id === a.id) ws.send(JSON.stringify({ t: 'toast', kind: 'level', text: `Niveau ${a.level} atteint ! PV maximum ${a.maxHp}.` } satisfies ServerToClient));
+      }
+    }
+  }
+
+  // -----------------------------------------------------------------------
+  // Quêtes / objets / boutique / chat (cœur partagé humains + bots)
+  // -----------------------------------------------------------------------
+  private nearNpc(a: Attach, npcId: string | undefined): boolean {
+    if (!npcId) return true;
+    const npc = NPCS.find((n) => n.id === npcId);
+    return npc !== undefined && dist(a.x, a.z, npc.x, npc.z) <= NPC_TALK_RANGE;
+  }
+
+  private questAction(a: Attach, action: 'accept' | 'turnin' | 'abandon', id: string, npcId: string | undefined, now: number): CoreResult {
+    const def = questById(id);
+    if (!def) return { ok: false, text: 'Quête inconnue.', kind: 'danger' };
+    const state = a.quests.find((q) => q.id === id);
+
+    if (action === 'accept') {
+      if (!this.nearNpc(a, npcId ?? def.giver)) return { ok: false, text: 'Approche-toi du donneur de quête.', kind: 'danger' };
+      const check = canAcceptQuest(def, a.quests, a.level);
+      if (!check.ok) return { ok: false, text: check.reason ?? 'Quête indisponible.', kind: 'danger' };
+      const next = acceptQuest(a.quests, def, a.items, now);
+      a.quests = next.quests;
+      a.items = next.items;
+      return { ok: true, text: `Quête acceptée : « ${def.title} ».`, kind: 'quest' };
+    }
+    if (action === 'turnin') {
+      if (!state || isQuestCompleted(state)) return { ok: false, text: 'Quête non active.', kind: 'danger' };
+      if (!this.nearNpc(a, npcId ?? def.turnIn)) return { ok: false, text: 'Va voir la personne indiquée pour rendre la quête.', kind: 'danger' };
+      if (!questReady(def, state, a.items)) return { ok: false, text: 'Objectifs de la quête non terminés.', kind: 'danger' };
+      const turned = turnInQuest(a.quests, def, a.items, now);
+      a.quests = turned.quests;
+      a.items = turned.items;
+      const rewards = applyQuestRewards(def, a.level, a.xp, a.gold, a.items);
+      a.level = rewards.level;
+      a.xp = rewards.xp;
+      a.gold = rewards.gold;
+      a.items = rewards.items;
+      if (rewards.leveledUp) { a.maxHp = maxHpForLevel(a.level); a.hp = a.maxHp; }
+      return { ok: true, text: `Quête terminée : « ${def.title} » · +${def.rewards.xp} XP · +${def.rewards.gold} or.`, kind: 'quest' };
+    }
+    if (state && !isQuestCompleted(state)) {
+      a.quests = a.quests.filter((q) => q.id !== id);
+      for (const it of def.startItems ?? []) a.items = removeItem(a.items, it.id, it.count);
+      return { ok: true, text: `Quête abandonnée : « ${def.title} ».`, kind: 'info' };
+    }
+    return { ok: false, text: 'Quête non active.', kind: 'danger' };
+  }
+
+  private useItem(a: Attach, item: string): CoreResult {
+    if (item !== 'potion-soin') return { ok: false, text: 'Objet inutilisable.', kind: 'danger' };
+    const res = usePotion(a.hp, a.maxHp, a.items);
+    if (!res.ok) return { ok: false, text: res.reason ?? 'Impossible.', kind: 'danger' };
+    a.hp = res.hp;
+    a.items = res.items;
+    return { ok: true, text: `Potion bue : +${res.healed} PV.`, kind: 'info' };
+  }
+
+  private shopBuy(a: Attach, item: string, npcId: string): CoreResult {
+    if (!this.nearNpc(a, npcId)) return { ok: false, text: 'Approche-toi de la marchande.', kind: 'danger' };
+    const res = buyItem(npcId, item, a.gold, a.items);
+    if (!res.ok) return { ok: false, text: res.reason ?? 'Achat impossible.', kind: 'danger' };
+    a.gold = res.gold;
+    a.items = res.items;
+    return { ok: true, text: `Achat : ${ITEMS[item]?.name ?? item}.`, kind: 'loot' };
+  }
+
+  private chat(a: Attach, raw: unknown, now: number): void {
+    if (now - a.lastChatAt < 1000) return;
+    const text = sanitizeChat(raw);
+    if (!text) return;
+    a.lastChatAt = now;
+    this.broadcast({ t: 'chat', from: a.id, name: a.name, text, at: now });
+  }
+
+  private respawn(a: Attach, now: number): void {
+    a.hp = a.maxHp;
+    a.deadUntil = 0;
+    a.iframesUntil = now + 1500;
+    a.lastDamagedAt = now;
+    a.readyAt = { basic: 0, skill: 0, dodge: 0 };
+    a.dx = 0;
+    a.dz = 0;
+    // Apparition TOUJOURS au centre du village.
+    a.x = VILLAGE_CENTER.x;
+    a.z = VILLAGE_CENTER.z;
+  }
+
+  // -----------------------------------------------------------------------
+  // Audit + rapport des bots
+  // -----------------------------------------------------------------------
+  private audit(): void {
+    const entities = this.entries();
+    const findings = auditWorld(
+      entities.map((e) => ({ id: e.a.id, name: e.a.name, x: e.a.x, z: e.a.z, hp: e.a.hp, maxHp: e.a.maxHp, level: e.a.level, dead: e.a.deadUntil > 0, respawnIn: Math.max(0, e.a.deadUntil - Date.now()), quests: e.a.quests })),
+      this.mobs,
+      WORLD_RADIUS,
+      VILLAGE_SAFE_RADIUS,
+    );
+    for (const f of findings) this.anomaly(f.type, f.detail);
+  }
+
+  private anomaly(type: string, detail: string, bot?: string): void {
+    const sig = `${type}:${detail}`;
+    const now = Date.now();
+    if (now - (this.anomalySeen.get(sig) ?? 0) < 60_000) return;
+    this.anomalySeen.set(sig, now);
+    this.anomalies.push({ at: new Date(now).toISOString(), type, detail, bot });
+    if (this.anomalies.length > 120) this.anomalies.shift();
+  }
+
+  private botReport(): Record<string, unknown> {
+    const sockets = this.ctx.getWebSockets().map((ws) => ws.deserializeAttachment() as Attach);
     return {
-      ...rest,
-      windupIn: strike ? Math.max(0, strike.at - Date.now()) : 0,
-      windupRadius: strike ? strike.radius : 0,
-      windupX: strike ? strike.x : 0,
-      windupZ: strike ? strike.z : 0,
+      at: Date.now(),
+      server: 'cloudflare',
+      uptimeMs: Date.now() - this.startedAt,
+      tick: this.tick,
+      world: { players: this.bots.length + sockets.length, bots: this.bots.length, mobs: this.mobs.filter((m) => m.state !== 'dead').length },
+      bots: this.bots.map((a) => ({
+        name: a.name, level: a.level, xp: a.xp, gold: a.gold, hp: Math.round(a.hp), maxHp: a.maxHp, dead: a.deadUntil > 0,
+        kills: a.brain!.stats.kills, deaths: a.brain!.stats.deaths, questsDone: a.brain!.stats.questsDone,
+        potions: a.brain!.stats.potions, distance: Math.round(a.brain!.memory.distance), lastAction: a.brain!.stats.lastAction,
+        quests: a.quests.map((q) => ({ id: q.id, done: isQuestCompleted(q), progress: q.progress })),
+        items: a.items,
+      })),
+      anomalies: this.anomalies,
     };
   }
 
-  private async ensureBoss(): Promise<Boss> {
-    if (!this.boss) {
-      this.boss = (await this.ctx.storage.get<Boss>('boss')) ?? makeBoss(1, WORLD_RADIUS);
-      if (this.boss.strike === undefined) this.boss.strike = null; // boss déjà stocké avant les télégraphes
-      if (this.boss.hp <= 0) this.boss = makeBoss(this.boss.tier + 1, WORLD_RADIUS);
-    }
-    return this.boss;
+  // -----------------------------------------------------------------------
+  // Vues / helpers
+  // -----------------------------------------------------------------------
+  private progressOf(a: Attach): PlayerProgress {
+    return { gold: a.gold, items: { ...a.items }, quests: a.quests.map((q) => ({ id: q.id, progress: [...q.progress], acceptedAt: q.acceptedAt, completedAt: q.completedAt })) };
+  }
+
+  private mobsView(): MobView[] {
+    return this.mobs.filter((m) => m.state !== 'dead').map((m) => ({
+      id: m.id, type: m.type, x: round2(m.x), z: round2(m.z), hp: Math.round(m.hp), maxHp: m.maxHp, level: m.level, state: m.state,
+    }));
+  }
+
+  private catalog(): GameCatalog {
+    return {
+      quests: QUESTS.map((q) => ({
+        id: q.id, title: q.title, summary: q.summary, giver: q.giver, turnIn: q.turnIn,
+        objectives: q.objectives.map((o) => ({ kind: o.kind, target: o.target, count: o.count, label: o.label })),
+        rewards: { xp: q.rewards.xp, gold: q.rewards.gold, items: q.rewards.items },
+        requires: q.requires, minLevel: q.minLevel,
+      })),
+      items: Object.values(ITEMS).map((i) => ({ id: i.id, name: i.name, icon: i.icon, description: i.description })),
+      npcs: NPCS.map((n) => ({ id: n.id, name: n.name, role: n.role, x: n.x, z: n.z, greeting: n.greeting })),
+      mobs: [mobType('sanglier')].map((m) => ({ type: m.type, name: m.name, level: m.level, maxHp: m.maxHp })),
+      shops: [{ npc: 'npc-marchande', items: [{ item: 'potion-soin', price: 12 }] }],
+      village: { x: VILLAGE_CENTER.x, z: VILLAGE_CENTER.z, safeRadius: VILLAGE_SAFE_RADIUS },
+    };
+  }
+
+  private snapshot(): ServerPlayer[] {
+    const sockets = this.ctx.getWebSockets().map((ws) => ws.deserializeAttachment() as Attach);
+    return [...this.bots, ...sockets].map((a) => this.pub(a));
+  }
+
+  private pub(a: Attach): ServerPlayer {
+    return {
+      id: a.id, name: a.name, x: round2(a.x), z: round2(a.z), rot: a.rot, ackSeq: a.ackSeq,
+      hp: Math.round(a.hp), maxHp: a.maxHp, level: a.level, xp: a.xp, xpToNext: xpToNext(a.level),
+      iframesUntil: a.iframesUntil, dead: a.deadUntil > 0, respawnIn: Math.max(0, a.deadUntil - Date.now()),
+      bot: a.isBot ? true : undefined,
+    };
   }
 
   private leave(ws: WebSocket): void {
@@ -321,10 +660,6 @@ export class GameRoom extends DurableObject<Env> {
       const a = ws.deserializeAttachment() as Attach | null;
       if (a?.id) this.broadcast({ t: 'leave', id: a.id }, ws);
     } catch { /* noop */ }
-  }
-
-  private snapshot(): ReturnType<typeof pub>[] {
-    return this.ctx.getWebSockets().map((ws) => pub(ws.deserializeAttachment() as Attach));
   }
 
   private broadcast(msg: unknown, except?: WebSocket): void {
@@ -339,30 +674,99 @@ export class GameRoom extends DurableObject<Env> {
     const current = await this.ctx.storage.getAlarm();
     if (current === null) await this.ctx.storage.setAlarm(Date.now() + 1000 / TICK_HZ);
   }
+
+  // -----------------------------------------------------------------------
+  // Boss (désactivé pour le moment : conservé derrière BOSS_ENABLED)
+  // -----------------------------------------------------------------------
+  private attackBoss(a: Attach, ability: AbilityId, now: number): void {
+    const b = this.ensureBoss();
+    const ab = ABILITY[ability];
+    if (b.hp <= 0 || dist(a.x, a.z, b.x, b.z) > ab.range + b.range + (ab.aoe ?? 0)) return;
+    const hit = rollHit(ability, a.level, b.level, Math.random());
+    b.hp = Math.max(0, b.hp - hit.amount);
+    b.contributors[a.id] = (b.contributors[a.id] ?? 0) + hit.amount;
+    b.state = b.hp === 0 ? 'dead' : 'aggro';
+    this.broadcast({ t: 'damage', events: [damageEvent(a.id, 'boss', hit.amount, hit.crit, ability, b.x, b.z)] });
+    if (b.hp === 0) {
+      const rewards: Array<{ id: string; xp: number; level: number; leveledUp: boolean }> = [];
+      const gain = xpReward(b.tier);
+      for (const e of this.entries()) {
+        if ((b.contributors[e.a.id] ?? 0) <= 0) continue;
+        const before = e.a.level;
+        this.awardXp(e.a, gain);
+        rewards.push({ id: e.a.id, xp: gain, level: e.a.level, leveledUp: e.a.level > before });
+      }
+      this.broadcast({ t: 'bossDefeated', tier: b.tier, leaderboard: leaderboard(b), rewards });
+      this.boss = makeBoss(b.tier + 1, WORLD_RADIUS);
+      void now;
+    }
+  }
+
+  private async updateBoss(entries: Entry[], dt: number): Promise<void> {
+    const boss = this.ensureBoss();
+    if (boss.hp <= 0 || entries.length === 0) return;
+    const now = Date.now();
+    if (boss.strike) {
+      if (now < boss.strike.at) { boss.state = 'windup'; return; }
+      const strike = boss.strike;
+      boss.strike = null;
+      boss.state = 'aggro';
+      for (const e of entries) {
+        if (!hitsAtImpact({ x: e.a.x, z: e.a.z, iframesUntil: e.a.iframesUntil, hp: e.a.hp }, strike, now)) continue;
+        const ev = this.damagePlayer(e.a, strike.damage, 'boss', e.a.x, e.a.z, now);
+        if (ev) {
+          if (e.ws) { e.dirty = true; }
+          this.broadcast({ t: 'damage', events: [ev] });
+        }
+      }
+      return;
+    }
+    let best: Entry | null = null;
+    let bestD = Infinity;
+    for (const e of entries) {
+      if (e.a.deadUntil > 0) continue;
+      const d = dist(e.a.x, e.a.z, boss.x, boss.z);
+      if (d < bestD) { bestD = d; best = e; }
+    }
+    boss.state = best && bestD < boss.range * 4 ? 'aggro' : 'idle';
+    if (!best) return;
+    const speed = 2.2 * dt;
+    const d = bestD || 1;
+    if (bestD > boss.range) { boss.x += ((best.a.x - boss.x) / d) * speed; boss.z += ((best.a.z - boss.z) / d) * speed; }
+    if (bestD <= boss.range + 0.3 && canStartStrike(now, boss.lastAttack)) {
+      boss.lastAttack = now;
+      boss.strike = { at: now + BOSS_WINDUP_MS, x: best.a.x, z: best.a.z, radius: boss.range + 0.6, damage: boss.damage };
+      boss.state = 'windup';
+    }
+  }
+
+  private ensureBoss(): Boss {
+    if (!this.boss) this.boss = makeBoss(1, WORLD_RADIUS);
+    if (this.boss.hp <= 0) this.boss = makeBoss(this.boss.tier + 1, WORLD_RADIUS);
+    return this.boss;
+  }
+
+  private bossView(): Omit<Boss, 'lastAttack' | 'strike'> & { windupIn: number; windupRadius: number; windupX: number; windupZ: number } {
+    const b = this.ensureBoss();
+    const { lastAttack, strike, ...rest } = b;
+    void lastAttack;
+    return { ...rest, windupIn: strike ? Math.max(0, strike.at - Date.now()) : 0, windupRadius: strike ? strike.radius : 0, windupX: strike ? strike.x : 0, windupZ: strike ? strike.z : 0 };
+  }
 }
 
 // ---------------------------------------------------------------------------
 // Helpers (miroir du serveur Node)
 // ---------------------------------------------------------------------------
 function damageEvent(attacker: string, target: string, amount: number, crit: boolean, ability: DamageEvent['ability'], x: number, z: number): DamageEvent {
-  return { attacker, target, amount, crit, ability, x, z };
-}
-function pub(a: Attach): { id: string; name: string; x: number; z: number; rot: number; ackSeq: number; hp: number; maxHp: number; level: number; xp: number; xpToNext: number; iframesUntil: number; dead: boolean; respawnIn: number } {
-  return { id: a.id, name: a.name, x: a.x, z: a.z, rot: a.rot, ackSeq: a.ackSeq, hp: a.hp, maxHp: a.maxHp, level: a.level, xp: a.xp, xpToNext: xpToNext(a.level), iframesUntil: a.iframesUntil, dead: a.deadUntil > 0, respawnIn: Math.max(0, a.deadUntil - Date.now()) };
-}
-
-/** Réapparition serveur : PV max, nouvelle position, brève invulnérabilité de sortie. */
-function respawnAttach(a: Attach, now: number): void {
-  a.hp = a.maxHp;
-  a.deadUntil = 0;
-  a.iframesUntil = now + 1500;
-  a.lastAttack = 0;
-  a.dx = 0; a.dz = 0;
-  a.x = randPos(); a.z = randPos();
+  return { attacker, target, amount, crit, ability, x: round2(x), z: round2(z) };
 }
 function sanitizeName(name: unknown): string {
   if (typeof name !== 'string') return 'Joueur';
   const cleaned = name.replace(/[\u0000-\u001F\u007F]/g, '').trim().slice(0, MAX_NAME);
   return cleaned.length > 0 ? cleaned : 'Joueur';
 }
-function randPos(): number { return (Math.random() * 2 - 1) * (WORLD_RADIUS * 0.5); }
+function sanitizeChat(text: unknown): string {
+  if (typeof text !== 'string') return '';
+  return text.replace(/[\u0000-\u001F\u007F]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, CHAT_MAX);
+}
+function round2(v: number): number { return Math.round(v * 100) / 100; }

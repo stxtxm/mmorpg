@@ -302,7 +302,7 @@ export class Launch {
 
         <div class="playbar">
           <button class="play" id="play" type="button">${name ? `Jouer — ${escapeHtml(name)}` : 'Jouer'}</button>
-          <p class="note">Clavier : Z Q S D / flèches pour bouger · Espace attaque · E compétence · F esquive · Échap menu. Mobile : joystick + boutons.</p>
+          <p class="note">Clavier : Z Q S D / flèches pour bouger · Espace attaque · E compétence · F esquive · T parler · J journal · Échap menu. Mobile : joystick + boutons.</p>
         </div>
       </div>`;
 
