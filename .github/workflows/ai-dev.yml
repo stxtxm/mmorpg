@@ -31,12 +31,12 @@ jobs:
     if: github.event.label.name == 'ai:dev' || github.event_name == 'workflow_dispatch'
     env:
       GH_TOKEN: ${{ secrets.AI_BOT_PAT || secrets.GITHUB_TOKEN }}
-      OPENCODE_MODELS: ${{ vars.OPENCODE_MODELS }}
+      OPENCODE_MODELS: ${{ vars.OPENCODE_DEV_MODELS || vars.OPENCODE_MODELS || 'blockrun/nvidia/nemotron-3-super-120b kilo-free/nvidia/nemotron-3-ultra-550b-a55b:free blockrun/poolside/laguna-xs-2.1 blockrun/nvidia/minimax-m3.1-flash blockrun/nvidia/nemotron-3.5-bolt kilo-free/nvidia/nemotron-3.5-lightning:free kilo-free/openrouter/free opencode/subq-savant-1.4-free' }}
       OPENCODE_KEYLESS: ${{ vars.OPENCODE_KEYLESS }}
       GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
       GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
       OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
-      OPENCODE_MODEL: ${{ vars.OPENCODE_MODEL || 'opencode/subq-savant-1.4-free' }}
+      OPENCODE_MODEL: ${{ vars.OPENCODE_MODEL || 'blockrun/nvidia/nemotron-3-super-120b' }}
       OPENCODE_TIMEOUT_MIN: '12'
       OPENCODE_IDLE_S: '180'
       ISSUE_NUMBER: ${{ inputs.issue || github.event.issue.number }}
