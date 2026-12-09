@@ -4,7 +4,7 @@ export type AbilityId = 'basic' | 'skill' | 'dodge';
 export const ABILITY: Record<AbilityId, { range: number; cooldownMs: number; damage: number; aoe?: number; iframesMs?: number; knockback?: number }> = {
   basic: { range: 2.8, cooldownMs: 450, damage: 10, knockback: 0.4 },
   skill: { range: 4.5, cooldownMs: 4000, damage: 22, aoe: 2.2, knockback: 0.8 },
-  dodge: { range: 0, cooldownMs: 1500, damage: 0, iframesMs: 450 },
+  dodge: { range: 0, cooldownMs: 1500, damage: 1, iframesMs: 450 },
 };
 
 // Coups critiques : décidés SERVEUR (le client ne fait que les afficher).
