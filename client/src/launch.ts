@@ -73,7 +73,7 @@ const CSS = `
 #launch .acc summary{
   cursor:pointer;list-style:none;display:flex;align-items:center;gap:8px;
   font-size:13px;font-weight:700;letter-spacing:.05em;text-transform:uppercase;opacity:.85;
-  min-height:42px;user-select:none;border-radius:8px;padding:0 4px;
+  min-height:46px;user-select:none;border-radius:8px;padding:0 4px;
 }
 #launch .acc summary::-webkit-details-marker{display:none}
 #launch .acc summary::before{content:'▸';font-size:12px;transition:transform .15s;opacity:.8}
@@ -88,7 +88,7 @@ const CSS = `
 #launch .slot{
   position:relative;display:flex;flex-direction:column;gap:4px;text-align:left;
   border:2px solid rgba(255,255,255,.16);border-radius:14px;background:rgba(255,255,255,.045);
-  padding:12px 34px 12px 12px;min-height:86px;cursor:pointer;color:#fff;
+  padding:12px 56px 12px 12px;min-height:86px;cursor:pointer;color:#fff;
   transition:border-color .15s,background .15s,transform .1s;
 }
 #launch .slot:hover{border-color:rgba(255,255,255,.35);background:rgba(255,255,255,.08)}
@@ -96,14 +96,15 @@ const CSS = `
 #launch .slot.sel{border-color:#4f8cff;background:rgba(79,140,255,.16);box-shadow:0 0 0 1px rgba(79,140,255,.4) inset}
 #launch .slot .slot-main:focus-visible{outline:3px solid #ffd24d;outline-offset:2px;border-radius:10px}
 #launch .slot .s-name{font-weight:700;font-size:15px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-#launch .slot .s-meta{font-size:12px;opacity:.72;display:flex;align-items:center;gap:6px}
+#launch .slot .s-meta{font-size:12px;opacity:.72;display:flex;align-items:center;gap:6px;flex-wrap:wrap}
 #launch .slot .dot{width:10px;height:10px;border-radius:50%;display:inline-block;flex:none;border:1px solid rgba(255,255,255,.35)}
 #launch .slot .empty-tag{opacity:.6;font-style:italic}
-#launch .slot .badge{position:absolute;top:8px;right:40px;font-size:11px;font-weight:700;letter-spacing:.05em;
+#launch .slot .badge{font-size:11px;font-weight:700;letter-spacing:.05em;flex:none;margin-left:auto;
   background:#2e6bff;color:#fff;border-radius:6px;padding:2px 6px}
+/* 44x44 : cible tactile minimum (un 32x32 était raté au doigt sur mobile). */
 #launch .slot-del{
-  position:absolute;top:6px;right:6px;width:32px;height:32px;border-radius:8px;border:1px solid rgba(255,255,255,.2);
-  background:rgba(0,0,0,.3);color:#ffb3ad;font-size:15px;cursor:pointer;line-height:1;
+  position:absolute;top:4px;right:4px;width:44px;height:44px;border-radius:10px;border:1px solid rgba(255,255,255,.2);
+  background:rgba(0,0,0,.3);color:#ffb3ad;font-size:17px;cursor:pointer;line-height:1;
 }
 #launch .slot-del:hover{background:rgba(168,52,44,.55);color:#fff}
 #launch .slot-del:focus-visible{outline:3px solid #ffd24d;outline-offset:1px}
@@ -117,9 +118,31 @@ const CSS = `
 #launch input[type=text]:focus-visible,#launch select:focus-visible,#launch input[type=color]:focus-visible{outline:3px solid #ffd24d;outline-offset:1px}
 #launch select{min-height:46px;flex:1;min-width:130px;border-radius:10px;background:rgba(5,8,18,.9);color:#fff;
   border:1px solid rgba(255,255,255,.3);padding:8px 10px;font-size:15px}
-#launch input[type=checkbox]{width:28px;height:28px;accent-color:#4f8cff;cursor:pointer}
-#launch .toggles{display:flex;gap:18px;flex-wrap:wrap;padding:8px 0 2px}
-#launch .toggles label{display:flex;gap:8px;align-items:center;font-size:14px;min-height:44px;cursor:pointer}
+/* Interrupteurs tactiles : la cible est l'input (il couvre toute la pastille, ≥44px),
+   le rail n'est que le visuel — un checkbox natif de 28px était raté au doigt. */
+#launch .toggles{display:flex;gap:10px;flex-wrap:wrap;padding:10px 0 2px}
+#launch .switch{
+  position:relative;display:inline-flex;align-items:center;gap:10px;min-height:46px;
+  padding:0 14px 0 12px;border-radius:12px;border:1px solid rgba(255,255,255,.2);
+  background:rgba(255,255,255,.05);font-size:14px;font-weight:600;cursor:pointer;
+  transition:border-color .15s,background .15s;
+}
+#launch .switch:hover{background:rgba(255,255,255,.09)}
+#launch .switch:focus-within{outline:3px solid #ffd24d;outline-offset:2px}
+#launch .switch:has(input:checked){border-color:rgba(79,140,255,.6);background:rgba(79,140,255,.16)}
+#launch .switch input{position:absolute;inset:0;width:100%;height:100%;margin:0;opacity:0;cursor:pointer}
+#launch .switch .track{
+  position:relative;flex:none;width:44px;height:26px;border-radius:999px;
+  background:rgba(255,255,255,.14);border:1px solid rgba(255,255,255,.3);
+  transition:background .15s,border-color .15s;
+}
+#launch .switch .track::after{
+  content:'';position:absolute;left:3px;top:50%;transform:translateY(-50%);
+  width:20px;height:20px;border-radius:50%;background:#fff;
+  box-shadow:0 1px 3px rgba(0,0,0,.45);transition:left .15s;
+}
+#launch .switch input:checked + .track{background:#4f8cff;border-color:#4f8cff}
+#launch .switch input:checked + .track::after{left:19px}
 
 /* --- Presets : chips avec pastille couleur --- */
 #launch .presets{display:flex;flex-wrap:wrap;gap:8px;min-width:0;max-width:100%}
@@ -199,7 +222,7 @@ const CSS = `
     scrollbar-width:none;
   }
   #launch .slots::-webkit-scrollbar{display:none}
-  #launch .slot{min-width:150px;scroll-snap-align:start;flex:none}
+  #launch .slot{min-width:174px;scroll-snap-align:start;flex:none}
   /* Presets : chips scrollables */
   #launch .presets{flex-wrap:nowrap;overflow-x:auto;scroll-snap-type:x proximity;padding-bottom:4px;scrollbar-width:none}
   #launch .presets::-webkit-scrollbar{display:none}
@@ -218,8 +241,16 @@ const CSS = `
   #launch input[type=text]{font-size:16px} /* évite le zoom iOS */
 }
 @media (max-width:380px){
-  #launch .slot{min-width:138px;min-height:80px}
+  #launch .slot{min-width:160px;min-height:80px}
   #launch .swatches{grid-template-columns:1fr 1fr}
+}
+/* Téléphone en paysage (hauteur très faible) : l'aperçu ne doit pas manger le CTA. */
+@media (pointer:coarse) and (max-height:520px){
+  #launch .preview-stage{height:132px}
+  #launch .preview-name{font-size:16px;bottom:34px}
+  #launch .preview-hint{display:none}
+  #launch .playbar{padding-top:8px;padding-bottom:8px}
+  #launch .play{min-height:46px;font-size:17px}
 }
 @media (prefers-reduced-motion:reduce){
   #launch *{scroll-behavior:auto;transition:none!important}
@@ -306,8 +337,8 @@ export class Launch {
                   ${this.swatch('accent', 'Accent', this.working.accentColor)}
                 </div>
                 <div class="toggles">
-                  <label><input id="cape" type="checkbox" ${this.working.cape ? 'checked' : ''}> Cape</label>
-                  <label><input id="weapon" type="checkbox" ${this.working.weapon ? 'checked' : ''}> Arme</label>
+                  <label class="switch"><input id="cape" type="checkbox" ${this.working.cape ? 'checked' : ''}><span class="track" aria-hidden="true"></span><span>Cape</span></label>
+                  <label class="switch"><input id="weapon" type="checkbox" ${this.working.weapon ? 'checked' : ''}><span class="track" aria-hidden="true"></span><span>Arme</span></label>
                 </div>
               </details>
             </section>
@@ -397,10 +428,9 @@ export class Launch {
       <div class="slot${sel ? ' sel' : ''}" data-slot="${i}" role="option" aria-selected="${sel}">
         <button type="button" class="slot-main" aria-pressed="${sel}" style="all:unset;display:flex;flex-direction:column;gap:4px;flex:1;min-width:0;cursor:pointer">
           <span class="s-name">${slot ? escapeHtml(slot.name || `Slot ${i + 1}`) : `Slot ${i + 1} — vide`}</span>
-          <span class="s-meta">${meta}</span>
+          <span class="s-meta">${meta}${sel ? '<span class="badge">Sélectionné</span>' : ''}</span>
         </button>
         ${slot ? `<button type="button" class="slot-del" data-slot-del="${i}" aria-label="Supprimer le personnage du slot ${i + 1}">✕</button>` : ''}
-        ${sel ? '<span class="badge">Sélectionné</span>' : ''}
       </div>`;
   }
 
