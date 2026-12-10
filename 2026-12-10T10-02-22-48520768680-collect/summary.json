@@ -1,0 +1,25 @@
+{
+  "startedAt": "2026-12-10T10-02-23-755Z",
+  "durationMs": 265,
+  "latencyMs": 265,
+  "status": "quota",
+  "paused": true,
+  "quotaExhausted": true,
+  "fatal": null,
+  "mode": "collect",
+  "source": "https://mmorpg-socket.sitizstorm.workers.dev/bots/report",
+  "botsPlanned": 0,
+  "botsConnected": 0,
+  "inGameBotsCount": 0,
+  "coverage": {
+    "inGameBots": false,
+    "ok": false
+  },
+  "anomalyCount": 0,
+  "anomalies": [],
+  "delta": null,
+  "inGame": null,
+  "bots": [],
+  "needsAiTriage": false,
+  "triageReasons": []
+}
