@@ -6,6 +6,7 @@ import type { InputManager } from './input';
 import { ABILITIES, type AbilityId } from './combat';
 import { HUD_LOG_LINES } from './combatlog';
 import { HUD_CSS } from './hud-styles';
+import { pointInPolygon } from './zones';
 
 const STYLE_ID = 'hud-styles';
 const ABILITY_ORDER: AbilityId[] = ['basic', 'skill', 'dodge'];
@@ -67,21 +68,28 @@ export interface NpcHandlers {
 }
 
 /** Carte du monde : données statiques fixées à l'ouverture (zones, repères). */
-export interface MapZone { id: string; name: string; description: string; levelMin: number; levelMax: number; rMin: number; rMax: number; }
+export interface MapMob { type: string; name: string; level: number; }
+export interface MapZone { id: string; name: string; description: string; levelMin: number; levelMax: number; poly: Array<[number, number]>; from?: string; mobs: MapMob[]; }
+export interface MapQuest { id: string; title: string; minLevel: number; zone: string; }
 export interface MapPoint { id: string; name: string; where: string; x: number; z: number; }
-export interface MapData { zones: MapZone[]; npcs: MapPoint[]; safeRadius: number; worldRadius: number; }
+export interface MapData { zones: MapZone[]; npcs: MapPoint[]; quests: MapQuest[]; safeRadius: number; worldRadius: number; unlocked: string[]; }
 /** Positions vivantes (joueur, monstres vivants), rafraîchies pendant l'ouverture. */
 export interface MapLive { player: { x: number; z: number }; mobs: { id: string; x: number; z: number }[]; }
 
-const MAP_VIEW = 52; // viewBox -52..52 ; le monde fait 50 de rayon
+const MAP_VIEW = 104; // viewBox -104..104 ; le monde fait 100 de rayon
 /** Monde -> écran : écran-droite = -X, écran-bas = +Z (cf. input.ts). */
 const mapPos = (x: number, z: number): [number, number] => [-x, z];
 const circlePath = (r: number): string => `M${-r} 0a${r} ${r} 0 1 0 ${2 * r} 0a${r} ${r} 0 1 0 ${-2 * r} 0Z`;
-const ringPath = (rIn: number, rOut: number): string => `${circlePath(rOut)}${rIn > 0 ? circlePath(rIn) : ''}`;
+const polyPath = (poly: ReadonlyArray<readonly [number, number]>): string =>
+  `M${poly.map(([x, z]) => `${(-x).toFixed(1)} ${z.toFixed(1)}`).join('L')}Z`;
+const zoneCenter = (poly: ReadonlyArray<readonly [number, number]>): [number, number] => {
+  const n = Math.max(1, poly.length);
+  return [poly.reduce((a, p) => a + p[0], 0) / n, poly.reduce((a, p) => a + p[1], 0) / n];
+};
 const mapWhere = (d: MapData, live: MapLive): string => {
   const r = Math.hypot(live.player.x, live.player.z);
   if (r <= d.safeRadius) return 'Vous êtes au village (zone sûre).';
-  const zone = d.zones.find((z) => r >= z.rMin && r <= z.rMax);
+  const zone = d.zones.find((z) => pointInPolygon(live.player.x, live.player.z, z.poly));
   return zone
     ? `Vous êtes dans ${zone.name} (niveaux ${zone.levelMin} à ${zone.levelMax}).`
     : 'Vous êtes hors des zones de chasse.';
@@ -558,40 +566,77 @@ export class Hud {
       const [px, py] = mapPos(this.mapLive.player.x, this.mapLive.player.z);
       layer.innerHTML = `${mobs}<circle cx="${px.toFixed(2)}" cy="${py.toFixed(2)}" r="2.2" class="map-player"/>`;
     }
+    const zid = this.mapData.zones.find((z) => pointInPolygon(this.mapLive!.player.x, this.mapLive!.player.z, z.poly))?.id ?? null;
+    for (const el of this.modalEl.querySelectorAll('[data-zone-id]')) {
+      el.setAttribute('data-current', String(el.getAttribute('data-zone-id') === zid));
+    }
     const where = this.modalEl.querySelector('[data-map-where]');
     if (where) where.textContent = mapWhere(this.mapData, this.mapLive);
   }
 
   private mapHtml(d: MapData): string {
     const V = MAP_VIEW;
-    const zones = d.zones.map((z, i) => `<path d="${ringPath(z.rMin, z.rMax)}" fill-rule="evenodd" class="map-zone" data-style="${i % 2}"><title>${escapeText(z.name)}</title></path>`).join('');
-    const labels = d.zones.map((z) => `<text x="0" y="${(-(z.rMin + z.rMax) / 2 + 1).toFixed(1)}" class="map-label">${escapeText(`${z.name} · niv. ${z.levelMin}–${z.levelMax}`)}</text>`).join('');
+    const unlocked = new Set(d.unlocked);
+    const zones = [...d.zones].sort((a, b) => a.levelMin - b.levelMin);
+    const zonePaths = zones.map((z, i) => {
+      const locked = !unlocked.has(z.id);
+      return `<path d="${polyPath(z.poly)}" class="map-zone" data-style="${i % 4}" data-zone-id="${escapeText(z.id)}" data-locked="${locked}"><title>${escapeText(z.name)} · niv. ${z.levelMin}–${z.levelMax}${locked ? ' (verrouillée)' : ''}</title></path>`;
+    }).join('');
+    const labels = zones.map((z) => {
+      const [cx, cz] = zoneCenter(z.poly);
+      const [x, y] = mapPos(cx, cz);
+      const lock = unlocked.has(z.id) ? '' : '🔒 ';
+      return `<text x="${x.toFixed(1)}" y="${y.toFixed(1)}" class="map-label"><tspan x="${x.toFixed(1)}" class="map-label-name">${escapeText(z.name)}</tspan><tspan x="${x.toFixed(1)}" dy="6.2" class="map-label-sub">${lock}niv. ${z.levelMin}–${z.levelMax}</tspan></text>`;
+    }).join('');
     const npcs = d.npcs.map((n) => {
       const [x, y] = mapPos(n.x, n.z);
-      return `<path d="M${x} ${y - 1.4}L${x + 1.4} ${y}L${x} ${y + 1.4}L${x - 1.4} ${y}Z" class="map-npc"><title>${escapeText(n.name)}</title></path>`;
+      return `<path d="M${x} ${y - 2.4}L${x + 2.4} ${y}L${x} ${y + 2.4}L${x - 2.4} ${y}Z" class="map-npc"><title>${escapeText(n.name)} · ${escapeText(n.where)}</title></path>`;
     }).join('');
+    const levels = zones.map((z) => z.levelMin);
+    const maxLevel = Math.max(...zones.map((z) => z.levelMax));
     const svg = `
-      <svg class="map-svg" viewBox="-${V} -${V} ${2 * V} ${2 * V}" role="img" aria-label="Carte du monde : le village au centre, les zones de chasse en anneaux autour, les habitants en losange, les monstres vivants en rouge, et vous en blanc.">
-        <path d="${circlePath(d.worldRadius)}" class="map-world"/>
-        ${zones}
+      <svg class="map-svg" viewBox="-${V} -${V} ${2 * V} ${2 * V}" role="img" aria-label="Carte du monde : le village au centre, les zones de chasse en couleur autour, les habitants en losange, les monstres vivants en rouge, et vous en blanc.">
+        <defs>
+          <pattern id="map-locked" width="7" height="7" patternUnits="userSpaceOnUse" patternTransform="rotate(35)">
+            <rect width="7" height="7" fill="rgba(14,20,38,.72)"/>
+            <line x1="0" y1="0" x2="0" y2="7" stroke="rgba(255,255,255,.2)" stroke-width="2.4"/>
+          </pattern>
+        </defs>
+        <rect x="${-d.worldRadius}" y="${-d.worldRadius}" width="${2 * d.worldRadius}" height="${2 * d.worldRadius}" class="map-world"/>
+        ${zonePaths}
         <path d="${circlePath(d.safeRadius)}" class="map-village"/>
-        <text x="0" y="${(-d.safeRadius - 1.5).toFixed(1)}" class="map-label map-small">Village</text>
+        <text x="0" y="${(-d.safeRadius - 3).toFixed(1)}" class="map-label map-small">Village</text>
         ${labels}
         ${npcs}
         <g data-map-live></g>
       </svg>`;
-    const zoneList = d.zones.map((z) => `
-      <li><b>${escapeText(z.name)}</b> · niveaux ${z.levelMin} à ${z.levelMax}<br><span class="map-note">${escapeText(z.description)}</span></li>`).join('');
+    const zoneList = zones.map((z) => {
+      const locked = !unlocked.has(z.id);
+      const parent = z.from ? zones.find((p) => p.id === z.from) : undefined;
+      const mobs = (z.mobs ?? []).map((m) => `${escapeText(m.name)} · niv. ${m.level}`).join(', ');
+      const quests = d.quests.filter((q) => q.zone === z.id);
+      return `
+        <li data-zone-card data-zone-id="${escapeText(z.id)}" data-locked="${locked}">
+          <div class="map-zone-head"><b>${escapeText(z.name)}</b><span class="map-badge">niv. ${z.levelMin}–${z.levelMax}</span></div>
+          <p class="map-note">${escapeText(z.description)}</p>
+          <p class="map-note"><span class="map-k">Monstres</span> ${escapeText(mobs || 'aucun')}</p>
+          <p class="map-note"><span class="map-k">Quêtes</span> ${escapeText(quests.map((q) => q.title).join(' · ') || 'aucune')}</p>
+          ${locked ? `<p class="map-lock">🔒 À débloquer : explore <b>${escapeText(parent?.name ?? z.from ?? 'la zone précédente')}</b> à 50 %.</p>` : ''}
+        </li>`;
+    }).join('');
     const npcList = d.npcs.map((n) => `<li><b>${escapeText(n.name)}</b> · ${escapeText(n.where)}</li>`).join('');
     return `
       <div class="sheet map-sheet" role="dialog" aria-modal="true" aria-label="Carte du monde">
-        <header><h2>Carte du monde</h2><button type="button" class="close" aria-label="Fermer">✕</button></header>
+        <header>
+          <div class="map-title"><h2>Carte du monde</h2><span class="sub">${zones.length} zones · niveaux ${Math.min(...levels)} à ${maxLevel}</span></div>
+          <button type="button" class="close" aria-label="Fermer">✕</button>
+        </header>
         <div class="body">
           ${svg}
           <p class="map-where" data-map-where aria-live="polite"></p>
-          <p class="map-legend"><span>◆ habitants</span><span>● monstres vivants</span><span>◉ vous</span><span>Pointillés : limite du monde</span></p>
+          <p class="map-legend"><span>◆ habitants</span><span>● monstres vivants</span><span>◉ vous</span><span>▨ zone verrouillée</span><span>50 % d'exploration ouvre la zone suivante</span></p>
           <h3>Zones de chasse</h3>
-          <ul class="map-list">${zoneList}</ul>
+          <ul class="map-list map-zones">${zoneList}</ul>
           <h3>Repères</h3>
           <ul class="map-list">${npcList}</ul>
         </div>

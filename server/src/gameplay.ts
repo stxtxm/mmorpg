@@ -17,7 +17,7 @@ export const MAX_ACTIVE_QUESTS = 6;
 
 // --- Zones ----------------------------------------------------------------
 /**
- * Zones de chasse : anneaux concentriques autour du village. Chaque zone a une fourchette
+ * Zones de chasse : contours polygonaux autour du village (chaîne d'exploration `from`). Chaque zone a une fourchette
  * de niveaux ; elle n'héberge QUE des mobs dont le niveau est dans cette fourchette, et
  * ses quêtes de chasse ne ciblent que ses mobs. `spawns` = harde initiale de la zone.
  */
@@ -29,21 +29,40 @@ export interface ZoneDef {
   description: string;
   levelMin: number;
   levelMax: number;
-  rMin: number;        // rayon intérieur de l'anneau (au-delà du village sûr)
-  rMax: number;        // rayon extérieur de l'anneau
+  /** Contour fermé (x, z) : zone non circulaire. */
+  poly: Array<[number, number]>;
+  /** Zone à explorer avant celle-ci (absent = ouverte d'emblée). */
+  from?: string;
   spawns: ZoneSpawn[];
 }
 
 export const ZONES: ZoneDef[] = [
   {
     id: 'lisiere', name: 'Lisière de Clairière', description: 'Prairies et sous-bois proches du village. Sangliers paisibles.',
-    levelMin: 1, levelMax: 3, rMin: 18, rMax: 30,
+    levelMin: 1, levelMax: 3,
+    poly: [[12.9, -27.7], [18, -23], [21.9, -17.8], [25.2, -12.3], [28, -6.5], [30, 0], [30.5, 7], [28.7, 14], [24.7, 20], [19, 24.3], [12.5, 26.7], [8, 17.2], [11.7, 15], [14.8, 12], [17.1, 8.3], [18.5, 4.3], [19, 0], [18.5, -4.3], [17.1, -8.3], [14.8, -12], [11.7, -15], [8, -17.2]],
     spawns: [{ type: 'sanglier', count: 18 }],
   },
   {
     id: 'bois-sombres', name: 'Bois des Ombres', description: 'Forêt dense et froide. Loups en meute et ours solitaires.',
-    levelMin: 4, levelMax: 7, rMin: 32, rMax: 40,
+    levelMin: 4, levelMax: 7,
+    poly: [[-25.3, -50], [-28.1, -40.1], [-35.3, -33.3], [-43, -28.3], [-52, -28.2], [-60.8, -28.9], [-71.4, -30.6], [-76.2, -40], [-73.3, -50], [-72.4, -58.5], [-69.2, -67.2], [-61.4, -72.7], [-52, -76.2], [-42.4, -73.2], [-37.5, -64.5], [-31.8, -58.4]],
+    from: 'lisiere',
     spawns: [{ type: 'loup-gris', count: 12 }, { type: 'ours-brun', count: 8 }],
+  },
+  {
+    id: 'landes', name: 'Landes de Brume', description: 'Bruyères ouvertes et brouillard bas. Des loups de brume y rôdent, plus grands et plus rapides que ceux du bois.',
+    levelMin: 6, levelMax: 9,
+    poly: [[-42.8, -2], [-46.4, 9.4], [-55.5, 16.2], [-65.1, 19.5], [-75.1, 20.4], [-84.9, 16.7], [-91.5, 8.4], [-94.2, -2], [-93, -13.1], [-86.2, -22.4], [-75.3, -25.3], [-65.3, -22.6], [-56.8, -18.6], [-47.9, -12.6]],
+    from: 'bois-sombres',
+    spawns: [{ type: 'loup-de-brume', count: 10 }, { type: 'ours-brun', count: 6 }],
+  },
+  {
+    id: 'falaises', name: 'Falaises du Sud', description: 'Roches battues par le vent, survolées par les harfangs. Les vieux ours y ont leur repaire.',
+    levelMin: 8, levelMax: 10,
+    poly: [[-29, 44], [-30.9, 53.9], [-39.9, 58], [-48, 61], [-57.4, 60.3], [-62.9, 52.6], [-67, 44], [-65.1, 34.1], [-56.1, 30], [-48, 27], [-38.6, 27.7], [-33.1, 35.4]],
+    from: 'landes',
+    spawns: [{ type: 'harfang', count: 8 }, { type: 'ours-des-falaises', count: 8 }],
   },
 ];
 
@@ -77,6 +96,18 @@ export const ITEMS: Record<string, ItemDef> = {
   'croc-de-loup': {
     id: 'croc-de-loup', name: 'Croc de loup', icon: '🐺',
     description: 'Un croc acéré arraché à un loup gris des Bois des Ombres.',
+  },
+  'essence-de-brume': {
+    id: 'essence-de-brume', name: 'Essence de brume', icon: '🌫️',
+    description: 'Un filament de brouillard solidifié, prélevé sur un loup des Landes.',
+  },
+  'plume-de-harfang': {
+    id: 'plume-de-harfang', name: 'Plume de harfang', icon: '🪶',
+    description: 'Une plume lourde et claire, tombée des Falaises du Sud.',
+  },
+  'griffe-d-ours': {
+    id: 'griffe-d-ours', name: 'Griffe d\'ours des falaises', icon: '🐻',
+    description: 'Une griffe épaisse, trophée des vieux ours qui hantent les rochers.',
   },
 };
 
@@ -113,9 +144,24 @@ export const NPCS: NpcDef[] = [
     greeting: 'Apporte-moi des défenses de sanglier et je te forgerai de belles lames.',
   },
   {
-    id: 'npc-garde', name: 'Garde Tomas', role: 'Éclaireur', x: -25, z: -26,
+    id: 'npc-eclaireur', name: 'Perrin l’éclaireur', role: 'Éclaireur', x: 19, z: 0,
+    zone: 'lisiere',
+    greeting: 'Tu tiens la lisière, maintenant. Les sangliers sont nerveux ; reste au vent et frappe avant qu’ils ne chargent.',
+  },
+  {
+    id: 'npc-garde', name: 'Garde Tomas', role: 'Éclaireur', x: -50, z: -48,
     zone: 'bois-sombres',
     greeting: 'Tu as passé la lisière ? Bien. Ici, les loups chassent en meute. Reste groupé et ne les laisse pas t’encercler.',
+  },
+  {
+    id: 'npc-ermite', name: 'Ysolde l’ermite', role: 'Ermite', x: -68, z: -2,
+    zone: 'landes',
+    greeting: 'La brume ne te lâchera pas, ici. Les loups qui la respirent sont devenus autre chose. Méfie-toi de leurs yeux pâles.',
+  },
+  {
+    id: 'npc-guetteur', name: 'Cael la guetteuse', role: 'Guetteuse', x: -48, z: 44,
+    zone: 'falaises',
+    greeting: 'Le vent porte des plumes et des cris, par ici. Les harfangs attaquent en piqué ; garde une arme prête et le dos au rocher.',
   },
 ];
 
@@ -249,6 +295,62 @@ export const QUESTS: QuestDef[] = [
     ],
     rewards: { xp: 320, gold: 35, items: [{ id: 'potion-soin', count: 2 }] },
   },
+  {
+    id: 'q-brume',
+    title: 'Les yeux pâles',
+    summary: 'Ysolde l’ermite entend les loups de brume se rapprocher. Elle veut qu’on éclaircisse leur meute avant qu’ils ne descendent vers le bois.',
+    giver: 'npc-ermite',
+    turnIn: 'npc-ermite',
+    zone: 'landes',
+    minLevel: 6,
+    requires: ['q-ours'],
+    objectives: [
+      { kind: 'kill', target: 'loup-de-brume', count: 6, label: 'Vaincre des loups de brume' },
+    ],
+    rewards: { xp: 380, gold: 40, items: [{ id: 'potion-soin', count: 1 }] },
+  },
+  {
+    id: 'q-essence',
+    title: 'La brume en flacon',
+    summary: 'Ysolde veut étudier l’essence qui s’échappe des loups de brume. Rapporte-lui quelques filaments intacts.',
+    giver: 'npc-ermite',
+    turnIn: 'npc-ermite',
+    zone: 'landes',
+    minLevel: 6,
+    requires: ['q-brume'],
+    objectives: [
+      { kind: 'collect', target: 'essence-de-brume', count: 4, label: 'Récupérer des essences de brume' },
+    ],
+    rewards: { xp: 300, gold: 32 },
+  },
+  {
+    id: 'q-harfangs',
+    title: 'Les messagers du vent',
+    summary: 'Cael la guetteuse dit que les harfangs attaquent les voyageurs sur la crête. Abats-en quelques-uns pour rouvrir le sentier.',
+    giver: 'npc-guetteur',
+    turnIn: 'npc-guetteur',
+    zone: 'falaises',
+    minLevel: 8,
+    requires: ['q-essence'],
+    objectives: [
+      { kind: 'kill', target: 'harfang', count: 5, label: 'Vaincre des harfangs' },
+    ],
+    rewards: { xp: 460, gold: 45, items: [{ id: 'potion-soin', count: 1 }] },
+  },
+  {
+    id: 'q-falaises',
+    title: 'Le repaire des vieux ours',
+    summary: 'Les ours des falaises ont élu domicile dans les rochers, non loin de la guette. Cael veut qu’on les en déloge.',
+    giver: 'npc-guetteur',
+    turnIn: 'npc-guetteur',
+    zone: 'falaises',
+    minLevel: 9,
+    requires: ['q-harfangs'],
+    objectives: [
+      { kind: 'kill', target: 'ours-des-falaises', count: 4, label: 'Vaincre des ours des falaises' },
+    ],
+    rewards: { xp: 560, gold: 60, items: [{ id: 'potion-soin', count: 2 }] },
+  },
 ];
 
 // --- Quêtes quotidiennes --------------------------------------------------------
@@ -278,6 +380,32 @@ export const DAILY_QUESTS: QuestDef[] = [
       { kind: 'kill', target: 'loup-gris', count: 3, label: 'Vaincre 3 loups gris' },
     ],
     rewards: { xp: 110, gold: 18 },
+  },
+  {
+    id: 'daily-kill-3-loup-brume',
+    title: 'Chasser 3 loups de brume',
+    summary: 'Ysolde signale des loups de brume de plus en plus hardis.',
+    giver: 'npc-ermite',
+    turnIn: 'npc-ermite',
+    zone: 'landes',
+    minLevel: 6,
+    objectives: [
+      { kind: 'kill', target: 'loup-de-brume', count: 3, label: 'Vaincre 3 loups de brume' },
+    ],
+    rewards: { xp: 150, gold: 22 },
+  },
+  {
+    id: 'daily-kill-2-harfang',
+    title: 'Écarter 2 harfangs',
+    summary: 'Cael veut sécuriser la crête avant la prochaine tempête.',
+    giver: 'npc-guetteur',
+    turnIn: 'npc-guetteur',
+    zone: 'falaises',
+    minLevel: 8,
+    objectives: [
+      { kind: 'kill', target: 'harfang', count: 2, label: 'Vaincre 2 harfangs' },
+    ],
+    rewards: { xp: 190, gold: 28 },
   },
   {
     id: 'daily-collect-1-defense',

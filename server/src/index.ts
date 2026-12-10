@@ -29,6 +29,7 @@ import {
   type Mob,
 } from './mobs.js';
 import { auditWorld, botName, botTick, buildBotsTelemetry, createBotMemory, type BotMemory } from './bots.js';
+import { makeExploreGrid, exploreBitsSize, discoverAt, unlockedZones, lockedAt } from './zones.js';
 
 const SHOPS_LIST = [{ npc: 'npc-marchande', items: [{ item: 'potion-soin', price: 12 }] }];
 
@@ -62,6 +63,7 @@ interface Player extends ServerPlayer {
   readyAt: Record<AbilityId, number>;
   deadUntil: number; lastDamagedAt: number;
   gold: number; items: Record<string, number>; quests: QuestState[];
+  explored: Uint8Array; unlocked: string[];
   lastChatAt: number;
   lastWarnAt: number;
   brain?: { memory: BotMemory; stats: BotStats };
@@ -69,6 +71,8 @@ interface Player extends ServerPlayer {
 
 const players = new Map<string, Player>();
 const mobs = new Map<string, Mob>();
+/** Grille d'exploration partagée (une cellule = EXPLORE_CELL u). Le bitset est par joueur. */
+const EXPLORE_GRID = makeExploreGrid(ZONES, WORLD_RADIUS);
 let nextId = 1;
 let tick = 0;
 let boss: Boss | null = null;
@@ -178,7 +182,7 @@ function makePlayer(name: string, bot: boolean): Player {
     hp: maxHp, maxHp, level: 1, xp: 0, iframesUntil: 0,
     readyAt: { basic: 0, skill: 0, dodge: 0 },
     deadUntil: 0, lastDamagedAt: 0,
-    gold: 0, items: {}, quests: [], lastChatAt: 0, lastWarnAt: 0,
+    gold: 0, items: {}, quests: [], explored: new Uint8Array(exploreBitsSize(EXPLORE_GRID)), unlocked: unlockedZones(EXPLORE_GRID, new Uint8Array(exploreBitsSize(EXPLORE_GRID))), lastChatAt: 0, lastWarnAt: 0,
     input: { dx: 0, dz: 0 },
     brain: bot ? { memory: createBotMemory(), stats: { kills: 0, deaths: 0, questsDone: 0, potions: 0, skills: 0, dodges: 0, shopBuys: 0, bossHits: 0, damageDealt: 0, damageTaken: 0, lastAction: 'spawn' } } : undefined,
   };
@@ -276,12 +280,13 @@ function tickStep(): void {
       continue;
     }
     const before = { x: p.x, z: p.z };
-    const after = applyMove(before, p.input.dx, p.input.dz, dt, SPEED, WORLD_RADIUS);
+    const after = applyMove(before, p.input.dx, p.input.dz, dt, SPEED, WORLD_RADIUS, lockedAt(ZONES, p.unlocked));
     if (after.x !== before.x || after.z !== before.z) {
       const r = facingRot(p.input.dx, p.input.dz);
       if (!Number.isNaN(r)) p.rot = r;
       p.x = clampWorld(after.x, WORLD_RADIUS);
       p.z = clampWorld(after.z, WORLD_RADIUS);
+      discoverPlayer(p);
     }
   }
 
@@ -622,8 +627,22 @@ function awardBossXp(tier: number, contributors: Record<string, number>): { id: 
   return rewards;
 }
 
+/** Exploration : marque la cellule sous le joueur, déverrouille la suite si la chaîne est explorée. */
+function discoverPlayer(p: Player): void {
+  if (discoverAt(EXPLORE_GRID, p.explored, p.x, p.z) < 0) return;
+  const unlocked = unlockedZones(EXPLORE_GRID, p.explored);
+  if (unlocked.length === p.unlocked.length) return;
+  const fresh = unlocked.filter((id) => !p.unlocked.includes(id));
+  p.unlocked = unlocked;
+  for (const id of fresh) {
+    const z = ZONES.find((zn) => zn.id === id);
+    if (z) send(p.ws, { t: 'toast', kind: 'quest', text: `Nouvelle zone : ${z.name} (niveaux ${z.levelMin} à ${z.levelMax}).` });
+  }
+  send(p.ws, { t: 'progress', progress: progressOf(p) });
+}
+
 function progressOf(p: Player): PlayerProgress {
-  return { gold: p.gold, items: { ...p.items }, quests: p.quests.map((q) => ({ id: q.id, progress: [...q.progress], acceptedAt: q.acceptedAt, completedAt: q.completedAt })) };
+  return { gold: p.gold, items: { ...p.items }, quests: p.quests.map((q) => ({ id: q.id, progress: [...q.progress], acceptedAt: q.acceptedAt, completedAt: q.completedAt })), unlocked: p.unlocked };
 }
 
 function sendProgress(p: Player): void {
@@ -650,7 +669,7 @@ function catalog(): NonNullable<Extract<ServerToClient, { t: 'welcome' }>['catal
     items: Object.values(ITEMS).map((i) => ({ id: i.id, name: i.name, icon: i.icon, description: i.description })),
     npcs: NPCS.map((n) => ({ id: n.id, name: n.name, role: n.role, x: n.x, z: n.z, greeting: n.greeting, zone: n.zone })),
     mobs: Object.values(MOB_TYPES).map((m) => ({ type: m.type, name: m.name, level: m.level, maxHp: m.maxHp })),
-    zones: ZONES.map((z) => ({ id: z.id, name: z.name, description: z.description, levelMin: z.levelMin, levelMax: z.levelMax, rMin: z.rMin, rMax: z.rMax })),
+    zones: ZONES.map((z) => ({ id: z.id, name: z.name, description: z.description, levelMin: z.levelMin, levelMax: z.levelMax, poly: z.poly, from: z.from, mobs: z.spawns.map((s) => ({ type: s.type, name: mobType(s.type).name, level: mobType(s.type).level })) })),
     shops: Object.entries({ 'npc-marchande': [{ item: 'potion-soin', price: 12 }] }).map(([npc, items]) => ({ npc, items })),
     village: { x: VILLAGE_CENTER.x, z: VILLAGE_CENTER.z, safeRadius: VILLAGE_SAFE_RADIUS },
   };

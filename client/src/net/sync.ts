@@ -5,7 +5,7 @@
 export type Vec2 = { x: number; z: number };
 
 export const SPEED = 6; // unités/sec (miroir serveur)
-export const WORLD_RADIUS = 50; // (miroir serveur)
+export const WORLD_RADIUS = 100; // (miroir serveur)
 export const TICK_HZ = 20; // (miroir serveur)
 export const INTERP_DELAY_MS = 100; // retard d'interpolation distante (~2 ticks)
 export const SNAPSHOT_BUFFER = 32;
@@ -26,16 +26,21 @@ export function applyMove(
   dt: number,
   speed = SPEED,
   radius = WORLD_RADIUS,
+  blocked?: (x: number, z: number) => boolean,
 ): Vec2 {
   const len = Math.hypot(dx, dz);
   if (len <= 0.0001 || dt <= 0) return { x: pos.x, z: pos.z };
   const mag = Math.min(len, 1);
   const nx = dx / len;
   const nz = dz / len;
-  return {
-    x: clampWorld(pos.x + nx * mag * speed * dt, radius),
-    z: clampWorld(pos.z + nz * mag * speed * dt, radius),
-  };
+  const x = clampWorld(pos.x + nx * mag * speed * dt, radius);
+  const z = clampWorld(pos.z + nz * mag * speed * dt, radius);
+  if (!blocked) return { x, z };
+  // Glissement par axe : une zone verrouillée bloque l'axe fautif, l'autre reste libre.
+  const okX = !blocked(x, pos.z);
+  const okZ = !blocked(pos.x, z);
+  if (okX && okZ) return { x, z };
+  return { x: okX ? x : pos.x, z: okZ ? z : pos.z };
 }
 
 /** Rotation Y pour qu'un nose +Z regarde le sens de déplacement. */
@@ -68,10 +73,11 @@ export function reconcile(
   pending: PendingInput[],
   speed = SPEED,
   radius = WORLD_RADIUS,
+  blocked?: (x: number, z: number) => boolean,
 ): ReconcileResult {
   const rest = pending.filter((p) => p.seq > serverAckSeq);
   let pos: Vec2 = { x: serverPos.x, z: serverPos.z };
-  for (const p of rest) pos = applyMove(pos, p.dx, p.dz, p.dt, speed, radius);
+  for (const p of rest) pos = applyMove(pos, p.dx, p.dz, p.dt, speed, radius, blocked);
   return { pos, pending: rest };
 }
 

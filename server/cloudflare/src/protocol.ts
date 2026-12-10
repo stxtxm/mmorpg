@@ -52,6 +52,8 @@ export interface PlayerProgress {
   gold: number;
   items: Record<string, number>;
   quests: QuestStateView[];
+  /** Zones accessibles (exploration faite). Absent = toutes les zones ouvertes (anciens clients). */
+  unlocked?: string[];
 }
 
 export interface MobView {
@@ -69,8 +71,8 @@ export interface NpcView { id: string; name: string; role: string; x: number; z:
 
 export interface MobTypeView { type: string; name: string; level: number; maxHp: number; }
 
-/** Zone de chasse : anneau [rMin, rMax] autour du village, réservé à une fourchette de niveaux. */
-export interface ZoneView { id: string; name: string; description: string; levelMin: number; levelMax: number; rMin: number; rMax: number; }
+/** Zone de chasse : contour polygonal (x, z) autour du village, réservé à une fourchette de niveaux. */
+export interface ZoneView { id: string; name: string; description: string; levelMin: number; levelMax: number; poly: Array<[number, number]>; from?: string; mobs: Array<{ type: string; name: string; level: number }>; }
 
 export interface ItemView { id: string; name: string; icon: string; description: string; }
 
