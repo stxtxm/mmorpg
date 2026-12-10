@@ -25,6 +25,7 @@ import {
 } from './mobs.js';
 import { auditWorld, botName, botTick, buildBotsTelemetry, createBotMemory, type BotMemory } from './bots.js';
 import { makeExploreGrid, exploreBitsSize, discoverAt, unlockedZones, lockedAt, encodeBits, decodeBits } from './zones.js';
+import { BOTS_SIM_MS, BOTS_TICK_HZ, HUMAN_TICK_HZ, isWorldLive, nextAlarmDelayMs } from './lifecycle.js';
 
 /** Grille d'exploration partagée ; le bitset (≈313 octets, base64) vit dans l'attachement. */
 const EXPLORE_GRID = makeExploreGrid(ZONES, WORLD_RADIUS);
@@ -81,24 +82,59 @@ interface Entry { a: Attach; ws?: WebSocket; dirty: boolean; }
 
 interface CoreResult { ok: boolean; text: string; kind: ToastKind; }
 
+function jsonResponse(body: unknown, status = 200): Response {
+  return new Response(JSON.stringify(body), {
+    status,
+    headers: { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' },
+  });
+}
+
+/** Isole les erreurs du DO : on renvoie un JSON actionnable au lieu d'un opaque « error code: 1101 ». */
+async function forwardToRoom(env: Env, room: string, request: Request): Promise<Response> {
+  try {
+    return await env.GAME.get(env.GAME.idFromName(room)).fetch(request);
+  } catch (error) {
+    return jsonResponse({
+      ok: false,
+      error: 'durable_object_unavailable',
+      detail: String(error instanceof Error ? error.message : error),
+      hint: 'Vérifier le quota Cloudflare (100 000 requêtes DO/jour). L’alarme est coupée dès qu’aucun joueur n’est connecté.',
+    }, 503);
+  }
+}
+
 export default {
   async fetch(request: Request, env: Env): Promise<Response> {
     const url = new URL(request.url);
     const upgrade = request.headers.get('Upgrade') === 'websocket';
     if (!upgrade) {
       // Rapport des bots consultable sans WebSocket (stats, progression, anomalies).
+      // Important : cette lecture est PASSIVE, elle ne réveille pas la simulation.
       if (url.pathname.startsWith('/bots/report') || url.searchParams.get('report') === '1') {
-        return env.GAME.get(env.GAME.idFromName(url.searchParams.get('room') ?? 'world')).fetch(request);
+        return forwardToRoom(env, url.searchParams.get('room') ?? 'world', request);
       }
       if (url.pathname.startsWith('/health')) {
-        return new Response(JSON.stringify({ ok: true, worker: 'cloudflare' }), { headers: { 'content-type': 'application/json; charset=utf-8' } });
+        return jsonResponse({ ok: true, worker: 'cloudflare', botsMode: 'on-demand' });
       }
       if (url.pathname === '/' || url.pathname === '') return new Response('MMORPG socket — WebSocket requis. /bots/report pour les stats des bots.', { status: 426 });
       return new Response('MMORPG socket — WebSocket requis.', { status: 426 });
     }
-    const room = url.searchParams.get('room') ?? 'world';
-    const id = env.GAME.idFromName(room);
-    return env.GAME.get(id).fetch(request);
+    return forwardToRoom(env, url.searchParams.get('room') ?? 'world', request);
+  },
+
+  /**
+   * Cron horaire : ouvre une fenêtre de simulation BORNÉE (3 min à 2 Hz) pour que
+   * les bots progressent et que le rapport reste frais. Sans cela, l'ancienne
+   * alarme tournait 24/7 et dépassait le quota gratuit de Durable Objects.
+   * La room se remet en veille toute seule à la fin de la fenêtre.
+   */
+  async scheduled(_controller: ScheduledController, env: Env, _ctx: ExecutionContext): Promise<void> {
+    try {
+      const request = new Request(`https://do.internal/bots/simulate?ms=${BOTS_SIM_MS}`, { method: 'POST' });
+      await env.GAME.get(env.GAME.idFromName('world')).fetch(request);
+    } catch (error) {
+      console.error('simulation bots cron: échec', error);
+    }
   },
 };
 
@@ -128,6 +164,8 @@ export class GameRoom extends DurableObject<Env> {
   private slowTicks = 0;
   private wsPeakPlayers = 0;
   private wsInvalidMsgs = 0;
+  /** Fin de la fenêtre de simulation demandée par le cron (0 = aucune). */
+  private botsUntil = 0;
   /** Copies canoniques des entités pendant une opération : évite d'écraser un état frais. */
   private activeEntries: Entry[] | null = null;
 
@@ -141,17 +179,19 @@ export class GameRoom extends DurableObject<Env> {
   private async load(): Promise<void> {
     if (this.loaded) return;
     this.loaded = true;
-    this.bots = (await this.ctx.storage.get<Attach[]>('bots')) ?? [];
-    this.mobs = (await this.ctx.storage.get<Mob[]>('mobs')) ?? [];
-    // Migration : exploration / déverrouillages absents (bots d'avant les zones polygonales).
-    const emptyBits = new Uint8Array(EXPLORE_SIZE);
-    for (const b of this.bots) {
-      if (!b.explored) b.explored = encodeBits(emptyBits);
-      if (!b.unlocked) b.unlocked = unlockedZones(EXPLORE_GRID, emptyBits);
-    }
+    const storedBots = await this.ctx.storage.get<Attach[]>('bots');
+    // Migration défensive : un bot persisté par une ancienne version peut ne pas avoir
+    // `brain`/`items`/`quests`. Sans ça, /bots/report levait une TypeError -> HTTP 500.
+    this.bots = Array.isArray(storedBots)
+      ? storedBots.filter((b): b is Attach => !!b && typeof b === 'object').map(normalizeBot)
+      : [];
+    const storedMobs = await this.ctx.storage.get<Mob[]>('mobs');
+    this.mobs = Array.isArray(storedMobs) ? storedMobs : [];
+    this.botsUntil = (await this.ctx.storage.get<number>('botsUntil')) ?? 0;
     // Migration : un monde persistant sans les nouvelles zones repart avec la harde complète.
     if (this.mobs.length > 0 && !this.mobs.some((m) => m.type === 'ours-des-falaises')) this.mobs = spawnWorldMobs(Math.random);
-    this.anomalies = (await this.ctx.storage.get<Anomaly[]>('anomalies')) ?? [];
+    const storedAnomalies = await this.ctx.storage.get<Anomaly[]>('anomalies');
+    this.anomalies = Array.isArray(storedAnomalies) ? storedAnomalies : [];
     this.startedAt = (await this.ctx.storage.get<number>('startedAt')) ?? Date.now();
     if (this.bots.length === 0 && this.mobs.length === 0) await this.seedWorld();
   }
@@ -195,9 +235,27 @@ export class GameRoom extends DurableObject<Env> {
   async fetch(request: Request): Promise<Response> {
     await this.load();
     if (request.headers.get('Upgrade') !== 'websocket') {
-      // Une consultation du rapport réveille la room : les bots persistants reprennent vie.
-      await this.ensureAlarm();
-      return new Response(JSON.stringify(this.botReport()), { headers: { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' } });
+      const url = new URL(request.url);
+      // Route interne (cron) : ouvre une fenêtre de simulation bornée, jamais 24/7.
+      if (url.pathname === '/bots/simulate') {
+        const requested = Number(url.searchParams.get('ms') ?? BOTS_SIM_MS);
+        const ms = Math.min(Math.max(Number.isFinite(requested) ? requested : BOTS_SIM_MS, 1000), BOTS_SIM_MS);
+        this.botsUntil = Date.now() + ms;
+        await this.ctx.storage.put('botsUntil', this.botsUntil);
+        await this.ensureAlarm();
+        return jsonResponse({ ok: true, ...this.liveState() });
+      }
+      // Consultation PASSIVE : on ne réveille plus la simulation. Les bots ne
+      // tournent que pendant une partie humaine ou une fenêtre cron bornée.
+      try {
+        return jsonResponse(this.botReport());
+      } catch (error) {
+        return jsonResponse({
+          ok: false,
+          error: 'report_failed',
+          detail: String(error instanceof Error ? error.message : error),
+        }, 500);
+      }
     }
 
     const pair = new WebSocketPair();
@@ -286,21 +344,28 @@ export class GameRoom extends DurableObject<Env> {
   async webSocketClose(ws: WebSocket, code: number, reason: string, _wasClean: boolean): Promise<void> {
     this.leave(ws);
     try { ws.close(code, reason); } catch { /* noop */ }
+    await this.stopIfIdle(ws);
   }
 
   async webSocketError(ws: WebSocket, _error: unknown): Promise<void> {
     this.leave(ws);
+    await this.stopIfIdle(ws);
   }
 
   // -----------------------------------------------------------------------
-  // Tick : 20 Hz avec joueurs, 2 Hz en veille (les bots continuent de vivre)
+  // Tick : 20 Hz avec joueurs, 2 Hz pendant une fenêtre cron, sinon ARRÊT.
+  // Ne jamais laisser une alarme tourner 24/7 (quota gratuit Durable Objects).
   // -----------------------------------------------------------------------
   async alarm(): Promise<void> {
     const t0 = Date.now();
     await this.load();
     const sockets = this.ctx.getWebSockets();
     const now = Date.now();
-    const interval = sockets.length > 0 ? 1000 / TICK_HZ : 500;
+    const interval = nextAlarmDelayMs({ humanSockets: sockets.length, botsUntil: this.botsUntil, now });
+    if (interval === null) {
+      await this.stopAlarm();
+      return;
+    }
     const dt = interval / 1000;
     // Une seule copie canonique par entité pendant tout le tick (cf. activeEntries).
     this.activeEntries = this.freshEntries();
@@ -382,7 +447,15 @@ export class GameRoom extends DurableObject<Env> {
       for (const ws of sockets) { try { ws.send(data); } catch { /* socket fermé */ } }
     }
 
-    await this.ctx.storage.setAlarm(now + interval);
+    // Prochaine alarme seulement si le monde est encore vivant. Sinon on persiste
+    // l'état et on supprime l'alarme : le DO hiberne et ne consomme plus rien.
+    const nextDelay = nextAlarmDelayMs({
+      humanSockets: this.ctx.getWebSockets().length,
+      botsUntil: this.botsUntil,
+      now: Date.now(),
+    });
+    if (nextDelay === null) await this.stopAlarm();
+    else await this.ctx.storage.setAlarm(Date.now() + nextDelay);
     const tickMs = Date.now() - t0;
     this.tickSumMs += tickMs;
     this.tickSamples += 1;
@@ -705,6 +778,20 @@ export class GameRoom extends DurableObject<Env> {
       bots: botRows,
       anomalies: this.anomalies,
       ...telemetry,
+      ...this.liveState(),
+    };
+  }
+
+  /** État de la boucle : vivant (humain ou cron) ou en pause (aucune alarme). */
+  private liveState(now = Date.now()): { live: boolean; paused: boolean; botsUntil: number; humanSockets: number; tickHz: number } {
+    const humanSockets = this.ctx.getWebSockets().length;
+    const live = isWorldLive({ humanSockets, botsUntil: this.botsUntil, now });
+    return {
+      live,
+      paused: !live,
+      botsUntil: this.botsUntil,
+      humanSockets,
+      tickHz: live ? (humanSockets > 0 ? HUMAN_TICK_HZ : BOTS_TICK_HZ) : 0,
     };
   }
 
@@ -769,7 +856,37 @@ export class GameRoom extends DurableObject<Env> {
 
   private async ensureAlarm(): Promise<void> {
     const current = await this.ctx.storage.getAlarm();
-    if (current === null) await this.ctx.storage.setAlarm(Date.now() + 1000 / TICK_HZ);
+    if (current !== null) return;
+    const now = Date.now();
+    const delay = nextAlarmDelayMs({ humanSockets: this.ctx.getWebSockets().length, botsUntil: this.botsUntil, now });
+    if (delay !== null) await this.ctx.storage.setAlarm(now + delay);
+  }
+
+  /** Après une fermeture : coupe l'alarme si plus aucun humain et hors fenêtre cron. */
+  private async stopIfIdle(closed?: WebSocket): Promise<void> {
+    const humanSockets = this.ctx.getWebSockets().filter((s) => s !== closed).length;
+    if (isWorldLive({ humanSockets, botsUntil: this.botsUntil, now: Date.now() })) return;
+    await this.stopAlarm(closed);
+  }
+
+  /** Persiste l'état puis supprime l'alarme. Ne consomme plus rien tant qu'aucun client ne revient. */
+  private async stopAlarm(closed?: WebSocket): Promise<void> {
+    try {
+      await this.persistWorld();
+    } catch (error) {
+      console.error('arrêt alarme: persistance impossible', error);
+    }
+    // Re-vérifie après l'I/O : un joueur a pu se connecter entre-temps.
+    const humanSockets = this.ctx.getWebSockets().filter((s) => s !== closed).length;
+    if (isWorldLive({ humanSockets, botsUntil: this.botsUntil, now: Date.now() })) {
+      await this.ensureAlarm();
+      return;
+    }
+    try {
+      await this.ctx.storage.deleteAlarm();
+    } catch (error) {
+      console.error('arrêt alarme: suppression impossible', error);
+    }
   }
 
   // -----------------------------------------------------------------------
@@ -871,3 +988,43 @@ function sanitizeChat(text: unknown): string {
   return text.replace(/[\u0000-\u001F\u007F]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, CHAT_MAX);
 }
 function round2(v: number): number { return Math.round(v * 100) / 100; }
+
+function defaultBotStats(): BotStats {
+  return {
+    kills: 0, deaths: 0, questsDone: 0, potions: 0,
+    skills: 0, dodges: 0, shopBuys: 0, bossHits: 0,
+    damageDealt: 0, damageTaken: 0, lastAction: 'spawn',
+  };
+}
+
+/**
+ * Migration défensive d'un bot persisté : les toutes premières versions n'avaient
+ * ni `brain` ni `items`/`quests`. Les normaliser évite qu'un `/bots/report` lève
+ * une TypeError (HTTP 500 opaque) sur un monde créé par une ancienne version.
+ */
+function normalizeBot(a: Attach): Attach {
+  a.isBot = true;
+  if (!Number.isFinite(a.level) || a.level < 1) a.level = 1;
+  if (!Number.isFinite(a.maxHp) || a.maxHp <= 0) a.maxHp = maxHpForLevel(a.level);
+  if (!Number.isFinite(a.hp)) a.hp = a.maxHp;
+  if (!Number.isFinite(a.xp)) a.xp = 0;
+  if (!Number.isFinite(a.gold)) a.gold = 0;
+  if (!a.items || typeof a.items !== 'object') a.items = {};
+  if (!Array.isArray(a.quests)) a.quests = [];
+  if (!a.readyAt || typeof a.readyAt !== 'object') a.readyAt = { basic: 0, skill: 0, dodge: 0 };
+  if (!Number.isFinite(a.readyAt.basic)) a.readyAt.basic = 0;
+  if (!Number.isFinite(a.readyAt.skill)) a.readyAt.skill = 0;
+  if (!Number.isFinite(a.readyAt.dodge)) a.readyAt.dodge = 0;
+  if (!Number.isFinite(a.deadUntil)) a.deadUntil = 0;
+  if (!Number.isFinite(a.lastDamagedAt)) a.lastDamagedAt = 0;
+  if (!Number.isFinite(a.lastChatAt)) a.lastChatAt = 0;
+  if (!Number.isFinite(a.lastWarnAt)) a.lastWarnAt = 0;
+  const emptyBits = new Uint8Array(EXPLORE_SIZE);
+  if (typeof a.explored !== 'string') a.explored = encodeBits(emptyBits);
+  if (!Array.isArray(a.unlocked)) a.unlocked = unlockedZones(EXPLORE_GRID, emptyBits);
+  if (!a.brain || typeof a.brain !== 'object') a.brain = { memory: createBotMemory(), stats: defaultBotStats() };
+  if (!a.brain.memory || typeof a.brain.memory !== 'object') a.brain.memory = createBotMemory();
+  const stats = (a.brain.stats ?? {}) as Partial<BotStats>;
+  a.brain.stats = { ...defaultBotStats(), ...stats, lastAction: stats.lastAction ?? 'spawn' };
+  return a;
+}

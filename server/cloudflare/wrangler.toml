@@ -11,4 +11,10 @@ class_name = "GameRoom"
 tag = "v1"
 new_sqlite_classes = ["GameRoom"]
 
+# Fenêtre de simulation bornée des bots (3 min/heure, 2 Hz), puis le DO hiberne.
+# Sans ce cron, les bots ne tournent QUE pendant qu'un joueur est connecté.
+# Coût : ~8 640 requêtes DO/jour, très loin des 100 000 requêtes/jour du plan gratuit.
+[triggers]
+crons = ["22 * * * *"]
+
 # Pas de secrets ici. Credentials CF : wrangler login / CLOUDFLARE_API_TOKEN (hors repo).

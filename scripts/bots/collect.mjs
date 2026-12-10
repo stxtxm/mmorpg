@@ -1,7 +1,11 @@
-// Collecte rapide du rapport des bots HABITANTS (ils jouent 24/7 dans le serveur)
+// Collecte rapide du rapport des bots HABITANTS (simulation bornée côté CF, pas 24/7)
 // SANS lancer de session de jeu : calcule le delta vs le dernier rapport connu,
 // détecte les gels/lenteurs, normalise les anomalies (empreintes + fichiers suspects)
 // et écrit summary.json + triage-digest.md pour alimenter bots.yml / ai-triage.yml.
+//
+// Quand aucun joueur n'est connecté et hors fenêtre cron, le DO est en pause :
+// le rapport le dit (`paused: true`) et la collecte NE fabrique PAS de fausses
+// anomalies « tick gelé / bots immobiles ».
 //
 // Usage : node scripts/bots/collect.mjs
 // Env : REPORT_URL, WS_URL, REPORT_DIR, PREV_REPORT_DIR (optionnel).
@@ -42,7 +46,10 @@ for (let attempt = 1; attempt <= 3; attempt += 1) {
   const t0 = Date.now();
   try {
     const res = await fetch(REPORT_URL, { signal: AbortSignal.timeout(10_000) });
-    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    if (!res.ok) {
+      const body = await res.text().catch(() => '');
+      throw new Error(`HTTP ${res.status}${body ? ` — ${body.slice(0, 300)}` : ''}`);
+    }
     collected = await res.json();
     latencyMs = Date.now() - t0;
     error = null;
@@ -77,6 +84,7 @@ for (const a of collected?.anomalies ?? []) {
 }
 
 const bots = Array.isArray(collected?.bots) ? collected.bots : [];
+const paused = collected?.paused === true;
 if (!error && bots.length === 0) {
   rawAnomalies.push({ at: new Date().toISOString(), type: 'ingame_bots_absent', detail: `aucun bot habitant dans ${REPORT_URL}`, severity: 'critical' });
 }
@@ -88,6 +96,9 @@ const inGame = collected
       server: collected.server,
       uptimeMs: collected.uptimeMs,
       tick: collected.tick,
+      live: collected.live !== false,
+      paused,
+      simulation: { botsUntil: collected.botsUntil ?? 0, humanSockets: collected.humanSockets ?? 0, tickHz: collected.tickHz ?? null },
       world: collected.world,
       perf: collected.perf,
       combat: collected.combat,
@@ -99,7 +110,9 @@ const inGame = collected
     }
   : null;
 
-const delta = computeSnapshotDelta(prevEntry, inGame, normalizedBase);
+// En pause (aucun joueur, hors fenêtre cron), l'uptime avance mais pas le tick :
+// ce n'est PAS un gel. On ne calcule donc pas de delta ni d'alerte de stagnation.
+const delta = paused ? null : computeSnapshotDelta(prevEntry, inGame, normalizedBase);
 if (delta?.tickFrozen) {
   rawAnomalies.push({ at: new Date().toISOString(), type: 'ingame_tick_frozen', detail: `tick bloqué à ${collected?.tick} après +${Math.round(delta.uptimeDeltaMs / 1000)}s`, severity: 'critical' });
 }
@@ -119,7 +132,8 @@ const summary = {
   startedAt: stamp,
   durationMs: latencyMs ?? 0,
   latencyMs,
-  status: error ? 'error' : 'collected',
+  status: error ? 'error' : paused ? 'paused' : 'collected',
+  paused,
   fatal: error,
   mode: 'collect',
   source: REPORT_URL,
@@ -129,6 +143,8 @@ const summary = {
   coverage: {
     ...(collected?.coverage ?? {}),
     inGameBots: bots.length > 0,
+    // En pause, l'absence de combat/progression récente est normale : seule la
+    // présence des bots persistés est exigée.
     ok: !error && bots.length > 0,
   },
   anomalyCount: anomalies.length,

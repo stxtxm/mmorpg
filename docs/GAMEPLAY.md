@@ -120,10 +120,13 @@ chasser 3 loups gris (Tomas, niv. 4), tuer 3 loups de brume (Ysolde, niv. 6), é
 - **Bots habitants** (`Bot-Aria`, `Bot-Borin`, …) joués par le serveur : ils apparaissent comme des
   joueurs normaux, chassent, font les quêtes, montent en niveau, achètent, parlent parfois.
   - Côté Cloudflare (prod), leur état est **persisté dans le Durable Object** : ils reprennent leur
-    progression après hibernation et continuent de vivre, **même sans workflow GitHub**.
+    progression après hibernation. Pour tenir dans le **quota gratuit**, ils ne sont simulés que
+    pendant qu'un joueur est connecté, plus une fenêtre cron bornée (3 min/h à 2 Hz) ; le reste du
+    temps le DO hiberne et le rapport indique `paused: true`.
   - Côté Node, ils vivent tant que le serveur tourne.
-  - Leur rapport est publié en continu : `GET /bots/report` sur le serveur Node,
-    `https://mmorpg-socket.sitizstorm.workers.dev/bots/report` côté Cloudflare.
+  - Leur rapport est disponible à la demande : `GET /bots/report` sur le serveur Node,
+    `https://mmorpg-socket.sitizstorm.workers.dev/bots/report` côté Cloudflare. Cette lecture est
+    **passive** : elle ne réveille pas la simulation.
 
 ## Boss
 

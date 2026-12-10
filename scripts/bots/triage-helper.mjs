@@ -147,10 +147,14 @@ export function computeSnapshotDelta(prevEntry, currInGame, currAnomalies = []) 
 }
 
 export function evaluateTriageNeed(summary) {
+  // Monde en pause volontaire (aucun joueur, hors fenêtre cron) : rien à trier.
+  // Le rapport reste publié pour garder la télémétrie, mais aucune alarme ne tourne.
+  if (summary.paused === true) return { needsAiTriage: false, reasons: [] };
+
   const reasons = [];
   if (summary.mode !== 'collect') reasons.push(`mode=${summary.mode}`);
   if (summary.fatal) reasons.push('fatal_error');
-  if (summary.status !== 'ok' && summary.status !== 'collected') reasons.push(`status=${summary.status}`);
+  if (summary.status !== 'ok' && summary.status !== 'collected' && summary.status !== 'paused') reasons.push(`status=${summary.status}`);
 
   const anomalies = summary.anomalies ?? [];
   const newAnomalies = summary.delta?.newAnomalyCount ?? anomalies.length;
@@ -173,6 +177,11 @@ export function buildTriageDigest(summary, reportName = '') {
   const lines = [];
   lines.push(`# Digest Triage — ${reportName || summary.startedAt}`);
   lines.push(`- Mode: \`${summary.mode}\` | Statut: \`${summary.status}\` | Besoin triage IA: **${needsAiTriage ? 'OUI' : 'NON'}** (${reasons.join(', ') || 'système sain'})`);
+  if (summary.paused) lines.push('- Monde en pause : aucun joueur connecté, hors fenêtre de simulation cron. Aucune alarme DO ne tourne.');
+  if (summary.inGame?.simulation) {
+    const sim = summary.inGame.simulation;
+    lines.push(`- Simulation: tick ${sim.tickHz ?? 0} Hz, humains ${sim.humanSockets ?? 0}, fenêtre jusqu'à ${sim.botsUntil ? new Date(sim.botsUntil).toISOString() : '—'}`);
+  }
   if (summary.latencyMs != null) lines.push(`- Latence endpoint: **${summary.latencyMs} ms**`);
   if (summary.fatal) lines.push(`- Erreur fatale: \`${summary.fatal.slice(0, 200)}\``);
 

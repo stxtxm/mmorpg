@@ -17,6 +17,8 @@
 ## Socket Cloudflare
 `wss://mmorpg-socket.sitizstorm.workers.dev`. `cd server/cloudflare && npm install && npx wrangler deploy`. 
 
+Le déploiement enregistre aussi le **cron** `22 * * * *` (`[triggers]` dans `wrangler.toml`) : il ouvre une fenêtre de simulation des bots de 3 min à 2 Hz, puis le Durable Object se remet en veille. Sans joueur connecté et hors fenêtre, **aucune alarme ne tourne** (quota gratuit : 100 000 requêtes DO/jour). Un `wrangler deploy` qui échoue laisse l'ancienne version 24/7 en place : vérifier ensuite `GET /bots/report` (`paused: true` attendu quand personne ne joue).
+
 ## Serveur Node (optionnel, NON lancé sur NAS)
 `npm run build -w server && PORT=2567 node server/dist/index.js`. 
 

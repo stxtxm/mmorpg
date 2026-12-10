@@ -5,6 +5,9 @@ name: Bots playtest
 #   habitants, calcule les deltas vs le dernier rapport sur bot-reports, produit
 #   summary.json + triage-digest.md et ne déclenche ai-triage que si anomalie,
 #   panne/gel, mode playtest, forçage manuel ou fenêtre périodique (>= 4 h).
+#   La lecture est PASSIVE : elle ne réveille pas le DO. Une fenêtre cron CF
+#   bornée (3 min/h, cf. wrangler.toml) fait progresser les bots ; le reste du
+#   temps le rapport indique `paused: true` et aucun triage n'est déclenché.
 # - PLAYTEST (manuel) : session complète locale (serveur Node + bots habitants +
 #   bots clients WS) pour tester en profondeur combat, boutique, ping et quêtes.
 on:
@@ -49,7 +52,7 @@ jobs:
   # Collecte rapide du rapport des bots 24/7 (deltas + filtrage intelligent)
   # ---------------------------------------------------------------------------
   collect:
-    name: collecte du rapport des bots 24/7
+    name: collecte du rapport des bots (simulation bornée)
     if: ${{ inputs.mode != 'playtest' }}
     runs-on: ubuntu-latest
     timeout-minutes: 8
@@ -89,6 +92,7 @@ jobs:
           set -euo pipefail
           NEEDS_AI=$(jq -r '.needsAiTriage // false' "$REPORT_DIR/summary.json" 2>/dev/null || echo 'true')
           REASONS=$(jq -r '(.triageReasons // []) | join(", ")' "$REPORT_DIR/summary.json" 2>/dev/null || true)
+          PAUSED=$(jq -r '.paused // false' "$REPORT_DIR/summary.json" 2>/dev/null || echo 'false')
           SHOULD=false
           WHY="rapport sain (triage épargné)"
           if [ "$FORCE_TRIAGE" = "true" ]; then
@@ -97,6 +101,9 @@ jobs:
           elif [ "$NEEDS_AI" = "true" ]; then
             SHOULD=true
             WHY="signal détecté ($REASONS)"
+          elif [ "$PAUSED" = "true" ]; then
+            SHOULD=false
+            WHY="monde en pause (aucun joueur) — inutile de trier"
           else
             # Rafraîchissement proactif au plus toutes les 4 h si aucun triage récent.
             LAST_TRIAGE=$(gh run list --workflow ai-triage.yml --limit 10 --json conclusion,createdAt \
