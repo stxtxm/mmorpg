@@ -178,6 +178,7 @@ export function buildTriageDigest(summary, reportName = '') {
   lines.push(`# Digest Triage — ${reportName || summary.startedAt}`);
   lines.push(`- Mode: \`${summary.mode}\` | Statut: \`${summary.status}\` | Besoin triage IA: **${needsAiTriage ? 'OUI' : 'NON'}** (${reasons.join(', ') || 'système sain'})`);
   if (summary.paused) lines.push('- Monde en pause : aucun joueur connecté, hors fenêtre de simulation cron. Aucune alarme DO ne tourne.');
+  if (summary.quotaExhausted) lines.push('- **Quota gratuit Durable Objects épuisé** : l’endpoint répond 503 jusqu’à la réinitialisation Cloudflare (00:00 UTC). Aucun triage pour éviter les doublons.');
   if (summary.inGame?.simulation) {
     const sim = summary.inGame.simulation;
     lines.push(`- Simulation: tick ${sim.tickHz ?? 0} Hz, humains ${sim.humanSockets ?? 0}, fenêtre jusqu'à ${sim.botsUntil ? new Date(sim.botsUntil).toISOString() : '—'}`);

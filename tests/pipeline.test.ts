@@ -77,6 +77,23 @@ describe('triage-helper bots & télémétrie', () => {
     expect(md).toContain('Besoin triage IA: **NON**');
   });
 
+  it('quota DO épuisé : pause explicite, aucun triage ni doublon d’issue', () => {
+    const quota = {
+      startedAt: '2026-12-10T10:00:00Z',
+      mode: 'collect',
+      status: 'quota',
+      paused: true,
+      quotaExhausted: true,
+      fatal: null,
+      anomalies: [],
+      inGame: null,
+    };
+    expect(evaluateTriageNeed(quota)).toEqual({ needsAiTriage: false, reasons: [] });
+    const md = buildTriageDigest(quota, 'quota-report');
+    expect(md).toContain('Quota gratuit Durable Objects épuisé');
+    expect(md).toContain('00:00 UTC');
+  });
+
   it('évalue needsAiTriage et génère un digest markdown concis', () => {
     const healthy = {
       startedAt: '2026-12-09T10:00:00Z',

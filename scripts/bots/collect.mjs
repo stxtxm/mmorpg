@@ -42,12 +42,22 @@ mkdirSync(reportDir, { recursive: true });
 let collected = null;
 let error = null;
 let latencyMs = null;
+let quotaPause = false;
 for (let attempt = 1; attempt <= 3; attempt += 1) {
   const t0 = Date.now();
   try {
     const res = await fetch(REPORT_URL, { signal: AbortSignal.timeout(10_000) });
     if (!res.ok) {
       const body = await res.text().catch(() => '');
+      // Quota gratuit DO épuisé : état d'attente connu, pas une régression.
+      // Cloudflare réinitialise à 00:00 UTC ; inutile de recréer une issue.
+      if (res.status === 503 && /Exceeded allowed volume of requests|Durable Objects free tier/i.test(body)) {
+        quotaPause = true;
+        latencyMs = Date.now() - t0;
+        try { collected = JSON.parse(body); } catch { collected = { ok: false, error: 'durable_object_unavailable', detail: body }; }
+        error = null;
+        break;
+      }
       throw new Error(`HTTP ${res.status}${body ? ` — ${body.slice(0, 300)}` : ''}`);
     }
     collected = await res.json();
@@ -84,13 +94,13 @@ for (const a of collected?.anomalies ?? []) {
 }
 
 const bots = Array.isArray(collected?.bots) ? collected.bots : [];
-const paused = collected?.paused === true;
-if (!error && bots.length === 0) {
+const paused = quotaPause || collected?.paused === true;
+if (!error && !quotaPause && bots.length === 0) {
   rawAnomalies.push({ at: new Date().toISOString(), type: 'ingame_bots_absent', detail: `aucun bot habitant dans ${REPORT_URL}`, severity: 'critical' });
 }
 
 const normalizedBase = normalizeAnomalies(rawAnomalies);
-const inGame = collected
+const inGame = collected && !quotaPause
   ? {
       at: collected.at,
       server: collected.server,
@@ -132,8 +142,9 @@ const summary = {
   startedAt: stamp,
   durationMs: latencyMs ?? 0,
   latencyMs,
-  status: error ? 'error' : paused ? 'paused' : 'collected',
+  status: error ? 'error' : quotaPause ? 'quota' : paused ? 'paused' : 'collected',
   paused,
+  quotaExhausted: quotaPause,
   fatal: error,
   mode: 'collect',
   source: REPORT_URL,
@@ -161,7 +172,7 @@ summary.triageReasons = triageDecision.reasons;
 writeFileSync(resolve(reportDir, 'summary.json'), JSON.stringify(summary, null, 2));
 writeFileSync(resolve(reportDir, 'triage-digest.md'), buildTriageDigest(summary, reportName));
 
-console.log(`Rapport collecté : ${bots.length} bot(s) habitant(s), ${latencyMs ?? '?'} ms depuis ${REPORT_URL}${error ? ` (ERREUR : ${error})` : ''} -> ${reportDir}`);
+console.log(`Rapport collecté : ${bots.length} bot(s) habitant(s), ${latencyMs ?? '?'} ms depuis ${REPORT_URL}${error ? ` (ERREUR : ${error})` : ''}${quotaPause ? ' (quota DO gratuit épuisé, pause jusqu’à 00:00 UTC)' : ''} -> ${reportDir}`);
 console.log(`Triage IA requis : ${triageDecision.needsAiTriage ? `OUI (${triageDecision.reasons.join(', ')})` : 'NON (système sain)'}`);
 for (const a of anomalies.slice(0, 10)) console.log(`  [${a.severity ?? 'warn'}] [${a.type}] ${a.detail}`);
 process.exitCode = error ? 1 : 0;
