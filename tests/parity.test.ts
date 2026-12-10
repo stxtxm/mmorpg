@@ -29,3 +29,51 @@ describe('parité movement client / serveur Node / Cloudflare', () => {
     expect(a.x).toBeCloseTo(d.x, 9); expect(a.z).toBeCloseTo(d.z, 9);
   });
 });
+
+import * as clientZones from '../client/src/zones';
+import * as nodeZones from '../server/src/zones';
+import * as cfZones from '../server/cloudflare/src/zones';
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
+
+const ROOT = resolve(import.meta.dirname, '..');
+
+describe('parité zones polygonales client / Node / Cloudflare', () => {
+  const polyA: Array<[number, number]> = [[10, 10], [30, 10], [30, 30], [10, 30]];
+  const polyB: Array<[number, number]> = [[-40, -40], [-20, -40], [-20, -20], [-40, -20]];
+  const shapes = [
+    { id: 'a', poly: polyA },
+    { id: 'b', poly: polyB, from: 'a' },
+  ];
+
+  it('constantes et modules sources identiques', () => {
+    expect(clientZones.EXPLORE_CELL).toBe(nodeZones.EXPLORE_CELL);
+    expect(clientZones.EXPLORE_CELL).toBe(cfZones.EXPLORE_CELL);
+    expect(clientZones.UNLOCK_RATIO).toBe(nodeZones.UNLOCK_RATIO);
+    for (const f of ['zones.ts', 'protocol.ts']) {
+      const ref = readFileSync(resolve(ROOT, 'server/src', f), 'utf8');
+      expect(readFileSync(resolve(ROOT, 'client/src', f), 'utf8'), f).toBe(ref);
+      expect(readFileSync(resolve(ROOT, 'server/cloudflare/src', f), 'utf8'), f).toBe(ref);
+    }
+  });
+
+  it('géométrie, exploration et déverrouillage identiques', () => {
+    for (const [x, z] of [[15, 15], [9, 9], [-30, -30], [0, 0], [30.1, 15]] as const) {
+      expect(clientZones.pointInPolygon(x, z, polyA)).toBe(nodeZones.pointInPolygon(x, z, polyA));
+      expect(clientZones.pointInPolygon(x, z, polyA)).toBe(cfZones.pointInPolygon(x, z, polyA));
+    }
+    const gs = [clientZones, nodeZones, cfZones].map((m) => m.makeExploreGrid(shapes, 50));
+    expect(gs[0].cellZone).toEqual(gs[1].cellZone);
+    expect(gs[0].cellZone).toEqual(gs[2].cellZone);
+    const bits = gs.map((g) => new Uint8Array(gs[0].n * gs[0].n / 8 + 1));
+    for (let i = 0; i < gs.length; i++) {
+      for (let x = 10; x < 30; x += 2) for (let z = 10; z < 30; z += 2) clientZones.discoverAt(gs[i], bits[i], x, z);
+    }
+    const encoded = gs.map((g, i) => (i === 0 ? clientZones : i === 1 ? nodeZones : cfZones).encodeBits(bits[i]));
+    expect(new Set(encoded).size).toBe(1);
+    expect(nodeZones.unlockedZones(gs[1], bits[1])).toEqual(cfZones.unlockedZones(gs[2], bits[2]));
+    expect(nodeZones.lockedAt(shapes, ['a'])(-30, -30)).toBe(true);
+    expect(nodeZones.lockedAt(shapes, ['a', 'b'])(-30, -30)).toBe(false);
+  });
+});
+

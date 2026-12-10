@@ -4,7 +4,7 @@
 export interface Vec2 { x: number; z: number; }
 
 export const SPEED = 6;
-export const WORLD_RADIUS = 50;
+export const WORLD_RADIUS = 100;
 export const TICK_HZ = 20;
 
 export function clamp(v: number, lo: number, hi: number): number {
@@ -14,16 +14,28 @@ export function clampWorld(v: number, radius = WORLD_RADIUS): number {
   return clamp(v, -radius, radius);
 }
 
-export function applyMove(pos: Vec2, dx: number, dz: number, dt: number, speed = SPEED, radius = WORLD_RADIUS): Vec2 {
+export function applyMove(
+  pos: Vec2,
+  dx: number,
+  dz: number,
+  dt: number,
+  speed = SPEED,
+  radius = WORLD_RADIUS,
+  blocked?: (x: number, z: number) => boolean,
+): Vec2 {
   const len = Math.hypot(dx, dz);
   if (len <= 0.0001 || dt <= 0) return { x: pos.x, z: pos.z };
   const mag = Math.min(len, 1);
   const nx = dx / len;
   const nz = dz / len;
-  return {
-    x: clampWorld(pos.x + nx * mag * speed * dt, radius),
-    z: clampWorld(pos.z + nz * mag * speed * dt, radius),
-  };
+  const x = clampWorld(pos.x + nx * mag * speed * dt, radius);
+  const z = clampWorld(pos.z + nz * mag * speed * dt, radius);
+  if (!blocked) return { x, z };
+  // Glissement par axe : une zone verrouillée bloque l'axe fautif, l'autre reste libre.
+  const okX = !blocked(x, pos.z);
+  const okZ = !blocked(pos.x, z);
+  if (okX && okZ) return { x, z };
+  return { x: okX ? x : pos.x, z: okZ ? z : pos.z };
 }
 
 export function facingRot(dx: number, dz: number): number {

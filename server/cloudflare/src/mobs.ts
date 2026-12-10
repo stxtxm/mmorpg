@@ -4,6 +4,7 @@
 // Les mobs sont PASSIFS tant qu'on ne les attaque pas (exigence de gameplay).
 
 import { NPCS, VILLAGE_SAFE_RADIUS, ZONES, type ZoneDef } from './gameplay.js';
+import { pointInPolygon } from './zones.js';
 
 export interface MobDrop { item: string; chance: number; count: number; }
 
@@ -90,14 +91,78 @@ export const MOB_TYPES: Record<string, MobTypeDef> = {
       { item: 'potion-soin', chance: 0.25, count: 1 },
     ],
   },
+  'loup-de-brume': {
+    type: 'loup-de-brume',
+    name: 'Loup de brume',
+    level: 7,
+    maxHp: 64,
+    damage: 11,
+    speed: 3.7,
+    aggroRange: 9,
+    attackRange: 2.0,
+    attackCooldownMs: 1150,
+    leashRange: 13,
+    xp: 46,
+    goldMin: 3,
+    goldMax: 6,
+    respawnMs: 15000,
+    wanderRadius: 5,
+    drops: [
+      { item: 'essence-de-brume', chance: 0.55, count: 1 },
+      { item: 'croc-de-loup', chance: 0.5, count: 1 },
+      { item: 'potion-soin', chance: 0.08, count: 1 },
+    ],
+  },
+  harfang: {
+    type: 'harfang',
+    name: 'Harfang des falaises',
+    level: 8,
+    maxHp: 74,
+    damage: 12,
+    speed: 4.4,
+    aggroRange: 9,
+    attackRange: 2.1,
+    attackCooldownMs: 1100,
+    leashRange: 14,
+    xp: 54,
+    goldMin: 3,
+    goldMax: 7,
+    respawnMs: 16000,
+    wanderRadius: 6,
+    drops: [
+      { item: 'plume-de-harfang', chance: 0.7, count: 1 },
+      { item: 'potion-soin', chance: 0.1, count: 1 },
+    ],
+  },
+  'ours-des-falaises': {
+    type: 'ours-des-falaises',
+    name: 'Ours des falaises',
+    level: 9,
+    maxHp: 120,
+    damage: 17,
+    speed: 3.0,
+    aggroRange: 8,
+    attackRange: 2.4,
+    attackCooldownMs: 1700,
+    leashRange: 11,
+    xp: 76,
+    goldMin: 5,
+    goldMax: 9,
+    respawnMs: 24000,
+    wanderRadius: 3,
+    drops: [
+      { item: 'griffe-d-ours', chance: 0.6, count: 1 },
+      { item: 'potion-soin', chance: 0.3, count: 1 },
+    ],
+  },
 };
 
 export function mobType(type: string): MobTypeDef {
   return MOB_TYPES[type] ?? MOB_TYPES.sanglier;
 }
 
-/** Les mobs restent dans le disque jouable (le monde est de rayon 50 ; marge pour les poursuites). */
-export const MOB_WORLD_RADIUS = 47;
+/** Les mobs restent dans le disque jouable (le monde est de rayon 100 ; marge pour les poursuites). */
+export const MOB_WORLD_RADIUS = 97;
 /** Marge de portée quand un joueur frappe un mob (rayon du corps). */
 export const MOB_HIT_RADIUS = 0.9;
 
@@ -136,26 +201,29 @@ export function makeMob(id: string, type: string, x: number, z: number): Mob {
 }
 
 /**
- * Positions d'apparition réparties en anneau [minRadius, maxRadius].
- * `rng` est injecté pour rester déterministe en test. Les angles sont stratifiés
- * pour éviter les paquets de mobs. `avoid` = disques où l'on ne fait pas apparaître
- * de mob (avant-postes) : on retire l'angle jusqu'à un nombre d'essais borné.
+ * Points d'apparition dans un contour polygonal (rejet dans la boîte englobante, rng injecté).
+ * `avoid` = disques où l'on ne fait pas apparaître de mob (avant-postes), essais bornés.
  */
 export function spawnPositions(
   count: number,
   rng: () => number,
-  minRadius: number,
-  maxRadius: number,
+  poly: ReadonlyArray<readonly [number, number]>,
   avoid: ReadonlyArray<{ x: number; z: number; r: number }> = [],
 ): Array<{ x: number; z: number }> {
   const n = Math.max(0, Math.floor(count));
+  const xs = poly.map((p) => p[0]);
+  const zs = poly.map((p) => p[1]);
+  const [x0, x1, z0, z1] = [Math.min(...xs), Math.max(...xs), Math.min(...zs), Math.max(...zs)];
+  const cx = xs.reduce((a, b) => a + b, 0) / Math.max(1, xs.length);
+  const cz = zs.reduce((a, b) => a + b, 0) / Math.max(1, zs.length);
   const out: Array<{ x: number; z: number }> = [];
   for (let i = 0; i < n; i += 1) {
-    let pos = { x: 0, z: 0 };
-    for (let attempt = 0; attempt < 12; attempt += 1) {
-      const angle = ((i + rng()) / Math.max(1, n)) * Math.PI * 2;
-      const r = minRadius + rng() * Math.max(0, maxRadius - minRadius);
-      pos = { x: Math.cos(angle) * r, z: Math.sin(angle) * r };
+    // Rejet dans la boîte englobante ; repli sur le centroïde si le polygone est trop fin.
+    let pos = { x: cx, z: cz };
+    for (let attempt = 0; attempt < 40; attempt += 1) {
+      const c = { x: x0 + rng() * (x1 - x0), z: z0 + rng() * (z1 - z0) };
+      if (!pointInPolygon(c.x, c.z, poly)) continue;
+      pos = c;
       if (!avoid.some((a) => Math.hypot(pos.x - a.x, pos.z - a.z) < a.r)) break;
     }
     out.push(pos);
@@ -178,7 +246,7 @@ function interleaveSpawns(spawns: ZoneDef['spawns']): string[] {
 }
 
 /**
- * Harde initiale du monde : chaque zone apparaît dans son anneau, avec ses mobs
+ * Harde initiale du monde : chaque zone apparaît dans son contour, avec ses mobs
  * (niveau dans la fourchette de la zone), en évitant les avant-postes.
  * Ids `m1…mN` stables (même ordre Node / Cloudflare).
  */
@@ -187,7 +255,7 @@ export function spawnWorldMobs(rng: () => number): Mob[] {
   for (const zone of ZONES) {
     const types = interleaveSpawns(zone.spawns);
     const avoid = NPCS.filter((n) => n.zone === zone.id).map((n) => ({ x: n.x, z: n.z, r: 7 }));
-    const pos = spawnPositions(types.length, rng, zone.rMin, zone.rMax, avoid);
+    const pos = spawnPositions(types.length, rng, zone.poly, avoid);
     types.forEach((type, i) => {
       mobs.push(makeMob(`m${mobs.length + 1}`, type, pos[i].x, pos[i].z));
     });

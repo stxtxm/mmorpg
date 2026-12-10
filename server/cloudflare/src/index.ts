@@ -24,6 +24,11 @@ import {
   type Mob,
 } from './mobs.js';
 import { auditWorld, botName, botTick, buildBotsTelemetry, createBotMemory, type BotMemory } from './bots.js';
+import { makeExploreGrid, exploreBitsSize, discoverAt, unlockedZones, lockedAt, encodeBits, decodeBits } from './zones.js';
+
+/** Grille d'exploration partagée ; le bitset (≈313 octets, base64) vit dans l'attachement. */
+const EXPLORE_GRID = makeExploreGrid(ZONES, WORLD_RADIUS);
+const EXPLORE_SIZE = exploreBitsSize(EXPLORE_GRID);
 
 const SHOPS_LIST = [{ npc: 'npc-marchande', items: [{ item: 'potion-soin', price: 12 }] }];
 import type { ClientToServer, ServerToClient, DamageEvent, PlayerProgress, MobView, GameCatalog, ServerPlayer, ToastKind } from './protocol.js';
@@ -61,6 +66,9 @@ interface Attach {
   gold: number;
   items: Record<string, number>;
   quests: QuestState[];
+  /** Exploration : bitset base64 (EXPLORE_GRID) et zones déverrouillées. */
+  explored?: string;
+  unlocked?: string[];
   lastChatAt: number;
   lastWarnAt: number;
   isBot?: boolean;
@@ -94,6 +102,17 @@ export default {
   },
 };
 
+/** Marque la cellule sous le joueur ; renvoie les zones qui viennent de se déverrouiller. */
+function discoverPlayer(a: Attach): string[] {
+  const bits = decodeBits(a.explored, EXPLORE_SIZE);
+  if (discoverAt(EXPLORE_GRID, bits, a.x, a.z) < 0) return [];
+  a.explored = encodeBits(bits);
+  const unlocked = unlockedZones(EXPLORE_GRID, bits);
+  const fresh = unlocked.filter((id) => !(a.unlocked ?? []).includes(id));
+  a.unlocked = unlocked;
+  return fresh;
+}
+
 export class GameRoom extends DurableObject<Env> {
   private tick = 0;
   private boss: Boss | null = null;
@@ -124,8 +143,14 @@ export class GameRoom extends DurableObject<Env> {
     this.loaded = true;
     this.bots = (await this.ctx.storage.get<Attach[]>('bots')) ?? [];
     this.mobs = (await this.ctx.storage.get<Mob[]>('mobs')) ?? [];
-    // Migration : un monde persistant sans les zones avancées repart avec la harde complète.
-    if (this.mobs.length > 0 && !this.mobs.some((m) => m.type === 'loup-gris')) this.mobs = spawnWorldMobs(Math.random);
+    // Migration : exploration / déverrouillages absents (bots d'avant les zones polygonales).
+    const emptyBits = new Uint8Array(EXPLORE_SIZE);
+    for (const b of this.bots) {
+      if (!b.explored) b.explored = encodeBits(emptyBits);
+      if (!b.unlocked) b.unlocked = unlockedZones(EXPLORE_GRID, emptyBits);
+    }
+    // Migration : un monde persistant sans les nouvelles zones repart avec la harde complète.
+    if (this.mobs.length > 0 && !this.mobs.some((m) => m.type === 'ours-des-falaises')) this.mobs = spawnWorldMobs(Math.random);
     this.anomalies = (await this.ctx.storage.get<Anomaly[]>('anomalies')) ?? [];
     this.startedAt = (await this.ctx.storage.get<number>('startedAt')) ?? Date.now();
     if (this.bots.length === 0 && this.mobs.length === 0) await this.seedWorld();
@@ -152,7 +177,7 @@ export class GameRoom extends DurableObject<Env> {
       id, name, x: VILLAGE_CENTER.x, z: VILLAGE_CENTER.z, rot: 0, dx: 0, dz: 0, ackSeq: 0,
       hp: maxHp, maxHp, level: 1, xp: 0, iframesUntil: 0,
       readyAt: { basic: 0, skill: 0, dodge: 0 },
-      deadUntil: 0, lastDamagedAt: 0, gold: 0, items: {}, quests: [], lastChatAt: 0, lastWarnAt: 0,
+      deadUntil: 0, lastDamagedAt: 0, gold: 0, items: {}, quests: [], explored: encodeBits(new Uint8Array(EXPLORE_SIZE)), unlocked: unlockedZones(EXPLORE_GRID, new Uint8Array(EXPLORE_SIZE)), lastChatAt: 0, lastWarnAt: 0,
       isBot: bot || undefined,
       brain: bot ? { memory: createBotMemory(), stats: { kills: 0, deaths: 0, questsDone: 0, potions: 0, skills: 0, dodges: 0, shopBuys: 0, bossHits: 0, damageDealt: 0, damageTaken: 0, lastAction: 'spawn' } } : undefined,
     };
@@ -289,13 +314,24 @@ export class GameRoom extends DurableObject<Env> {
         continue;
       }
       const before = { x: a.x, z: a.z };
-      const after = applyMove(before, a.dx, a.dz, dt, SPEED, WORLD_RADIUS);
+      const after = applyMove(before, a.dx, a.dz, dt, SPEED, WORLD_RADIUS, lockedAt(ZONES, a.unlocked ?? []));
       if (after.x !== before.x || after.z !== before.z) {
         const r = facingRot(a.dx, a.dz);
         if (!Number.isNaN(r)) a.rot = r;
         a.x = after.x;
         a.z = after.z;
         e.dirty = true;
+        const fresh = discoverPlayer(a);
+        if (fresh.length > 0) {
+          e.dirty = true;
+          if (e.ws) {
+            for (const id of fresh) {
+              const zone = ZONES.find((z) => z.id === id);
+              if (zone) e.ws.send(JSON.stringify({ t: 'toast', kind: 'quest', text: `Nouvelle zone : ${zone.name} (niveaux ${zone.levelMin} à ${zone.levelMax}).` } satisfies ServerToClient));
+            }
+            e.ws.send(JSON.stringify({ t: 'progress', progress: this.progressOf(a) } satisfies ServerToClient));
+          }
+        }
       }
     }
 
@@ -676,7 +712,7 @@ export class GameRoom extends DurableObject<Env> {
   // Vues / helpers
   // -----------------------------------------------------------------------
   private progressOf(a: Attach): PlayerProgress {
-    return { gold: a.gold, items: { ...a.items }, quests: a.quests.map((q) => ({ id: q.id, progress: [...q.progress], acceptedAt: q.acceptedAt, completedAt: q.completedAt })) };
+    return { gold: a.gold, items: { ...a.items }, quests: a.quests.map((q) => ({ id: q.id, progress: [...q.progress], acceptedAt: q.acceptedAt, completedAt: q.completedAt })), unlocked: a.unlocked ?? [] };
   }
 
   private mobsView(): MobView[] {
@@ -696,7 +732,7 @@ export class GameRoom extends DurableObject<Env> {
       items: Object.values(ITEMS).map((i) => ({ id: i.id, name: i.name, icon: i.icon, description: i.description })),
       npcs: NPCS.map((n) => ({ id: n.id, name: n.name, role: n.role, x: n.x, z: n.z, greeting: n.greeting, zone: n.zone })),
       mobs: Object.values(MOB_TYPES).map((m) => ({ type: m.type, name: m.name, level: m.level, maxHp: m.maxHp })),
-      zones: ZONES.map((z) => ({ id: z.id, name: z.name, description: z.description, levelMin: z.levelMin, levelMax: z.levelMax, rMin: z.rMin, rMax: z.rMax })),
+      zones: ZONES.map((z) => ({ id: z.id, name: z.name, description: z.description, levelMin: z.levelMin, levelMax: z.levelMax, poly: z.poly, from: z.from, mobs: z.spawns.map((s) => ({ type: s.type, name: mobType(s.type).name, level: mobType(s.type).level })) })),
       shops: [{ npc: 'npc-marchande', items: [{ item: 'potion-soin', price: 12 }] }],
       village: { x: VILLAGE_CENTER.x, z: VILLAGE_CENTER.z, safeRadius: VILLAGE_SAFE_RADIUS },
     };

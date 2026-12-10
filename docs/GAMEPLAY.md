@@ -9,22 +9,39 @@ le client affiche, prédit son déplacement et envoie des intentions.
 - Le village est une **zone sûre** (rayon 16) : les mobs n'y entrent jamais, même poursuivis.
 - Habitants (PNJ) : **Maire Aldric**, **Mira la marchande**, **Rowan le chasseur**, **Bruni la forgeronne**.
   Un marqueur flotte au-dessus d'eux : `!` = quête disponible, `?` = quête à rendre.
-- **Garde Tomas**, éclaireur installé à l'avant-poste du Bois des Ombres (hors village), donne les quêtes des loups et des ours.
+- **Garde Tomas**, éclaireur à l'avant-poste du Bois des Ombres, **Ysolde l'ermite** dans les Landes de Brume
+  et **Cael la guetteuse** aux Falaises du Sud : chaque zone avancée a son PNJ et ses quêtes.
 
-## Zones et carte
+## Zones, exploration et carte
 
-Le monde est découpé en **zones à fourchette de niveaux**. Chaque zone ne contient que les monstres
-et les quêtes de sa fourchette ; le serveur fait foi.
+Le monde (±100 m) est découpé en **quatre zones aux contours propres** (polygones, pas des anneaux).
+Chaque zone ne contient que les monstres et les quêtes de sa fourchette ; le serveur fait foi.
 
-| Zone | Niveaux | Anneau (distance du village) | Habitants |
+| Zone | Niveaux | Contour | Habitants |
 |---|---|---|---|
-| Lisière de Clairière | 1 à 3 | 18 à 30 | 18 sangliers des bois |
-| Bois des Ombres | 4 à 7 | 32 à 40 | 12 loups gris, 8 ours bruns |
+| Lisière de Clairière | 1 à 3 | à l'est du village | 18 sangliers des bois |
+| Bois des Ombres | 4 à 7 | au nord-ouest | 12 loups gris, 8 ours bruns |
+| Landes de Brume | 6 à 9 | à l'ouest | 10 loups de brume, 6 ours bruns |
+| Falaises du Sud | 8 à 10 | au sud | 8 harfangs, 8 ours des falaises |
 
-- Le **village** (rayon 16) est une zone sûre ; entre les deux anneaux, les mobs ne s'approchent jamais du village.
-- **Carte du monde** : touche **M** (ou bouton 🗺 en haut à droite sur mobile). Elle montre les zones,
-  le village, les PNJ (losanges), les monstres (points rouges) et votre position (point blanc).
-  La liste dessous indique la zone où vous êtes. Elle se met à jour en direct.
+### Exploration et déverrouillage
+
+- **La Lisière est ouverte dès l'arrivée** ; les autres zones se **méritent** : il faut explorer
+  **50 % de la zone précédente** de la chaîne `Lisière → Bois des Ombres → Landes → Falaises`
+  pour que la suivante s'ouvre (décidé par le serveur).
+- Le déplacement est **grillé serveur ET client** : dans une zone verrouillée, on glisse le long
+  de la frontière au lieu de la franchir (prédiction et réconciliation utilisent la même règle).
+- Chaque débloquage affiche un message « Nouvelle zone : … » et met la carte à jour.
+- La progression d'exploration est **persistée côté Cloudflare** (attachement du Durable Object) :
+  elle survit à la reconnexion.
+
+### Carte du monde
+
+- Touche **M** (ou bouton 🗺 en haut à droite sur mobile). Elle montre les zones tracées en polygones
+  (hachurées quand verrouillées, surlignée quand c'est la votre), le village, les PNJ (losanges),
+  les monstres vivants (points rouges) et votre position (point blanc).
+- Sous la carte : la zone où vous êtes (en direct) et une fiche par zone (niveaux, monstres, quêtes).
+- Les mobs ne s'approchent **jamais** du village (zone sûre, rayon 16).
 
 ## Contrôles
 
@@ -41,14 +58,17 @@ et les quêtes de sa fourchette ; le serveur fait foi.
 
 ## Les mobs
 
-- **Sanglier des bois** : niveau 2, 36 PV, 7 dégâts. Lisière uniquement.
+- **Sanglier des bois** : niveau 2, 36 PV, 7 dégâts. Lisière uniquement ; défense de sanglier (65 %), potion (8 %).
 - **Loup gris** : niveau 4, 52 PV, 9 dégâts. Chasse en meute dans le Bois des Ombres ; croc de loup (70 %).
-- **Ours brun** : niveau 6, 84 PV, 13 dégâts. Solitaire, plus rare ; croc de loup (30 %), potion (25 %).
+- **Ours brun** : niveau 6, 84 PV, 13 dégâts. Solitaire (Bois des Ombres et Landes) ; croc de loup (30 %), potion (25 %).
+- **Loup de brume** : niveau 7, 64 PV, 11 dégâts, rapide (Landes de Brume) ; essence de brume (55 %), croc de loup (50 %).
+- **Harfang des falaises** : niveau 8, 74 PV, 12 dégâts, très rapide, longue portée de détection (Falaises) ; plume (70 %).
+- **Ours des falaises** : niveau 9, 120 PV, 17 dégâts, solitaire et tenace (Falaises) ; griffe d'ours (60 %), potion (30 %).
 - **Ils ne sont PAS agressifs tant qu'on ne les attaque pas.** Un coup reçu déclenche leur riposte.
 - Une fois provoqué, le mob poursuit son attaquant, mord à portée (7 dégâts, 1,3 s), **puis rentre
-  chez lui et se soigne** s'il dépasse son leash (14) ou si la cible se réfugie au village.
-- À sa mort : **XP**, or et butin possibles (défense de sanglier 65 %, potion 8 %), puis **respawn**
-  à son point d'origine après 12 s. La harde reste donc dense.
+  chez lui et se soigne** s'il dépasse son leash (10 à 14 selon l'espèce) ou si la cible se réfugie au village.
+- À sa mort : **XP**, or et butin possible, puis **respawn** à son point d'origine après 12 à 24 s
+  selon l'espèce. La harde reste donc dense.
 - Les dégâts à un mob sont partagés en contribution : chaque participant reçoit l'XP et le crédit
   de quête ; le butin va au meilleur contributeur.
 
@@ -75,9 +95,14 @@ Journal limité à 6 quêtes actives. On accepte/rend les quêtes **en parlant a
 | La meute des Ombres | chasse | Tomas → Tomas | Vaincre 6 loups gris | 4 | 200 XP, 20 or |
 | Trophées de meute | collecte | Tomas → Tomas | 5 crocs de loup | 4 | 170 XP, 22 or |
 | Le roi des Ombres | chasse (débloquée par La meute des Ombres) | Tomas → Tomas | Vaincre 4 ours bruns | 6 | 320 XP, 35 or, 2 potions |
+| Les yeux pâles | chasse (débloquée par Le roi des Ombres) | Ysolde → Ysolde | Vaincre 6 loups de brume | 6 | 380 XP, 40 or, potion |
+| La brume en flacon | collecte (débloquée par la précédente) | Ysolde → Ysolde | 4 essences de brume | 6 | 300 XP, 32 or |
+| Les messagers du vent | chasse (débloquée par la précédente) | Cael → Cael | Vaincre 5 harfangs | 8 | 460 XP, 45 or, potion |
+| Le repaire des vieux ours | chasse (débloquée par la précédente) | Cael → Cael | Vaincre 4 ours des falaises | 9 | 560 XP, 60 or, 2 potions |
 
 **Quotidiennes** (renouvelées chaque jour à minuit UTC, selon le niveau) : tuer 3 sangliers (Rowan),
-chasser 3 loups gris (Tomas, niv. 4), récupérer une défense de sanglier, remettre la lettre au maire.
+chasser 3 loups gris (Tomas, niv. 4), tuer 3 loups de brume (Ysolde, niv. 6), écarter 2 harfangs
+(Cael, niv. 8), récupérer une défense de sanglier, remettre la lettre au maire.
 
 - Les objectifs `kill` sont suivis par le serveur ; les objectifs `collect`/`deliver` comptent
   l'inventaire réel (l'objet est consommé au rendu).
@@ -110,6 +135,9 @@ reste en place et testé : repasser le drapeau à `true` puis redéployer pour l
 
 - Pas de collision avec les bâtiments (on peut les traverser) : les positions restent bornées au monde.
 - Pas de persistance des personnages joueurs (comptes/inventaire) : seule celle des bots CF existe.
-- Deux zones de chasse seulement (Lisière de Clairière, Bois des Ombres) et trois types de monstres ; les zones de chasse s'arrêtent à 40 m du village.
+- Quatre zones de chasse et six types de monstres ; le monde fait ±100 m. La découverte des zones
+  verrouillées se limite à la chaîne d'exploration (pas de raccourci).
+- La progression d'exploration n'est **pas persistée côté Node** (serveur local sans stockage) ;
+  seule la version Cloudflare la conserve entre deux sessions.
 - Pas d'anti-triche avancé, pas de groupes/guilde/économie entre joueurs.
 - Rendus et ressenti non mesurés dans un navigateur ici (tests automatisés + build seulement).

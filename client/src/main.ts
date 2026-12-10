@@ -44,6 +44,7 @@ import type { ClientToServer, GameCatalog, MobView, PlayerProgress, QuestStateVi
 import {
   applyMove, reconcile, pushSnapshot, sampleSnapshot, interpRenderTime, type PendingInput, type Snapshot,
 } from './net/sync';
+import { lockedAt } from './zones';
 import { registerSW } from 'virtual:pwa-register';
 
 // PWA : enregistrement via virtual:pwa-register (injectRegister désactivé dans vite.config).
@@ -63,7 +64,7 @@ registerSW({
   },
 });
 
-const WORLD_RADIUS_DEFAULT = 50;
+const WORLD_RADIUS_DEFAULT = 100;
 const SPEED_DEFAULT = 6;
 const SEND_HZ = 30;
 const MAX_PENDING = 120;
@@ -580,7 +581,7 @@ function onFrame(): void {
       lastSend = now;
       seq += 1;
       if (moving) {
-        predicted = applyMove(predicted, move.x, move.z, sendDt, SPEED_DEFAULT, worldRadius);
+        predicted = applyMove(predicted, move.x, move.z, sendDt, SPEED_DEFAULT, worldRadius, isLockedAt);
         pending.push({ seq, dx: move.x, dz: move.z, dt: sendDt });
         if (pending.length > MAX_PENDING) pending = pending.slice(-MAX_PENDING);
       }
@@ -589,7 +590,7 @@ function onFrame(): void {
     }
   } else if (moving) {
     // mode solo local (la reconnexion continue en tâche de fond)
-    predicted = applyMove(predicted, move.x, move.z, dt, SPEED_DEFAULT, worldRadius);
+    predicted = applyMove(predicted, move.x, move.z, dt, SPEED_DEFAULT, worldRadius, isLockedAt);
   }
 
   if (moving) {
@@ -1005,7 +1006,7 @@ function onServerMessage(raw: string): void {
       const me = msg.players.find((p) => p.id === selfId);
       if (me) {
         if (selfAck >= 0) {
-          const r = reconcile({ x: me.x, z: me.z }, selfAck, pending, SPEED_DEFAULT, worldRadius);
+          const r = reconcile({ x: me.x, z: me.z }, selfAck, pending, SPEED_DEFAULT, worldRadius, isLockedAt);
           predicted = r.pos;
           pending = r.pending;
         }
@@ -1411,7 +1412,13 @@ function updateQuestUi(): void {
   npcSystem?.setMarkers(markers);
 }
 
+/** Zones accessibles (exploration) : reçues du serveur, bloquent la prédiction comme le serveur. */
+let unlockedZoneIds: string[] | null = null;
+const isLockedAt = (x: number, z: number): boolean =>
+  unlockedZoneIds && catalog ? lockedAt(catalog.zones, unlockedZoneIds)(x, z) : false;
+
 function applyProgress(progress: PlayerProgress): void {
+  if (progress.unlocked) unlockedZoneIds = progress.unlocked;
   myGold = progress.gold;
   myItems = progress.items;
   myQuests = progress.quests;
@@ -1465,8 +1472,12 @@ function mapData(): MapData | null {
       z: n.z,
       where: n.zone ? `avant-poste · ${cat.zones.find((z) => z.id === n.zone)?.name ?? n.zone}` : 'village',
     })),
+    quests: cat.quests
+      .filter((q) => q.zone)
+      .map((q) => ({ id: q.id, title: q.title, minLevel: q.minLevel ?? 1, zone: q.zone! })),
     safeRadius: cat.village.safeRadius,
     worldRadius,
+    unlocked: unlockedZoneIds ?? cat.zones.filter((z) => !z.from).map((z) => z.id),
   };
 }
 
