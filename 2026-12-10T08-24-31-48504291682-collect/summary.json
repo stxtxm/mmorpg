@@ -1,0 +1,41 @@
+{
+  "startedAt": "2026-12-10T08-24-32-332Z",
+  "durationMs": 37,
+  "latencyMs": 37,
+  "status": "error",
+  "fatal": "HTTP 500",
+  "mode": "collect",
+  "source": "https://mmorpg-socket.sitizstorm.workers.dev/bots/report",
+  "botsPlanned": 0,
+  "botsConnected": 0,
+  "inGameBotsCount": 0,
+  "coverage": {
+    "inGameBots": false,
+    "ok": false
+  },
+  "anomalyCount": 1,
+  "anomalies": [
+    {
+      "at": "2026-12-10T08:24:37.177Z",
+      "type": "endpoint_unreachable",
+      "detail": "https://mmorpg-socket.sitizstorm.workers.dev/bots/report (HTTP 500)",
+      "severity": "critical",
+      "fingerprint": "endpoint_unreachable:https://mmorpg-socket.sitizstorm.workers.dev/bots/report (http #",
+      "count": 1,
+      "lastAt": "2026-12-10T08:24:37.177Z",
+      "suggestedFiles": [
+        "scripts/bots/run.mjs",
+        "scripts/bots/collect.mjs"
+      ]
+    }
+  ],
+  "delta": null,
+  "inGame": null,
+  "bots": [],
+  "needsAiTriage": true,
+  "triageReasons": [
+    "fatal_error",
+    "status=error",
+    "new_anomalies:1"
+  ]
+}
