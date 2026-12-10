@@ -41,7 +41,7 @@ bots.yml (collect ~12 s ou playtest)
 
 4. **Bots & télémétrie enrichie** :
    - Bots habitants (`server/{,cloudflare/}src/bots.ts`) : combat mob + boss (quand `BOSS_ENABLED`), compétence, esquive (`dodge`), achat boutique (`npc-marchande`), quêtes et `auditWorld` étendu (doublons, boss, mort bloquée, XP/or).
-   - Rapport `/bots/report` enrichi (`perf`, `combat`, `economy`, `coverage`, `signals`) partagé par `buildBotsTelemetry`.
+   - Rapport `/bots/report` enrichi (`perf`, `combat`, `economy`, `coverage`, `signals`, `live`/`paused`) partagé par `buildBotsTelemetry`. Côté CF, la lecture est passive et la simulation est bornée (3 min/h à 2 Hz) pour ne pas dépasser le quota gratuit de Durable Objects : un rapport `paused` est sain et ne déclenche pas de triage.
    - `scripts/bots/collect.mjs` & `scripts/bots/run.mjs` (`triage-helper.mjs`) : calcul des deltas entre rapports (détection de gel tick/bots `tickFrozen` / `stalled`), déduplication par empreinte (`fingerprint`), fichiers suspects automatiques, ping RTT, contrôle `ackSeq`, sonde de sanitisation, correction de `botsConnected`, et `triage-digest.md`.
 
 5. **Watchdog précis (`ai-watchdog.yml`)** :

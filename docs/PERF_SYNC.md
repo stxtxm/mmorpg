@@ -85,7 +85,7 @@ Site public (`https://stxtxm.github.io/mmorpg/`, build halos déployé, pages fr
 - **Input throttlé** `SEND_HZ=30`, **dt réel** borné; **dx/dz normalisés**; `seq` monotone.
 - **Snapshot unique/tick** JSON une fois; `perMessageDeflate:false`, `skipUTF8Validation`; pas de re-stringify par client. `ping/pong`.
 - **Mobs** : diffusés dans `state` à **10 Hz seulement** (toutes les 2 ticks), positions arrondies à 2 décimales, mobs morts exclus (respawn compris) ; le client interpole. Les événements de dégât restent ponctuels.
-- **Bots habitants** : simulés côté serveur, donc **aucun coût réseau** pour eux ; ils apparaissent dans le snapshot normal. Côté CF, l'alarme passe à **2 Hz** quand aucun humain n'est connecté (coût réduit, le jeu continue) et les rapports sont servis à la demande.
+- **Bots habitants** : simulés côté serveur, donc **aucun coût réseau** pour eux ; ils apparaissent dans le snapshot normal. Côté CF, l'alarme **s'arrête** quand aucun humain n'est connecté (hors fenêtre cron de 3 min/h à 2 Hz) : le DO hiberne, et `/bots/report` reste une lecture passive. C'est indispensable pour tenir dans les 100 000 requêtes DO/jour du plan gratuit.
 - **Serveur autoritaire**; `applyMove` **pur partagé + testé**; tick `TICK_HZ=20`, `SPEED=6`, `WORLD_RADIUS=50`, bornes; sanitisation (NaN/Infinity/JSON/nom/chat).
 - `state` inclut `tick`, `serverTime`; joueur `ackSeq`. `welcome` porte le catalogue statique et la progression perso ; `progress`/`toast`/`chat` sont ponctuels.
 - **Repli solo explicite** + **reconnexion automatique** (`close`/timeout → backoff → `hello`), statut lisible dans le HUD.

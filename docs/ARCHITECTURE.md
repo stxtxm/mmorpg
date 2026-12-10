@@ -7,7 +7,7 @@
                                                          (alt: serveur Node + ws, non lancé sur NAS)
 ```
 - **Client** rend 3D, gère entrées (clavier ZQSD AZERTY + flèches + tactile + remap), **prédit + réconcilie** (self), **interpole** (remote), repli **hors-ligne solo**.
-- **Socket** autoritaire, **tick 20 Hz** (2 Hz en veille quand seuls les bots vivent), movement pur, `ackSeq`, `serverTime`, sanitisation. **Cloudflare DO** = prod ; **Node `ws`** = alternative/LAN.
+- **Socket** autoritaire, **tick 20 Hz** avec joueurs (2 Hz pendant les fenêtres cron de bots, **arrêt complet sinon**), movement pur, `ackSeq`, `serverTime`, sanitisation. **Cloudflare DO** = prod ; **Node `ws`** = alternative/LAN.
 - **Partagé par contrat** : `applyMove` identique client/Node/CF (**test parité**), protocole WS, `SPEED/TICK/WORLD`.
 
 ## Client (`client/`)
@@ -25,7 +25,7 @@
 
 ## Cloudflare (`server/cloudflare/`) — prod socket
 - Worker `fetch` → DO `GameRoom`, `acceptWebSocket` (hibernation), `webSocketMessage/Close/Error`, `alarm` tick, `serializeAttachment`, `getWebSockets`, `storage.setAlarm`. `wrangler.toml`.
-- **Bots persistants** : stockés dans le storage du DO (`bots`, `mobs`, `anomalies`) et simulés par l'alarme. Quand aucun humain n'est connecté, l'alarme tourne à **2 Hz** au lieu de 20 Hz pour continuer à jouer à coût réduit. Une consultation de `/bots/report` réveille la room.
+- **Bots persistants** : stockés dans le storage du DO (`bots`, `mobs`, `anomalies`) et simulés par l'alarme **uniquement** quand un humain est connecté (20 Hz) ou pendant une fenêtre cron bornée (3 min/h à 2 Hz, `[triggers]` dans `wrangler.toml`). Hors de ces fenêtres l'alarme est **supprimée** : le DO hiberne et ne consomme plus de requêtes. `/bots/report` est une lecture passive (`paused: true` le cas échéant) et ne réveille pas la room. **Ne pas réintroduire d'alarme 24/7** : le plan gratuit plafonne à 100 000 requêtes DO et 100 000 écritures par jour, alors qu'une alarme 2 Hz consomme 172 800 requêtes + 172 800 `setAlarm` par jour.
 - Modules purs dupliqués à l'identique de `server/src/` : `movement.ts`, `combat.ts`, `gameplay.ts`, `mobs.ts`, `bots.ts`, `protocol.ts` (parité testée).
 
 ## Sync & autorité
@@ -41,4 +41,4 @@
 - **Cloudflare DO** pour socket (wss, edge) + Node `ws` alternative.
 - **Pas de shared package cross-package** : les modules purs sont dupliqués + **tests de parité** (robustesse, notamment redeploy CF sans `node_modules` NAS).
 - **Sync converge vers serveur**, pas parité bit-exacte (`docs/PERF_SYNC.md`).
-- **Bots dans le serveur** plutôt qu'un runner externe unique : ils persistent (DO), sont visibles en jeu et continuent sans workflow ; le runner GitHub ne fait plus que des sessions de test et la collecte des rapports.
+- **Bots dans le serveur** plutôt qu'un runner externe unique : ils persistent (DO) et sont visibles en jeu. Côté CF, ils ne tournent que pendant une partie humaine ou une fenêtre cron bornée, pour ne pas épuiser le quota gratuit ; le runner GitHub fait la collecte passive et les sessions de playtest.
