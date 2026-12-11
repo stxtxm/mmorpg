@@ -32,12 +32,11 @@ jobs:
     env:
       GH_TOKEN: ${{ secrets.AI_BOT_PAT || secrets.GITHUB_TOKEN }}
       GITHUB_TOKEN_FALLBACK: ${{ secrets.GITHUB_TOKEN }}
-      OPENCODE_MODELS: ${{ vars.OPENCODE_REVIEW_MODELS || vars.OPENCODE_MODELS || 'blockrun/nvidia/nemotron-3.5-bolt blockrun/poolside/laguna-xs-2.1 kilo-free/nvidia/nemotron-3.5-lightning:free blockrun/nvidia/nemotron-3-super-120b blockrun/nvidia/minimax-m3.1-flash kilo-free/openrouter/free opencode/subq-savant-1.4-free' }}
-      OPENCODE_KEYLESS: ${{ vars.OPENCODE_KEYLESS }}
+      OPENCODE_MODELS: ${{ vars.OPENCODE_REVIEW_MODELS || vars.OPENCODE_MODELS }}
       GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
       GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
       OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
-      OPENCODE_MODEL: ${{ vars.OPENCODE_MODEL || 'blockrun/nvidia/nemotron-3.5-bolt' }}
+      OPENCODE_MODEL: ${{ vars.OPENCODE_MODEL }}
       OPENCODE_TIMEOUT_MIN: '6'
       OPENCODE_IDLE_S: '60'
       PR_NUMBER: ${{ inputs.pr }}
@@ -56,7 +55,6 @@ jobs:
             echo "skip=true" >> "$GITHUB_OUTPUT"
             exit 0
           fi
-          echo "skip=false" >> "$GITHUB_OUTPUT"
 
           BRANCH=$(jq -r '.headRefName' <<< "$PR_JSON")
           HEAD=$(jq -r '.headRefOid' <<< "$PR_JSON")
@@ -94,9 +92,17 @@ jobs:
               UPDATED=true
             fi
           fi
-          cp /tmp/opencode.json opencode.json
           echo "updated=$UPDATED" >> "$GITHUB_OUTPUT"
           echo "head=$HEAD" >> "$GITHUB_OUTPUT"
+          CHANGED_FILES=$(gh pr view "$PR_NUMBER" --json files --jq '.files | length')
+          if [ "$CHANGED_FILES" = "0" ]; then
+            echo "::notice::PR #$PR_NUMBER sans diff : review ignorée, aucun merge."
+            echo "skip=true" >> "$GITHUB_OUTPUT"
+            echo "skip_reason=PR sans diff" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          echo "skip=false" >> "$GITHUB_OUTPUT"
+          cp /tmp/opencode.json opencode.json
 
           # Assure qu'une CI tourne déjà sur HEAD (sans dupliquer pull_request si présente).
           find_ci_run() {
@@ -411,7 +417,7 @@ jobs:
         run: |
           {
             echo "### AI review PR #$PR_NUMBER"
-            echo "- verdict : \`${{ steps.review.outputs.verdict || 'non déterminé' }}\`"
+            echo "- verdict : \`${{ steps.review.outputs.verdict || steps.prep.outputs.skip_reason || 'non déterminé' }}\`"
             echo "- checks PR : \`${{ steps.checks.outcome || 'ignoré' }}\`"
             echo "- renvoi à ai-dev : \`${{ steps.feedback.outputs.dispatched || 'false' }}\`"
             echo "- branche mise à jour : \`${{ steps.prep.outputs.updated || 'false' }}\` (head \`${{ steps.prep.outputs.head || '?' }}\`)"

@@ -1,7 +1,6 @@
 #!/usr/bin/env bash
 # Lance `opencode run` sur des modèles gratuits, avec :
-#   - une chaîne de repli : modèles opencode Zen, puis providers SANS clé API
-#     (BlockRun, Kilo Gateway) quand le quota anonyme Zen est épuisé ;
+#   - une chaîne de modèles et routeurs Kilo gratuits sans clé API ;
 #   - un timeout par tentative (OPENCODE_TIMEOUT_MIN) ;
 #   - une détection rapide d'inactivité (OPENCODE_IDLE_S) : si le flux stdout/stderr
 #     reste muet > N s (modèle gratuit figé), on bascule aussitôt sur le modèle suivant
@@ -10,23 +9,24 @@
 # Point d'entrée partagé de ai-triage / ai-dev / ai-review.
 set -uo pipefail
 
-# Chaîne par défaut priorisant les modèles gratuits sans clé les plus rapides/fiables
-# avec tool_calls vérifiés (BlockRun + Kilo Gateway), puis repli Zen.
-DEFAULT_CHAIN="blockrun/poolside/laguna-xs-2.1 blockrun/nvidia/nemotron-3.5-bolt kilo-free/nvidia/nemotron-3.5-lightning:free blockrun/nvidia/nemotron-3-super-120b kilo-free/nvidia/nemotron-3-ultra-550b-a55b:free blockrun/nvidia/minimax-m3.1-flash kilo-free/openrouter/free opencode/big-pickle"
-KEYLESS_CHAIN="blockrun/poolside/laguna-xs-2.1 blockrun/nvidia/nemotron-3.5-bolt kilo-free/nvidia/nemotron-3.5-lightning:free blockrun/nvidia/nemotron-3-super-120b kilo-free/openrouter/free"
+DEFAULT_CHAIN="kilo-free/kilo-auto/free kilo-free/nvidia/nemotron-3.5-lightning:free kilo-free/meta/muse-ember-1.1:free kilo-free/recursive/flint-v1.1:free kilo-free/openrouter/free"
+if [ "${OPENCODE_ROLE:-}" = "dev" ]; then
+  DEFAULT_CHAIN="kilo-free/nvidia/nemotron-3-ultra-550b-a55b:free kilo-free/nvidia/nemotron-3.5-super-vl:free $DEFAULT_CHAIN"
+fi
 
 if [ -n "${OPENCODE_MODELS:-}" ]; then
   CHAIN="$OPENCODE_MODELS"
 elif [ -n "${OPENCODE_MODEL:-}" ]; then
-  CHAIN="$OPENCODE_MODEL $(echo "$DEFAULT_CHAIN" | tr ' ' '\n' | grep -vx -- "$OPENCODE_MODEL" | tr '\n' ' ')"
+  CHAIN="$OPENCODE_MODEL $(echo "$DEFAULT_CHAIN" | tr ' ' '\n' | grep -Fxv -- "$OPENCODE_MODEL" | tr '\n' ' ')"
 else
   CHAIN="$DEFAULT_CHAIN"
 fi
-if [ "${OPENCODE_KEYLESS:-1}" != "0" ] && ! echo "$CHAIN" | grep -qE '(^|[[:space:]])(blockrun|kilo-free)/'; then
-  CHAIN="$CHAIN $KEYLESS_CHAIN"
-fi
 
 read -r -a MODELS <<< "$(echo "$CHAIN" | tr -s ' \n' ' ')"
+if [ "${1:-}" = "--list-models" ]; then
+  printf '%s\n' "${MODELS[@]}"
+  exit 0
+fi
 PROMPT_FILE="${1:?prompt file requis}"
 MAX_ATTEMPTS=${OPENCODE_ATTEMPTS:-0}
 [ "$MAX_ATTEMPTS" -ge 1 ] 2>/dev/null || MAX_ATTEMPTS=${#MODELS[@]}
@@ -52,7 +52,12 @@ PROMPT=${PROMPT//'${DEV_RETRY}'/${DEV_RETRY:-0}}
 PROMPT=${PROMPT//'${REPORT_NAME}'/${REPORT_NAME:-}}
 PROMPT=${PROMPT//'${CONTEXT_FILE}'/${CONTEXT_FILE:-}}
 
-LIMIT_RE='Free usage limit reached|Free tier rate limit|Free model capacity exhausted|retry shortly|Usage limit|rate limit|quota'
+# Identifier les diagnostics opencode, pas le texte produit par les outils (git log, etc.).
+LIMIT_RE='^(Error:|!?[[:space:]]*retrying([[:space:]]*\([^)]*\))?:).*(Free usage limit reached|Free tier rate limit|Free model capacity exhausted|usage limit (reached|exceeded)|rate limit(ed| (reached|exceeded))|too many requests|quota (exhausted|exceeded)|insufficient_quota|HTTP 429)'
+
+has_provider_limit() {
+  LC_ALL=C sed -E 's/\x1b\[[0-9;]*m//g' /tmp/opencode-run.log | grep -iE "$LIMIT_RE" >/dev/null
+}
 LIMIT_RETRIES=${OPENCODE_LIMIT_RETRIES:-1}
 LIMIT_WAIT=${OPENCODE_LIMIT_WAIT:-20}
 [ "$LIMIT_RETRIES" -ge 0 ] 2>/dev/null || LIMIT_RETRIES=1
@@ -90,7 +95,7 @@ run_with_watchdog() {
     fi
     idle=$((now - last_growth_ts))
 
-    if grep -qE "$LIMIT_RE" /tmp/opencode-run.log 2>/dev/null; then
+    if has_provider_limit; then
       reason="quota"
       kill_tree "$pid"
       wait "$pid" 2>/dev/null || true
@@ -143,7 +148,7 @@ for MODEL in "${MODELS[@]}"; do
       break
     fi
 
-    if [ "$status" -eq 75 ] || grep -qE "$LIMIT_RE" /tmp/opencode-run.log 2>/dev/null; then
+    if [ "$status" -eq 75 ] || has_provider_limit; then
       LIMITED=1
       EXHAUSTED_PROVIDERS="${EXHAUSTED_PROVIDERS}${PROVIDER} "
       if [ "$n" -ge "$ATTEMPTS" ] || \
@@ -177,7 +182,7 @@ for MODEL in "${MODELS[@]}"; do
 done
 
 if [ "$LIMITED" -eq 1 ]; then
-  echo "::error::quota gratuit épuisé pour tous les modèles testés ($CHAIN) — relancer plus tard ou configurer GROQ_API_KEY / GEMINI_API_KEY / OPENROUTER_API_KEY"
+  echo "::error::opencode : aucun modèle n'a abouti ($CHAIN) ; limite de quota détectée sur au moins une tentative — relancer plus tard ou configurer un autre modèle"
 else
   echo "::error::opencode : échec de la chaîne complète ($CHAIN)"
 fi

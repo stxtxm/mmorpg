@@ -7,21 +7,6 @@
     "external_directory": "allow"
   },
   "provider": {
-    "comment": "Providers gratuits SANS clé API, sélectionnés après benchmark (latence < 3 s + tool_calls vérifiés). Repli devant opencode Zen dont le quota IP GitHub est souvent saturé.",
-    "blockrun": {
-      "npm": "@ai-sdk/openai-compatible",
-      "name": "BlockRun (gratuit, sans clé)",
-      "options": {
-        "baseURL": "https://blockrun.ai/api/v1",
-        "apiKey": "anonymous"
-      },
-      "models": {
-        "poolside/laguna-xs-2.1": { "name": "Laguna XS 2.1 (BlockRun, code rapide gratuit)" },
-        "nvidia/nemotron-3.5-bolt": { "name": "Nemotron 3.5 Bolt (BlockRun, ultra-rapide gratuit)" },
-        "nvidia/nemotron-3-super-120b": { "name": "Nemotron 3 Super 120B (BlockRun gratuit)" },
-        "nvidia/minimax-m3.1-flash": { "name": "MiniMax M3.1 Flash 1M (BlockRun gratuit)" }
-      }
-    },
     "kilo-free": {
       "npm": "@ai-sdk/openai-compatible",
       "name": "Kilo Gateway (gratuit, sans clé)",
@@ -30,10 +15,13 @@
         "apiKey": "anonymous"
       },
       "models": {
-        "nvidia/nemotron-3.5-lightning:free": { "name": "Nemotron 3.5 Lightning 1M (Kilo gratuit)" },
-        "nvidia/nemotron-3-ultra-550b-a55b:free": { "name": "Nemotron 3 Ultra 550B 1M (Kilo gratuit)" },
-        "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free": { "name": "Nemotron 3 Nano Reasoning (Kilo gratuit)" },
-        "openrouter/free": { "name": "OpenRouter free router (Kilo gratuit)" }
+        "kilo-auto/free": { "name": "Kilo Auto Free" },
+        "meta/muse-ember-1.1:free": { "name": "Muse Ember 1.1 (Kilo gratuit)" },
+        "recursive/flint-v1.1:free": { "name": "Flint 1.1 (Kilo gratuit)" },
+        "nvidia/nemotron-3.5-lightning:free": { "name": "Nemotron 3.5 Lightning (Kilo gratuit)" },
+        "nvidia/nemotron-3.5-super-vl:free": { "name": "Nemotron 3.5 Super VL (Kilo gratuit)" },
+        "nvidia/nemotron-3-ultra-550b-a55b:free": { "name": "Nemotron 3 Ultra 550B (Kilo gratuit)" },
+        "openrouter/free": { "name": "OpenRouter Free Router (Kilo gratuit)" }
       }
     }
   }

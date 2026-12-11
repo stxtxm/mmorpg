@@ -29,10 +29,10 @@ bots.yml (collect ~12 s ou playtest)
    - `smoke-browser` s'exécute **en parallèle** sans bloquer les checks requis de `CI` (gate requis réduit à ~20-30 s).
 
 2. **Modèles gratuits rapides et spécialisés par rôle (`opencode.json` + `run-opencode.sh`)** :
-   - **Triage & Review** (`blockrun/poolside/laguna-xs-2.1`, `blockrun/nvidia/nemotron-3.5-bolt`, `kilo-free/nvidia/nemotron-3.5-lightning:free`, `blockrun/nvidia/nemotron-3-super-120b`) : réponses < 1-2 s, sans clé API et avec `tool_calls` natifs vérifiés.
-   - **Dev (`ai-dev.yml`)** : priorise les modèles gratuits à forte capacité code/raisonnement (`blockrun/nvidia/nemotron-3-super-120b`, `kilo-free/nvidia/nemotron-3-ultra-550b-a55b:free`, `blockrun/poolside/laguna-xs-2.1`, `blockrun/nvidia/minimax-m3.1-flash`).
-   - **Watchdog d'inactivité (`OPENCODE_IDLE_S`)** : si un modèle gratuit reste bloqué sans log pendant 90-180 s, il bascule tout de suite.
-   - **Saut de provider saturé (`LIMIT_RE`)** : dès qu'un provider retourne quota épuisé (`opencode/*`), les autres modèles du même provider sont sautés sans appel inutile vers le provider suivant (`blockrun`, `kilo-free`).
+   - **Triage & Review** : Kilo Auto Free en tête, puis Nemotron 3.5 Lightning, Muse Ember, Flint et OpenRouter Free via Kilo.
+   - **Dev (`ai-dev.yml`)** : Nemotron 3 Ultra et Nemotron 3.5 Super VL précèdent la même chaîne.
+   - Les modèles par défaut sont facturés 0, utilisables sans clé API et compatibles avec les appels d'outils. Les quotas gratuits et la disponibilité des modèles restent variables.
+   - **Watchdog d'inactivité (`OPENCODE_IDLE_S`)** : après 60 à 180 s sans sortie selon le workflow, le runner passe au modèle suivant.
 
 3. **Review parallèle (`ai-review.yml`)** :
    - Met à jour la branche `BEHIND` **avant** la review pour que la CI s'exécute pendant l'analyse LLM.
