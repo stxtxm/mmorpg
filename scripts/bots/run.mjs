@@ -387,8 +387,8 @@ class Bot {
       logEvent(this.name, 'boss_defeated', { tier: m.tier, rewards: m.rewards });
 
       // 2) Suivre les changements de niveau par contributeur
-      const leaderboardIds = new Set(m.leaderboard?.map((e: any) => e.id) ?? []);
-      const rewardedIds = new Set(m.rewards?.map((r: any) => r.id) ?? []);
+      const leaderboardIds = new Set(m.leaderboard?.map((e) => e.id) ?? []);
+      const rewardedIds = new Set(m.rewards?.map((r) => r.id) ?? []);
       const missingFromRewards = [...leaderboardIds].filter((id) => !rewardedIds.has(id));
       if (missingFromRewards.length > 0) {
         anomaly(
@@ -396,8 +396,8 @@ class Bot {
           `Contributeurs leaderboard absent(s) des rewards: ${missingFromRewards.join(', ')}`,
           {
             bossKills: bossDefeatedCount + 1,
-            leaderboard: m.leaderboard?.map((e: any) => e.id) ?? [],
-            rewarded: m.rewards?.map((r: any) => r.id) ?? [],
+            leaderboard: m.leaderboard?.map((e) => e.id) ?? [],
+            rewarded: m.rewards?.map((r) => r.id) ?? [],
           }
         );
       }
