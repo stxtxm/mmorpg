@@ -26,6 +26,7 @@ export type ServerPlayer = {
   dead?: boolean;      // PV à 0 : en attente de réapparition
   respawnIn?: number;  // ms restantes avant réapparition (0 = vivant)
   bot?: boolean;       // joueur contrôlé par l'IA du serveur (visible en jeu)
+  deaths?: number;     // nombre de décès (bots uniquement)
 };
 
 /** Récompense de progression attribuée à un participant à la mort du boss. */
