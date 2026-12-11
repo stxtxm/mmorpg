@@ -1,6 +1,7 @@
 node_modules/
 dist/
 .wrangler/
+.commandcode/
 .DS_Store
 *.log
 .env

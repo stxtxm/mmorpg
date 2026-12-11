@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { readFileSync } from 'node:fs';
+import { readFileSync, readdirSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
 import { resolve } from 'node:path';
 import {
@@ -182,6 +182,17 @@ describe('intégrité pipeline & scripts AI', () => {
 
   it('scripts bash AI syntaxiquement valides (bash -n)', () => {
     execFileSync('bash', ['-n', 'scripts/ai/run-opencode.sh', 'scripts/ai/install-opencode.sh'], { cwd: root });
+  });
+
+  it('scripts .mjs syntaxiquement valides (node --check)', () => {
+    // run.mjs tourne tel quel en Node : une annotation TypeScript y fait échouer
+    // TOUTE session de playtest (et donc le triage quotidien) à l'import.
+    const files = ['scripts', 'tests'].flatMap((dir) =>
+      readdirSync(resolve(root, dir), { recursive: true, encoding: 'utf8' })
+        .filter((file) => file.endsWith('.mjs'))
+        .map((file) => resolve(root, dir, file)));
+    expect(files.length).toBeGreaterThan(5);
+    for (const file of files) execFileSync(process.execPath, ['--check', file], { stdio: 'pipe' });
   });
 
   it('boucle fermée review REQUEST_CHANGES -> dev -> push -> review présente', () => {
