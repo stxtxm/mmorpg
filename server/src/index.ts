@@ -57,7 +57,7 @@ let wsPeakPlayers = 0;
 let wsInvalidMsgs = 0;
 let wsRateLimited = 0;
 
-interface Player extends ServerPlayer {
+export interface Player extends ServerPlayer {
   ackSeq: number; input: Input; ws?: WebSocket;
   hp: number; maxHp: number; level: number; xp: number; iframesUntil: number;
   readyAt: Record<AbilityId, number>;
@@ -509,7 +509,10 @@ function damagePlayer(target: Player, amount: number, attackerId: string, x: num
   target.hp = Math.max(0, target.hp - amount);
   if (target.brain) target.brain.stats.damageTaken = (target.brain.stats.damageTaken ?? 0) + real;
   target.lastDamagedAt = now;
-  if (target.hp === 0) target.deadUntil = now + RESPAWN_MS;
+  if (target.hp === 0) {
+    target.deadUntil = now + RESPAWN_MS;
+    if (target.brain) target.brain.stats.deaths += 1;
+  }
   return damageEvent(attackerId, target.id, real, false, ability, x, z);
 }
 
@@ -683,6 +686,7 @@ function pub(p: Player): ServerPlayer {
     hp: Math.round(p.hp), maxHp: p.maxHp, level: p.level, xp: p.xp, xpToNext: xpToNext(p.level),
     iframesUntil: p.iframesUntil, dead: p.deadUntil > 0, respawnIn: Math.max(0, p.deadUntil - Date.now()),
     bot: p.brain ? true : undefined,
+    deaths: p.brain ? p.brain.stats.deaths : undefined, // décès du bot (humain : absent)
   };
 }
 
@@ -696,7 +700,6 @@ function respawn(p: Player, now: number): void {
   p.input.dx = 0; p.input.dz = 0;
   p.x = VILLAGE_CENTER.x;
   p.z = VILLAGE_CENTER.z;
-  if (p.brain) p.brain.stats.deaths += 1;
 }
 
 function bossView(): import('./protocol.js').ServerBoss {

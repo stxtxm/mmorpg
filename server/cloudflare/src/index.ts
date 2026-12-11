@@ -869,6 +869,7 @@ export class GameRoom extends DurableObject<Env> {
       hp: Math.round(a.hp), maxHp: a.maxHp, level: a.level, xp: a.xp, xpToNext: xpToNext(a.level),
       iframesUntil: a.iframesUntil, dead: a.deadUntil > 0, respawnIn: Math.max(0, a.deadUntil - Date.now()),
       bot: a.isBot ? true : undefined,
+      deaths: a.brain ? a.brain.stats.deaths : undefined, // décès du bot (humain : absent)
     };
   }
 
