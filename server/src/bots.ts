@@ -537,7 +537,7 @@ export function botTick(
 
   // 4) Réapprovisionnement boutique : achète une potion si stock faible et or suffisant.
   if (
-    view.shops && view.shops.length > 0 && hpRatio >= 0.6
+    view.shops && view.shops.length > 0
     && (view.items['potion-soin'] ?? 0) < POTION_RESTOCK_THRESHOLD
     && now >= (mem.nextShopAt ?? 0)
   ) {
