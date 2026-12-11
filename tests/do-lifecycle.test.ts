@@ -2,7 +2,9 @@ import { describe, it, expect } from 'vitest';
 import {
   BOTS_SIM_MS,
   BOTS_TICK_HZ,
+  DAILY_PING_HOUR_UTC,
   HUMAN_TICK_HZ,
+  isDailyPingTime,
   isWorldLive,
   nextAlarmDelayMs,
 } from '../server/cloudflare/src/lifecycle';
@@ -40,5 +42,13 @@ describe('cycle de vie Durable Object', () => {
   it('budget quotidien : 3 min/h à 2 Hz reste très sous le quota gratuit', () => {
     const alarmsPerDay = (BOTS_SIM_MS / 1000) * BOTS_TICK_HZ * 24;
     expect(alarmsPerDay).toBeLessThan(20_000); // quota gratuit : 100 000 requêtes/jour
+  });
+
+  it('le cron ne relance le pipeline GitHub qu’un seul passage par jour', () => {
+    const pingingHours = Array.from({ length: 24 }, (_, hour) => hour)
+      .filter((hour) => isDailyPingTime(Date.UTC(2026, 11, 11, hour, 22)));
+    expect(pingingHours).toEqual([DAILY_PING_HOUR_UTC]);
+    expect(DAILY_PING_HOUR_UTC).toBeGreaterThanOrEqual(0);
+    expect(DAILY_PING_HOUR_UTC).toBeLessThan(24);
   });
 });

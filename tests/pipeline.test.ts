@@ -3,9 +3,12 @@ import { readFileSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
 import { resolve } from 'node:path';
 import {
+  DAILY_SESSION_MS,
+  TRIAGE_RETRY_MS,
   anomalyFingerprint,
   buildTriageDigest,
   computeSnapshotDelta,
+  decideCollectTrigger,
   evaluateTriageNeed,
   normalizeAnomalies,
 } from '../scripts/bots/triage-helper.mjs';
@@ -50,7 +53,7 @@ describe('triage-helper bots & télémétrie', () => {
     expect(delta!.newAnomalyCount).toBe(1);
   });
 
-  it('un rapport en pause ne déclenche aucun triage ni fausse alerte de gel', () => {
+  it('un rapport en pause ne signale aucune anomalie ni fausse alerte de gel', () => {
     const paused = {
       startedAt: '2026-12-10T08:00:00Z',
       mode: 'collect',
@@ -129,6 +132,42 @@ describe('triage-helper bots & télémétrie', () => {
     expect(md).toContain('Besoin triage IA: **OUI**');
     expect(md).toContain('pos_nan');
   });
+
+  it('collecte : forçage ou anomalie → triage ; sinon une session quotidienne dès 20 h sans triage', () => {
+    const now = Date.parse('2026-12-11T06:00:00Z');
+    const run = (hoursAgo: number, conclusion?: string) => ({
+      createdAt: new Date(now - hoursAgo * 3_600_000).toISOString(),
+      status: conclusion ? 'completed' : 'in_progress',
+      conclusion,
+    });
+    // La collecte ne connaît le rapport qu'à travers la décision d'anomalie du helper.
+    const gate = (summary: object, runs: object[], force = false) => decideCollectTrigger({
+      ...evaluateTriageNeed(summary),
+      force,
+      runs,
+      nowMs: now,
+    });
+    const paused = {
+      mode: 'collect', status: 'paused', paused: true, fatal: null, anomalies: [],
+      inGame: { signals: [] },
+    };
+
+    expect(DAILY_SESSION_MS).toBeLessThanOrEqual(24 * 3_600_000);
+    expect(gate(paused, [], true)).toMatchObject({ trigger: 'triage', force: true });
+    expect(gate({ ...paused, paused: false, fatal: 'HTTP 500' }, [])).toMatchObject({ trigger: 'triage', force: false });
+
+    // Monde en pause : pas une anomalie, mais ça ne doit pas éteindre le pipeline.
+    expect(gate(paused, [run(5, 'success')]).trigger).toBe('none');
+    expect(gate(paused, [run(19, 'success')]).trigger).toBe('none');
+    expect(gate(paused, [run(21, 'success')])).toMatchObject({ trigger: 'playtest' });
+    expect(gate(paused, [])).toMatchObject({ trigger: 'playtest' });
+
+    // Pas de tempête : un triage en cours ou qui vient d'échouer retient la prochaine tentative.
+    expect(gate(paused, [run(30, 'success'), run(2, 'failure')]).trigger).toBe('none');
+    expect(gate(paused, [run(30, 'success'), run(2, undefined)]).trigger).toBe('none');
+    expect(gate(paused, [run(30, 'success'), run(TRIAGE_RETRY_MS / 3_600_000, 'failure')]).trigger).toBe('playtest');
+    expect(gate(paused, [run(30, 'success'), run(1, 'cancelled')]).trigger).toBe('playtest');
+  });
 });
 
 describe('intégrité pipeline & scripts AI', () => {
@@ -152,6 +191,17 @@ describe('intégrité pipeline & scripts AI', () => {
     expect(revYml).toContain('gh workflow run ai-dev.yml -f pr="$PR_NUMBER"');
     expect(devYml).toContain('pr:');
     expect(devYml).toContain('gh workflow run ai-review.yml -f pr="$TARGET_PR"');
+  });
+
+  it('la collecte branche sur la session quotidienne et le triage force toujours le modèle', () => {
+    const botsYml = readFileSync(resolve(root, '.github/workflows/bots.yml'), 'utf8');
+    const triageYml = readFileSync(resolve(root, '.github/workflows/ai-triage.yml'), 'utf8');
+    expect(botsYml).toContain('decideCollectTrigger');
+    expect(botsYml).toContain('gh workflow run bots.yml -f mode=playtest');
+    expect(botsYml).toContain("- cron: '47 * * * *'");
+    expect(botsYml).not.toContain('monde en pause (aucun joueur) — inutile de trier');
+    // Le plafond « 2 améliorations ouvertes » éteignait le pipeline dès qu'on attendait une décision.
+    expect(triageYml).not.toContain('-ge 2');
   });
 
   it('server/src/bots.ts et server/cloudflare/src/bots.ts gardent la même logique', () => {

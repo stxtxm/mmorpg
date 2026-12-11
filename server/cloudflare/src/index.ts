@@ -25,7 +25,7 @@ import {
 } from './mobs.js';
 import { auditWorld, botName, botTick, buildBotsTelemetry, createBotMemory, type BotMemory } from './bots.js';
 import { makeExploreGrid, exploreBitsSize, discoverAt, unlockedZones, lockedAt, encodeBits, decodeBits } from './zones.js';
-import { BOTS_SIM_MS, BOTS_TICK_HZ, HUMAN_TICK_HZ, isWorldLive, nextAlarmDelayMs } from './lifecycle.js';
+import { BOTS_SIM_MS, BOTS_TICK_HZ, HUMAN_TICK_HZ, isDailyPingTime, isWorldLive, nextAlarmDelayMs } from './lifecycle.js';
 
 /** Grille d'exploration partagée ; le bitset (≈313 octets, base64) vit dans l'attachement. */
 const EXPLORE_GRID = makeExploreGrid(ZONES, WORLD_RADIUS);
@@ -36,6 +36,8 @@ import type { ClientToServer, ServerToClient, DamageEvent, PlayerProgress, MobVi
 
 export interface Env {
   GAME: DurableObjectNamespace<GameRoom>;
+  /** Jeton GitHub optionnel (Actions : lecture et écriture) : active le rappel quotidien du pipeline. */
+  GITHUB_DISPATCH_TOKEN?: string;
 }
 
 const MAX_NAME = 24;
@@ -43,6 +45,8 @@ const BOT_COUNT = 3;
 const CHAT_MAX = 140;
 /** Boss désactivé : quêtes/mobs d'abord. Repasser à true (et redéployer) pour le réactiver. */
 const BOSS_ENABLED = false;
+/** Dépôt du pipeline AI : `bots.yml` y décide lui-même ce qu'il faut relancer. */
+const GITHUB_PIPELINE_REPO = 'stxtxm/mmorpg';
 
 interface BotStats {
   kills: number; deaths: number; questsDone: number; potions: number;
@@ -103,6 +107,31 @@ async function forwardToRoom(env: Env, room: string, request: Request): Promise<
   }
 }
 
+/**
+ * Rappel quotidien du pipeline GitHub : les runs planifiés de GitHub Actions sont
+ * souvent abandonnés, alors que le cron Cloudflare est fiable. Un seul appel d'API par
+ * jour, sans toucher au Durable Object ; ne lève jamais.
+ */
+async function pingGithubPipeline(token: string): Promise<void> {
+  const url = `https://api.github.com/repos/${GITHUB_PIPELINE_REPO}/actions/workflows/bots.yml/dispatches`;
+  for (let attempt = 1; attempt <= 3; attempt += 1) {
+    try {
+      const res = await fetch(url, {
+        method: 'POST',
+        headers: { authorization: `Bearer ${token}`, accept: 'application/vnd.github+json', 'user-agent': 'mmorpg-socket' },
+        body: JSON.stringify({ ref: 'master' }),
+        signal: AbortSignal.timeout(10_000),
+      });
+      if (res.ok) return;
+      console.error(`rappel pipeline GitHub : HTTP ${res.status}`);
+      // 4xx : la configuration est à corriger, réessayer ne servirait à rien.
+      if (res.status < 500) return;
+    } catch (error) {
+      console.error('rappel pipeline GitHub : échec réseau', error);
+    }
+  }
+}
+
 export default {
   async fetch(request: Request, env: Env): Promise<Response> {
     const url = new URL(request.url);
@@ -127,13 +156,17 @@ export default {
    * les bots progressent et que le rapport reste frais. Sans cela, l'ancienne
    * alarme tournait 24/7 et dépassait le quota gratuit de Durable Objects.
    * La room se remet en veille toute seule à la fin de la fenêtre.
+   * Une fois par jour, il relance aussi le pipeline GitHub si un jeton est configuré.
    */
-  async scheduled(_controller: ScheduledController, env: Env, _ctx: ExecutionContext): Promise<void> {
+  async scheduled(controller: ScheduledController, env: Env, _ctx: ExecutionContext): Promise<void> {
     try {
       const request = new Request(`https://do.internal/bots/simulate?ms=${BOTS_SIM_MS}`, { method: 'POST' });
       await env.GAME.get(env.GAME.idFromName('world')).fetch(request);
     } catch (error) {
       console.error('simulation bots cron: échec', error);
+    }
+    if (env.GITHUB_DISPATCH_TOKEN && isDailyPingTime(controller.scheduledTime)) {
+      await pingGithubPipeline(env.GITHUB_DISPATCH_TOKEN);
     }
   },
 };
