@@ -71,7 +71,7 @@ Serveur CF : `cd server/cloudflare && npm ci && npx wrangler deploy` (auth CF ho
 - **Le pipeline doit proposer des issues tous les jours.** GitHub abandonne souvent les crons : dès 20 h sans triage réussi, la collecte relance une session de playtest (triage forcé), **même si le monde est en pause** (règle testée : `decideCollectTrigger`, `scripts/bots/triage-helper.mjs`). Optionnel mais recommandé : secret Worker `GITHUB_DISPATCH_TOKEN` pour que le cron Cloudflare, fiable, rappelle GitHub une fois par jour (`docs/DEPLOY.md`). Ne pas réintroduire de blocage sur `paused` ni de plafond du type « ≥ 2 `ai:amelioration` ouvertes » : ce sont eux qui ont éteint le pipeline.
 - Un rapport `paused` ne déclenche ni triage d'anomalie ni fausse alerte de gel.
 - Issues mineures (correctifs/patchs à impact léger, périmètre confiné) : `ai:dev` posé automatiquement par le triage au moment de la création ; les autres attendent le label humain `ai:dev` → `ai-dev.yml` (opencode implémente, PR ; `ai:blocked` si échec) → `ai-review.yml` (opencode review + CI → squash merge → deploy Pages/CF).
-- Pas de clé API : modèles gratuits opencode (`OPENCODE_MODEL`, défaut `opencode/subq-savant-1.4-free`). Optionnel : secret `AI_BOT_PAT` pour que la CI tourne sur les PR bots.
+- Pas de clé API pour les modèles : OpenCode utilise la chaîne Kilo gratuite de `scripts/ai/run-opencode.sh`. Optionnel : secret `AI_BOT_PAT` pour que la CI tourne sur les PR bots.
 
 ## Limites connues
 Voir README + docs/PERF_SYNC.md + docs/GAMEPLAY.md : pas de collision avec les bâtiments, persistance des joueurs (seule celle des bots CF existe), anti-triche, groupes/guilde, rooms multiples ; socket CF sans auth ; perf rendu non mesurée navigateur.
