@@ -30,3 +30,14 @@ export function nextAlarmDelayMs({ humanSockets, botsUntil, now }: AlarmState): 
 export function isWorldLive({ humanSockets, botsUntil, now }: AlarmState): boolean {
   return humanSockets > 0 || now < botsUntil;
 }
+
+/** Heure UTC du passage du cron qui relance le pipeline GitHub (une fois par jour). */
+export const DAILY_PING_HOUR_UTC = 5;
+
+/**
+ * Vrai si ce passage du cron doit relancer le pipeline GitHub. GitHub abandonne souvent
+ * ses propres runs planifiés sous charge ; ce rappel garantit une session de triage par jour.
+ */
+export function isDailyPingTime(scheduledTime: number): boolean {
+  return new Date(scheduledTime).getUTCHours() === DAILY_PING_HOUR_UTC;
+}

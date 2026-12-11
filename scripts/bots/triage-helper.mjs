@@ -172,6 +172,45 @@ export function evaluateTriageNeed(summary) {
   };
 }
 
+/** Délai maximum entre deux triages : le pipeline doit proposer des issues chaque jour. */
+export const DAILY_SESSION_MS = 20 * 3600_000;
+/** Attente minimum avant de retenter un triage qui vient d'échouer (pas de tempête de sessions). */
+export const TRIAGE_RETRY_MS = 4 * 3600_000;
+
+/** Âge du plus récent run de triage validant `match` ; `Infinity` s'il n'y en a aucun. */
+function ageOfLastRun(runs, match, nowMs) {
+  const times = runs.filter(match).map((r) => Date.parse(r.createdAt)).filter(Number.isFinite);
+  return times.length === 0 ? Infinity : nowMs - Math.max(...times);
+}
+
+/**
+ * Décide ce que la collecte (bots.yml) déclenche. Un monde en pause (`paused`) n'est
+ * pas une anomalie, mais il ne doit pas éteindre le pipeline : les crons GitHub sont
+ * souvent abandonnés, donc dès qu'aucun triage n'a réussi depuis DAILY_SESSION_MS on
+ * relance une session de playtest, qui force le triage.
+ * `runs` : `gh run list --workflow ai-triage.yml --json createdAt,status,conclusion`.
+ */
+export function decideCollectTrigger({ force, needsAiTriage, reasons = [], runs = [], nowMs = Date.now() }) {
+  if (force) return { trigger: 'triage', force: true, reason: 'forçage manuel' };
+  if (needsAiTriage) {
+    return { trigger: 'triage', force: false, reason: reasons.length ? `signal détecté (${reasons.join(', ')})` : 'signal détecté' };
+  }
+
+  const sinceOk = ageOfLastRun(runs, (r) => r.conclusion === 'success', nowMs);
+  if (sinceOk < DAILY_SESSION_MS) {
+    return { trigger: 'none', reason: `rapport sain, dernier triage réussi il y a ${Math.floor(sinceOk / 3_600_000)} h` };
+  }
+  // Un triage en cours ou qui vient d'échouer serre le rythme des nouvelles tentatives.
+  const sinceAttempt = ageOfLastRun(runs, (r) => r.conclusion !== 'cancelled', nowMs);
+  if (sinceAttempt < TRIAGE_RETRY_MS) {
+    return { trigger: 'none', reason: `rapport sain, dernier essai de triage il y a ${Math.floor(sinceAttempt / 3_600_000)} h` };
+  }
+  return {
+    trigger: 'playtest',
+    reason: Number.isFinite(sinceOk) ? `session quotidienne : ${Math.floor(sinceOk / 3_600_000)} h sans triage réussi` : 'session quotidienne : aucun triage réussi',
+  };
+}
+
 export function buildTriageDigest(summary, reportName = '') {
   const { needsAiTriage, reasons } = evaluateTriageNeed(summary);
   const lines = [];

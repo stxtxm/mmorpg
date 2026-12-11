@@ -3,16 +3,21 @@ name: Bots playtest
 # Deux modes complémentaires :
 # - COLLECTE (défaut, ~12 s, sur push/cron/manuel) : lit /bots/report des bots
 #   habitants, calcule les deltas vs le dernier rapport sur bot-reports, produit
-#   summary.json + triage-digest.md et ne déclenche ai-triage que si anomalie,
-#   panne/gel, mode playtest, forçage manuel ou fenêtre périodique (>= 4 h).
-#   La lecture est PASSIVE : elle ne réveille pas le DO. Une fenêtre cron CF
+#   summary.json + triage-digest.md et déclenche ai-triage si anomalie, panne/gel ou
+#   forçage manuel. La lecture est PASSIVE : elle ne réveille pas le DO. Une fenêtre cron CF
 #   bornée (3 min/h, cf. wrangler.toml) fait progresser les bots ; le reste du
-#   temps le rapport indique `paused: true` et aucun triage n'est déclenché.
-# - PLAYTEST (manuel) : session complète locale (serveur Node + bots habitants +
-#   bots clients WS) pour tester en profondeur combat, boutique, ping et quêtes.
+#   temps le rapport indique `paused: true`.
+#   Pour proposer des issues TOUS LES JOURS alors que GitHub abandonne souvent les runs
+#   planifiés : sans triage réussi depuis >= 20 h, la collecte relance une session
+#   PLAYTEST (qui force le triage), même si le monde est en pause.
+# - PLAYTEST (manuel ou session quotidienne) : session complète locale (serveur Node +
+#   bots habitants + bots clients WS) pour tester en profondeur combat, boutique, ping et quêtes.
 on:
   schedule:
+    # :23 tombe dans la fenêtre de simulation CF (rapport vivant) ; le second créneau
+    # double les chances qu'au moins une collecte parte chaque jour.
     - cron: '23 * * * *'
+    - cron: '47 * * * *'
   push:
     branches: [master]
   workflow_dispatch:
@@ -85,37 +90,27 @@ jobs:
         with:
           report-dir: ${{ env.REPORT_DIR }}
           token: ${{ secrets.GITHUB_TOKEN }}
-      - name: évaluer le déclenchement du triage AI
+      - name: évaluer le déclenchement (triage ou session quotidienne)
         id: gate
         if: steps.push.outcome == 'success' && env.REPORT_DIR != ''
         run: |
           set -euo pipefail
-          NEEDS_AI=$(jq -r '.needsAiTriage // false' "$REPORT_DIR/summary.json" 2>/dev/null || echo 'true')
-          REASONS=$(jq -r '(.triageReasons // []) | join(", ")' "$REPORT_DIR/summary.json" 2>/dev/null || true)
-          PAUSED=$(jq -r '.paused // false' "$REPORT_DIR/summary.json" 2>/dev/null || echo 'false')
-          SHOULD=false
-          WHY="rapport sain (triage épargné)"
-          if [ "$FORCE_TRIAGE" = "true" ]; then
-            SHOULD=true
-            WHY="forçage manuel"
-          elif [ "$NEEDS_AI" = "true" ]; then
-            SHOULD=true
-            WHY="signal détecté ($REASONS)"
-          elif [ "$PAUSED" = "true" ]; then
-            SHOULD=false
-            WHY="monde en pause (aucun joueur) — inutile de trier"
-          else
-            # Rafraîchissement proactif au plus toutes les 4 h si aucun triage récent.
-            LAST_TRIAGE=$(gh run list --workflow ai-triage.yml --limit 10 --json conclusion,createdAt \
-              -q '[.[] | select(.conclusion == "success")] | map(.createdAt) | max // ""' || true)
-            if [ -z "$LAST_TRIAGE" ] || [ $(( $(date -u +%s) - $(date -u -d "$LAST_TRIAGE" +%s) )) -ge 14400 ]; then
-              SHOULD=true
-              WHY="triage périodique (> 4 h sans exécution)"
-            fi
-          fi
-          echo "should_triage=$SHOULD" >> "$GITHUB_OUTPUT"
-          echo "reason=$WHY" >> "$GITHUB_OUTPUT"
-          echo "Triage AI : should_triage=$SHOULD ($WHY)"
+          # Résumé illisible (collecte interrompue) : on trie par sécurité.
+          SUMMARY=$(cat "$REPORT_DIR/summary.json" 2>/dev/null || echo '{"needsAiTriage":true,"triageReasons":["summary_missing"]}')
+          RUNS=$(gh run list --workflow ai-triage.yml --limit 30 --json createdAt,status,conclusion || echo '[]')
+          SUMMARY="$SUMMARY" RUNS_JSON="$RUNS" node --input-type=module -e '
+            import { appendFileSync } from "node:fs";
+            import { decideCollectTrigger } from "./scripts/bots/triage-helper.mjs";
+            const summary = JSON.parse(process.env.SUMMARY);
+            const d = decideCollectTrigger({
+              force: process.env.FORCE_TRIAGE === "true",
+              needsAiTriage: summary.needsAiTriage === true,
+              reasons: summary.triageReasons ?? [],
+              runs: JSON.parse(process.env.RUNS_JSON),
+            });
+            appendFileSync(process.env.GITHUB_OUTPUT, `trigger=${d.trigger}\nforce=${d.force === true}\nreason=${d.reason}\n`);
+            console.log(`Décision : ${d.trigger} (${d.reason})`);
+          '
       - name: résumé
         if: always() && env.REPORT_DIR != ''
         run: |
@@ -128,11 +123,17 @@ jobs:
             else
               echo 'Aucun rapport écrit.'
             fi
-            echo "- **Triage AI** : ${{ steps.gate.outputs.should_triage || 'non évalué' }} (${{ steps.gate.outputs.reason || '-' }})"
+            echo "- **Déclenchement** : ${{ steps.gate.outputs.trigger || 'non évalué' }} (${{ steps.gate.outputs.reason || '-' }})"
           } >> "$GITHUB_STEP_SUMMARY"
-      - name: déclencher le triage AI
-        if: steps.push.outcome == 'success' && steps.gate.outputs.should_triage == 'true'
-        run: gh workflow run ai-triage.yml -f report="$REPORT_NAME" -f force="${FORCE_TRIAGE}"
+      - name: déclencher le triage AI ou la session quotidienne
+        if: steps.push.outcome == 'success' && (steps.gate.outputs.trigger == 'triage' || steps.gate.outputs.trigger == 'playtest')
+        run: |
+          set -euo pipefail
+          if [ "${{ steps.gate.outputs.trigger }}" = "playtest" ]; then
+            gh workflow run bots.yml -f mode=playtest
+          else
+            gh workflow run ai-triage.yml -f report="$REPORT_NAME" -f force="${{ steps.gate.outputs.force }}"
+          fi
       - name: marquer le run rouge si la collecte a échoué (après publication)
         if: steps.collect.outcome == 'failure'
         run: |
@@ -140,7 +141,7 @@ jobs:
           exit 1
 
   # ---------------------------------------------------------------------------
-  # Session complète de playtest (manuel)
+  # Session complète de playtest (manuel ou session quotidienne)
   # ---------------------------------------------------------------------------
   playtest:
     name: session de bots + rapport

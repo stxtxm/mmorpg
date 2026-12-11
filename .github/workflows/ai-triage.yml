@@ -5,7 +5,8 @@ run-name: "AI triage (${{ inputs.report || 'latest' }})"
 # issues label `ai:candidate` (et `ai:dev` si correctif mineur confiné).
 # Optimisation vitesse : pré-compile un bundle complet dans bot-reports/.triage-bundle.md
 # (digest, anomalies dédupliquées, événements clés, issues ouvertes) et court-circuite
-# instantanément si le rapport est sain et que des propositions d'amélioration attendent déjà.
+# instantanément si le rapport est sain et qu'une proposition d'amélioration a été créée
+# depuis moins de 12 h. Sinon le modèle tourne : le pipeline doit proposer une issue chaque jour.
 on:
   workflow_dispatch:
     inputs:
@@ -79,22 +80,24 @@ jobs:
           EVENTS="bot-reports/$REPORT_NAME/events.jsonl"
           BUNDLE="bot-reports/.triage-bundle.md"
 
-          gh issue list --state open --limit 100 --json number,title,labels > /tmp/open-issues.json
+          gh issue list --state open --limit 100 --json number,title,labels,createdAt > /tmp/open-issues.json
           OPEN_AMELIO=$(jq '[.[] | select(.labels | map(.name) | index("ai:amelioration"))] | length' /tmp/open-issues.json)
+          # Proposition faite depuis moins de 12 h : inutile d'en réclamer une autre tout de suite.
+          RECENT_AMELIO=$(jq '[.[] | select(.labels | map(.name) | index("ai:amelioration")) | select(now - (.createdAt | fromdateiso8601) < 43200)] | length' /tmp/open-issues.json)
           ANOMALY_COUNT=$(jq -r '.anomalyCount // 0' "$SUMMARY" 2>/dev/null || echo 0)
           NEEDS_AI=$(jq -r '.needsAiTriage // false' "$SUMMARY" 2>/dev/null || echo 'true')
           STATUS=$(jq -r '.status // "unknown"' "$SUMMARY" 2>/dev/null || echo 'unknown')
           MODE=$(jq -r '.mode // "collect"' "$SUMMARY" 2>/dev/null || echo 'collect')
 
           SKIP_LLM=false
-          if [ "$FORCE_TRIAGE" != "true" ] && [ "$MODE" = "collect" ] && [ "$NEEDS_AI" != "true" ] && [ "$ANOMALY_COUNT" -eq 0 ] && [ "$OPEN_AMELIO" -ge 2 ]; then
+          if [ "$FORCE_TRIAGE" != "true" ] && [ "$MODE" = "collect" ] && [ "$NEEDS_AI" != "true" ] && [ "$ANOMALY_COUNT" -eq 0 ] && [ "$RECENT_AMELIO" -ge 1 ]; then
             SKIP_LLM=true
           fi
 
           {
             echo "# Bundle de triage pré-calculé"
             echo "- Rapport cible: \`$REPORT_NAME\` (\`$MODE\`, statut \`$STATUS\`, anomalies=$ANOMALY_COUNT)"
-            echo "- Propositions \`ai:amelioration\` déjà ouvertes: **$OPEN_AMELIO**"
+            echo "- Propositions \`ai:amelioration\` déjà ouvertes: **$OPEN_AMELIO** · créées il y a moins de 12 h: **$RECENT_AMELIO**"
             echo ""
             if [ -f "$DIGEST" ]; then
               cat "$DIGEST"
@@ -112,10 +115,8 @@ jobs:
             jq -r '.[] | "- #\(.number) [\(.labels | map(.name) | join(","))]: \(.title)"' /tmp/open-issues.json
           } > "$BUNDLE"
 
-          echo "open_amelio=$OPEN_AMELIO" >> "$GITHUB_OUTPUT"
           echo "skip_llm=$SKIP_LLM" >> "$GITHUB_OUTPUT"
-          echo "OPEN_AMELIORATION_COUNT=$OPEN_AMELIO" >> "$GITHUB_ENV"
-          echo "skip_llm=$SKIP_LLM (mode=$MODE, needs=$NEEDS_AI, anomalies=$ANOMALY_COUNT, open_amelio=$OPEN_AMELIO)"
+          echo "skip_llm=$SKIP_LLM (mode=$MODE, needs=$NEEDS_AI, anomalies=$ANOMALY_COUNT, recent_amelio=$RECENT_AMELIO)"
       - name: labels AI
         if: steps.reports.outputs.found == 'true' && steps.prep.outputs.skip_llm != 'true'
         run: |
@@ -139,7 +140,7 @@ jobs:
               cat "bot-reports/$REPORT_NAME/triage-digest.md"
             fi
             if [ "${{ steps.prep.outputs.skip_llm }}" = "true" ]; then
-              echo "- **Court-circuit rapide** : rapport sain, aucune anomalie et ${{ steps.prep.outputs.open_amelio }} amélioration(s) \`ai:amelioration\` déjà ouverte(s) (LLM économisé)."
+              echo "- **Court-circuit rapide** : rapport sain, aucune anomalie et une proposition déjà faite il y a moins de 12 h (LLM économisé)."
             elif [ -f /tmp/opencode-meta.json ]; then
               jq -r '"- **Modèle** : `\(.model)` en `\(.elapsedSec)s` (tentative \(.attempt)/\(.totalModels))"' /tmp/opencode-meta.json || true
             fi
