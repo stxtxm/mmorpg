@@ -52,7 +52,12 @@ PROMPT=${PROMPT//'${DEV_RETRY}'/${DEV_RETRY:-0}}
 PROMPT=${PROMPT//'${REPORT_NAME}'/${REPORT_NAME:-}}
 PROMPT=${PROMPT//'${CONTEXT_FILE}'/${CONTEXT_FILE:-}}
 
-LIMIT_RE='Free usage limit reached|Free tier rate limit|Free model capacity exhausted|retry shortly|Usage limit|rate limit|quota'
+# Identifier les diagnostics opencode, pas le texte produit par les outils (git log, etc.).
+LIMIT_RE='^(Error:|!?[[:space:]]*retrying([[:space:]]*\([^)]*\))?:).*(Free usage limit reached|Free tier rate limit|Free model capacity exhausted|usage limit (reached|exceeded)|rate limit(ed| (reached|exceeded))|too many requests|quota (exhausted|exceeded)|insufficient_quota|HTTP 429)'
+
+has_provider_limit() {
+  LC_ALL=C sed -E 's/\x1b\[[0-9;]*m//g' /tmp/opencode-run.log | grep -iE "$LIMIT_RE" >/dev/null
+}
 LIMIT_RETRIES=${OPENCODE_LIMIT_RETRIES:-1}
 LIMIT_WAIT=${OPENCODE_LIMIT_WAIT:-20}
 [ "$LIMIT_RETRIES" -ge 0 ] 2>/dev/null || LIMIT_RETRIES=1
@@ -90,7 +95,7 @@ run_with_watchdog() {
     fi
     idle=$((now - last_growth_ts))
 
-    if grep -qE "$LIMIT_RE" /tmp/opencode-run.log 2>/dev/null; then
+    if has_provider_limit; then
       reason="quota"
       kill_tree "$pid"
       wait "$pid" 2>/dev/null || true
@@ -143,7 +148,7 @@ for MODEL in "${MODELS[@]}"; do
       break
     fi
 
-    if [ "$status" -eq 75 ] || grep -qE "$LIMIT_RE" /tmp/opencode-run.log 2>/dev/null; then
+    if [ "$status" -eq 75 ] || has_provider_limit; then
       LIMITED=1
       EXHAUSTED_PROVIDERS="${EXHAUSTED_PROVIDERS}${PROVIDER} "
       if [ "$n" -ge "$ATTEMPTS" ] || \
@@ -177,7 +182,7 @@ for MODEL in "${MODELS[@]}"; do
 done
 
 if [ "$LIMITED" -eq 1 ]; then
-  echo "::error::quota gratuit épuisé pour tous les modèles testés ($CHAIN) — relancer plus tard ou configurer GROQ_API_KEY / GEMINI_API_KEY / OPENROUTER_API_KEY"
+  echo "::error::opencode : aucun modèle n'a abouti ($CHAIN) ; limite de quota détectée sur au moins une tentative — relancer plus tard ou configurer un autre modèle"
 else
   echo "::error::opencode : échec de la chaîne complète ($CHAIN)"
 fi
