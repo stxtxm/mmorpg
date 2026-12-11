@@ -45,13 +45,16 @@ jobs:
           ko=0
           for MODEL in $CHAIN; do
             start=$(date +%s)
-            if timeout -k 10 "$LIMIT" opencode run --auto -m "$MODEL" 'Réponds uniquement OK' > /tmp/probe.log 2>&1; then
+            code=0
+            timeout -k 10 "$LIMIT" opencode run --auto -m "$MODEL" 'Réponds uniquement OK' > /tmp/probe.log 2>&1 < /dev/null || code=$?
+            if [ "$code" -eq 0 ] && grep -aqE '^[[:space:]]*OK[[:space:]]*$' /tmp/probe.log; then
               state='✅ OK'; ok=$((ok + 1))
             else
               state='❌ KO'; ko=$((ko + 1))
             fi
             elapsed=$(( $(date +%s) - start ))
-            detail=$(grep -av '^[[:space:]]*$' /tmp/probe.log | tail -n 1 | cut -c1-160 | tr -d '|' | sed 's/`/\x27/g')
+            detail=$(grep -av '^[[:space:]]*$' /tmp/probe.log | tail -n 1 | cut -c1-160 | tr -d '|' | sed 's/`/\x27/g' || true)
+            detail=${detail:-"aucune sortie (code $code)"}
             echo "| \`$MODEL\` | $state | ${elapsed}s | $detail |" >> "$GITHUB_STEP_SUMMARY"
             echo "$MODEL -> $state (${elapsed}s) : $detail"
           done
