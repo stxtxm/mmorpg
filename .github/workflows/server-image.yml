@@ -1,0 +1,74 @@
+name: Image du serveur Node
+
+# Image Docker du serveur de jeu pour l'auto-hébergement gratuit (docs/HEBERGEMENT.md).
+# Toujours : build + démarrage réel de l'image (job sans droit d'écriture, y compris sur une PR).
+# master seulement, si ce contrôle passe : publication amd64 + arm64 sur ghcr.io/<propriétaire>/mmorpg-server
+# avec le GITHUB_TOKEN (aucun secret à créer).
+on:
+  push:
+    branches: [master]
+    paths:
+      - 'server/src/**'
+      - 'server/package.json'
+      - 'server/tsconfig.json'
+      - 'server/Dockerfile*'
+      - 'package-lock.json'
+      - '.github/workflows/server-image.yml'
+  pull_request:
+    paths:
+      - 'server/src/**'
+      - 'server/package.json'
+      - 'server/tsconfig.json'
+      - 'server/Dockerfile*'
+      - 'package-lock.json'
+      - '.github/workflows/server-image.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: server-image-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    name: image Docker du serveur
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: build + démarrage réel
+        run: |
+          docker build -f server/Dockerfile -t mmorpg-server:ci .
+          docker run -d --name ci -p 127.0.0.1:2567:2567 mmorpg-server:ci
+          # Une dépendance oubliée dans l'image ne se voit qu'au démarrage : le serveur doit répondre.
+          for _ in $(seq 20); do curl -fsS http://127.0.0.1:2567/health && break; sleep 1; done
+          curl -fsS http://127.0.0.1:2567/health >/dev/null || { docker logs ci; exit 1; }
+          # Arrêt propre exigé : c'est sur SIGTERM que le serveur écrit les profils des joueurs.
+          docker stop ci >/dev/null
+          test "$(docker inspect ci --format '{{.State.ExitCode}}')" = 0
+
+  publish:
+    name: publication sur ghcr.io
+    needs: test
+    # Jamais depuis une PR : `latest` est tirée automatiquement par les serveurs auto-hébergés.
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/master'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@v4
+      - name: build (amd64 + arm64) et publication
+        env:
+          REGISTRY_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          image="ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/mmorpg-server"
+          echo "$REGISTRY_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          # Builder docker-container : requis pour une image multi-architecture.
+          docker buildx create --use >/dev/null
+          docker buildx build -f server/Dockerfile --platform linux/amd64,linux/arm64 \
+            --label "org.opencontainers.image.source=$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" \
+            --push -t "$image:latest" -t "$image:$GITHUB_SHA" .
