@@ -8,7 +8,9 @@
 //   node scripts/bots/run.mjs                       # démarre le serveur Node local
 //   WS_URL=wss://… node scripts/bots/run.mjs        # se branche sur un serveur existant (pas de spawn)
 // Env : PORT (2567), BOT_COUNT (3), BOT_DURATION_MS (600000), REPORT_DIR,
-//       WS_URL, BOTS_IN_GAME (2 quand le serveur est lancé par ce script), WORLD_RADIUS (50).
+//       WS_URL, BOTS_IN_GAME (2 quand le serveur est lancé par ce script).
+// worldRadius reçu du serveur via welcome (défaut 100, miroir de server/src/movement.ts).
+// Mobs : rayon euclidien ≤ 97 (MOB_WORLD_RADIUS, miroir de server/src/mobs.ts).
 import { spawn } from 'node:child_process';
 import { appendFileSync, existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import { basename, dirname, resolve } from 'node:path';
@@ -23,7 +25,10 @@ const WS_URL = process.env.WS_URL ?? `ws://127.0.0.1:${PORT}`;
 const BOT_COUNT = Math.max(1, Math.min(12, Number(process.env.BOT_COUNT ?? 3)));
 const DURATION_MS = Math.max(5000, Number(process.env.BOT_DURATION_MS ?? 10 * 60 * 1000));
 const BOTS_IN_GAME = Math.max(0, Math.min(6, Number(process.env.BOTS_IN_GAME ?? 2)));
-const WORLD_RADIUS = Number(process.env.WORLD_RADIUS ?? 50);
+// worldRadius sera initialisé depuis le message welcome (défaut 100, cf. server/src/movement.ts WORLD_RADIUS).
+let worldRadius = 100;
+// Mobs : rayon euclidien maximal (miroir de server/src/mobs.ts MOB_WORLD_RADIUS).
+const MOB_WORLD_RADIUS = 97;
 const stamp = new Date().toISOString().replace(/[:.]/g, '-');
 const reportDir = resolve(root, process.env.REPORT_DIR ?? `bot-reports/${stamp}`);
 const reportName = basename(reportDir);
@@ -74,8 +79,10 @@ const bossDefeatedBotState = new Map(); // botName -> { initialLevel, initialXp,
 const BOSS_XP_ANOMALY_THRESHOLD = 10; // après N boss, quelqu'un devrait avoir level-up
 
 let lastServerTime = null;
-function checkState(msg, botName) {
-  const ctx = { bot: botName, tick: msg.tick };
+function checkState(msg, bot) {
+  const ctx = { bot: bot.name, tick: msg.tick };
+  // worldRadius du bot (reçu via welcome, défaut 100).
+  const radius = bot.worldRadius ?? 100;
   if (typeof msg.tick !== 'number') anomaly('tick_missing', 'state sans tick', ctx);
   if (typeof msg.serverTime === 'number') {
     if (lastServerTime !== null && msg.serverTime < lastServerTime - 500) anomaly('server_time_regression', `serverTime ${lastServerTime} -> ${msg.serverTime}`, ctx);
@@ -83,8 +90,9 @@ function checkState(msg, botName) {
   }
   for (const p of msg.players ?? []) {
     if (!Number.isFinite(p.x) || !Number.isFinite(p.z)) anomaly('pos_nan', `joueur ${p.id} position non finie`, { ...ctx, player: p.id });
-    if (Number.isFinite(p.x) && Math.abs(p.x) > WORLD_RADIUS + 1) anomaly('out_of_bounds', `joueur ${p.id} x=${p.x}`, { ...ctx, player: p.id });
-    if (Number.isFinite(p.z) && Math.abs(p.z) > WORLD_RADIUS + 1) anomaly('out_of_bounds', `joueur ${p.id} z=${p.z}`, { ...ctx, player: p.id });
+    // Contrôle par axe, conforme à clampWorld (server/src/movement.ts) : |x| > R+1 / |z| > R+1.
+    if (Number.isFinite(p.x) && Math.abs(p.x) > radius + 1) anomaly('out_of_bounds', `joueur ${p.id} x=${p.x}`, { ...ctx, player: p.id });
+    if (Number.isFinite(p.z) && Math.abs(p.z) > radius + 1) anomaly('out_of_bounds', `joueur ${p.id} z=${p.z}`, { ...ctx, player: p.id });
     if (p.hp !== undefined && p.maxHp !== undefined) {
       if (p.hp > p.maxHp) anomaly('hp_above_max', `joueur ${p.id} hp ${p.hp} > maxHp ${p.maxHp}`, { ...ctx, player: p.id });
       if (p.hp < 0) anomaly('hp_negative', `joueur ${p.id} hp ${p.hp}`, { ...ctx, player: p.id });
@@ -96,7 +104,9 @@ function checkState(msg, botName) {
   for (const m of msg.mobs ?? []) {
     const r = Math.hypot(m.x, m.z);
     if (!Number.isFinite(m.x) || !Number.isFinite(m.z)) anomaly('mob_pos_nan', `mob ${m.id} position non finie`, ctx);
-    else if (Math.abs(m.x) > WORLD_RADIUS + 1 || Math.abs(m.z) > WORLD_RADIUS + 1) anomaly('mob_out_of_bounds', `mob ${m.id} (${m.x},${m.z})`, ctx);
+    // Mobs : contrôle euclidien contre MOB_WORLD_RADIUS (97, miroir de server/src/mobs.ts).
+    // Un contrôle par axe à 100 laisserait passer un mob hors disque à (95, 55).
+    else if (r > MOB_WORLD_RADIUS + 1) anomaly('mob_out_of_bounds', `mob ${m.id} (${m.x},${m.z}) hypot=${r.toFixed(2)}`, ctx);
     else if (r < 12) anomaly('mob_in_village', `mob ${m.id} à ${r.toFixed(1)} u du centre`, ctx);
     if (m.hp < 0 || m.hp > m.maxHp) anomaly('mob_hp_invalid', `mob ${m.id} ${m.hp}/${m.maxHp}`, ctx);
     if (m.state === 'dead' && m.hp !== 0) anomaly('dead_mob_with_hp', `mob ${m.id} ${m.hp} PV`, ctx);
@@ -157,6 +167,8 @@ class Bot {
     };
     this.wasDead = false;
     this.questDoneIds = new Set();
+    // worldRadius reçu du serveur via welcome (défaut 100).
+    this.worldRadius = 100;
     // Dodge global cooldown: après N esquives, le bot doit attendre avant de pouvoir esquiver à nouveau.
     // Cela évite qu'un bot ne puisse pas esquiver en continu quand ses PV sont faibles (problème #47).
     this.dodgeCount = 0;
@@ -355,7 +367,11 @@ class Bot {
       this.catalog = m.catalog ?? null;
       this.progress = m.me ?? null;
       if (m.mobs) this.mobs = m.mobs;
-      logEvent(this.name, 'welcome', { id: this.id, quests: this.catalog?.quests?.length ?? 0 });
+      // worldRadius autoritatif du serveur (miroir de server/src/movement.ts WORLD_RADIUS = 100).
+      if (typeof m.worldRadius === 'number' && Number.isFinite(m.worldRadius)) {
+        this.worldRadius = m.worldRadius;
+      }
+      logEvent(this.name, 'welcome', { id: this.id, quests: this.catalog?.quests?.length ?? 0, worldRadius: this.worldRadius });
       return;
     }
     if (m.t === 'progress') {
