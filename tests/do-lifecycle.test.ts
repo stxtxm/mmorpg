@@ -6,6 +6,7 @@ import {
   HUMAN_TICK_HZ,
   isDailyPingTime,
   isWorldLive,
+  movementSubSteps,
   nextAlarmDelayMs,
 } from '../server/cloudflare/src/lifecycle';
 
@@ -43,6 +44,18 @@ describe('cycle de vie Durable Object', () => {
 
   it('l\'ancienne fenêtre cron reste exposée pour le handler scheduled', () => {
     expect(BOTS_SIM_MS).toBe(180_000);
+  });
+
+  it('sous-pas de mouvement : dt=2 s découpé en pas de 0,05 s (anti-figeage aux zones verrouillées)', () => {
+    expect(movementSubSteps(0.05)).toBe(1); // tick humain : inchangé
+    expect(movementSubSteps(0.5)).toBe(10);
+    expect(movementSubSteps(2)).toBe(40);
+    expect(movementSubSteps(0)).toBe(1);
+    expect(movementSubSteps(Number.NaN)).toBe(1);
+    // Chaque sous-pas fait au plus 0,05 s de déplacement à SPEED=6 : 0,3 unité.
+    for (const dt of [0.05, 0.5, 2]) {
+      expect(dt / movementSubSteps(dt)).toBeLessThanOrEqual(0.05 + 1e-9);
+    }
   });
 
   it('le cron ne relance le pipeline GitHub qu’un seul passage par jour', () => {

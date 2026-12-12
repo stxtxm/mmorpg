@@ -25,7 +25,7 @@ import {
 } from './mobs.js';
 import { auditWorld, botName, botTick, buildBotsTelemetry, createBotMemory, type BotMemory } from './bots.js';
 import { makeExploreGrid, exploreBitsSize, discoverAt, unlockedZones, lockedAt, encodeBits, decodeBits } from './zones.js';
-import { BOTS_SIM_MS, BOTS_TICK_HZ, HUMAN_TICK_HZ, isDailyPingTime, isWorldLive, nextAlarmDelayMs } from './lifecycle.js';
+import { BOTS_SIM_MS, BOTS_TICK_HZ, HUMAN_TICK_HZ, isDailyPingTime, isWorldLive, movementSubSteps, nextAlarmDelayMs } from './lifecycle.js';
 
 /** Grille d'exploration partagée ; le bitset (≈313 octets, base64) vit dans l'attachement. */
 const EXPLORE_GRID = makeExploreGrid(ZONES, WORLD_RADIUS);
@@ -279,7 +279,11 @@ export class GameRoom extends DurableObject<Env> {
       }
       // Consultation PASSIVE : aucun tick déclenché par la lecture. Les bots
       // tournent en continu à 0,5 Hz via l'alarme programmée (cf. lifecycle.ts).
+      // ensureAlarm ne fait que garantir que cette alarme existe : auto-réparation
+      // après un déploiement (le nouveau code n'a aucune alarme programmée tant
+      // qu'aucun chemin ne l'appelle — cron horaire, connexion WS ou cette lecture).
       try {
+        await this.ensureAlarm();
         return jsonResponse(this.botReport());
       } catch (error) {
         return jsonResponse({
@@ -399,29 +403,42 @@ export class GameRoom extends DurableObject<Env> {
     try {
     const entries = this.entries();
 
+    // Mouvement en sous-pas de 0,05 s max (cf. movementSubSteps) : à dt=2 s
+    // (bots-only), un pas unique de 12 unités bloque les deux axes dès qu'une
+    // zone verrouillée est en face et fige les bots à la frontière. La fonction
+    // `blocked` est recréée à chaque sous-pas pour profiter des zones débloquées
+    // par discoverPlayer entre-temps.
+    const movers: Entry[] = [];
     for (const e of entries) {
-      const a = e.a;
-      if (a.deadUntil > 0) {
-        if (canRespawn(a.deadUntil, now)) { this.respawn(a, now); e.dirty = true; }
+      if (e.a.deadUntil > 0) {
+        if (canRespawn(e.a.deadUntil, now)) { this.respawn(e.a, now); e.dirty = true; }
         continue;
       }
-      const before = { x: a.x, z: a.z };
-      const after = applyMove(before, a.dx, a.dz, dt, SPEED, WORLD_RADIUS, lockedAt(ZONES, a.unlocked ?? []));
-      if (after.x !== before.x || after.z !== before.z) {
-        const r = facingRot(a.dx, a.dz);
-        if (!Number.isNaN(r)) a.rot = r;
-        a.x = after.x;
-        a.z = after.z;
-        e.dirty = true;
-        const fresh = discoverPlayer(a);
-        if (fresh.length > 0) {
+      movers.push(e);
+    }
+    const subSteps = movementSubSteps(dt);
+    const subDt = dt / subSteps;
+    for (let s = 0; s < subSteps; s += 1) {
+      for (const e of movers) {
+        const a = e.a;
+        const before = { x: a.x, z: a.z };
+        const after = applyMove(before, a.dx, a.dz, subDt, SPEED, WORLD_RADIUS, lockedAt(ZONES, a.unlocked ?? []));
+        if (after.x !== before.x || after.z !== before.z) {
+          const r = facingRot(a.dx, a.dz);
+          if (!Number.isNaN(r)) a.rot = r;
+          a.x = after.x;
+          a.z = after.z;
           e.dirty = true;
-          if (e.ws) {
-            for (const id of fresh) {
-              const zone = ZONES.find((z) => z.id === id);
-              if (zone) e.ws.send(JSON.stringify({ t: 'toast', kind: 'quest', text: `Nouvelle zone : ${zone.name} (niveaux ${zone.levelMin} à ${zone.levelMax}).` } satisfies ServerToClient));
+          const fresh = discoverPlayer(a);
+          if (fresh.length > 0) {
+            e.dirty = true;
+            if (e.ws) {
+              for (const id of fresh) {
+                const zone = ZONES.find((z) => z.id === id);
+                if (zone) e.ws.send(JSON.stringify({ t: 'toast', kind: 'quest', text: `Nouvelle zone : ${zone.name} (niveaux ${zone.levelMin} à ${zone.levelMax}).` } satisfies ServerToClient));
+              }
+              e.ws.send(JSON.stringify({ t: 'progress', progress: this.progressOf(a) } satisfies ServerToClient));
             }
-            e.ws.send(JSON.stringify({ t: 'progress', progress: this.progressOf(a) } satisfies ServerToClient));
           }
         }
       }
