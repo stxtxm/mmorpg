@@ -16,7 +16,7 @@ import {
 } from '../scripts/bots/triage-helper.mjs';
 
 // Workflows AI découpés en trois jobs (prepare en lecture seule → llm sans jeton → publish par code).
-const TOKENLESS = ['ai-review.yml'];
+const TOKENLESS = ['ai-review.yml', 'ai-triage.yml'];
 
 describe('triage-helper bots & télémétrie', () => {
   it('regroupe les anomalies variables sous une même empreinte (fingerprint)', () => {
@@ -207,6 +207,9 @@ describe('triage-helper bots & télémétrie', () => {
     expect(gate([triage(30, 1)], [session(1, 780, 'success')])).toBe('none');
     // Les collectes de bots.yml portent un autre titre : elles ne comptent pas.
     expect(gate([triage(30, 1)], [{ ...session(1, 781, 'success'), displayTitle: 'Bots (collect)' }])).toBe('playtest');
+    // Un triage en dry-run n'a rien publié : il ne repousse pas la session quotidienne.
+    expect(gate([{ ...triage(5, 782), displayTitle: 'AI triage (2026-12-11T03-00-00-782) [dry-run]' }], [session(5, 782, 'success')])).toBe('playtest');
+    expect(readFileSync(resolve(import.meta.dirname, '../.github/workflows/ai-triage.yml'), 'utf8')).toContain("${{ inputs.dry_run && ' [dry-run]' || '' }}");
 
     // Le titre des runs de playtest vient du `run-name` de bots.yml, et une session en cours n'y est jamais annulée.
     const botsYml = readFileSync(resolve(import.meta.dirname, '../.github/workflows/bots.yml'), 'utf8');

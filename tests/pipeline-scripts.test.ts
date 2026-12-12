@@ -6,7 +6,7 @@ import { join, resolve } from 'node:path';
 import { devGate, isTrusted, issueContext, issueLine, prFeedback } from '../scripts/ai/trust.mjs';
 import { candidates, deadModels } from '../scripts/ai/probe-catalog.mjs';
 import { MAX_LINES, MAX_UNTESTED_LINES, decideMerge, isProtectedPath, reviewVerdict, smokeState } from '../scripts/ai/merge-guard.mjs';
-import { CAPS, computeFindings, fingerprintOf, planIssues, similarTitles } from '../scripts/ai/triage-publish.mjs';
+import { CAPS, computeFindings, fingerprintOf, planIssues, similarTitles, skipModel } from '../scripts/ai/triage-publish.mjs';
 
 const root = resolve(import.meta.dirname, '..');
 
@@ -409,6 +409,20 @@ describe('triage en deux temps (scripts/ai/triage-publish.mjs)', () => {
       expect(fingerprintOf(created.body)).toBe('anomalie:player_pos_nan');
       expect(created.title).not.toMatch(/[`<]|@stxtxm/);
     });
+  });
+
+  it('court-circuit du modèle : seulement sur une collecte saine avec une innovation de moins de 12 h', () => {
+    const healthy = { mode: 'collect', status: 'collected', anomalyCount: 0, needsAiTriage: false };
+    expect(skipModel(healthy, { recentInnovations: 1 })).toBe(true);
+    // Le pipeline doit proposer chaque jour : sans innovation récente, le modèle tourne, quel que soit le nombre en attente.
+    expect(skipModel(healthy, { recentInnovations: 0 })).toBe(false);
+    expect(skipModel(healthy, { recentInnovations: 1, force: true })).toBe(false);
+    expect(skipModel({ ...healthy, anomalyCount: 2 }, { recentInnovations: 1 })).toBe(false);
+    expect(skipModel({ ...healthy, needsAiTriage: true }, { recentInnovations: 1 })).toBe(false);
+    expect(skipModel({ ...healthy, mode: 'local' }, { recentInnovations: 1 })).toBe(false);
+    // Un monde en pause ne bloque rien : c'est une collecte saine comme une autre.
+    expect(skipModel({ ...healthy, paused: true }, { recentInnovations: 0 })).toBe(false);
+    expect(skipModel(null, { recentInnovations: 3 })).toBe(false);
   });
 
   describe('publication : planIssues', () => {

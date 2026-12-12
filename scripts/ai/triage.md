@@ -2,7 +2,7 @@ Tu es l'agent de triage du repo mmorpg (MMORPG web Babylon.js + serveur Node/WS 
 
 ## Contexte pré-calculé (LIRE EN PREMIER)
 
-- Lis `bot-reports/.triage-bundle.md` D'ABORD. Il contient `triage-digest.md` et `summary.json` du rapport `${REPORT_NAME}`, les événements clés de `events.jsonl`, la section « Constats calculés » et la liste des issues ouvertes.
+- Lis `bot-reports/triage-bundle.md` D'ABORD. Il contient `triage-digest.md` et `summary.json` du rapport `${REPORT_NAME}`, les événements clés de `events.jsonl`, la section « Constats calculés » et la liste des issues ouvertes.
 - « Constats calculés » : anomalies critiques et sessions plantées, déjà transformées en issues par le programme, sans toi. **Ne les repropose pas.** Si tu trouves la cause d'un de ces constats en lisant le code, écris une proposition `bug` qui reprend EXACTEMENT son `fingerprint` : ton analyse sera ajoutée à son issue.
 - En cas de doute technique, lis le fichier suspect (`server/src/gameplay.ts`, `server/src/mobs.ts`, `server/src/bots.ts`, `scripts/bots/run.mjs`…) et `docs/GAMEPLAY.md` si nécessaire.
 - Run **non interactif** : personne ne répondra. N'attends jamais de confirmation.

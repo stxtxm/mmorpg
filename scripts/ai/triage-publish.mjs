@@ -121,6 +121,16 @@ export function computeFindings(summary, reportName = '') {
   return findings;
 }
 
+/**
+ * Le modèle est inutile sur une collecte saine quand une innovation vient d'être proposée (moins de 12 h).
+ * Jamais de court-circuit sur un playtest, une anomalie, un forçage ou un rapport illisible ; le nombre
+ * d'innovations en attente de décision ne compte pas (c'est ce plafond qui avait éteint le pipeline).
+ */
+export function skipModel(summary, { force = false, recentInnovations = 0 } = {}) {
+  if (force || !summary || typeof summary !== 'object') return false;
+  return (summary.mode ?? 'collect') === 'collect' && summary.needsAiTriage !== true && !(summary.anomalyCount > 0) && recentInnovations >= 1;
+}
+
 /** Valide une proposition du modèle. Renvoie l'item nettoyé, ou le motif du rejet. */
 function validateProposal(p) {
   if (!p || typeof p !== 'object' || Array.isArray(p)) return 'proposition illisible';
@@ -228,6 +238,7 @@ export function planIssues({ findings = [], proposals = null, existing = [], rep
 }
 
 // --- CLI ---
+// triage-publish.mjs skip-model <summary.json> <forcé : true|false> <innovations de moins de 12 h>  → true | false
 // triage-publish.mjs findings <summary.json> <rapport>                         → constats calculés, en Markdown (pour le bundle)
 // triage-publish.mjs publish <summary.json> <rapport> <triage-output.json>     → crée les issues (DRY_RUN=true : affiche seulement)
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
@@ -235,7 +246,9 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   const readJson = (path) => { try { return JSON.parse(readFileSync(path, 'utf8')); } catch { return null; } };
   const findings = computeFindings(readJson(summaryPath), reportName);
 
-  if (cmd === 'findings') {
+  if (cmd === 'skip-model') {
+    console.log(String(skipModel(readJson(summaryPath), { force: reportName === 'true', recentInnovations: Number(outputPath) || 0 })));
+  } else if (cmd === 'findings') {
     console.log(findings.length ? findings.map((f) => `- [${f.kind}] fingerprint \`${f.fingerprint}\` — ${f.title}`).join('\n') : '- aucun');
   } else if (cmd === 'publish') {
     const dryRun = process.env.DRY_RUN === 'true';
@@ -285,7 +298,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
     if (process.env.GITHUB_STEP_SUMMARY) writeFileSync(process.env.GITHUB_STEP_SUMMARY, `${report.join('\n')}\n`, { flag: 'a' });
     if (failed) process.exit(1);
   } else {
-    console.error('usage : triage-publish.mjs findings <summary.json> <rapport> | publish <summary.json> <rapport> <triage-output.json>');
+    console.error('usage : triage-publish.mjs skip-model <summary.json> <forcé> <récentes> | findings <summary.json> <rapport> | publish <summary.json> <rapport> <triage-output.json>');
     process.exit(2);
   }
 }
