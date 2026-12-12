@@ -172,8 +172,14 @@ export function evaluateTriageNeed(summary) {
   };
 }
 
-/** Délai maximum entre deux triages : le pipeline doit proposer des issues chaque jour. */
-export const DAILY_SESSION_MS = 20 * 3600_000;
+/**
+ * Délai maximum entre deux sessions de playtest quotidiennes : 12 h.
+ * Le monde CF tourne en continu (bots à 0,5 Hz), mais seuls les bots clients
+ * d'une session playtest jouent comme de vrais joueurs (parcours complet) —
+ * deux sessions par jour donnent un rapport riche et un triage par demi-journée
+ * (les propositions restent bornées par le prompt : jamais deux à moins de 12 h).
+ */
+export const DAILY_SESSION_MS = 12 * 3600_000;
 /** Attente minimum avant de retenter un triage qui vient d'échouer (pas de tempête de sessions). */
 export const TRIAGE_RETRY_MS = 4 * 3600_000;
 

@@ -134,7 +134,7 @@ describe('triage-helper bots & télémétrie', () => {
     expect(md).toContain('pos_nan');
   });
 
-  it('collecte : forçage ou anomalie → triage ; sinon une session quotidienne dès 20 h sans triage', () => {
+  it('collecte : forçage ou anomalie → triage ; sinon une session quotidienne dès 12 h sans triage', () => {
     const now = Date.parse('2026-12-11T06:00:00Z');
     const run = (hoursAgo: number, conclusion?: string, report = '2026-12-11T03-00-00-12345') => ({
       createdAt: new Date(now - hoursAgo * 3_600_000).toISOString(),
@@ -154,13 +154,15 @@ describe('triage-helper bots & télémétrie', () => {
       inGame: { signals: [] },
     };
 
-    expect(DAILY_SESSION_MS).toBeLessThanOrEqual(24 * 3_600_000);
+    expect(DAILY_SESSION_MS).toBeLessThanOrEqual(12 * 3_600_000);
     expect(gate(paused, [], true)).toMatchObject({ trigger: 'triage', force: true });
     expect(gate({ ...paused, paused: false, fatal: 'HTTP 500' }, [])).toMatchObject({ trigger: 'triage', force: false });
 
     // Monde en pause : pas une anomalie, mais ça ne doit pas éteindre le pipeline.
     expect(gate(paused, [run(5, 'success')]).trigger).toBe('none');
-    expect(gate(paused, [run(19, 'success')]).trigger).toBe('none');
+    expect(gate(paused, [run(11, 'success')]).trigger).toBe('none');
+    // Au-delà de 12 h sans triage de playtest réussi : session quotidienne relancée.
+    expect(gate(paused, [run(13, 'success')]).trigger).toBe('playtest');
     expect(gate(paused, [
       run(21, 'success'),
       run(5, 'success', '2026-12-11T03-00-00-12345-collect'),

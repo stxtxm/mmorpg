@@ -1,11 +1,12 @@
-// Collecte rapide du rapport des bots HABITANTS (simulation bornée côté CF, pas 24/7)
-// SANS lancer de session de jeu : calcule le delta vs le dernier rapport connu,
-// détecte les gels/lenteurs, normalise les anomalies (empreintes + fichiers suspects)
-// et écrit summary.json + triage-digest.md pour alimenter bots.yml / ai-triage.yml.
+// Collecte rapide du rapport des bots HABITANTS (simulation continue 0,5 Hz côté CF,
+// cf. server/cloudflare/src/lifecycle.ts) SANS lancer de session de jeu : calcule le
+// delta vs le dernier rapport connu, détecte les gels/lenteurs, normalise les
+// anomalies (empreintes + fichiers suspects) et écrit summary.json + triage-digest.md
+// pour alimenter bots.yml / ai-triage.yml.
 //
-// Quand aucun joueur n'est connecté et hors fenêtre cron, le DO est en pause :
-// le rapport le dit (`paused: true`) et la collecte NE fabrique PAS de fausses
-// anomalies « tick gelé / bots immobiles ».
+// En pause quota éventuelle (503) ou monde arrêté, le rapport le dit
+// (`paused: true` / quota) et la collecte NE fabrique PAS de fausses anomalies
+// « tick gelé / bots immobiles ». Hors pause, les deltas sont réels (tick, kills…).
 //
 // Usage : node scripts/bots/collect.mjs
 // Env : REPORT_URL, WS_URL, REPORT_DIR, PREV_REPORT_DIR (optionnel).

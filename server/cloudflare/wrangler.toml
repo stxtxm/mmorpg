@@ -11,9 +11,10 @@ class_name = "GameRoom"
 tag = "v1"
 new_sqlite_classes = ["GameRoom"]
 
-# Fenêtre de simulation bornée des bots (3 min/heure, 2 Hz), puis le DO hiberne.
-# Sans ce cron, les bots ne tournent QUE pendant qu'un joueur est connecté.
-# Coût : ~8 640 requêtes DO/jour, très loin des 100 000 requêtes/jour du plan gratuit.
+# Les bots habitants jouent en continu : alarme DO à 0,5 Hz sans humain
+# (43 200 requêtes/jour, ~43 % du quota gratuit de 100 000 — cf. src/lifecycle.ts).
+# Ce cron horaire ne sert plus qu'au rappel quotidien du pipeline GitHub
+# (05:xx UTC, si GITHUB_DISPATCH_TOKEN est configuré) et au réveil de secours du DO.
 [triggers]
 crons = ["22 * * * *"]
 

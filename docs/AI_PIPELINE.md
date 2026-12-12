@@ -9,7 +9,7 @@ bots.yml (collect ~12 s ou playtest)
    ├─ bots.ts / index.ts (Node & Cloudflare DO) -> métriques combat, perf, économie, couverture, signaux
    ├─ scripts/bots/collect.mjs / run.mjs + triage-helper.mjs -> summary.json + delta + triage-digest.md
    └─► push `bot-reports` ─► `ai-triage.yml` si anomalie / gel / playtest / forçage,
-         sinon session PLAYTEST (triage forcé) dès 20 h sans triage réussi, même monde en pause
+         sinon session PLAYTEST (triage forcé) dès 12 h sans triage de playtest réussi, même monde en pause
          ├─ pre-bundle `bot-reports/.triage-bundle.md` (zéro redondance LLM)
          ├─ court-circuit immédiat si sain + proposition faite depuis moins de 12 h
          └─ sinon crée max 4 issues `ai:candidate` (+ `ai:dev` si correctif mineur confiné)
@@ -43,7 +43,7 @@ bots.yml (collect ~12 s ou playtest)
 
 4. **Bots & télémétrie enrichie** :
    - Bots habitants (`server/{,cloudflare/}src/bots.ts`) : combat mob + boss (quand `BOSS_ENABLED`), compétence, esquive (`dodge`), achat boutique (`npc-marchande`), quêtes et `auditWorld` étendu (doublons, boss, mort bloquée, XP/or).
-   - Rapport `/bots/report` enrichi (`perf`, `combat`, `economy`, `coverage`, `signals`, `live`/`paused`) partagé par `buildBotsTelemetry`. Côté CF, la lecture est passive et la simulation est bornée (3 min/h à 2 Hz) pour ne pas dépasser le quota gratuit de Durable Objects : un rapport `paused` est sain (aucune fausse alerte) mais n'arrête pas le pipeline : la session quotidienne tourne quand même.
+   - Rapport `/bots/report` enrichi (`perf`, `combat`, `economy`, `coverage`, `signals`, `live`/`paused`) partagé par `buildBotsTelemetry`. Côté CF, la lecture est passive et les bots habitants jouent **en continu à 0,5 Hz** même sans humain (décision toutes les 2 s, dt=2 par tick) : 43 200 alarmes/jour, ~43 % du quota gratuit DO — le rapport est donc presque toujours vivant et frais, avec des deltas réels entre collectes. Un rapport `paused` (quota épuisé ponctuel) reste sain (aucune fausse alerte) et n'arrête pas le pipeline : la session quotidienne tourne quand même.
    - `scripts/bots/collect.mjs` & `scripts/bots/run.mjs` (`triage-helper.mjs`) : calcul des deltas entre rapports (détection de gel tick/bots `tickFrozen` / `stalled`), déduplication par empreinte (`fingerprint`), fichiers suspects automatiques, ping RTT, contrôle `ackSeq`, sonde de sanitisation, correction de `botsConnected`, et `triage-digest.md`.
 
 5. **Watchdog précis (`ai-watchdog.yml`)** :
@@ -62,5 +62,5 @@ bots.yml (collect ~12 s ou playtest)
 
 7. **Une session de triage par jour, quoi qu'il arrive** :
    - GitHub abandonne souvent ses runs planifiés sous charge (2 runs sur environ 39 créneaux horaires observés). `bots.yml` a donc deux créneaux horaires, le watchdog relance la collecte dès que la chaîne a plus de 4 h 30, et le cron Cloudflare (fiable) envoie un rappel quotidien à GitHub quand le secret Worker `GITHUB_DISPATCH_TOKEN` est configuré (`docs/DEPLOY.md`, optionnel).
-   - La porte de la collecte est une fonction pure testée, `decideCollectTrigger` (`scripts/bots/triage-helper.mjs`) : forçage ou anomalie → triage ; sinon, dès `DAILY_SESSION_MS` (20 h) sans triage réussi → session de playtest, qui force le triage, **même si le monde est en pause**. Un triage en cours ou qui vient d'échouer retient la nouvelle tentative pendant `TRIAGE_RETRY_MS` (4 h).
+   - La porte de la collecte est une fonction pure testée, `decideCollectTrigger` (`scripts/bots/triage-helper.mjs`) : forçage ou anomalie → triage ; sinon, dès `DAILY_SESSION_MS` (12 h) sans triage de playtest réussi → session de playtest (bots clients jouant comme de vrais joueurs), qui force le triage, **même si le monde est en pause**. Un triage en cours ou qui vient d'échouer retient la nouvelle tentative pendant `TRIAGE_RETRY_MS` (4 h).
    - Le triage propose au plus une amélioration par run, jamais deux à moins de 12 h d'intervalle, sans plafond lié au nombre de propositions en attente. Une amélioration mineure et confinée reçoit `ai:dev` et part en développement automatique ; les autres restent des `ai:amelioration` à décider.

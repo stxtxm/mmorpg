@@ -555,13 +555,17 @@ export function botTick(
   }
   mem.npcGoal = null;
 
-  // 5) Boss actif prioritaire à haut niveau quand aucun mob immédiat.
+  // 5) Boss actif : objectif prioritaire des bots niveau >= 2 en bonne santé.
+  // Avant, le boss n'était visé que sans aucun mob en vue — or nearestMob n'a pas
+  // de limite de distance et des mobs vivent toujours quelque part dans le monde :
+  // la branche boss était inatteignable et bossEngaged restait éternellement faux.
   const activeBoss = view.boss && view.boss.hp > 0 ? view.boss : null;
+  const bossPreferred = activeBoss !== null && self.level >= 2 && hpRatio >= 0.5;
   let target = mem.targetId ? view.mobs.find((m) => m.id === mem.targetId && m.state !== 'dead' && m.hp > 0) ?? null : null;
   if (!target) target = nearestMob(self, view.mobs);
-  mem.targetId = target?.id ?? null;
+  mem.targetId = bossPreferred ? null : (target?.id ?? null);
 
-  if (!target && activeBoss && self.level >= 2) {
+  if (bossPreferred && activeBoss) {
     const db = Math.hypot(activeBoss.x - self.x, activeBoss.z - self.z);
     if ((activeBoss.windupIn ?? 0) > 0 && (activeBoss.windupIn ?? 0) < 900 && db < 5 && now >= (mem.nextDodgeAt ?? 0)) {
       action.attack = 'dodge';
