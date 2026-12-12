@@ -1,0 +1,523 @@
+{
+  "startedAt": "2026-12-12T02-46-40-705Z",
+  "durationMs": 181775,
+  "status": "ok",
+  "fatal": null,
+  "mode": "local",
+  "wsUrl": "ws://127.0.0.1:2567",
+  "botsPlanned": 4,
+  "botsConnected": 4,
+  "net": {
+    "samples": 144,
+    "avgPingMs": 1,
+    "p95PingMs": 1,
+    "maxPingMs": 2
+  },
+  "coverage": {
+    "mobsVisible": true,
+    "questAccepted": true,
+    "questDone": true,
+    "mobKilled": true,
+    "skillUsed": true,
+    "dodgeUsed": true,
+    "shopBought": true,
+    "damageTaken": true,
+    "potionUsed": true,
+    "pingMeasured": true,
+    "bossEngaged": false,
+    "inGameBots": true,
+    "ok": true
+  },
+  "anomalyCount": 10,
+  "anomalies": [
+    {
+      "type": "mob_out_of_bounds",
+      "detail": "mob m19 (-49.78,-61.79)",
+      "at": "2026-12-12T02:46:41.007Z",
+      "bot": "CI-Bot-1",
+      "tick": 4,
+      "severity": "critical",
+      "fingerprint": "mob_out_of_bounds@ci-bot-1:mob m# (#,#)",
+      "count": 15414,
+      "lastAt": "2026-12-12T02:49:42.089Z",
+      "suggestedFiles": [
+        "server/src/mobs.ts",
+        "server/cloudflare/src/mobs.ts"
+      ]
+    },
+    {
+      "type": "mob_out_of_bounds",
+      "detail": "mob m20 (-38.09,-60.48)",
+      "at": "2026-12-12T02:46:48.750Z",
+      "bot": "CI-Bot-2",
+      "tick": 158,
+      "severity": "critical",
+      "fingerprint": "mob_out_of_bounds@ci-bot-2:mob m# (#,#)",
+      "count": 75,
+      "lastAt": "2026-12-12T02:47:42.945Z",
+      "suggestedFiles": [
+        "server/src/mobs.ts",
+        "server/cloudflare/src/mobs.ts"
+      ]
+    },
+    {
+      "type": "mob_out_of_bounds",
+      "detail": "mob m19 (-49.63,-61.42)",
+      "at": "2026-12-12T02:47:09.765Z",
+      "bot": "CI-Bot-3",
+      "tick": 576,
+      "severity": "critical",
+      "fingerprint": "mob_out_of_bounds@ci-bot-3:mob m# (#,#)",
+      "count": 25,
+      "lastAt": "2026-12-12T02:49:11.591Z",
+      "suggestedFiles": [
+        "server/src/mobs.ts",
+        "server/cloudflare/src/mobs.ts"
+      ]
+    },
+    {
+      "type": "out_of_bounds",
+      "detail": "joueur p6 x=-51.12",
+      "at": "2026-12-12T02:47:41.730Z",
+      "bot": "CI-Bot-1",
+      "tick": 1212,
+      "player": "p6",
+      "severity": "critical",
+      "fingerprint": "out_of_bounds@ci-bot-1:joueur p# x=#",
+      "count": 1175,
+      "lastAt": "2026-12-12T02:49:41.938Z",
+      "suggestedFiles": [
+        "server/src/index.ts",
+        "server/cloudflare/src/index.ts",
+        "server/src/movement.ts"
+      ]
+    },
+    {
+      "type": "out_of_bounds",
+      "detail": "joueur p6 x=-57.34",
+      "at": "2026-12-12T02:47:51.330Z",
+      "bot": "CI-Bot-3",
+      "tick": 1402,
+      "player": "p6",
+      "severity": "critical",
+      "fingerprint": "out_of_bounds@ci-bot-3:joueur p# x=#",
+      "count": 1,
+      "lastAt": "2026-12-12T02:47:51.330Z",
+      "suggestedFiles": [
+        "server/src/index.ts",
+        "server/cloudflare/src/index.ts",
+        "server/src/movement.ts"
+      ]
+    },
+    {
+      "type": "out_of_bounds",
+      "detail": "joueur p8 z=-51.2",
+      "at": "2026-12-12T02:48:04.008Z",
+      "bot": "CI-Bot-1",
+      "tick": 1654,
+      "player": "p8",
+      "severity": "critical",
+      "fingerprint": "out_of_bounds@ci-bot-1:joueur p# z=#",
+      "count": 340,
+      "lastAt": "2026-12-12T02:48:53.815Z",
+      "suggestedFiles": [
+        "server/src/index.ts",
+        "server/cloudflare/src/index.ts",
+        "server/src/movement.ts"
+      ]
+    },
+    {
+      "type": "out_of_bounds",
+      "detail": "joueur p6 x=-51.36",
+      "at": "2026-12-12T02:48:06.577Z",
+      "bot": "CI-Bot-2",
+      "tick": 1705,
+      "player": "p6",
+      "severity": "critical",
+      "fingerprint": "out_of_bounds@ci-bot-2:joueur p# x=#",
+      "count": 3,
+      "lastAt": "2026-12-12T02:48:23.744Z",
+      "suggestedFiles": [
+        "server/src/index.ts",
+        "server/cloudflare/src/index.ts",
+        "server/src/movement.ts"
+      ]
+    },
+    {
+      "type": "out_of_bounds",
+      "detail": "joueur p8 z=-53.27",
+      "at": "2026-12-12T02:48:17.028Z",
+      "bot": "CI-Bot-2",
+      "tick": 1913,
+      "player": "p8",
+      "severity": "critical",
+      "fingerprint": "out_of_bounds@ci-bot-2:joueur p# z=#",
+      "count": 5,
+      "lastAt": "2026-12-12T02:48:45.536Z",
+      "suggestedFiles": [
+        "server/src/index.ts",
+        "server/cloudflare/src/index.ts",
+        "server/src/movement.ts"
+      ]
+    },
+    {
+      "type": "out_of_bounds",
+      "detail": "joueur p8 x=-58.01",
+      "at": "2026-12-12T02:48:57.294Z",
+      "bot": "CI-Bot-4",
+      "tick": 2714,
+      "player": "p8",
+      "severity": "critical",
+      "fingerprint": "out_of_bounds@ci-bot-4:joueur p# x=#",
+      "count": 1,
+      "lastAt": "2026-12-12T02:48:57.294Z",
+      "suggestedFiles": [
+        "server/src/index.ts",
+        "server/cloudflare/src/index.ts",
+        "server/src/movement.ts"
+      ]
+    },
+    {
+      "type": "mob_out_of_bounds",
+      "detail": "mob m21 (-56.96,-36.31)",
+      "at": "2026-12-12T02:48:57.294Z",
+      "bot": "CI-Bot-4",
+      "tick": 2714,
+      "severity": "critical",
+      "fingerprint": "mob_out_of_bounds@ci-bot-4:mob m# (#,#)",
+      "count": 22,
+      "lastAt": "2026-12-12T02:49:04.755Z",
+      "suggestedFiles": [
+        "server/src/mobs.ts",
+        "server/cloudflare/src/mobs.ts"
+      ]
+    }
+  ],
+  "inGame": {
+    "at": 1797043782449,
+    "server": "node",
+    "uptimeMs": 181649,
+    "tick": 3613,
+    "world": {
+      "players": 3,
+      "bots": 3,
+      "mobs": 66,
+      "bossEnabled": false
+    },
+    "perf": {
+      "tickAvgMs": 0.31,
+      "tickMaxMs": 4.31,
+      "slowTicks": 0,
+      "wsPeakPlayers": 7,
+      "wsInvalidMsgs": 0,
+      "wsRateLimited": 0
+    },
+    "combat": {
+      "kills": 45,
+      "deaths": 0,
+      "skills": 15,
+      "dodges": 0,
+      "potionsUsed": 0,
+      "bossHits": 0,
+      "damageDealt": 707,
+      "damageTaken": 70
+    },
+    "economy": {
+      "totalGold": 95,
+      "totalPotions": 9,
+      "shopBuys": 4,
+      "topHoardedItem": {
+        "id": "potion-soin",
+        "maxStack": 3,
+        "total": 9
+      }
+    },
+    "coverage": {
+      "inGameBots": true,
+      "combatActive": true,
+      "skillsUsed": true,
+      "dodgeUsed": false,
+      "potionUsed": false,
+      "shopUsed": true,
+      "questsProgressed": true,
+      "bossEnabled": false,
+      "bossEngaged": false,
+      "deathsOccurred": false
+    },
+    "signals": [],
+    "anomalyCount": 0,
+    "bots": [
+      {
+        "name": "Bot-Aria",
+        "level": 3,
+        "xp": 224,
+        "gold": 6,
+        "hp": 140,
+        "maxHp": 140,
+        "dead": false,
+        "kills": 19,
+        "deaths": 0,
+        "questsDone": 2,
+        "potions": 0,
+        "skills": 6,
+        "dodges": 0,
+        "shopBuys": 2,
+        "bossHits": 0,
+        "damageDealt": 257,
+        "damageTaken": 21,
+        "distance": 341,
+        "lastAction": "se déplace",
+        "quests": [
+          {
+            "id": "q-bienvenue",
+            "done": true,
+            "progress": [
+              0
+            ]
+          },
+          {
+            "id": "q-sangliers",
+            "done": true,
+            "progress": [
+              6
+            ]
+          },
+          {
+            "id": "q-defenses",
+            "done": false,
+            "progress": [
+              0
+            ]
+          }
+        ],
+        "items": {
+          "potion-soin": 3,
+          "defense-sanglier": 1
+        }
+      },
+      {
+        "name": "Bot-Borin",
+        "level": 3,
+        "xp": 150,
+        "gold": 18,
+        "hp": 140,
+        "maxHp": 140,
+        "dead": false,
+        "kills": 16,
+        "deaths": 0,
+        "questsDone": 2,
+        "potions": 0,
+        "skills": 5,
+        "dodges": 0,
+        "shopBuys": 1,
+        "bossHits": 0,
+        "damageDealt": 226,
+        "damageTaken": 35,
+        "distance": 235,
+        "lastAction": "se déplace",
+        "quests": [
+          {
+            "id": "q-bienvenue",
+            "done": true,
+            "progress": [
+              0
+            ]
+          },
+          {
+            "id": "q-sangliers",
+            "done": true,
+            "progress": [
+              6
+            ]
+          },
+          {
+            "id": "q-defenses",
+            "done": false,
+            "progress": [
+              0
+            ]
+          }
+        ],
+        "items": {
+          "defense-sanglier": 2,
+          "potion-soin": 3
+        }
+      },
+      {
+        "name": "Bot-Selene",
+        "level": 4,
+        "xp": 14,
+        "gold": 71,
+        "hp": 160,
+        "maxHp": 160,
+        "dead": false,
+        "kills": 10,
+        "deaths": 0,
+        "questsDone": 4,
+        "potions": 0,
+        "skills": 4,
+        "dodges": 0,
+        "shopBuys": 1,
+        "bossHits": 0,
+        "damageDealt": 224,
+        "damageTaken": 14,
+        "distance": 225,
+        "lastAction": "se déplace",
+        "quests": [
+          {
+            "id": "q-bienvenue",
+            "done": true,
+            "progress": [
+              0
+            ]
+          },
+          {
+            "id": "q-sangliers",
+            "done": true,
+            "progress": [
+              6
+            ]
+          },
+          {
+            "id": "q-defenses",
+            "done": true,
+            "progress": [
+              0
+            ]
+          },
+          {
+            "id": "q-lame",
+            "done": true,
+            "progress": [
+              0
+            ]
+          }
+        ],
+        "items": {
+          "defense-sanglier": 2,
+          "potion-soin": 3
+        }
+      }
+    ],
+    "anomalies": []
+  },
+  "bots": [
+    {
+      "name": "CI-Bot-1",
+      "connected": true,
+      "connectedAtEnd": true,
+      "pingSamples": 36,
+      "pingAvgMs": 0,
+      "pingMaxMs": 2,
+      "level": 4,
+      "xp": 0,
+      "xpToNext": 400,
+      "kills": 10,
+      "questsAccepted": 4,
+      "questsDone": 4,
+      "deaths": 0,
+      "respawns": 0,
+      "potions": 0,
+      "shopBuys": 1,
+      "damageDealt": 292,
+      "damageTaken": 28,
+      "distance": 255.29998569326636,
+      "casts": {
+        "basic": 11,
+        "skill": 4,
+        "dodge": 0
+      },
+      "reconnects": 0,
+      "wsErrors": 0
+    },
+    {
+      "name": "CI-Bot-2",
+      "connected": true,
+      "connectedAtEnd": true,
+      "pingSamples": 36,
+      "pingAvgMs": 1,
+      "pingMaxMs": 1,
+      "level": 7,
+      "xp": 322,
+      "xpToNext": 700,
+      "kills": 40,
+      "questsAccepted": 7,
+      "questsDone": 7,
+      "deaths": 0,
+      "respawns": 0,
+      "potions": 3,
+      "shopBuys": 1,
+      "damageDealt": 1621,
+      "damageTaken": 382,
+      "distance": 515.4102647850227,
+      "casts": {
+        "basic": 94,
+        "skill": 18,
+        "dodge": 7
+      },
+      "reconnects": 0,
+      "wsErrors": 0
+    },
+    {
+      "name": "CI-Bot-3",
+      "connected": true,
+      "connectedAtEnd": true,
+      "pingSamples": 36,
+      "pingAvgMs": 1,
+      "pingMaxMs": 1,
+      "level": 4,
+      "xp": 0,
+      "xpToNext": 400,
+      "kills": 10,
+      "questsAccepted": 4,
+      "questsDone": 4,
+      "deaths": 0,
+      "respawns": 0,
+      "potions": 0,
+      "shopBuys": 1,
+      "damageDealt": 255,
+      "damageTaken": 42,
+      "distance": 250.52938217831962,
+      "casts": {
+        "basic": 12,
+        "skill": 4,
+        "dodge": 0
+      },
+      "reconnects": 0,
+      "wsErrors": 0
+    },
+    {
+      "name": "CI-Bot-4",
+      "connected": true,
+      "connectedAtEnd": true,
+      "pingSamples": 36,
+      "pingAvgMs": 1,
+      "pingMaxMs": 1,
+      "level": 8,
+      "xp": 790,
+      "xpToNext": 800,
+      "kills": 45,
+      "questsAccepted": 9,
+      "questsDone": 9,
+      "deaths": 0,
+      "respawns": 0,
+      "potions": 7,
+      "shopBuys": 1,
+      "damageDealt": 2424,
+      "damageTaken": 680,
+      "distance": 683.1448503862356,
+      "casts": {
+        "basic": 126,
+        "skill": 27,
+        "dodge": 12
+      },
+      "reconnects": 0,
+      "wsErrors": 0
+    }
+  ],
+  "needsAiTriage": true,
+  "triageReasons": [
+    "mode=local",
+    "new_anomalies:10"
+  ]
+}
