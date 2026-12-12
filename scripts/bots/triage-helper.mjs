@@ -242,6 +242,7 @@ export function buildTriageDigest(summary, reportName = '') {
   if (summary.inGame) {
     const ig = summary.inGame;
     lines.push(`- Serveur \`${ig.server}\`: uptime ${Math.round((ig.uptimeMs ?? 0) / 1000)}s, tick ${ig.tick ?? '?'}, joueurs ${ig.world?.players ?? '?'}, bots ${ig.bots?.length ?? 0}, mobs ${ig.world?.mobs ?? '?'}, boss ${ig.world?.bossEnabled ? 'actif' : 'désactivé'}`);
+    if (ig.world?.bossEnabled === false) lines.push("- Boss **volontairement désactivé** (décision propriétaire) : couverture `boss*` manquante attendue, ne pas reproposer l'activation.");
     if (ig.perf) {
       lines.push(`- Perf tick: avg ${ig.perf.tickAvgMs}ms, max ${ig.perf.tickMaxMs}ms, lents ${ig.perf.slowTicks}, pic joueurs ${ig.perf.wsPeakPlayers}, WS invalides ${ig.perf.wsInvalidMsgs}`);
     }

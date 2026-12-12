@@ -3,7 +3,8 @@
 // RPG : village (PNJ, quêtes, boutique), mobs passifs autour du village, mort/respawn.
 // Bots « habitants » joués PAR LE DO : visibles et jouables avec les humains, persistés
 // dans le storage (ils reprennent leur progression), et publiés sur GET /bots/report.
-// Apparition (et réapparition) TOUJOURS au centre du village. Boss activé (BOSS_ENABLED=true).
+// Apparition (et réapparition) TOUJOURS au centre du village. Boss désactivé
+// volontairement (BOSS_ENABLED=false, décision propriétaire 2026-12-12).
 // Déploiement : wrangler deploy (cf. wrangler.toml). Sécrets/vars CF : PAS dans le repo.
 
 import { DurableObject } from 'cloudflare:workers';
@@ -43,8 +44,8 @@ export interface Env {
 const MAX_NAME = 24;
 const BOT_COUNT = 3;
 const CHAT_MAX = 140;
-/** Boss activé : code testé, prêt à être joué. */
-const BOSS_ENABLED = true;
+/** Boss désactivé volontairement (décision propriétaire) : code testé, prêt à être réactivé. */
+const BOSS_ENABLED = false;
 /** Dépôt du pipeline AI : `bots.yml` y décide lui-même ce qu'il faut relancer. */
 const GITHUB_PIPELINE_REPO = 'stxtxm/mmorpg';
 

@@ -131,6 +131,9 @@ describe('triage-helper bots & télémétrie', () => {
     const md = buildTriageDigest(broken, 'test-report');
     expect(md).toContain('# Digest Triage — test-report');
     expect(md).toContain('Besoin triage IA: **OUI**');
+    // Boss désactivé volontairement : le digest le dit pour que le triage ne repropose pas l'activation.
+    const mdBossOff = buildTriageDigest({ ...broken, inGame: { ...broken.inGame, world: { ...broken.inGame.world, bossEnabled: false } } }, 'boss-off');
+    expect(mdBossOff).toContain('Boss **volontairement désactivé**');
     expect(md).toContain('pos_nan');
   });
 
