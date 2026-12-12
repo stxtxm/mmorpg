@@ -29,7 +29,7 @@ import {
   type Mob,
 } from './mobs.js';
 import { auditWorld, botName, botTick, buildBotsTelemetry, createBotMemory, type BotMemory } from './bots.js';
-import { makeExploreGrid, exploreBitsSize, discoverAt, unlockedZones, lockedAtFrom } from './zones.js';
+import { makeExploreGrid, exploreBitsSize, discoverAt, unlockedZones, lockedAtFrom, isReachableZone } from './zones.js';
 
 const SHOPS_LIST = [{ npc: 'npc-marchande', items: [{ item: 'potion-soin', price: 12 }] }];
 
@@ -383,10 +383,14 @@ function runBot(p: Player, now: number): void {
       available: canAcceptQuest(def, p.quests, p.level).ok,
     };
   });
-  const b = BOSS_ENABLED ? bossView() : null;
+  // Cibles réellement atteignables uniquement (zone courante, plaine ou
+  // déverrouillée) : sans ce filtre, le bot presse indéfiniment la frontière
+  // d'une zone verrouillée derrière laquelle se trouve sa cible la plus proche.
+  const bRaw = BOSS_ENABLED ? bossView() : null;
+  const b = bRaw && isReachableZone(ZONES, p.unlocked, p.x, p.z, bRaw.x, bRaw.z) ? bRaw : null;
   const { action, memory } = botTick({
     self: { id: p.id, x: p.x, z: p.z, hp: p.hp, maxHp: p.maxHp, level: p.level, dead: p.deadUntil > 0 },
-    mobs: [...mobs.values()].filter((m) => m.state !== 'dead').map((m) => ({ id: m.id, x: m.x, z: m.z, hp: m.hp, state: m.state })),
+    mobs: [...mobs.values()].filter((m) => m.state !== 'dead' && isReachableZone(ZONES, p.unlocked, p.x, p.z, m.x, m.z)).map((m) => ({ id: m.id, x: m.x, z: m.z, hp: m.hp, state: m.state })),
     npcs: NPCS.map((n) => ({ id: n.id, x: n.x, z: n.z })),
     quests: questViews,
     items: p.items,

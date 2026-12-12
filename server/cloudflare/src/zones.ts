@@ -151,6 +151,24 @@ export function lockedAtFrom(
   };
 }
 
+/**
+ * Vrai si une destination est atteignable depuis (fromX, fromZ) au sens de
+ * lockedAtFrom : plaine, zone déverrouillée, ou zone courante. Sert aux bots
+ * habitants pour ne cibler que des mobs/boss réellement atteignables — sans
+ * ce filtre, un bot presse indéfiniment la frontière d'une zone verrouillée
+ * derrière laquelle se trouve sa cible (figé, téléporté, recommence…).
+ */
+export function isReachableZone(
+  zones: ReadonlyArray<ZoneShape>,
+  unlocked: ReadonlyArray<string>,
+  fromX: number,
+  fromZ: number,
+  toX: number,
+  toZ: number,
+): boolean {
+  return !lockedAtFrom(zones, unlocked, fromX, fromZ)(toX, toZ);
+}
+
 /** Encodage du bitset en base64 (transport JSON et stockage). */
 export function encodeBits(bits: Uint8Array): string {
   let s = '';

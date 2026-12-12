@@ -72,6 +72,22 @@ describe('zones polygonales', () => {
     expect(Z.lockedAt(shapes, unlocked)(-30, -30)).toBe(true);
   });
 
+  it('isReachableZone : cible atteignable seulement en zone courante, plaine ou déverrouillée', () => {
+    const c = square('c', -60, -40, 20, 'a');
+    const shapes = [a, b, c];
+    const unlocked = ['a']; // b et c verrouillées
+    // Depuis la plaine : b/c inatteignables, plaine et a atteignables.
+    expect(Z.isReachableZone(shapes, unlocked, 0, 0, -30, -30)).toBe(false);
+    expect(Z.isReachableZone(shapes, unlocked, 0, 0, -50, -30)).toBe(false);
+    expect(Z.isReachableZone(shapes, unlocked, 0, 0, 15, 15)).toBe(true);
+    expect(Z.isReachableZone(shapes, unlocked, 0, 0, 5, 5)).toBe(true);
+    // Depuis l'intérieur de b : b atteignable (même zone), plaine et a atteignables, c non.
+    expect(Z.isReachableZone(shapes, unlocked, -30, -30, -25, -25)).toBe(true);
+    expect(Z.isReachableZone(shapes, unlocked, -30, -30, 0, 0)).toBe(true);
+    expect(Z.isReachableZone(shapes, unlocked, -30, -30, 15, 15)).toBe(true);
+    expect(Z.isReachableZone(shapes, unlocked, -30, -30, -50, -30)).toBe(false);
+  });
+
   it('encodage base64 aller-retour, texte invalide => vide', () => {
     const g = Z.makeExploreGrid([a, b], 50);
     const bits = new Uint8Array(Z.exploreBitsSize(g));
