@@ -1,7 +1,7 @@
 // Test d'intégration WS RÉEL contre le serveur Node (lancé par scripts/test-server-ci.mjs).
 // Vérifie le protocole, la sync (ackSeq/serverTime), puis le RPG :
 //   apparition au CENTRE du village, catalogue serveur, quête acceptée, mob tué,
-//   progression de quête kill, quête fedex rendue (or gagné), chat, boss désactivé.
+//   progression de quête kill, quête fedex rendue (or gagné), chat, boss actif.
 // Usage : node server/dist/index.js & ; node tests/server-ws.mjs   (ou npm run test:server)
 import { WebSocket } from 'ws';
 
@@ -106,7 +106,7 @@ ws.on('message', (d) => {
     if (!m.me || typeof m.me.gold !== 'number' || !Array.isArray(m.me.quests)) fail('welcome sans progression perso (me)');
     meGold = m.me.gold;
     meQuests = m.me.quests;
-    if (m.boss) fail('le boss devrait être désactivé (boss=null)');
+    if (!m.boss || typeof m.boss.id !== 'string' || typeof m.boss.name !== 'string' || typeof m.boss.hp !== 'number' || typeof m.boss.maxHp !== 'number' || typeof m.boss.level !== 'number' || typeof m.boss.state !== 'string') fail('le boss devrait être présent et cohérent dans welcome');
     const fedex = catalog.quests.find((q) => q.objectives.some((o) => o.kind === 'deliver')) ?? catalog.quests[0];
     const hunt = catalog.quests.find((q) => q.objectives.some((o) => o.kind === 'kill'));
     if (!fedex || !hunt) fail('catalogue sans quête fedex/kill');
@@ -163,7 +163,7 @@ ws.on('message', (d) => {
 
   if (typeof m.tick !== 'number') fail('state sans tick');
   if (typeof m.serverTime !== 'number') fail('state sans serverTime');
-  if (m.boss) fail('le boss devrait être désactivé dans state (boss=null)');
+  if (!m.boss || typeof m.boss.id !== 'string' || typeof m.boss.hp !== 'number' || typeof m.boss.state !== 'string') fail('le boss devrait être présent et cohérent dans state');
   if (Array.isArray(m.mobs)) {
     mobsSeenInState = true;
     mobs = m.mobs;

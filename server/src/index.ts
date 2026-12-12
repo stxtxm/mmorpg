@@ -4,7 +4,7 @@
 // - Bots « habitants » joués par le serveur : visibles et jouables avec les humains,
 //   ils persistent tant que le serveur tourne et publient leurs stats sur /bots/report.
 // - Apparition (et réapparition) TOUJOURS au centre du village.
-// - Boss DÉSACTIVÉ pour le moment (BOSS_ENABLED=false) : le code reste pour plus tard.
+// - Boss activé (BOSS_ENABLED=true) : code existant et testé, prêt à être joué.
 // Perf : perMessageDeflate=false, skipUTF8Validation, snapshot JSON une seule fois/tick,
 // mobs diffusés à 10 Hz (toutes les 2 ticks) et arrondis.
 
@@ -36,8 +36,8 @@ const SHOPS_LIST = [{ npc: 'npc-marchande', items: [{ item: 'potion-soin', price
 const PORT = Number(process.env.PORT ?? 2567);
 const MAX_NAME = 24;
 const BOT_COUNT = Math.max(0, Math.min(6, Number(process.env.BOTS_IN_GAME ?? 2)));
-/** Boss désactivé : quêtes/mobs d'abord. Repasser à true (et redéployer) pour le réactiver. */
-const BOSS_ENABLED = false;
+/** Boss activé : code testé, prêt à être joué. */
+const BOSS_ENABLED = true;
 const CHAT_MAX = 140;
 
 interface Input { dx: number; dz: number; }
