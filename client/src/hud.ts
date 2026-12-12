@@ -142,7 +142,10 @@ export class Hud {
   private journalHandlers: JournalHandlers | null = null;
   private npcHandlers: NpcHandlers | null = null;
   private chatSend: ((text: string) => void) | null = null;
-  private coarse = typeof matchMedia === 'function' && matchMedia('(pointer:coarse)').matches;
+  private chatBtn: HTMLButtonElement;
+  private chatBadgeEl: HTMLElement;
+  private chatCloseEl: HTMLElement;
+  private unread = 0;
   private lastInteractLabel: string | null = null;
 
   constructor(mount: HTMLElement, input: InputManager, opts?: HudOptions) {
@@ -163,7 +166,7 @@ export class Hud {
         <div class="corner">
           <button type="button" id="btn-map" aria-label="Carte du monde" aria-keyshortcuts="M">🗺</button>
           <button type="button" id="btn-quests" aria-label="Journal de quêtes et sac">📜<span id="hud-quest-badge" aria-hidden="true"></span></button>
-          <button type="button" id="btn-chat" aria-label="Chat">💬</button>
+          <button type="button" id="btn-chat" aria-label="Chat">💬<span id="hud-chat-badge" aria-hidden="true"></span></button>
           <button type="button" id="btn-menu" aria-label="Menu du jeu">☰</button>
           <button type="button" id="btn-fullscreen" aria-label="Plein écran">⛶</button>
         </div>
@@ -236,13 +239,16 @@ export class Hud {
     this.chatForm = mount.querySelector('#hud-chat')! as HTMLFormElement;
     this.modalEl = mount.querySelector('#hud-modal')!;
     this.questBadgeEl = mount.querySelector('#hud-quest-badge')!;
+    this.chatBtn = mount.querySelector('#btn-chat')!;
+    this.chatBadgeEl = mount.querySelector('#hud-chat-badge')!;
+    this.chatCloseEl = mount.querySelector('#hud-chat-close')!;
 
     mount.querySelector<HTMLButtonElement>('#btn-fullscreen')!.addEventListener('click', () => this.opts.onFullscreen?.());
     mount.querySelector<HTMLButtonElement>('#btn-menu')!.addEventListener('click', () => this.opts.onMenu?.());
     mount.querySelector<HTMLButtonElement>('#btn-map')!.addEventListener('click', () => this.opts.onMap?.());
     mount.querySelector<HTMLButtonElement>('#btn-quests')!.addEventListener('click', () => this.opts.onJournal?.());
-    mount.querySelector<HTMLButtonElement>('#btn-chat')!.addEventListener('click', () => this.toggleChat());
-    mount.querySelector<HTMLButtonElement>('#hud-chat-close')!.addEventListener('click', () => this.closeChat());
+    this.chatBtn.addEventListener('click', () => this.toggleChat());
+    this.chatCloseEl.addEventListener('click', () => this.closeChat());
     this.interactEl.addEventListener('click', () => this.interactHandler?.());
     this.chatForm.addEventListener('submit', (e) => {
       e.preventDefault();
@@ -250,7 +256,8 @@ export class Hud {
       if (!value) return;
       this.chatSend?.(value.slice(0, 140));
       this.chatInput.value = '';
-      if (this.coarse) this.closeChat();
+      // Chat en panneau (le ✕ n'est affiché que là) : on rend l'écran au jeu après l'envoi.
+      if (this.chatCloseEl.offsetParent) this.closeChat();
     });
 
     for (const id of ABILITY_ORDER) {
@@ -460,12 +467,8 @@ export class Hud {
   }
 
   addChat(name: string, text: string, self: boolean): void {
-    // Mobile : le fil est replié dans un panneau -> les messages des autres joueurs
-    // passent aussi par une notification, sinon ils seraient invisibles.
-    if (this.coarse && !self && !this.isChatOpen) {
-      const short = text.length > 72 ? `${text.slice(0, 70)}…` : text;
-      this.toast('chat', `${name} : ${short}`);
-    }
+    // Fil replié dans un panneau fermé (écran étroit ou bas) : pastille de non-lus sur le bouton Chat.
+    if (!self && !this.chatFeedEl.offsetParent) this.setUnread(this.unread + 1);
     const line = document.createElement('div');
     line.className = 'chat-line';
     line.dataset.self = String(self);
@@ -474,13 +477,22 @@ export class Hud {
     line.appendChild(who);
     line.appendChild(document.createTextNode(text));
     this.chatFeedEl.appendChild(line);
-    while (this.chatFeedEl.childElementCount > 4) this.chatFeedEl.firstElementChild?.remove();
+    while (this.chatFeedEl.childElementCount > 30) this.chatFeedEl.firstElementChild?.remove();
+    this.chatFeedEl.scrollTop = this.chatFeedEl.scrollHeight; // toujours calé sur le dernier message
+  }
+
+  private setUnread(n: number): void {
+    this.unread = n;
+    this.chatBadgeEl.textContent = n > 9 ? '9+' : n > 0 ? String(n) : '';
+    this.chatBtn.setAttribute('aria-label', n > 0 ? `Chat (${n} non lu${n > 1 ? 's' : ''})` : 'Chat');
   }
 
   bindChat(send: (text: string) => void): void { this.chatSend = send; }
 
   openChat(): void {
     this.chatEl.dataset.open = 'true';
+    this.setUnread(0);
+    this.chatFeedEl.scrollTop = this.chatFeedEl.scrollHeight;
     this.chatInput.focus();
   }
   closeChat(): void {

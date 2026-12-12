@@ -84,12 +84,12 @@ export const HUD_CSS = `
 }
 #hud .corner button:hover{background:rgba(255,255,255,.13);border-color:rgba(255,255,255,.14)}
 #hud .corner button:active{transform:scale(.94)}
-#hud #hud-quest-badge{
+#hud #hud-quest-badge,#hud #hud-chat-badge{
   position:absolute;top:-2px;right:-2px;min-width:18px;height:18px;padding:0 4px;border-radius:9px;
   background:#e8590c;border:2px solid #0a0f1c;color:#fff;font-size:11px;font-weight:800;
   display:flex;align-items:center;justify-content:center;
 }
-#hud #hud-quest-badge:empty{display:none}
+#hud #hud-quest-badge:empty,#hud #hud-chat-badge:empty{display:none}
 
 /* ---------------- Vitaux (PV / XP / or) ---------------- */
 #hud .vitals{
@@ -282,12 +282,16 @@ export const HUD_CSS = `
   top:max(46px,calc(env(safe-area-inset-top) + 38px));
   width:min(340px,46vw);display:flex;flex-direction:column;gap:5px;pointer-events:none;
 }
-#hud .chat-feed{display:flex;flex-direction:column;gap:3px;max-height:100px;overflow:hidden;font-size:12px}
+/* 30 lignes gardées ; fermé : les dernières, deux lignes par message au plus ; ouvert : tout, défilable. */
+#hud .chat-feed{max-height:100px;overflow:hidden;font-size:12px}
 #hud .chat-line{
   padding:3px 9px;border-radius:8px;background:rgba(8,12,24,.62);
-  border:1px solid rgba(255,255,255,.08);
-  white-space:nowrap;overflow:hidden;text-overflow:ellipsis;
+  border:1px solid rgba(255,255,255,.08);overflow-wrap:anywhere;
+  overflow:hidden;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;
 }
+#hud .chat-line + .chat-line{margin-top:3px}
+#hud .chat[data-open="true"] .chat-feed{max-height:124px;overflow:auto;overscroll-behavior:contain;pointer-events:auto}
+#hud .chat[data-open="true"] .chat-line{display:block}
 #hud .chat-line b{color:#ffd24d;font-weight:800}
 #hud .chat-line[data-self="true"] b{color:#7ad0ff}
 #hud .chat-input{
@@ -486,8 +490,11 @@ export const HUD_CSS = `
     background:var(--bg-strong);border:1px solid var(--line);
     box-shadow:0 18px 44px rgba(0,0,0,.55);backdrop-filter:blur(12px);
   }
-  #hud .chat[data-open="true"]{display:flex}
-  #hud .chat[data-open="true"] .chat-feed{max-height:124px;overflow:auto;font-size:12px;display:flex;flex-direction:column}
+  /* Ouvert : le panneau prend les touchers (✕, fil défilable) et reste sous les vitaux (fil de 88 px) ;
+     joystick et capacités, qui se peignaient par-dessus, sont retirés le temps de la saisie. */
+  #hud .chat[data-open="true"]{display:flex;pointer-events:auto}
+  #hud .chat[data-open="true"] .chat-feed{max-height:88px}
+  #hud:has(.chat[data-open="true"]) .touch,#hud:has(.chat[data-open="true"]) .abilities{display:none}
   #hud .chat[data-open="true"] .chat-close{
     display:flex;align-items:center;justify-content:center;
     position:absolute;top:-14px;right:-4px;width:44px;height:44px;border-radius:50%;
