@@ -2,8 +2,8 @@
 // Cibles tactiles ≥44px, labels ARIA, zone de statut aria-live, pas d'info uniquement par la couleur.
 // Zoom navigateur NON bloqué ; seul le canvas a touch-action:none.
 
-import type { InputManager } from './input';
-import { backClose, backOpen } from './input';
+import type { InputManager, KeyAction } from './input';
+import { backClose, backOpen, keyLabel } from './input';
 import { ABILITIES, type AbilityId } from './combat';
 import { HUD_LOG_LINES } from './combatlog';
 import { HUD_CSS } from './hud-styles';
@@ -153,6 +153,7 @@ export class Hud {
   private unread = 0;
   private gold = 0;
   private hudEl: HTMLElement;
+  private input: InputManager;
   private modalReturn: HTMLElement | null = null; // élément à qui rendre le focus à la fermeture
   private backModal = (): void => this.closeModal();
   private backChat = (): void => this.closeChat();
@@ -161,6 +162,7 @@ export class Hud {
   constructor(mount: HTMLElement, input: InputManager, opts?: HudOptions) {
     this.opts = opts ?? {};
     this.mount = mount;
+    this.input = input;
 
     if (!document.getElementById(STYLE_ID)) {
       const style = document.createElement('style');
@@ -205,7 +207,7 @@ export class Hud {
 
         <div class="abilities" role="group" aria-label="Compétences">
           ${ABILITY_ORDER.map((id) => `
-            <button type="button" class="ability" data-ability="${id}" aria-label="${escapeText(ABILITIES[id].label)}" aria-keyshortcuts="Space">
+            <button type="button" class="ability" data-ability="${id}" aria-label="${escapeText(ABILITIES[id].label)}">
               <span class="sigil" aria-hidden="true">${SIGILS[id]}</span>
               <span class="key">${DEFAULT_KEYS[id]}</span>
               <span class="cd" aria-hidden="true" data-cd="${id}"></span>
@@ -222,7 +224,7 @@ export class Hud {
         <div class="log" id="hud-log" role="log" aria-live="off" aria-label="Journal de combat"></div>
         <div class="hurt" id="hud-hurt" aria-hidden="true"></div>
         <div class="modal" id="hud-modal" hidden></div>
-        <div class="hint">Z Q S D / flèches · <b>Espace</b> attaque · <b>E</b> compétence · <b>F</b> esquive · <b>T</b> parler · <b>J</b> journal · <b>M</b> carte · <b>Échap</b> menu</div>
+        <div class="hint" id="hud-hint"></div>
       </div>`;
 
     this.hudEl = mount.querySelector('#hud')!;
@@ -281,6 +283,8 @@ export class Hud {
         e.preventDefault();
         input.queueTouchAbility(id);
       });
+      // Activation sans pointeur (Espace ou Entrée au focus, lecteur d'écran) : `detail` vaut 0.
+      btn.addEventListener('click', (e) => { if (e.detail === 0) input.queueTouchAbility(id); });
     }
 
     this.wireJoystick(mount.querySelector<HTMLElement>('#joystick')!, mount.querySelector<HTMLElement>('#stick')!, input);
@@ -359,8 +363,15 @@ export class Hud {
       const el = this.keyEls[id];
       if (el) el.textContent = labels[id] ?? DEFAULT_KEYS[id];
       const label = el?.textContent ?? '';
-      this.btns[id]?.setAttribute('aria-keyshortcuts', label);
+      // aria-keyshortcuts attend un nom de touche (« Space »), pas le libellé traduit affiché.
+      this.btns[id]?.setAttribute('aria-keyshortcuts', label === 'Espace' ? 'Space' : label);
     }
+    // Rappel clavier (bureau large) écrit depuis le keymap : il suit les touches réassignées.
+    const km = this.input.keymap;
+    const k = (a: KeyAction): string => escapeText(keyLabel(km[a].slice(0, 1)));
+    const acts: Array<[KeyAction, string]> = [['action', 'attaque'], ['skill', 'compétence'], ['dodge', 'esquive'], ['interact', 'parler'], ['journal', 'journal'], ['chat', 'chat'], ['map', 'carte']];
+    this.mount.querySelector('#hud-hint')!.innerHTML = `${k('forward')} ${k('left')} ${k('back')} ${k('right')}${km.forward.includes('ArrowUp') ? ' / flèches' : ''}`
+      + acts.map(([a, label]) => ` · <b>${k(a)}</b> ${label}`).join('') + ' · <b>Échap</b> menu';
   }
 
   /** Texte flottant à une position écran (px) : dégâts infligés/subis. */

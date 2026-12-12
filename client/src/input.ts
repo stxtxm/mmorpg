@@ -77,6 +77,17 @@ export function backPop(): void {
   else backClosers.pop()?.();
 }
 
+/**
+ * Espace et Entrée : la touche va-t-elle au contrôle qui a le focus plutôt qu'au jeu ?
+ * Un champ de saisie la garde toujours. Un bouton ou un lien la garde quand on navigue au clavier
+ * (`nav` : Tab pressé, ou focus dans une feuille ou le menu) ; laissé au focus par un simple clic
+ * de souris sur le HUD, il ne la garde pas : Espace reste l'attaque.
+ */
+export function keyGoesToControl(key: string, tag: string, nav: boolean): boolean {
+  if (key !== ' ' && key !== 'Enter') return false;
+  return /^(INPUT|SELECT|TEXTAREA)$/.test(tag) || (nav && /^(BUTTON|A)$/.test(tag));
+}
+
 const KEYMAP_KEY = 'mmorpg.keymap.v1';
 
 /** Charge le keymap persistant (remap), en gardant des valeurs sûres. */
@@ -105,6 +116,7 @@ export class InputManager {
   private pressedKeys = new Set<string>(); // event.key normalisé
   private queuedAbilities: AbilityId[] = [];
   private queuedUi = new Set<UiAction>();
+  private tabbing = false; // navigation au clavier en cours : Tab l'ouvre, un clic ou un toucher la ferme
 
   // Joystick tactile : vecteur -1..1
   touchMove: MoveInput = { x: 0, z: 0 };
@@ -119,6 +131,7 @@ export class InputManager {
     target.addEventListener('keyup', this.onKeyUp);
     target.addEventListener('blur', this.clear);
     target.addEventListener('popstate', backPop);
+    target.addEventListener('pointerdown', this.onPointerDown);
   }
 
   dispose(target: Window = window): void {
@@ -126,12 +139,19 @@ export class InputManager {
     target.removeEventListener('keyup', this.onKeyUp);
     target.removeEventListener('blur', this.clear);
     target.removeEventListener('popstate', backPop);
+    target.removeEventListener('pointerdown', this.onPointerDown);
   }
 
   // --- Clavier -------------------------------------------------------------
   private onKeyDown = (e: KeyboardEvent): void => {
     // On ne bloque pas les raccourcis navigateur avec modificateurs.
     if (e.ctrlKey || e.metaKey || e.altKey) return;
+    if (e.key === 'Tab') this.tabbing = true;
+    const el = e.target instanceof Element ? e.target : null;
+    const tag = el?.tagName ?? '';
+    if (keyGoesToControl(e.key, tag, this.tabbing || !!el?.closest('[role="dialog"]'))) return; // le contrôle s'active, pas d'attaque
+    // Bouton du HUD gardé au focus par un clic de souris : la touche reste au jeu, il ne se réactive pas.
+    if (keyGoesToControl(e.key, tag, true)) e.preventDefault();
     this.pressedCodes.add(e.code);
     this.pressedKeys.add(e.key.toLowerCase());
     // Une frappe = une intention (pas de répétition auto tant que la touche reste enfoncée).
@@ -149,6 +169,8 @@ export class InputManager {
     }
     if (e.code.startsWith('Arrow')) e.preventDefault();
   };
+
+  private onPointerDown = (): void => { this.tabbing = false; };
 
   private onKeyUp = (e: KeyboardEvent): void => {
     this.pressedCodes.delete(e.code);
