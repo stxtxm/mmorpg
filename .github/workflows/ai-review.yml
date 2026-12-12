@@ -202,6 +202,11 @@ jobs:
         if: steps.prep.outputs.skip != 'true'
         run: |
           set -uo pipefail
+          # GHA lance ce step en `bash -e` : sans `set +e`, un échec opencode
+          # tuerait le step avant la capture du statut — le chemin
+          # verdict=unavailable ci-dessous ne serait jamais atteint
+          # (constaté sur la review PR #141, run 48986718284).
+          set +e
           /tmp/run-opencode.sh /tmp/review.md
           OC_STATUS=$?
           VERDICT=""

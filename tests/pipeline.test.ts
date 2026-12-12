@@ -218,6 +218,9 @@ describe('intégrité pipeline & scripts AI', () => {
     expect(devYml).toContain("Closes #'");
     // Review LLM indisponible ≠ REQUEST_CHANGES : pas de boucle ai-dev aveugle.
     expect(reviewYml).toContain('verdict=unavailable');
+    // GHA lance les steps en bash -e : sans set +e, l'échec opencode tuerait le
+    // step avant la capture du statut (review PR #141 morte au lieu d'unavailable).
+    expect(reviewYml).toContain('set +e');
     // Sous pipefail, `| head` non gardé tue le producteur par SIGPIPE (exit 141)
     // dès que le diff dépasse la troncature — la review de la PR #129 est morte là-dessus.
     expect(reviewYml).toContain('| head -c 28000 || true');
