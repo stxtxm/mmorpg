@@ -259,7 +259,7 @@ export class GameEngine {
   private readonly humans = new Set<Player>();
   private readonly bots: Player[] = [];
   private readonly mobs: Mob[];
-  /** Zone de chaque mob, calculée au plus une fois par pas (les mobs bougent en fin de pas). */
+  /** Zone de chaque mob, calculée au plus une fois par sous-pas (invalidée quand les mobs bougent). */
   private mobZones: Array<string | null> | null = null;
   private boss: Boss | null = null;
   private tick = 0;
@@ -402,10 +402,10 @@ export class GameEngine {
   // -------------------------------------------------------------------------
   /**
    * Un pas de simulation de `dt` secondes (1/20 par défaut). Un pas long (régime « bots seuls »,
-   * dt=2) est découpé en sous-pas de mouvement, avec décisions des bots toutes les 0,5 s simulées.
+   * dt=2) est découpé en sous-pas (mouvement des joueurs ET des mobs), avec décisions des bots
+   * toutes les 0,5 s simulées.
    */
   step(now: number, dt = 1 / TICK_HZ): void {
-    this.mobZones = null;
     // Mort : aucune entrée appliquée ; réapparition AU CENTRE DU VILLAGE après RESPAWN_MS.
     const movers: Player[] = [];
     for (const p of this.players.values()) {
@@ -422,12 +422,12 @@ export class GameEngine {
     const subDt = dt / subSteps;
     const decideEvery = botDecisionEverySubSteps(subDt);
     for (let s = 0; s < subSteps; s += 1) {
-      if (s % decideEvery === 0) {
-        // Le temps simulé avance par sous-pas pour les cooldowns des bots.
-        const simNow = now + s * subDt * 1000;
-        for (const b of this.bots) if (b.deadUntil <= 0) this.runBot(b, simNow);
-      }
-      for (const p of movers) this.move(p, subDt);
+      // Le temps simulé avance par sous-pas (cooldowns des bots, cadence des mobs).
+      const simNow = now + s * subDt * 1000;
+      if (s % decideEvery === 0) for (const b of this.bots) if (b.deadUntil <= 0) this.runBot(b, simNow);
+      // Un joueur tué par un mob au milieu d'un pas long ne bouge plus.
+      for (const p of movers) if (p.deadUntil <= 0) this.move(p, subDt);
+      this.stepMobs(simNow, subDt);
     }
 
     for (const p of movers) {
@@ -448,20 +448,6 @@ export class GameEngine {
       p.brain.memory.targetId = null;
     }
 
-    // IA des mobs : passifs au repos, riposte seulement si attaqués, jamais dans le village.
-    const hits: DamageEvent[] = [];
-    for (let i = 0; i < this.mobs.length; i += 1) {
-      const mob = this.mobs[i];
-      // stepMob ne lit que la cible du mob : inutile de lui passer tous les joueurs.
-      const t = mob.targetId ? this.players.get(mob.targetId) : undefined;
-      const r = stepMob(mob, t && t.deadUntil <= 0 ? [{ id: t.id, x: t.x, z: t.z, dead: false }] : [], now, dt, this.opts.rng);
-      this.mobs[i] = r.mob;
-      const target = r.attack ? this.players.get(r.attack.targetId) : undefined;
-      const ev = r.attack && target ? this.damagePlayer(target, r.attack.damage, mob.id, r.mob.x, r.mob.z, 'mob', now) : null;
-      if (ev) hits.push(ev);
-    }
-    if (hits.length > 0) this.damage(hits);
-
     // Régénération hors combat (on peut récupérer sans potion).
     for (const p of this.players.values()) {
       if (p.deadUntil > 0 || p.hp >= p.maxHp || now - p.lastDamagedAt < 6000) continue;
@@ -481,6 +467,27 @@ export class GameEngine {
         mobs: this.tick % 2 === 0 ? this.mobsView() : undefined,
       });
     }
+  }
+
+  /**
+   * IA des mobs : passifs au repos, riposte seulement si attaqués, jamais dans le village.
+   * Appelée à chaque sous-pas (`now` et `dt` du sous-pas) : dans un pas long, un mob ne saute
+   * ni par-dessus sa cible ni par-dessus son point d'origine, et frappe à sa vraie cadence.
+   */
+  private stepMobs(now: number, dt: number): void {
+    this.mobZones = null; // les mobs bougent : zones à recalculer à la prochaine décision de bot
+    const hits: DamageEvent[] = [];
+    for (let i = 0; i < this.mobs.length; i += 1) {
+      const mob = this.mobs[i];
+      // stepMob ne lit que la cible du mob : inutile de lui passer tous les joueurs.
+      const t = mob.targetId ? this.players.get(mob.targetId) : undefined;
+      const r = stepMob(mob, t && t.deadUntil <= 0 ? [{ id: t.id, x: t.x, z: t.z, dead: false }] : [], now, dt, this.opts.rng);
+      this.mobs[i] = r.mob;
+      const target = r.attack ? this.players.get(r.attack.targetId) : undefined;
+      const ev = r.attack && target ? this.damagePlayer(target, r.attack.damage, mob.id, r.mob.x, r.mob.z, 'mob', now) : null;
+      if (ev) hits.push(ev);
+    }
+    if (hits.length > 0) this.damage(hits);
   }
 
   /** Durée mesurée d'un pas par l'adaptateur (le moteur n'a pas d'horloge) : télémétrie du rapport. */

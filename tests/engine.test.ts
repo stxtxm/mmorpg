@@ -470,6 +470,21 @@ describe('moteur : bots habitants et rapport', () => {
     expect(report.bots.every((b) => b.distance > 0)).toBe(true);
   }, 60_000);
 
+  it('pas long : les mobs avancent par sous-pas (pas de saut par-dessus la cible, coups à leur cadence)', () => {
+    const w = makeWorld();
+    const a = w.join('Ana');
+    const boar = w.boar(a);
+    w.walk(a, boar.x, boar.z, 2.4);
+    w.say(a, { t: 'attack', ability: 'basic' }); // le sanglier riposte : il poursuit Ana
+    w.engine.step(w.now(), 2);
+    // En un seul pas de 2 s, il sautait 6,2 u (par-dessus Ana) sans frapper. Par sous-pas : il
+    // s'arrête à portée (1,9 u) et frappe deux fois (7 PV, toutes les 1,3 s).
+    const me = w.me(a);
+    const mob = w.mobs(a).find((m) => m.id === boar.id)!;
+    expect(Math.hypot(mob.x - me.x, mob.z - me.z)).toBeLessThanOrEqual(1.91);
+    expect(me.hp).toBe(100 - 14);
+  });
+
   it('régime « bots seuls » (pas de 2 s) : les bots jouent encore, et la sauvegarde du monde les restaure', () => {
     const w = makeWorld({ bots: 3, seed: 5 });
     let now = w.now();

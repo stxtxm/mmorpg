@@ -35,12 +35,11 @@ export function applyMove(
   const nz = dz / len;
   const x = clampWorld(pos.x + nx * mag * speed * dt, radius);
   const z = clampWorld(pos.z + nz * mag * speed * dt, radius);
-  if (!blocked) return { x, z };
-  // Glissement par axe : une zone verrouillée bloque l'axe fautif, l'autre reste libre.
-  const okX = !blocked(x, pos.z);
-  const okZ = !blocked(pos.x, z);
-  if (okX && okZ) return { x, z };
-  return { x: okX ? x : pos.x, z: okZ ? z : pos.z };
+  if (!blocked || !blocked(x, z)) return { x, z };
+  // Cible verrouillée : glissement le long de la frontière, axe X seul, puis axe Z seul, sinon sur place.
+  if (!blocked(x, pos.z)) return { x, z: pos.z };
+  if (!blocked(pos.x, z)) return { x: pos.x, z };
+  return { x: pos.x, z: pos.z };
 }
 
 /** Rotation Y pour qu'un nose +Z regarde le sens de déplacement. */

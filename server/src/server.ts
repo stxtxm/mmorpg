@@ -17,6 +17,8 @@ const BOSS_ENABLED = false;
 const MAX_PAYLOAD = 4096;
 /** Cadence des sauvegardes (profils modifiés + monde) et du journal des bots. */
 const SAVE_EVERY_MS = 60_000;
+/** Profils écrits par tick : 1 000 profils modifiés sont écrits en 25 s, sans bloquer la boucle. */
+const SAVES_PER_TICK = 2;
 
 export interface ServerOptions {
   port: number;
@@ -60,11 +62,34 @@ function openStore(dir?: string): { read(name: string): unknown; write(name: str
       const file = join(dir, `${name}.json`);
       try {
         // Écriture atomique : un arrêt brutal laisse l'ancien fichier intact, jamais un fichier tronqué.
-        // shortcut: écritures synchrones sans fsync (le tick attend pendant une salve) ; passer à fs/promises au-delà de quelques centaines de joueurs actifs.
+        // shortcut: écritures synchrones sans fsync, étalées par `profileQueue` (0,1 à 0,3 ms par profil mesuré) ; passer à fs/promises si le disque est lent au point qu'une écriture bloque le tick.
         writeFileSync(`${file}.tmp`, text);
         renameSync(`${file}.tmp`, file);
       } catch (error) {
         console.error(`[server] sauvegarde impossible (${name})`, error);
+      }
+    },
+  };
+}
+
+/**
+ * File d'écriture des profils : dernier état par clé, vidée par petits lots (un lot par tick).
+ * Écrire 300 profils d'un coup bloquait la boucle de 28 à 94 ms (docs/PERF_SYNC.md).
+ */
+export function profileQueue(write: (key: string, profile: unknown) => void, perDrain = SAVES_PER_TICK) {
+  const pending = new Map<string, unknown>();
+  return {
+    /** Sauvegarde périodique : écrite à un prochain `drain`. */
+    later(key: string, profile: unknown): void { pending.set(key, profile); },
+    /** Sauvegarde finale (déconnexion, arrêt) : écrite tout de suite ; un état plus ancien en attente est abandonné. */
+    now(key: string, profile: unknown): void { pending.delete(key); write(key, profile); },
+    drain(): void {
+      let n = 0;
+      for (const [key, profile] of pending) {
+        if (n === perDrain) break;
+        pending.delete(key);
+        write(key, profile);
+        n += 1;
       }
     },
   };
@@ -87,23 +112,34 @@ export async function startServer(opts: ServerOptions): Promise<{ port: number; 
     log(level, msg) { console[level === 'warn' ? 'warn' : 'log'](msg); },
   }, { server: 'node', bots: opts.bots, bossEnabled: BOSS_ENABLED, rng: Math.random, now: Date.now() }, store.read('world'));
 
+  const profiles = profileQueue((key, profile) => store.write(`players/${key}`, profile));
   const saveProfile = (saved: { key: string; profile: unknown } | null): void => {
-    if (saved) store.write(`players/${saved.key}`, saved.profile);
+    if (saved) profiles.now(saved.key, saved.profile);
   };
 
   // -------------------------------------------------------------------------
   // HTTP : rapport des bots + santé, puis WebSocket sur le même port
   // -------------------------------------------------------------------------
+  // Ces routes sont publiques : le rapport sérialisé est gardé 1 s, une rafale de requêtes ne recalcule rien.
+  let cached = { at: 0, report: '', health: '' };
+  const snapshot = (): typeof cached => {
+    const now = Date.now();
+    if (now - cached.at >= 1000) {
+      const report = engine.report(now);
+      const { uptimeMs, world } = report;
+      cached = { at: now, report: JSON.stringify(report), health: JSON.stringify({ ok: true, uptimeMs, players: world.players, mobs: world.mobs }) };
+    }
+    return cached;
+  };
   const http = createServer((req, res) => {
     if (req.url?.startsWith('/bots/report')) {
       res.writeHead(200, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' });
-      res.end(JSON.stringify(engine.report(Date.now())));
+      res.end(snapshot().report);
       return;
     }
     if (req.url?.startsWith('/health')) {
-      const { uptimeMs, world } = engine.report(Date.now());
       res.writeHead(200, { 'content-type': 'application/json' });
-      res.end(JSON.stringify({ ok: true, uptimeMs, players: world.players, mobs: world.mobs }));
+      res.end(snapshot().health);
       return;
     }
     res.writeHead(404, { 'content-type': 'text/plain' });
@@ -161,6 +197,7 @@ export async function startServer(opts: ServerOptions): Promise<{ port: number; 
   const ticker = setInterval(() => {
     const t0 = performance.now();
     engine.step(Date.now());
+    profiles.drain();
     engine.recordTick(performance.now() - t0);
   }, 1000 / TICK_HZ);
 
@@ -175,7 +212,7 @@ export async function startServer(opts: ServerOptions): Promise<{ port: number; 
 
   const saver = setInterval(() => {
     const now = Date.now();
-    for (const saved of engine.takeDirtyProfiles(now)) saveProfile(saved);
+    for (const { key, profile } of engine.takeDirtyProfiles(now)) profiles.later(key, profile);
     store.write('world', engine.save(now));
     // Stats des bots dans les logs (même sans workflow) ; quelques bots suffisent à suivre la session.
     const { bots, anomalies } = engine.report(now);

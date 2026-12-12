@@ -11,12 +11,13 @@ import { DurableObject } from 'cloudflare:workers';
 import { GameEngine, sanitizeName } from './engine.js';
 import {
   BOTS_SIM_MS, BOTS_TICK_HZ, HUMAN_TICK_HZ, MAX_PLAYERS, SAVE_EVERY_MS,
-  helloExpired, isDailyPingTime, isWorldLive, legacyWorldSave, nextAlarmDelayMs,
+  countQuota, helloExpired, isPipelinePingTime, isWorldLive, legacyWorldSave, nextAlarmDelayMs,
+  type QuotaGauge,
 } from './lifecycle.js';
 
 export interface Env {
   GAME: DurableObjectNamespace<GameRoom>;
-  /** Jeton GitHub optionnel (Actions : lecture et écriture) : active le rappel quotidien du pipeline. */
+  /** Jeton GitHub optionnel (Actions : lecture et écriture) : active le rappel du pipeline (4 fois par jour). */
   GITHUB_DISPATCH_TOKEN?: string;
 }
 
@@ -57,9 +58,9 @@ async function forwardToRoom(env: Env, room: string, request: Request): Promise<
 }
 
 /**
- * Rappel quotidien du pipeline GitHub : les runs planifiés de GitHub Actions sont
- * souvent abandonnés, alors que le cron Cloudflare est fiable. Un seul appel d'API par
- * jour, sans toucher au Durable Object ; ne lève jamais.
+ * Rappel du pipeline GitHub : les runs planifiés de GitHub Actions sont souvent abandonnés,
+ * alors que le cron Cloudflare est fiable. Un appel d'API par rappel (4 par jour), sans
+ * toucher au Durable Object ; ne lève jamais.
  */
 async function pingGithubPipeline(token: string): Promise<void> {
   const url = `https://api.github.com/repos/${GITHUB_PIPELINE_REPO}/actions/workflows/bots.yml/dispatches`;
@@ -92,7 +93,7 @@ export default {
         return forwardToRoom(env, url.searchParams.get('room') ?? 'world', request);
       }
       if (url.pathname.startsWith('/health')) {
-        return jsonResponse({ ok: true, worker: 'cloudflare', botsMode: 'on-demand' });
+        return jsonResponse({ ok: true, worker: 'cloudflare' });
       }
       if (url.pathname === '/' || url.pathname === '') return new Response('MMORPG socket — WebSocket requis. /bots/report pour les stats des bots.', { status: 426 });
       return new Response('MMORPG socket — WebSocket requis.', { status: 426 });
@@ -104,7 +105,8 @@ export default {
    * Cron horaire : les bots tournent en continu à 0,5 Hz (cf. lifecycle.ts,
    * budget quota), donc plus besoin de fenêtre bornée — l'appel simulate
    * horaire est conservé au cas où le DO aurait été évicté sans alarme.
-   * Une fois par jour (05:xx UTC), il relance aussi le pipeline GitHub si un jeton est configuré.
+   * Quatre fois par jour (05, 11, 17 et 23 h UTC), il relance aussi le pipeline GitHub si un
+   * jeton est configuré.
    */
   async scheduled(controller: ScheduledController, env: Env, _ctx: ExecutionContext): Promise<void> {
     try {
@@ -113,7 +115,7 @@ export default {
     } catch (error) {
       console.error('simulation bots cron: échec', error);
     }
-    if (env.GITHUB_DISPATCH_TOKEN && isDailyPingTime(controller.scheduledTime)) {
+    if (env.GITHUB_DISPATCH_TOKEN && isPipelinePingTime(controller.scheduledTime)) {
       await pingGithubPipeline(env.GITHUB_DISPATCH_TOKEN);
     }
   },
@@ -132,6 +134,8 @@ export class GameRoom extends DurableObject<Env> {
   private savedAt = 0;
   /** Fin de la fenêtre demandée par le cron (vestigial : affichée dans le rapport). */
   private botsUntil = 0;
+  /** Jauge du quota gratuit du jour (estimation), sauvegardée DANS la clé `world`. */
+  private quota: QuotaGauge = countQuota(null, 0, 0, 0);
 
   constructor(ctx: DurableObjectState, env: Env) {
     super(ctx, env);
@@ -149,6 +153,7 @@ export class GameRoom extends DurableObject<Env> {
     // Monde d'avant le moteur partagé : les bots gardent leur progression (anciennes clés laissées
     // en place, un retour à la version précédente les retrouve).
     if (world === undefined) world = legacyWorldSave(await storage.get('bots'), await storage.get('startedAt'), now);
+    this.quota = countQuota((world as { quota?: unknown } | undefined)?.quota, now, 0, 0);
     this.engine = new GameEngine({
       send: (id, data) => {
         try { this.sockets.get(id)?.send(data); } catch { /* socket fermée */ }
@@ -183,6 +188,7 @@ export class GameRoom extends DurableObject<Env> {
   // -----------------------------------------------------------------------
   async fetch(request: Request): Promise<Response> {
     const now = Date.now();
+    this.count(now, 1, 0);
     if (request.headers.get('Upgrade') !== 'websocket') {
       const url = new URL(request.url);
       // Route interne (cron horaire) : garantit que l'alarme existe (DO évincé sans alarme).
@@ -196,7 +202,7 @@ export class GameRoom extends DurableObject<Env> {
       // garantir que l'alarme existe (auto-réparation après un déploiement).
       try {
         await this.ensureAlarm();
-        return jsonResponse({ ...this.engine.report(now), ...this.liveState(now) });
+        return jsonResponse({ ...this.engine.report(now), ...this.liveState(now), quota: this.quota });
       } catch (error) {
         return jsonResponse({
           ok: false,
@@ -223,9 +229,12 @@ export class GameRoom extends DurableObject<Env> {
   }
 
   async webSocketMessage(ws: WebSocket, message: string | ArrayBuffer): Promise<void> {
+    // Horloge lue UNE fois par événement : en production elle n'avance pas pendant un calcul.
+    const now = Date.now();
+    this.count(now, 1, 0);
     const raw = typeof message === 'string' ? message : new TextDecoder().decode(message);
     const id = this.ids.get(ws);
-    if (id) this.engine.message(id, raw, Date.now());
+    if (id) this.engine.message(id, raw, now);
     else if (id === undefined) await this.hello(ws, raw);
     // id === '' : profil en cours de chargement, rien à traiter avant `welcome`.
   }
@@ -279,9 +288,12 @@ export class GameRoom extends DurableObject<Env> {
     const now = Date.now();
     const left = this.engine.leave(id, now);
     if (this.sockets.size === 0) this.stopLoop();
-    if (left) await this.ctx.storage.put(`player:${left.key}`, left.profile);
+    if (left) {
+      this.count(now, 0, 1);
+      await this.ctx.storage.put(`player:${left.key}`, left.profile);
+    }
     // L'alarme « chien de garde » peut être à 30 s : les bots reprennent leur cadence tout de suite.
-    if (this.sockets.size === 0) await this.ctx.storage.setAlarm(now + nextAlarmDelayMs({ humanSockets: 0, botsUntil: this.botsUntil, now }));
+    if (this.sockets.size === 0) await this.setAlarm(now);
   }
 
   // -----------------------------------------------------------------------
@@ -304,13 +316,13 @@ export class GameRoom extends DurableObject<Env> {
   }
 
   private step(now: number, dt?: number): void {
+    // Pas de mesure de durée ici : l'horloge d'un Worker n'avance pas pendant un calcul (la
+    // télémétrie de tick du rapport ne vient que du serveur Node).
     try {
       this.engine.step(now, dt);
     } catch (error) {
       console.error('tick en échec', error);
     }
-    // shortcut: l'horloge d'un Worker n'avance pas pendant un calcul (durée mesurée ≈ 0 en production) ; la télémétrie de tick n'est fiable qu'en local et sur Node.
-    this.engine.recordTick(Date.now() - now);
   }
 
   /** Une socket qui n'a pas dit `hello` à temps est fermée (aucun timer par socket). */
@@ -329,6 +341,7 @@ export class GameRoom extends DurableObject<Env> {
    */
   async alarm(): Promise<void> {
     const now = Date.now();
+    this.count(now, 1, 0);
     this.sweepPending(now);
     if (this.sockets.size > 0) this.startLoop();
     else {
@@ -340,23 +353,36 @@ export class GameRoom extends DurableObject<Env> {
     } catch (error) {
       console.error('sauvegarde impossible', error);
     }
-    await this.ctx.storage.setAlarm(now + nextAlarmDelayMs({ humanSockets: this.sockets.size, botsUntil: this.botsUntil, now }));
+    await this.setAlarm(now);
   }
 
   /** Monde + profils modifiés, au plus une salve par SAVE_EVERY_MS (chaque clé = 1 écriture du quota). */
   private async persist(now: number): Promise<void> {
     if (now - this.savedAt < SAVE_EVERY_MS) return;
     this.savedAt = now;
-    const entries: Array<[string, unknown]> = [['world', this.engine.save(now)]];
-    for (const { key, profile } of this.engine.takeDirtyProfiles(now)) entries.push([`player:${key}`, profile]);
+    const profiles = this.engine.takeDirtyProfiles(now);
+    this.count(now, 0, 1 + profiles.length);
+    // La jauge du quota voyage dans la clé `world` : aucune écriture de plus.
+    const entries: Array<[string, unknown]> = [['world', { ...this.engine.save(now), quota: this.quota }]];
+    for (const { key, profile } of profiles) entries.push([`player:${key}`, profile]);
     // `put` accepte au plus 128 clés par appel.
     for (let i = 0; i < entries.length; i += 128) await this.ctx.storage.put(Object.fromEntries(entries.slice(i, i + 128)));
   }
 
   private async ensureAlarm(): Promise<void> {
     if ((await this.ctx.storage.getAlarm()) !== null) return;
-    const now = Date.now();
+    await this.setAlarm(Date.now());
+  }
+
+  /** Programme l'alarme suivante selon le régime courant (une écriture du quota). */
+  private async setAlarm(now: number): Promise<void> {
+    this.count(now, 0, 1);
     await this.ctx.storage.setAlarm(now + nextAlarmDelayMs({ humanSockets: this.sockets.size, botsUntil: this.botsUntil, now }));
+  }
+
+  /** Jauge du quota gratuit du jour : estimation, cf. `countQuota` (lifecycle.ts). */
+  private count(now: number, requests: number, writes: number): void {
+    this.quota = countQuota(this.quota, now, requests, writes);
   }
 
   /** État de la boucle, ajouté au rapport des bots (lu par la collecte du pipeline). */

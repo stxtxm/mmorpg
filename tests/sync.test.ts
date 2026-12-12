@@ -23,6 +23,29 @@ describe('applyMove', () => {
     expect(clampWorld(999)).toBe(WORLD_RADIUS);
     expect(clampWorld(-999)).toBe(-WORLD_RADIUS);
   });
+  it('zone verrouillée : coin saillant contourné, glissement par axe, cible libre atteinte', () => {
+    const locked = (x: number, z: number): boolean => x > 10 && x < 30 && z > 10 && z < 30;
+    const step = Math.SQRT1_2 * SPEED * 0.05;
+    // Coin saillant : les deux axes pris seuls sont libres, la diagonale entre dans la zone -> X seul.
+    const corner = applyMove({ x: 9.9, z: 9.9 }, 1, 1, 0.05, SPEED, WORLD_RADIUS, locked);
+    expect(corner.x).toBeCloseTo(9.9 + step, 9);
+    expect(corner.z).toBe(9.9);
+    // Le long du bord gauche : X bloqué, on glisse en Z.
+    const slideZ = applyMove({ x: 9.9, z: 15 }, 1, 1, 0.05, SPEED, WORLD_RADIUS, locked);
+    expect(slideZ.x).toBe(9.9);
+    expect(slideZ.z).toBeCloseTo(15 + step, 9);
+    // Le long du bord bas : Z bloqué, on glisse en X.
+    const slideX = applyMove({ x: 15, z: 9.9 }, 1, 1, 0.05, SPEED, WORLD_RADIUS, locked);
+    expect(slideX.x).toBeCloseTo(15 + step, 9);
+    expect(slideX.z).toBe(9.9);
+    // Cible libre : on y va, même si une projection par axe tombe dans la zone.
+    const hook = (x: number, z: number): boolean => x > 10 && z < 10;
+    const free = applyMove({ x: 9.9, z: 9.9 }, 1, 1, 0.05, SPEED, WORLD_RADIUS, hook);
+    expect(free.x).toBeCloseTo(9.9 + step, 9);
+    expect(free.z).toBeCloseTo(9.9 + step, 9);
+    // Tout est verrouillé autour : sur place.
+    expect(applyMove({ x: 0, z: 0 }, 1, 1, 0.05, SPEED, WORLD_RADIUS, () => true)).toEqual({ x: 0, z: 0 });
+  });
   it('moves screen-up = -z etc when fed correctly (pure)', () => {
     expect(applyMove({ x: 0, z: 0 }, 0, -1, 0.1).z).toBeLessThan(0);
     expect(applyMove({ x: 0, z: 0 }, -1, 0, 0.1).x).toBeLessThan(0);
