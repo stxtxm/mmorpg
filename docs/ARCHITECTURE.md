@@ -7,7 +7,7 @@
                                                          (alt: serveur Node + ws, non lancé sur NAS)
 ```
 - **Client** rend 3D, gère entrées (clavier ZQSD AZERTY + flèches + tactile + remap), **prédit + réconcilie** (self), **interpole** (remote), repli **hors-ligne solo**.
-- **Socket** autoritaire, **tick 20 Hz** avec joueurs (2 Hz pendant les fenêtres cron de bots, **arrêt complet sinon**), movement pur, `ackSeq`, `serverTime`, sanitisation. **Cloudflare DO** = prod ; **Node `ws`** = alternative/LAN.
+- **Socket** autoritaire, **tick 20 Hz** avec joueurs (côté Cloudflare : 0,5 Hz pour les bots quand aucun humain n'est connecté), `ackSeq`, `serverTime`, sanitisation. **Un seul moteur de jeu** (`engine.ts`, pur) derrière deux adaptateurs minces : **Cloudflare DO** = prod ; **Node `ws`** = alternative/LAN/VM.
 - **Partagé par contrat** : `applyMove` identique client/Node/CF (**test parité**), protocole WS, `SPEED/TICK/WORLD`.
 
 ## Client (`client/`)
@@ -18,15 +18,28 @@
 - `net/sync.ts` : sync pur testé. `protocol.ts`, `combatlog.ts`, `world.ts`, `character.ts`, `launch.ts`, `menu.ts`, `settings.ts`, `daynight.ts`, `perf.ts`.
 - PWA : `vite-plugin-pwa`, `client/public/icons` (`scripts/gen-icons.mjs`).
 
+## Moteur de jeu partagé (`engine.ts`)
+- `server/src/engine.ts` et sa copie **identique** `server/cloudflare/src/engine.ts` (parité testée) portent **toutes** les règles : joueurs, bots habitants, mobs, combat, quêtes, boutique, chat, exploration, audit, rapport.
+- Module **pur** : ni `Date.now()`, ni `Math.random()`, ni timer, ni entrée/sortie. L'horloge (`now` en ms), le hasard (`rng`) et le transport (`host.send/close/log`) viennent de l'adaptateur ; il se teste donc sans socket (`tests/engine.test.ts`).
+- API : `GameEngine.parseHello(raw)`, `newId()`, `join(hello, profil, now, id?)`, `leave(id, now)`, `message(id, raw, now)`, `step(now, dt?)`, `recordTick(ms)`, `report(now)`, `save(now)`, `takeDirtyProfiles(now)`.
+- L'émission est centralisée (`send`/`broadcast`/`toast`/`damage`/`progress`) : un futur protocole compact n'a que ces fonctions à changer.
+- **Persistance des joueurs par jeton** : le client tire un jeton aléatoire par emplacement de personnage (128 bits, `localStorage`) et l'envoie dans `hello{name,token}`. L'adaptateur n'en garde que le **SHA-256**, qui sert de clé de sauvegarde : le jeton n'est ni stocké, ni journalisé, ni rediffusé. Le profil est versionné (`PlayerProfile` v1 : niveau, XP, PV, or, objets, quêtes, exploration, position) ; version inconnue ou contenu corrompu = joueur neuf, sans plantage. **Une seule session par jeton** : l'ancienne est fermée avec le code `4001` et le client ne se reconnecte pas tout seul. Sans jeton (ancien client) : jeu normal, sans sauvegarde.
+
 ## Serveur Node (`server/`) — alternative
-- `index.ts` : HTTP (`/bots/report`, `/health`) + `ws`, tick autoritaire, joueurs, **bots habitants**, quêtes, mobs, chat.
-- Modules purs : `movement.ts`, `combat.ts`, `gameplay.ts` (objets/PNJ/quêtes/boutique/potions), `mobs.ts` (spawn + IA + butin), `bots.ts` (IA des bots + audit du monde), `protocol.ts`, `ratelimit.ts`.
+- `index.ts` : point d'entrée (variables d'environnement, arrêt propre). `server.ts` : adaptateur — HTTP (`/bots/report`, `/health`), `ws`, tick `setInterval` 20 Hz, journaux.
+- Sauvegardes sur fichiers **seulement si `DATA_DIR` est défini** : un JSON par profil (`players/<sha256>.json`), `world.json` pour les bots, écriture atomique (fichier temporaire puis renommage). Profils modifiés au plus toutes les 60 s, à la déconnexion et à l'arrêt (`SIGTERM`/`SIGINT`).
+- Garde-fous réseau (serveur exposable sur Internet) : trame ≤ 4096 octets, `hello` exigé sous 10 s, battement de cœur `ws` toutes les 30 s, plafond `MAX_PLAYERS` (fermeture `1013` « Serveur plein »), anti-spam 120 messages/s par connexion (moteur).
+- Modules purs : `engine.ts`, `movement.ts`, `combat.ts`, `gameplay.ts` (objets/PNJ/quêtes/boutique/potions), `mobs.ts` (spawn + IA + butin), `zones.ts`, `bots.ts` (IA des bots + audit du monde), `protocol.ts`, `ratelimit.ts`.
 - Pas lancé sur NAS.
 
 ## Cloudflare (`server/cloudflare/`) — prod socket
-- Worker `fetch` → DO `GameRoom`, `acceptWebSocket` (hibernation), `webSocketMessage/Close/Error`, `alarm` tick, `serializeAttachment`, `getWebSockets`, `storage.setAlarm`. `wrangler.toml`.
-- **Bots persistants** : stockés dans le storage du DO (`bots`, `mobs`, `anomalies`) et simulés par l'alarme **uniquement** quand un humain est connecté (20 Hz) ou pendant une fenêtre cron bornée (3 min/h à 2 Hz, `[triggers]` dans `wrangler.toml`). Hors de ces fenêtres l'alarme est **supprimée** : le DO hiberne et ne consomme plus de requêtes. `/bots/report` est une lecture passive (`paused: true` le cas échéant) et ne réveille pas la room. **Ne pas réintroduire d'alarme 24/7** : le plan gratuit plafonne à 100 000 requêtes DO et 100 000 écritures par jour, alors qu'une alarme 2 Hz consomme 172 800 requêtes + 172 800 `setAlarm` par jour.
-- Modules purs dupliqués à l'identique de `server/src/` : `movement.ts`, `combat.ts`, `gameplay.ts`, `mobs.ts`, `bots.ts`, `protocol.ts` (parité testée).
+- Worker `fetch` → DO `GameRoom` (`index.ts`, adaptateur) : `acceptWebSocket` (hibernation), `webSocketMessage/Close/Error`, `wrangler.toml`. Le moteur vit **en mémoire** ; l'attachement d'une socket ne porte que `{id, clé de profil, nom}` et n'est ni lu ni réécrit par message ou par tick.
+- **Tick** : avec un humain, boucle `setInterval` 20 Hz **en mémoire** (aucune alarme ni écriture par tick) et alarme « chien de garde » toutes les 30 s, qui relance la boucle si le DO a été recréé et cadence les sauvegardes. Sans humain, alarme à **0,5 Hz en continu** pour les bots (43 200 alarmes/jour, ~43 % du quota gratuit). Budget : `lifecycle.ts` et `docs/PERF_SYNC.md`. **Ne jamais remettre une alarme par tick** ni dépasser ~1 Hz en continu sans humain : le plan gratuit plafonne à 100 000 requêtes DO et 100 000 écritures par jour.
+- **Ré-hydratation** : si le DO est recréé alors que des sockets hibernables sont encore connectées, chaque joueur est ré-inscrit sous le **même id** depuis son profil sauvegardé et reçoit un nouveau `welcome`.
+- **Stockage** : `world` (bots, compteurs, anomalies ; au plus toutes les 60 s) et `player:<sha256>` (profil modifié : au plus toutes les 60 s par joueur, et à la déconnexion). Les mobs ne sont pas persistés : harde fraîche au réveil.
+- Mêmes garde-fous que Node : plafond de connexions (`1013`), `hello` sous 10 s (balayage dans la boucle et l'alarme, sans timer par socket), message ≤ 4096 caractères, anti-spam.
+- `/bots/report` est une lecture passive : elle ne déclenche aucun tick.
+- Modules purs identiques à `server/src/` : `engine.ts`, `movement.ts`, `combat.ts`, `gameplay.ts`, `mobs.ts`, `zones.ts`, `bots.ts`, `protocol.ts`, `ratelimit.ts` (parité testée).
 
 ## Sync & autorité
 - Le client n'envoie que des intentions (`input`, `attack`, `quest`, `use`, `shop`, `chat`).
@@ -41,4 +54,5 @@
 - **Cloudflare DO** pour socket (wss, edge) + Node `ws` alternative.
 - **Pas de shared package cross-package** : les modules purs sont dupliqués + **tests de parité** (robustesse, notamment redeploy CF sans `node_modules` NAS).
 - **Sync converge vers serveur**, pas parité bit-exacte (`docs/PERF_SYNC.md`).
-- **Bots dans le serveur** plutôt qu'un runner externe unique : ils persistent (DO) et sont visibles en jeu. Côté CF, ils ne tournent que pendant une partie humaine ou une fenêtre cron bornée, pour ne pas épuiser le quota gratuit ; le runner GitHub fait la collecte passive et les sessions de playtest.
+- **Un moteur, deux adaptateurs** : la logique de jeu n'existe qu'une fois (`engine.ts`) ; Node et Cloudflare n'apportent que le transport, l'horloge et le stockage.
+- **Bots dans le serveur** plutôt qu'un runner externe unique : ils persistent (DO, ou `DATA_DIR` côté Node) et sont visibles en jeu. Côté CF, ils jouent en continu à 0,5 Hz sans humain et à 20 Hz avec ; le runner GitHub fait la collecte passive et les sessions de playtest.

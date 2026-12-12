@@ -85,10 +85,46 @@ Site public (`https://stxtxm.github.io/mmorpg/`, build halos déployé, pages fr
 - **Input throttlé** `SEND_HZ=30`, **dt réel** borné; **dx/dz normalisés**; `seq` monotone.
 - **Snapshot unique/tick** JSON une fois; `perMessageDeflate:false`, `skipUTF8Validation`; pas de re-stringify par client. `ping/pong`.
 - **Mobs** : diffusés dans `state` à **10 Hz seulement** (toutes les 2 ticks), positions arrondies à 2 décimales, mobs morts exclus (respawn compris) ; le client interpole. Les événements de dégât restent ponctuels.
-- **Bots habitants** : simulés côté serveur, donc **aucun coût réseau** pour eux ; ils apparaissent dans le snapshot normal. Côté CF, l'alarme **s'arrête** quand aucun humain n'est connecté (hors fenêtre cron de 3 min/h à 2 Hz) : le DO hiberne, et `/bots/report` reste une lecture passive. C'est indispensable pour tenir dans les 100 000 requêtes DO/jour du plan gratuit.
-- **Serveur autoritaire**; `applyMove` **pur partagé + testé**; tick `TICK_HZ=20`, `SPEED=6`, `WORLD_RADIUS=50`, bornes; sanitisation (NaN/Infinity/JSON/nom/chat).
-- `state` inclut `tick`, `serverTime`; joueur `ackSeq`. `welcome` porte le catalogue statique et la progression perso ; `progress`/`toast`/`chat` sont ponctuels.
+- **Bots habitants** : simulés côté serveur, donc **aucun coût réseau** pour eux ; ils apparaissent dans le snapshot normal. Côté CF, sans humain, ils jouent par une alarme à **0,5 Hz** (voir « Tick Cloudflare et quota gratuit ») ; `/bots/report` reste une lecture passive.
+- **Serveur autoritaire**; `applyMove` **pur partagé + testé**; tick `TICK_HZ=20`, `SPEED=6`, `WORLD_RADIUS=100`, bornes; sanitisation (NaN/Infinity/JSON/nom/chat).
+- **Entrées réseau bornées** (moteur, donc Node et CF) : message > 4096 caractères ou JSON invalide ignoré et compté (`perf.wsInvalidMsgs`), **120 messages/s** par connexion (`perf.wsRateLimited`). Adaptateurs : `hello` exigé sous 10 s, plafond de connexions (`1013` « Serveur plein ») ; Node ajoute `maxPayload` 4096 et un battement de cœur `ws` de 30 s.
+- `state` inclut `tick`, `serverTime`; joueur `ackSeq`. `welcome` (envoyé **après** `hello`) porte le catalogue statique et la progression perso ; `progress`/`toast`/`chat` sont ponctuels.
 - **Repli solo explicite** + **reconnexion automatique** (`close`/timeout → backoff → `hello`), statut lisible dans le HUD.
+
+## Tick Cloudflare et quota gratuit
+Plan gratuit des Durable Objects : **100 000 requêtes/jour** (une alarme = 1 requête ; 20 messages WebSocket entrants = 1 requête ; les messages sortants sont gratuits), **100 000 lignes écrites/jour** (un `setAlarm` = 1 ligne, une clé `put` = 1 ligne) et **13 000 Go-s de durée/jour**.
+
+Modèle actuel (`server/cloudflare/src/index.ts`, `lifecycle.ts`) :
+- **avec un humain** : le moteur avance par une boucle `setInterval` 20 Hz **en mémoire** ; une alarme « chien de garde » toutes les 30 s relance la boucle si le DO a perdu sa mémoire et cadence les sauvegardes ;
+- **sans humain** : alarme à 0,5 Hz (un pas de 2 s, découpé en sous-pas de 0,05 s par le moteur) ;
+- **sauvegardes** : `world` au plus toutes les 60 s ; profil d'un joueur seulement s'il a progressé, au plus toutes les 60 s, et une fois à la déconnexion.
+
+| Par heure, avec 1 humain connecté | Avant (alarme à chaque tick) | Après (boucle en mémoire) |
+|---|---|---|
+| Alarmes (requêtes) | 72 000 | **120** |
+| `setAlarm` (lignes écrites) | 72 000 | **120** |
+| Sauvegardes (lignes écrites) | 2 160 (3 clés toutes les 5 s) | 60 (`world`) + au plus 60 par joueur qui progresse + 1 par déconnexion |
+| Quota quotidien épuisé en | ~80 min de jeu | le tick ne le consomme plus |
+
+Sans humain, rien ne change : 43 200 alarmes + 43 200 `setAlarm` + ~1 440 sauvegardes par jour (~43 % de chaque quota).
+
+Mesuré en local (`wrangler dev`, 95 s de jeu d'un humain qui marche, 1 833 états reçus) : 4 alarmes, 4 `setAlarm`, 1 `put` ; à la déconnexion : 1 `put` (profil) et 1 `setAlarm` (retour au régime des bots).
+
+**Ce qui consomme encore** :
+- les **messages entrants** : le client envoie ses entrées à 30 Hz en mouvement, soit jusqu'à 108 000 messages = **5 400 requêtes par heure et par joueur qui bouge**. Avec les 43 200 alarmes des bots, le plan gratuit tient environ 10 heures-joueur de déplacement par jour. « Entrées seulement sur changement » (étape suivante) divise ce poste ;
+- la **durée** : la boucle en mémoire empêche l'hibernation tant qu'un humain est connecté (128 Mo × 86 400 s = 11 059 Go-s pour 24 h de présence, sous les 13 000 gratuits) ;
+- en production, l'horloge d'un Worker n'avance pas pendant un calcul : `perf.tickAvgMs` du rapport y vaut ~0 (fiable en local et sur Node seulement).
+
+**Coût CPU du moteur** (mesuré sur le moteur pur, i5-7500 à 3,4 GHz, Node 22) :
+
+| Régime | CPU moyen | Maximum |
+|---|---|---|
+| Alarme « bots seuls », 3 bots, pas de 2 s | 0,21 ms | 0,28 ms |
+| Alarme « bots seuls », 12 bots, pas de 2 s | 0,76 ms | 1,04 ms |
+| Tick 20 Hz, 100 bots | 0,7 ms | — |
+| Tick 20 Hz, 500 bots | 3,7 ms (7 % du budget de 50 ms) | — |
+
+Le calcul n'est donc pas le frein pour des centaines de joueurs : c'est le **protocole**. À 500 joueurs, un `state` JSON pèse ~107 Ko, soit ~2 Mo/s **par client connecté**. D'où l'étape suivante : protocole compact et zone d'intérêt.
 
 ## Synchronisation — `client/src/net/sync.ts` (pur, testé)
 - **Prédiction client (self)** : applique `applyMove` localement (sur envoi), **réconciliation** `reconcile()` : remet sur état **autoritaire serveur**, **jette les `seq <= ackSeq`**, **rejoue les inputs non accusés**. `pending` borné.
@@ -99,9 +135,9 @@ Site public (`https://stxtxm.github.io/mmorpg/`, build halos déployé, pages fr
 - **Convergence vers le serveur**, **pas parité bit-exacte** de prédiction : le serveur applique le **dernier `input` à chaque tick** (`dt=1/20`) ; le client prédit par envoi (`dt=sendDt`). La réconciliation **corrige** vers l'autoritaire, mais un micro-jitter est possible. `applyMove` est **identique** (testé) ; le câblage (cadence) n'est pas une garantie visuelle.
 - **`ackSeq`=reçu/servi**, pas un replay par-`seq` strict appliqué côté serveur.
 - **Perf rendu non mesurée dans un vrai navigateur** ici ; pas de profilage GPU. Bundle Babylon **~7Mo** (precache 16Mio). *CI vérifie build+tests, pas FPS.*
-- **Reconnexion simple** (handshake 10 s, backoff 1→8 s, `hello` rejoué) mais **pas de reprise exacte d'état** ni de resync de position forcé ; pas de rewind/lag-compensation, pas de delta-compression, pas de rooms/zones.
+- **Reconnexion simple** (handshake 10 s, backoff 1→8 s, `hello` rejoué) : la progression et la position reviennent par le jeton du personnage (sauvegarde serveur), mais les mobs et le combat en cours ne sont pas rejoués ; pas de rewind/lag-compensation, pas de delta-compression, pas de rooms/zones.
 - **Perf graphique** : la qualité (basse/moyenne/haute) pilote densité/subdivisions/ombres ; FPS réels dépendants du GPU, non mesurés en CI (seul le build est vérifié). 
-- **Scaling serveur** : 1 room monde, pas de sharding.
+- **Scaling serveur** : 1 room monde, pas de sharding ; snapshot complet en JSON pour tous (pas de zone d'intérêt), voir les mesures ci-dessus.
 
 ### Réduction des à-coups à la connexion
 - Les personnages distants et mobs sont créés progressivement (un personnage et deux mobs au maximum par frame), au lieu de construire tous leurs modèles pendant le traitement d'un seul message `welcome`/`state`.
@@ -110,4 +146,4 @@ Site public (`https://stxtxm.github.io/mmorpg/`, build halos déployé, pages fr
 - Ces optimisations ne remplacent pas un profilage sur GPU réel : les performances finales restent dépendantes de l'appareil et du navigateur.
 
 ## Pistes (roadmap)
-Client prediction stricte par-`seq`, **lag compensation**, **delta/snapshot compression**, **binaire** (CBOR/protobuf), **culling**, interpolation adaptative, **reconnexion + état rejoué**, serveur **Cloudflare DO scalé/rooms**, rate-limit + auth, **combat serveur** + anti-triche. 
+Client prediction stricte par-`seq`, **lag compensation**, **delta/snapshot compression**, **binaire** (CBOR/protobuf), **culling**, interpolation adaptative, **reconnexion + état rejoué**, serveur **Cloudflare DO scalé/rooms**, auth, anti-triche. 

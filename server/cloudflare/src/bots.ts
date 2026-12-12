@@ -381,7 +381,7 @@ export function buildBotsTelemetry(
       category: 'perf',
       summary: `Ticks serveur lents : max ${safePerf.tickMaxMs} ms (${safePerf.slowTicks} lents)`,
       evidence: `tickAvgMs=${safePerf.tickAvgMs}, tickMaxMs=${safePerf.tickMaxMs}, slowTicks=${safePerf.slowTicks}`,
-      suggestedFiles: ['server/src/index.ts', 'server/cloudflare/src/index.ts'],
+      suggestedFiles: ['server/src/engine.ts', 'server/cloudflare/src/engine.ts'],
     });
   }
   if (topHoardedItem && topHoardedItem.maxStack >= 50) {
@@ -411,7 +411,7 @@ export function buildBotsTelemetry(
       category: 'coverage',
       summary: 'Aucun kill ni quête complétée après >2 min de jeu des bots habitants',
       evidence: `uptimeMs=${uptimeMs}, bots=${bots.length}, kills=${kills}`,
-      suggestedFiles: ['server/src/bots.ts', 'server/src/index.ts'],
+      suggestedFiles: ['server/src/bots.ts', 'server/src/engine.ts'],
     });
   }
   if (bossEnabled && uptimeMs >= 180_000 && bossHits === 0 && bots.length > 0) {

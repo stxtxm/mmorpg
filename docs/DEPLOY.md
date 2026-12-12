@@ -18,12 +18,23 @@
 ## Socket Cloudflare
 `wss://mmorpg-socket.sitizstorm.workers.dev`. `cd server/cloudflare && npm install && npx wrangler deploy`. 
 
-Le déploiement enregistre aussi le **cron** `22 * * * *` (`[triggers]` dans `wrangler.toml`) : il ouvre une fenêtre de simulation des bots de 3 min à 2 Hz, puis le Durable Object se remet en veille. Sans joueur connecté et hors fenêtre, **aucune alarme ne tourne** (quota gratuit : 100 000 requêtes DO/jour). Un `wrangler deploy` qui échoue laisse l'ancienne version 24/7 en place : vérifier ensuite `GET /bots/report` (`paused: true` attendu quand personne ne joue).
+Le déploiement enregistre aussi le **cron** `22 * * * *` (`[triggers]` dans `wrangler.toml`) : simple filet de sécurité, il recrée l'alarme si le Durable Object a été évincé sans elle. Les bots jouent en continu à 0,5 Hz sans joueur (43 200 alarmes/jour, ~43 % du quota gratuit) ; avec un joueur, le tick 20 Hz tourne en mémoire, sans alarme par tick (`docs/PERF_SYNC.md`). Après un déploiement, vérifier `GET /bots/report` : `tickHz: 0.5` et `humanSockets: 0` quand personne ne joue, bots présents avec leur progression.
+
+Un déploiement coupe les sockets : les clients se reconnectent seuls et retrouvent leur progression par leur jeton (sauvegardée à la déconnexion, sinon au plus 60 s plus tôt). Au premier déploiement du moteur partagé, les bots gardent leur progression (anciennes clés `bots`/`startedAt` relues une fois et laissées en place pour un retour arrière).
 
 **Rappel quotidien du pipeline AI (optionnel, recommandé)** : GitHub abandonne souvent ses propres runs planifiés, alors que le cron du Worker est fiable. Une fois par jour (05:22 UTC), le Worker relance `bots.yml` sur `master` : un seul appel à l'API GitHub, aucune requête au Durable Object. Cela demande un secret Worker `GITHUB_DISPATCH_TOKEN`, contenant un jeton GitHub fine-grained limité au dépôt `stxtxm/mmorpg` avec la permission **Actions : Read and write**. Sans ce secret, le Worker ne fait rien et le pipeline repose sur les seuls crons de GitHub. Le poser hors repo : `cd server/cloudflare && npx wrangler secret put GITHUB_DISPATCH_TOKEN` (les secrets survivent aux déploiements suivants).
 
 ## Serveur Node (optionnel, NON lancé sur NAS)
-`npm run build -w server && PORT=2567 node server/dist/index.js`. 
+`npm run build -w server && PORT=2567 DATA_DIR=/var/lib/mmorpg node server/dist/index.js`. 
+
+| Variable | Défaut | Rôle |
+|---|---|---|
+| `PORT` | `2567` | port HTTP + WebSocket |
+| `BOTS_IN_GAME` | `2` | bots habitants (0 à 500) |
+| `DATA_DIR` | absent | dossier des sauvegardes (`players/<sha256>.json`, `world.json`). Absent : rien n'est écrit, la progression est perdue à l'arrêt |
+| `MAX_PLAYERS` | `1000` | connexions simultanées ; au-delà, fermeture `1013` « Serveur plein » |
+
+Exposé sur Internet : le placer derrière un proxy TLS (`wss`). Garde-fous intégrés : trames ≤ 4096 octets, `hello` exigé sous 10 s, battement de cœur 30 s, anti-spam 120 messages/s par connexion. Arrêt par `SIGTERM`/`SIGINT` : profils et monde sont sauvegardés avant la fermeture. `DATA_DIR` ne contient aucun jeton (seulement leur SHA-256), mais reste une donnée de joueurs : hors repo. 
 
 ## NAS
 **Rien ne tourne. Juste le code** `/home/timo/dev/mmorpg`, source sync, **pas de secrets**, **pas de `node_modules`/`dist`**. 

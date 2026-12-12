@@ -6,10 +6,10 @@ import { join } from 'node:path';
 
 const SUGGESTED_FILES_BY_TYPE = [
   [/mob|sanglier/, ['server/src/mobs.ts', 'server/cloudflare/src/mobs.ts']],
-  [/boss/, ['server/src/combat.ts', 'server/src/index.ts', 'server/cloudflare/src/index.ts']],
+  [/boss/, ['server/src/combat.ts', 'server/src/engine.ts', 'server/cloudflare/src/engine.ts']],
   [/quest/, ['server/src/gameplay.ts', 'server/cloudflare/src/gameplay.ts', 'server/src/bots.ts']],
-  [/ack|server_time|ping|spawn|duplicate|pos_nan|out_of_bounds/, ['server/src/index.ts', 'server/cloudflare/src/index.ts', 'server/src/movement.ts']],
-  [/hp|dead|respawn|damage/, ['server/src/combat.ts', 'server/src/index.ts', 'server/cloudflare/src/index.ts']],
+  [/ack|server_time|ping|spawn|duplicate|pos_nan|out_of_bounds/, ['server/src/engine.ts', 'server/cloudflare/src/engine.ts', 'server/src/movement.ts']],
+  [/hp|dead|respawn|damage/, ['server/src/combat.ts', 'server/src/engine.ts', 'server/cloudflare/src/engine.ts']],
   [/ingame_bots_stalled|ingame_tick_frozen|ingame_bots_absent/, ['server/src/bots.ts', 'server/cloudflare/src/index.ts']],
   [/endpoint_|coverage_gap/, ['scripts/bots/run.mjs', 'scripts/bots/collect.mjs']],
 ];
