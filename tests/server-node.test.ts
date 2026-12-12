@@ -146,7 +146,7 @@ describe('serveur Node : persistance par jeton', () => {
     for (let i = 0; i < 50 && !existsSync(file); i += 1) await delay(20);
     const saved = JSON.parse(readFileSync(file, 'utf8')) as { v: number; name: string; x: number };
     expect(saved).toMatchObject({ v: 1, name: 'Ana' });
-    expect(saved.x).toBeGreaterThanOrEqual(x);
+    expect(saved.x).toBeGreaterThanOrEqual(x - 0.01); // `state` arrondit à 0,01 ; le profil garde la position exacte
 
     await servers.pop()!.close(); // arrêt propre : le monde est sauvegardé
     expect(JSON.parse(readFileSync(join(dir, 'world.json'), 'utf8'))).toMatchObject({ v: 1, bots: [] });
