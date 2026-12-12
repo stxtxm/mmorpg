@@ -56,20 +56,29 @@ export function keyLabel(keys: string[]): string {
 
 // --- Geste « retour » (Android, bouton Précédent) -----------------------------------------
 // Une surcouche ouverte (feuille, menu, chat) empile une entrée d'historique : le retour système
-// la referme au lieu de quitter le jeu. Fermée autrement (✕, Échap), elle retire son entrée.
+// la referme au lieu de quitter le jeu. Fermée autrement (✕, Échap), elle rend son entrée.
 const backClosers: Array<() => void> = [];
-let backOwn = 0; // retours que nous avons nous-mêmes demandés : à ne pas prendre pour un geste
+let backSpare = 0; // entrées libérées par une fermeture, rendues au tour de boucle suivant si rien ne les reprend
+let backOwn = 0;   // retours que nous avons nous-mêmes demandés : à ne pas prendre pour un geste
 
 export function backOpen(close: () => void): void {
   backClosers.push(close);
-  history.pushState(null, '');
+  // Fermer une feuille pour en ouvrir une autre dans la même tâche : l'entrée libérée est reprise
+  // (un back() suivi d'un pushState immédiat pourrait laisser la nouvelle feuille sans entrée).
+  if (backSpare > 0) backSpare -= 1;
+  else history.pushState(null, '');
 }
 export function backClose(close: () => void): void {
   const i = backClosers.lastIndexOf(close);
   if (i < 0) return; // déjà refermée par le retour système
   backClosers.splice(i, 1);
-  backOwn += 1;
-  history.back();
+  backSpare += 1;
+  setTimeout(() => {
+    if (backSpare === 0) return;
+    backSpare -= 1;
+    backOwn += 1;
+    history.back();
+  }, 0);
 }
 /** Écouteur `popstate` (posé par InputManager). */
 export function backPop(): void {
