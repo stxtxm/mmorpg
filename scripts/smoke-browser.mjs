@@ -6,7 +6,8 @@
 // un smoke qui pend ne doit jamais retenir le job CI — cf. run #179 bloqué > 2 h.
 //
 // Prérequis : `npm run build` (client + serveur) et Chrome/Chromium installé.
-// Usage : node scripts/smoke-browser.mjs   (env: SMOKE_TIMEOUT_MS, défaut 180000)
+// Usage : node scripts/smoke-browser.mjs   (env: SMOKE_TIMEOUT_MS, défaut 180000 ;
+//   SMOKE_WAIT_SCALE, défaut 1 : multiplie chaque attente sur une machine lente ou chargée)
 import { spawn } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -28,6 +29,7 @@ const LANDSCAPE = process.env.MOBILE === 'landscape';
 const [VW, VH] = (process.env.VIEWPORT ?? '').split('x').map(Number);
 const SHOTS_DIR = process.env.SHOTS_DIR ?? '';
 const SMOKE_TIMEOUT_MS = Number(process.env.SMOKE_TIMEOUT_MS ?? 180_000);
+const WAIT_SCALE = Number(process.env.SMOKE_WAIT_SCALE ?? 1);
 const CDP_TIMEOUT_MS = 15_000;
 const delay = (ms) => new Promise((r) => setTimeout(r, ms));
 const children = [];
@@ -222,7 +224,7 @@ async function evalJs(expression) {
   return r.result?.value;
 }
 async function waitFor(expression, timeoutMs, label) {
-  const end = Date.now() + timeoutMs;
+  const end = Date.now() + timeoutMs * WAIT_SCALE;
   while (Date.now() < end) {
     try { if (await evalJs(expression)) return; } catch { /* document pas prêt */ }
     await delay(200);
