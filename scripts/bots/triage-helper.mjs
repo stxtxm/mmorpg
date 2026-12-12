@@ -186,9 +186,8 @@ function ageOfLastRun(runs, match, nowMs) {
 /**
  * Décide ce que la collecte (bots.yml) déclenche. Un monde en pause (`paused`) n'est
  * pas une anomalie, mais il ne doit pas éteindre le pipeline : les crons GitHub sont
- * souvent abandonnés, donc dès qu'aucun triage n'a réussi depuis DAILY_SESSION_MS on
- * relance une session de playtest, qui force le triage.
- * `runs` : `gh run list --workflow ai-triage.yml --json createdAt,status,conclusion`.
+ * souvent abandonnés : seul un triage sur un rapport de playtest (toujours forcé)
+ * repousse la session quotidienne. Un triage de collecte peut être court-circuité.
  */
 export function decideCollectTrigger({ force, needsAiTriage, reasons = [], runs = [], nowMs = Date.now() }) {
   if (force) return { trigger: 'triage', force: true, reason: 'forçage manuel' };
@@ -196,18 +195,22 @@ export function decideCollectTrigger({ force, needsAiTriage, reasons = [], runs 
     return { trigger: 'triage', force: false, reason: reasons.length ? `signal détecté (${reasons.join(', ')})` : 'signal détecté' };
   }
 
-  const sinceOk = ageOfLastRun(runs, (r) => r.conclusion === 'success', nowMs);
+  // Les rapports de playtest portent l’horodatage et le numéro du run, sans suffixe -collect.
+  const playtestRuns = runs.filter((r) => /^AI triage \(\d{4}(-\d{2}){2}T\d{2}(-\d{2}){2}-\d+\)$/.test(r.displayTitle ?? ''));
+  const sinceOk = ageOfLastRun(playtestRuns, (r) => r.conclusion === 'success', nowMs);
   if (sinceOk < DAILY_SESSION_MS) {
-    return { trigger: 'none', reason: `rapport sain, dernier triage réussi il y a ${Math.floor(sinceOk / 3_600_000)} h` };
+    return { trigger: 'none', reason: `rapport sain, dernier triage de playtest réussi il y a ${Math.floor(sinceOk / 3_600_000)} h` };
   }
-  // Un triage en cours ou qui vient d'échouer serre le rythme des nouvelles tentatives.
-  const sinceAttempt = ageOfLastRun(runs, (r) => r.conclusion !== 'cancelled', nowMs);
+  if (runs.some((r) => r.status !== 'completed')) {
+    return { trigger: 'none', reason: 'triage déjà en cours' };
+  }
+  const sinceAttempt = ageOfLastRun(playtestRuns, (r) => r.conclusion !== 'cancelled', nowMs);
   if (sinceAttempt < TRIAGE_RETRY_MS) {
-    return { trigger: 'none', reason: `rapport sain, dernier essai de triage il y a ${Math.floor(sinceAttempt / 3_600_000)} h` };
+    return { trigger: 'none', reason: `rapport sain, dernier essai de triage de playtest il y a ${Math.floor(sinceAttempt / 3_600_000)} h` };
   }
   return {
     trigger: 'playtest',
-    reason: Number.isFinite(sinceOk) ? `session quotidienne : ${Math.floor(sinceOk / 3_600_000)} h sans triage réussi` : 'session quotidienne : aucun triage réussi',
+    reason: Number.isFinite(sinceOk) ? `session quotidienne : ${Math.floor(sinceOk / 3_600_000)} h sans triage de playtest réussi` : 'session quotidienne : aucun triage de playtest réussi',
   };
 }
 
