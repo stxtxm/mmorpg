@@ -77,7 +77,6 @@ export interface MapData { zones: MapZone[]; npcs: MapPoint[]; quests: MapQuest[
 /** Positions vivantes (joueur, monstres vivants), rafraîchies pendant l'ouverture. */
 export interface MapLive { player: { x: number; z: number }; mobs: { id: string; x: number; z: number }[]; }
 
-const MAP_VIEW = 104; // viewBox -104..104 ; le monde fait 100 de rayon
 /** Monde -> écran : écran-droite = -X, écran-bas = +Z (cf. input.ts). */
 const mapPos = (x: number, z: number): [number, number] => [-x, z];
 const circlePath = (r: number): string => `M${-r} 0a${r} ${r} 0 1 0 ${2 * r} 0a${r} ${r} 0 1 0 ${-2 * r} 0Z`;
@@ -87,6 +86,42 @@ const zoneCenter = (poly: ReadonlyArray<readonly [number, number]>): [number, nu
   const n = Math.max(1, poly.length);
   return [poly.reduce((a, p) => a + p[0], 0) / n, poly.reduce((a, p) => a + p[1], 0) / n];
 };
+/** Demi-taille d'une étiquette de zone en unités de carte (environ 76 × 44 px sur un téléphone de 360 px). */
+const LABEL_W = 19, LABEL_H = 11;
+
+/**
+ * Cadrage et étiquettes de la carte, calculés depuis les zones reçues (rien de codé en dur : une zone
+ * ajoutée au catalogue agrandit le cadre). Coordonnées de carte, cf. mapPos.
+ *  - `labels` : centre de l'étiquette de chaque zone, dans l'ordre reçu, glissé hors du village ;
+ *  - `view` : carré contenant zones, village (et son nom au-dessus), habitants et étiquettes, marge de 4.
+ */
+export function mapLayout(
+  zones: ReadonlyArray<{ poly: ReadonlyArray<readonly [number, number]> }>,
+  safeRadius: number,
+  npcs: ReadonlyArray<{ x: number; z: number }> = [],
+): { view: { x: number; y: number; size: number }; labels: Array<{ x: number; y: number }> } {
+  let x0 = -safeRadius, x1 = safeRadius, y0 = -safeRadius - 8, y1 = safeRadius;
+  const grow = (ax: number, ay: number, bx = ax, by = ay): void => {
+    x0 = Math.min(x0, ax); x1 = Math.max(x1, bx); y0 = Math.min(y0, ay); y1 = Math.max(y1, by);
+  };
+  const labels = zones.map((z) => {
+    for (const [px, pz] of z.poly) grow(...mapPos(px, pz));
+    let [x, y] = mapPos(...zoneCenter(z.poly));
+    // Une zone qui épouse le village a son centre dans le creux : l'étiquette glisse vers l'extérieur,
+    // le long du rayon village → zone, jusqu'à ne plus toucher le disque du village.
+    const d = Math.hypot(x, y);
+    const [ux, uy] = d > 0.01 ? [x / d, y / d] : [0, 1];
+    for (let i = 0; i < 200 && Math.hypot(Math.max(Math.abs(x) - LABEL_W, 0), Math.max(Math.abs(y) - LABEL_H, 0)) < safeRadius; i++) {
+      x += ux; y += uy;
+    }
+    grow(x - LABEL_W, y - LABEL_H, x + LABEL_W, y + LABEL_H);
+    return { x, y };
+  });
+  for (const n of npcs) grow(...mapPos(n.x, n.z));
+  const size = Math.max(x1 - x0, y1 - y0) + 8;
+  return { view: { x: (x0 + x1 - size) / 2, y: (y0 + y1 - size) / 2, size }, labels };
+}
+
 const mapWhere = (d: MapData, live: MapLive): string => {
   const r = Math.hypot(live.player.x, live.player.z);
   if (r <= d.safeRadius) return 'Vous êtes au village (zone sûre).';
@@ -641,19 +676,20 @@ export class Hud {
   }
 
   private mapHtml(d: MapData): string {
-    const V = MAP_VIEW;
     const unlocked = new Set(d.unlocked);
     const zones = [...d.zones].sort((a, b) => a.levelMin - b.levelMin);
+    const { view, labels } = mapLayout(zones, d.safeRadius, d.npcs);
     const zonePaths = zones.map((z, i) => {
       const locked = !unlocked.has(z.id);
       return `<path d="${polyPath(z.poly)}" class="map-zone" data-style="${i % 4}" data-zone-id="${escapeText(z.id)}" data-locked="${locked}"><title>${escapeText(z.name)} · niv. ${z.levelMin}–${z.levelMax}${locked ? ' (verrouillée)' : ''}</title></path>`;
     }).join('');
-    const labels = zones.map((z) => {
-      const [cx, cz] = zoneCenter(z.poly);
-      const [x, y] = mapPos(cx, cz);
-      const lock = unlocked.has(z.id) ? '' : '🔒 ';
-      return `<text x="${x.toFixed(1)}" y="${y.toFixed(1)}" class="map-label"><tspan x="${x.toFixed(1)}" class="map-label-name">${escapeText(z.name)}</tspan><tspan x="${x.toFixed(1)}" dy="6.2" class="map-label-sub">${lock}niv. ${z.levelMin}–${z.levelMax}</tspan></text>`;
-    }).join('');
+    // Étiquettes en HTML par-dessus le dessin, placées en pourcentage du cadre : leur texte reste à
+    // 12 et 11 px quel que soit le cadrage (dans le SVG il rétrécirait avec chaque zone ajoutée).
+    const tag = (x: number, y: number, html: string): string =>
+      `<span class="map-tag" style="left:${(((x - view.x) / view.size) * 100).toFixed(2)}%;top:${(((y - view.y) / view.size) * 100).toFixed(2)}%">${html}</span>`;
+    const tags = zones.map((z, i) =>
+      tag(labels[i].x, labels[i].y, `<b>${escapeText(z.name)}</b>${unlocked.has(z.id) ? '' : '🔒 '}niv. ${z.levelMin}–${z.levelMax}`)).join('')
+      + tag(0, -d.safeRadius - 4, 'Village');
     const npcs = d.npcs.map((n) => {
       const [x, y] = mapPos(n.x, n.z);
       return `<path d="M${x} ${y - 2.4}L${x + 2.4} ${y}L${x} ${y + 2.4}L${x - 2.4} ${y}Z" class="map-npc"><title>${escapeText(n.name)} · ${escapeText(n.where)}</title></path>`;
@@ -661,7 +697,7 @@ export class Hud {
     const levels = zones.map((z) => z.levelMin);
     const maxLevel = Math.max(...zones.map((z) => z.levelMax));
     const svg = `
-      <svg class="map-svg" viewBox="-${V} -${V} ${2 * V} ${2 * V}" role="img" aria-label="Carte du monde : le village au centre, les zones de chasse en couleur autour, les habitants en losange, les monstres vivants en rouge, et vous en blanc.">
+      <svg class="map-svg" viewBox="${view.x.toFixed(1)} ${view.y.toFixed(1)} ${view.size.toFixed(1)} ${view.size.toFixed(1)}" role="img" aria-label="Carte du monde, le nord en haut : le village, les zones de chasse en couleur autour, les habitants en losange, les monstres vivants en rouge, et vous en blanc.">
         <defs>
           <pattern id="map-locked" width="7" height="7" patternUnits="userSpaceOnUse" patternTransform="rotate(35)">
             <rect width="7" height="7" fill="rgba(14,20,38,.72)"/>
@@ -671,8 +707,6 @@ export class Hud {
         <rect x="${-d.worldRadius}" y="${-d.worldRadius}" width="${2 * d.worldRadius}" height="${2 * d.worldRadius}" class="map-world"/>
         ${zonePaths}
         <path d="${circlePath(d.safeRadius)}" class="map-village"/>
-        <text x="0" y="${(-d.safeRadius - 3).toFixed(1)}" class="map-label map-small">Village</text>
-        ${labels}
         ${npcs}
         <g data-map-live></g>
       </svg>`;
@@ -698,7 +732,7 @@ export class Hud {
           <button type="button" class="close" aria-label="Fermer">✕</button>
         </header>
         <div class="body">
-          ${svg}
+          <div class="map-fig">${svg}<div aria-hidden="true">${tags}<span class="map-north">N</span></div></div>
           <p class="map-where" data-map-where aria-live="polite"></p>
           <p class="map-legend"><span>◆ habitants</span><span>● monstres vivants</span><span>◉ vous</span><span>▨ zone verrouillée</span><span>50 % d'exploration ouvre la zone suivante</span></p>
           <h3>Zones de chasse</h3>

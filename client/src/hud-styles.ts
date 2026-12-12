@@ -352,8 +352,9 @@ export const HUD_CSS = `
 #hud .map-title{display:flex;flex-direction:column;gap:2px;min-width:0}
 #hud .map-title h2{font-size:17px}
 #hud .map-title .sub{font-size:12px;font-weight:400;opacity:.72;color:var(--gold)}
+#hud .map-fig{position:relative;align-self:center;width:min(100%,64vh,560px)}
 #hud .map-svg{
-  display:block;align-self:center;width:min(100%,64vh,560px);height:auto;aspect-ratio:1;border-radius:16px;
+  display:block;width:100%;height:auto;aspect-ratio:1;border-radius:16px;
   background:radial-gradient(circle at 50% 50%,rgba(40,70,60,.5),rgba(8,12,24,.92));
   border:1px solid rgba(150,180,255,.2);
 }
@@ -368,9 +369,15 @@ export const HUD_CSS = `
 #hud .map-zone[data-locked="true"]{fill:url(#map-locked);stroke:rgba(255,255,255,.3);stroke-dasharray:1.6 1.2}
 #hud .map-zone[data-current="true"]{stroke:#ffe08a;stroke-width:1.1;filter:drop-shadow(0 0 2px rgba(255,224,138,.7))}
 #hud .map-village{fill:rgba(240,200,90,.22);stroke:#f0c85a;stroke-width:.65}
-#hud .map-label{fill:#fff;font-size:7px;font-weight:700;text-anchor:middle;paint-order:stroke;stroke:#0b1020;stroke-width:1.6px;stroke-linejoin:round}
-#hud .map-label-sub{font-size:5.2px;font-weight:600;opacity:.9}
-#hud .map-small{font-size:5.2px;opacity:.9}
+/* Étiquettes (nom de zone, niveaux, « Village », nord) : HTML par-dessus le dessin, taille en pixels. */
+#hud .map-tag,#hud .map-north{
+  position:absolute;color:#fff;font-size:11px;font-weight:600;line-height:1.2;text-align:center;pointer-events:none;
+  text-shadow:1px 1px 0 #0b1020,-1px 1px 0 #0b1020,1px -1px 0 #0b1020,-1px -1px 0 #0b1020,0 0 4px #0b1020;
+}
+#hud .map-tag{transform:translate(-50%,-50%);max-width:76px}
+#hud .map-tag b{display:block;font-size:12px;font-weight:800;text-wrap:balance}
+#hud .map-north{top:8px;right:10px;display:grid;justify-items:center;font-size:12px;font-weight:800}
+#hud .map-north::before{content:"▲";font-size:9px}
 #hud .map-npc{fill:#f0c85a;stroke:#2a1e04;stroke-width:.35}
 #hud .map-mob{fill:#ff6b5a;stroke:#2a0606;stroke-width:.35}
 #hud .map-player{fill:#fff;stroke:#0b1020;stroke-width:.8}
@@ -381,6 +388,12 @@ export const HUD_CSS = `
 #hud .map-list{margin:0;padding:0;list-style:none;display:grid;gap:6px;font-size:13px}
 #hud .map-list li{padding:8px 10px;border-radius:12px;background:rgba(255,255,255,.045);border:1px solid rgba(255,255,255,.1)}
 #hud .map-zones{grid-template-columns:repeat(auto-fit,minmax(248px,1fr));align-items:start}
+/* Feuille d'au moins 720 px de large (fenêtre de 752 px) : carte à gauche, toujours en vue ; listes à droite. */
+@media (min-width:752px){
+  #hud .map-sheet .body{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:10px 18px;align-items:start}
+  #hud .map-sheet .body > *{grid-column:2}
+  #hud .map-sheet .map-fig{grid-column:1;grid-row:1 / span 6;position:sticky;top:0;justify-self:center}
+}
 #hud .map-zones li{display:grid;gap:4px;padding:10px 12px;border-radius:14px}
 #hud .map-zones li[data-locked="true"]{
   background:repeating-linear-gradient(135deg,rgba(255,255,255,.03) 0 6px,rgba(255,255,255,.065) 6px 12px);
