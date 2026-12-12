@@ -434,6 +434,8 @@ export class Hud {
 
   /** Notification éphémère (quête, butin, niveau, erreur). */
   toast(kind: ToastKind, text: string): void {
+    // Même message que le dernier encore affiché (« Trop loin… » à chaque appui) : pas de pile de doublons.
+    if (this.toastsEl.lastElementChild?.textContent === text) return;
     const el = document.createElement('div');
     el.className = 'toast';
     el.dataset.kind = kind;

@@ -694,7 +694,7 @@ function adaptiveTick(now: number): void {
   const next = adaptiveDowngrade({ quality: settings.quality, sample, now, lastChangeAt: lastQualityChangeAt });
   if (!next) return;
   applySettings({ ...settings, quality: next, shadows: next !== 'low', halos: QUALITY_PRESETS[next].halo > 0 });
-  hud?.setStatus(`Qualité allégée automatiquement : ${qualityLabel(next).toLowerCase()} (${adaptText}).`, online ? 'online' : 'offline');
+  hud?.toast('info', `Qualité graphique : ${qualityLabel(next).toLowerCase()}`);
   window.clearTimeout(resizeTimer);
   window.setTimeout(() => {
     if (engine) renderPixels = engine.getRenderWidth() * engine.getRenderHeight();
@@ -729,9 +729,7 @@ function measurePerformance(): void {
 
     if (rec !== settings.quality) {
       applySettings({ ...settings, quality: rec, shadows: rec !== 'low', halos: QUALITY_PRESETS[rec].halo > 0 });
-      hud?.setStatus(`Qualité adaptée : ${qualityLabel(rec).toLowerCase()} (${detail}).`, online ? 'online' : 'offline');
-    } else {
-      hud?.setStatus(`Qualité conservée : ${qualityLabel(rec).toLowerCase()} (${detail}).`, online ? 'online' : 'offline');
+      hud?.toast('info', `Qualité graphique : ${qualityLabel(rec).toLowerCase()}`);
     }
     window.setTimeout(() => {
       if (engine) renderPixels = engine.getRenderWidth() * engine.getRenderHeight();
@@ -913,7 +911,8 @@ function connect(): void {
     // 4001 : ce personnage vient de se connecter ailleurs. Se reconnecter tout seul
     // éjecterait l'autre fenêtre à son tour, sans fin.
     if (ev.code === 4001) {
-      hud?.setStatus('Connecté ailleurs — ce personnage joue dans une autre fenêtre. Menu : « Se reconnecter au serveur » pour reprendre ici.', 'offline');
+      hud?.setStatus('Connecté ailleurs', 'offline');
+      hud?.toast('danger', 'Ce personnage joue dans une autre fenêtre. Menu : « Se reconnecter au serveur » pour reprendre ici.');
       return;
     }
     scheduleRetry('Connexion perdue.');
@@ -926,7 +925,8 @@ function scheduleRetry(reason: string): void {
   if (!inWorld) return;
   const delay = Math.min(1000 * Math.pow(2, Math.min(attempts, 3)), MAX_RETRY_DELAY_MS);
   attempts += 1;
-  hud?.setStatus(`${reason} Mode solo — reconnexion dans ${Math.round(delay / 1000)} s (essai ${attempts}).`, 'offline');
+  hud?.setStatus(`Hors ligne — essai ${attempts} dans ${Math.round(delay / 1000)} s`, 'offline');
+  if (attempts === 1) hud?.toast('danger', `${reason} Mode solo, reconnexion automatique.`);
   clearTimeout(retryTimer);
   retryTimer = window.setTimeout(() => connect(), delay);
 }
@@ -1035,7 +1035,7 @@ function onServerMessage(raw: string): void {
             predicted = { x: me.x, z: me.z };
             pending = [];
             self?.root.position.set(me.x, groundY(me.x, me.z), me.z);
-            hud?.setStatus('De retour en jeu.', online ? 'online' : 'offline');
+            hud?.toast('info', 'De retour en jeu.');
           }
         }
         hud?.setDead(dead ? (me.respawnIn ?? 0) : null);
@@ -1144,7 +1144,7 @@ function onServerMessage(raw: string): void {
         ? (mine.leveledUp ? ` Niveau ${mine.level} atteint !` : ` +${mine.xp} XP.`)
         : '';
       const savedTag = mine ? ' Progrès sauvegardé' : '';
-      hud?.setStatus(`Boss vaincu ! (tier ${msg.tier})${gain}${savedTag} Un monstre plus fort apparaît…`, 'online');
+      hud?.toast('level', `Boss vaincu ! (tier ${msg.tier})${gain}${savedTag} Un monstre plus fort apparaît…`);
       break;
     }
   }
@@ -1248,7 +1248,7 @@ function tryAbility(id: AbilityId, now: number): void {
       ? Math.hypot(predicted.x - bossPos.x, predicted.z - bossPos.z) <= ability.range + bossRange + 0.5
       : false;
     if (!(near && near.dist <= mobReach) && !bossReach) {
-      hud?.setStatus(`Trop loin pour ${id === 'skill' ? 'la compétence' : 'frapper'} — approche-toi d'un ennemi.`, online ? 'online' : 'offline');
+      hud?.toast('info', `Trop loin pour ${id === 'skill' ? 'la compétence' : 'frapper'} — approche-toi d'un ennemi.`);
       if (self) {
         triggerActorAction(self, id === 'skill' ? 'skill' : 'attack', 240, now);
         vfxSystem?.spawnSlash(

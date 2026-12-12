@@ -27,14 +27,16 @@ export const HUD_CSS = `
 #hud button:focus-visible,#hud input:focus-visible{outline:3px solid var(--gold);outline-offset:2px}
 
 /* ---------------- Barre de statut / connexion ---------------- */
+/* État de connexion seulement, à gauche, deux lignes au plus : les boutons de coin
+   occupent 260 px à droite (5 boutons), d'où la réserve de 278 px. */
 #hud .status{
-  position:absolute;top:max(10px,env(safe-area-inset-top));left:50%;transform:translateX(-50%);
+  position:absolute;top:max(10px,env(safe-area-inset-top));left:max(10px,env(safe-area-inset-left));
   display:flex;align-items:center;gap:9px;
-  max-width:min(560px,max(220px,calc(100vw - 440px)));
-  padding:7px 14px;border-radius:999px;
+  max-width:calc(100vw - 278px);
+  padding:7px 14px;border-radius:13px;
   background:var(--bg);border:1px solid var(--line);
   box-shadow:0 8px 26px rgba(0,0,0,.4);backdrop-filter:blur(10px);
-  font-size:13px;text-align:center;
+  font-size:13px;
 }
 #hud .status::before{
   content:"";flex:none;width:8px;height:8px;border-radius:50%;
@@ -45,7 +47,7 @@ export const HUD_CSS = `
 #hud .status[data-state="offline"]{border-color:rgba(240,163,60,.5)}
 #hud .status[data-state="offline"]::before{background:#f0a33c;color:#f0a33c}
 #hud .status[data-state="connecting"]::before{background:var(--blue);color:var(--blue);animation:hudPulse 1.2s ease-in-out infinite}
-#hud #hud-status-text{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#hud #hud-status-text{min-width:0;overflow:hidden;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2}
 #hud .status button{
   pointer-events:auto;flex:none;min-height:36px;padding:5px 12px;border-radius:999px;
   border:1px solid rgba(240,163,60,.7);background:rgba(120,80,12,.5);color:#ffe6b8;
@@ -54,12 +56,18 @@ export const HUD_CSS = `
 #hud .status button[hidden]{display:none}
 
 /* ---------------- FPS (optionnel) ---------------- */
+/* Bord gauche à mi-hauteur : libre sur tous les gabarits (statut, chat et vitaux tiennent le haut et le bas). */
 #hud .fps{
-  position:absolute;top:max(12px,calc(env(safe-area-inset-top) + 2px));left:max(12px,env(safe-area-inset-left));
+  position:absolute;top:50%;left:max(12px,env(safe-area-inset-left));transform:translateY(-50%);
   padding:4px 9px;border-radius:10px;background:var(--bg);border:1px solid var(--line);
   font-size:12px;font-variant-numeric:tabular-nums;color:var(--dim);
 }
 #hud .fps[hidden]{display:none}
+/* Bureau large : pastille centrée sur une ligne (2 × 268 px réservés aux boutons de coin), FPS en haut à gauche. */
+@media (pointer:fine) and (min-width:1080px){
+  #hud .status{left:50%;transform:translateX(-50%);max-width:min(560px,calc(100vw - 536px));border-radius:999px;text-align:center}
+  #hud .fps{top:max(12px,calc(env(safe-area-inset-top) + 2px));transform:none}
+}
 
 /* ---------------- Boutons de coin (journal / chat / menu) ---------------- */
 #hud .corner{
@@ -240,7 +248,7 @@ export const HUD_CSS = `
 
 /* ---------------- Notifications ---------------- */
 #hud .toasts{
-  position:absolute;top:max(58px,calc(env(safe-area-inset-top) + 50px));left:50%;transform:translateX(-50%);
+  position:absolute;top:max(70px,calc(env(safe-area-inset-top) + 62px));left:50%;transform:translateX(-50%);
   display:flex;flex-direction:column;gap:6px;align-items:center;
   max-width:min(520px,92vw);pointer-events:none;
 }
@@ -424,13 +432,12 @@ export const HUD_CSS = `
   #hud .hint{display:none}
   #hud .touch{display:block}
 
-  /* Statut compact à gauche, boutons à droite : jamais de chevauchement. */
+  /* Les 4 boutons de coin occupent 211 px à droite : réserve de 229 px (marge gauche et écart compris). */
   #hud .status{
-    left:max(10px,env(safe-area-inset-left));right:auto;transform:none;text-align:left;
-    max-width:calc(100vw - 176px);padding:6px 12px;border-radius:13px;font-size:12px;
+    max-width:min(360px,calc(100vw - 229px - env(safe-area-inset-left) - env(safe-area-inset-right)));
+    padding:6px 12px;font-size:12px;
   }
   #hud .status button{min-height:44px;padding:6px 12px}
-  #hud .fps{top:max(58px,calc(env(safe-area-inset-top) + 50px));font-size:11px}
   #hud #btn-fullscreen{display:none} /* PWA plein écran : inutile sur mobile */
 
   /* Vitaux empilés juste au-dessus du joystick. */
@@ -467,11 +474,7 @@ export const HUD_CSS = `
   #hud .tracker{display:none}
 
   /* Notifications sous la barre haute, pleine largeur utile. */
-  #hud .toasts{
-    left:50%;right:auto;transform:translateX(-50%);align-items:center;
-    top:max(60px,calc(env(safe-area-inset-top) + 52px));
-    max-width:calc(100vw - 24px);
-  }
+  #hud .toasts{max-width:calc(100vw - 24px)}
   #hud .toast{font-size:12px;padding:6px 10px;text-align:center}
 
   /* Chat : panneau ouvrable en bas (le fil ne pollue plus l'écran). */
@@ -523,12 +526,12 @@ export const HUD_CSS = `
     bottom:calc(env(safe-area-inset-bottom) + 84px);max-width:240px;
   }
   #hud .interact:active{transform:translateX(-50%) scale(.97)}
-  #hud .toasts{top:max(54px,calc(env(safe-area-inset-top) + 46px));max-width:min(56vw,340px);right:max(10px,env(safe-area-inset-right));left:auto;transform:none;align-items:flex-end}
+  #hud .toasts{max-width:min(56vw,340px);right:max(10px,env(safe-area-inset-right));left:auto;transform:none;align-items:flex-end}
   #hud .toast{text-align:right}
 }
 
 @media (max-width:400px){
-  #hud .status{max-width:calc(100vw - 168px);font-size:11px}
+  #hud .status{font-size:11px}
   #hud .vitals{width:min(224px,60vw)}
   #hud .ability{width:62px;height:62px}
   #hud .ability[data-ability="basic"]{width:76px;height:76px}
