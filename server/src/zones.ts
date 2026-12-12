@@ -128,6 +128,29 @@ export function lockedAt(zones: ReadonlyArray<ZoneShape>, unlocked: ReadonlyArra
   };
 }
 
+/**
+ * Variante orientée départ pour `applyMove` : une destination dans une zone
+ * verrouillée n'est bloquée que si l'on ne se trouve pas DÉJÀ dans cette zone.
+ * Sans cela, un joueur/bot entré dans une zone avant un redéploiement qui
+ * re-verrouille celle-ci (grille ou polygones modifiés, bits persistés
+ * désalignés) y est figé pour toujours : toute destination y est « bloquée »,
+ * la découverte ne se déclenche jamais. Avec cette variante, on peut toujours
+ * bouger dans sa zone courante et en sortir ; aller d'une zone verrouillée à
+ * une autre reste bloqué.
+ */
+export function lockedAtFrom(
+  zones: ReadonlyArray<ZoneShape>,
+  unlocked: ReadonlyArray<string>,
+  fromX: number,
+  fromZ: number,
+): (x: number, z: number) => boolean {
+  const fromId = zoneIdAt(zones, fromX, fromZ);
+  return (x, z) => {
+    const id = zoneIdAt(zones, x, z);
+    return id !== null && id !== fromId && !unlocked.includes(id);
+  };
+}
+
 /** Encodage du bitset en base64 (transport JSON et stockage). */
 export function encodeBits(bits: Uint8Array): string {
   let s = '';

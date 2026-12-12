@@ -29,7 +29,7 @@ import {
   type Mob,
 } from './mobs.js';
 import { auditWorld, botName, botTick, buildBotsTelemetry, createBotMemory, type BotMemory } from './bots.js';
-import { makeExploreGrid, exploreBitsSize, discoverAt, unlockedZones, lockedAt } from './zones.js';
+import { makeExploreGrid, exploreBitsSize, discoverAt, unlockedZones, lockedAtFrom } from './zones.js';
 
 const SHOPS_LIST = [{ npc: 'npc-marchande', items: [{ item: 'potion-soin', price: 12 }] }];
 
@@ -66,6 +66,8 @@ export interface Player extends ServerPlayer {
   explored: Uint8Array; unlocked: string[];
   lastChatAt: number;
   lastWarnAt: number;
+  /** Anti-blocage bots : ms de simulation à vouloir bouger sans se déplacer (miroir CF). */
+  stuckMs?: number;
   brain?: { memory: BotMemory; stats: BotStats };
 }
 
@@ -280,13 +282,28 @@ function tickStep(): void {
       continue;
     }
     const before = { x: p.x, z: p.z };
-    const after = applyMove(before, p.input.dx, p.input.dz, dt, SPEED, WORLD_RADIUS, lockedAt(ZONES, p.unlocked));
+    const after = applyMove(before, p.input.dx, p.input.dz, dt, SPEED, WORLD_RADIUS, lockedAtFrom(ZONES, p.unlocked, before.x, before.z));
     if (after.x !== before.x || after.z !== before.z) {
       const r = facingRot(p.input.dx, p.input.dz);
       if (!Number.isNaN(r)) p.rot = r;
       p.x = clampWorld(after.x, WORLD_RADIUS);
       p.z = clampWorld(after.z, WORLD_RADIUS);
       discoverPlayer(p);
+    }
+    // Anti-blocage des bots (miroir CF lifecycle.ts) : intention de bouger sans
+    // déplacement pendant 15 s de simulation → retour au village. Jamais les humains.
+    if (p.brain) {
+      const intended = Math.hypot(p.input.dx, p.input.dz) > 0.0001;
+      const moved = p.x !== before.x || p.z !== before.z;
+      p.stuckMs = !intended || moved ? 0 : (p.stuckMs ?? 0) + dt * 1000;
+      if (p.stuckMs >= 15_000) {
+        console.warn(`[bots] ${p.id} bloqué sans bouger — téléporté au village.`);
+        p.x = VILLAGE_CENTER.x;
+        p.z = VILLAGE_CENTER.z;
+        p.input.dx = 0;
+        p.input.dz = 0;
+        p.stuckMs = 0;
+      }
     }
   }
 

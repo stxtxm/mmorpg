@@ -24,8 +24,8 @@ import {
   type Mob,
 } from './mobs.js';
 import { auditWorld, botName, botTick, buildBotsTelemetry, createBotMemory, type BotMemory } from './bots.js';
-import { makeExploreGrid, exploreBitsSize, discoverAt, unlockedZones, lockedAt, encodeBits, decodeBits } from './zones.js';
-import { BOTS_SIM_MS, BOTS_TICK_HZ, HUMAN_TICK_HZ, isDailyPingTime, isWorldLive, movementSubSteps, nextAlarmDelayMs } from './lifecycle.js';
+import { makeExploreGrid, exploreBitsSize, discoverAt, unlockedZones, lockedAtFrom, encodeBits, decodeBits } from './zones.js';
+import { BOTS_SIM_MS, BOTS_TICK_HZ, HUMAN_TICK_HZ, STUCK_TELEPORT_MS, isDailyPingTime, isWorldLive, movementSubSteps, nextAlarmDelayMs, nextStuckMs } from './lifecycle.js';
 
 /** Grille d'exploration partagée ; le bitset (≈313 octets, base64) vit dans l'attachement. */
 const EXPLORE_GRID = makeExploreGrid(ZONES, WORLD_RADIUS);
@@ -77,6 +77,8 @@ interface Attach {
   lastChatAt: number;
   lastWarnAt: number;
   isBot?: boolean;
+  /** Anti-blocage : ms de simulation à vouloir bouger sans se déplacer (bots). */
+  stuckMs?: number;
   brain?: { memory: BotMemory; stats: BotStats };
 }
 
@@ -409,12 +411,14 @@ export class GameRoom extends DurableObject<Env> {
     // `blocked` est recréée à chaque sous-pas pour profiter des zones débloquées
     // par discoverPlayer entre-temps.
     const movers: Entry[] = [];
+    const moverStart = new Map<Entry, { x: number; z: number }>();
     for (const e of entries) {
       if (e.a.deadUntil > 0) {
         if (canRespawn(e.a.deadUntil, now)) { this.respawn(e.a, now); e.dirty = true; }
         continue;
       }
       movers.push(e);
+      moverStart.set(e, { x: e.a.x, z: e.a.z });
     }
     const subSteps = movementSubSteps(dt);
     const subDt = dt / subSteps;
@@ -422,7 +426,7 @@ export class GameRoom extends DurableObject<Env> {
       for (const e of movers) {
         const a = e.a;
         const before = { x: a.x, z: a.z };
-        const after = applyMove(before, a.dx, a.dz, subDt, SPEED, WORLD_RADIUS, lockedAt(ZONES, a.unlocked ?? []));
+        const after = applyMove(before, a.dx, a.dz, subDt, SPEED, WORLD_RADIUS, lockedAtFrom(ZONES, a.unlocked ?? [], before.x, before.z));
         if (after.x !== before.x || after.z !== before.z) {
           const r = facingRot(a.dx, a.dz);
           if (!Number.isNaN(r)) a.rot = r;
@@ -441,6 +445,30 @@ export class GameRoom extends DurableObject<Env> {
             }
           }
         }
+      }
+    }
+
+    // Anti-blocage des bots : intention de bouger sans aucun déplacement pendant
+    // STUCK_TELEPORT_MS (frontière de zone verrouillée, cible inatteignable…)
+    // → téléportation au village, d'où le bot repart et redécouvre progressivement
+    // les zones au lieu de presser la frontière indéfiniment (constaté en
+    // télémétrie le 2026-12-12 : bots figés au boss, tapés par les mobs).
+    // Les humains ne sont jamais téléportés.
+    for (const e of movers) {
+      const a = e.a;
+      if (!a.isBot) continue;
+      const start = moverStart.get(e);
+      const intended = Math.hypot(a.dx, a.dz) > 0.0001;
+      const moved = start !== undefined && (a.x !== start.x || a.z !== start.z);
+      a.stuckMs = nextStuckMs(a.stuckMs ?? 0, intended, moved, dt * 1000);
+      if (a.stuckMs >= STUCK_TELEPORT_MS) {
+        console.warn(`[bots] ${a.id} bloqué ${Math.round(a.stuckMs / 1000)} s sans bouger — téléporté au village.`);
+        a.x = VILLAGE_CENTER.x;
+        a.z = VILLAGE_CENTER.z;
+        a.dx = 0;
+        a.dz = 0;
+        a.stuckMs = 0;
+        e.dirty = true;
       }
     }
 

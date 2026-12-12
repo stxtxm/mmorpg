@@ -7,7 +7,9 @@ import {
   isDailyPingTime,
   isWorldLive,
   movementSubSteps,
+  STUCK_TELEPORT_MS,
   nextAlarmDelayMs,
+  nextStuckMs,
 } from '../server/cloudflare/src/lifecycle';
 
 // Cycle de vie du Durable Object : les bots jouent en continu à 0,5 Hz sans
@@ -56,6 +58,21 @@ describe('cycle de vie Durable Object', () => {
     for (const dt of [0.05, 0.5, 2]) {
       expect(dt / movementSubSteps(dt)).toBeLessThanOrEqual(0.05 + 1e-9);
     }
+  });
+
+  it('anti-blocage bots : accumulation seulement si mouvement intenté sans déplacement', () => {
+    expect(STUCK_TELEPORT_MS).toBe(15_000);
+    expect(nextStuckMs(0, true, false, 2000)).toBe(2000);
+    expect(nextStuckMs(2000, true, false, 2000)).toBe(4000);
+    expect(nextStuckMs(4000, true, true, 2000)).toBe(0); // a bougé : reset
+    expect(nextStuckMs(4000, false, false, 2000)).toBe(0); // pas d'intention (combat sur place) : reset
+    expect(nextStuckMs(Number.NaN, true, false, 2000)).toBe(2000);
+    expect(nextStuckMs(-5, true, false, 2000)).toBe(2000);
+    expect(nextStuckMs(4000, true, false, -100)).toBe(4000);
+    // Seuil atteint en régime bots-only : 8 ticks de 2 s.
+    let acc = 0;
+    for (let i = 0; i < 8; i++) acc = nextStuckMs(acc, true, false, 2000);
+    expect(acc).toBeGreaterThanOrEqual(STUCK_TELEPORT_MS);
   });
 
   it('le cron ne relance le pipeline GitHub qu’un seul passage par jour', () => {
