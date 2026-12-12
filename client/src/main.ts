@@ -320,8 +320,10 @@ async function enterWorld(design: CharacterDesign, name: string, token: string):
   pipeline.imageProcessingEnabled = true;
   pipeline.imageProcessing.toneMappingEnabled = true;
   pipeline.imageProcessing.toneMappingType = ImageProcessingConfiguration.TONEMAPPING_ACES;
-  pipeline.imageProcessing.contrast = 1.14;
-  pipeline.imageProcessing.exposure = 1.06;
+  // Écrits UNE fois (valeurs de jour) : chaque écriture fait relire tous les meshes à tous les
+  // matériaux. La nuit se compense par les intensités de lumière (daynight.ts).
+  pipeline.imageProcessing.contrast = 1.09;
+  pipeline.imageProcessing.exposure = 1.05;
   pipeline.imageProcessing.vignetteWeight = 1.6;
   pipeline.imageProcessing.vignetteStretch = 0.4;
   pipeline.imageProcessing.vignetteColor = new Color4(0, 0, 0, 0);
@@ -795,13 +797,6 @@ function applyTimeOfDay(t: number): void {
   if (scene) {
     scene.fogColor.set(s.fogColor[0], s.fogColor[1], s.fogColor[2]);
     scene.clearColor.set(s.fogColor[0] * 0.55, s.fogColor[1] * 0.6, s.fogColor[2] * 0.8, 1);
-  }
-  // La nuit, on compense la lumière plus faible par le tone mapping : monter
-  // l'exposition et baisser un peu le contraste garde les noirs lisibles (terrain,
-  // mobs, PNJ) au lieu de l'écran quasi noir qui rendait le jeu injouable.
-  if (pipeline) {
-    pipeline.imageProcessing.exposure = 1.05 + 0.48 * s.night;
-    pipeline.imageProcessing.contrast = 1.09 - 0.11 * s.night;
   }
 }
 

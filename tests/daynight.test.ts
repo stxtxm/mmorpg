@@ -11,8 +11,12 @@ describe('cycle jour/nuit', () => {
     expect(midnight.day).toBeLessThan(0.05);
     expect(midnight.night).toBeGreaterThan(0.95);
     expect(midnight.moonLight).toBeGreaterThan(0.9);
-    expect(midnight.sunIntensity).toBeLessThan(0.7); // clair de lune faible vs plein soleil
-    expect(noon.sunIntensity).toBeGreaterThan(midnight.sunIntensity * 1.8);
+    // Clair de lune plus faible que le plein soleil, mais franc : c'est lui (et non l'exposition,
+    // fixe) qui garde la nuit lisible.
+    expect(midnight.sunIntensity).toBeCloseTo(0.85, 2);
+    expect(midnight.hemiIntensity).toBeCloseTo(0.76, 2);
+    expect(noon.hemiIntensity).toBeCloseTo(0.92, 2);
+    expect(noon.sunIntensity).toBeGreaterThan(midnight.sunIntensity * 1.3);
     expect(midnight.stars).toBeGreaterThan(0.5);
   });
 
@@ -64,8 +68,8 @@ describe('cycle jour/nuit', () => {
   // Seuil de lisibilité : c'est le bug d'origine — la nuit tombait à un niveau de
   // lumière où terrain, mobs et PNJ devenaient indistinguables (écran quasi noir,
   // jeu injouable). La luminance perçue combine l'ambiance hémisphérique (diffuse et
-  // sol) et le clair de lune ; le tone mapping de main.ts ne fait qu'amplifier ces
-  // valeurs, donc c'est bien la source qu'on borne ici. Les réglages nocturnes
+  // sol) et le clair de lune ; l'exposition est fixe (main.ts ne l'écrit qu'à
+  // l'initialisation), donc c'est bien la source qu'on borne ici. Les réglages nocturnes
   // d'avant (~0,14 d'ambiance) font échouer ce test.
   const luminance = (c: Rgb): number => 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2];
 
@@ -75,8 +79,9 @@ describe('cycle jour/nuit', () => {
       const s = skyStateAt(t);
       const ambient = luminance(s.hemiDiffuse) * s.hemiIntensity;
       const moon = luminance(s.sunColor) * s.sunIntensity;
-      expect(ambient, `ambiance à t=${t}`).toBeGreaterThanOrEqual(0.3);
-      expect(ambient + moon, `lumière totale à t=${t}`).toBeGreaterThanOrEqual(0.5);
+      // Anciens seuils (0,3 et 0,5) × 1,53 / 1,05 : l'exposition de nuit n'amplifie plus rien.
+      expect(ambient, `ambiance à t=${t}`).toBeGreaterThanOrEqual(0.45);
+      expect(ambient + moon, `lumière totale à t=${t}`).toBeGreaterThanOrEqual(0.75);
       expect(luminance(s.fogColor), `brouillard à t=${t}`).toBeGreaterThanOrEqual(0.15);
       expect(luminance(s.hemiGround), `sol à t=${t}`).toBeGreaterThanOrEqual(0.15);
     }

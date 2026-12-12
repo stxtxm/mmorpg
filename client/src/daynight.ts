@@ -38,9 +38,9 @@ function mix(a: Rgb, b: Rgb, t: number): Rgb {
 }
 
 // La nuit doit rester JOUABLE : un clair de lune franc (bleu froid) plutôt qu'un noir
-// profond. Le soleil directionnel passe à ~0,6 et l'hémisphérique à ~0,52 d'intensité
-// (voir main.ts pour la compensation d'exposition), assez pour lire le terrain, les
-// mobs et le village sans perdre l'ambiance nocturne.
+// profond. La compensation se fait ICI, par les intensités de lumière (de simples uniformes :
+// lune ~0,85, hémisphérique 0,76), et non par l'exposition : l'écrire à chaque image gelait
+// le jeu à chaque crépuscule et à chaque aube.
 const NIGHT_HEMI: Rgb = [0.55, 0.63, 0.88];
 const DAY_HEMI: Rgb = [0.78, 0.86, 1];
 const NIGHT_GROUND: Rgb = [0.16, 0.18, 0.27];
@@ -103,11 +103,11 @@ export function skyStateAt(t: number, cycle = 1): SkyState {
     night,
     sunDirection: finalDir,
     sunColor: mix(sunColor, MOON_COLOR, moonLight),
-    sunIntensity: sunIntensity + 0.54 * moonLight, // clair de lune : le monde reste lisible
+    sunIntensity: sunIntensity + 0.8 * moonLight, // clair de lune : le monde reste lisible
     moonLight,
     hemiDiffuse: mix(NIGHT_HEMI, DAY_HEMI, day),
     hemiGround: mix(NIGHT_GROUND, DAY_GROUND, day),
-    hemiIntensity: 0.52 + 0.4 * day,
+    hemiIntensity: 0.76 + 0.16 * day,
     skyTint: mix(mix(NIGHT_SKY, DAY_SKY, day), TWILIGHT_SKY, twilight * 0.7),
     fogColor: mix(mix(NIGHT_FOG, DAY_FOG, day), TWILIGHT_FOG, twilight * 0.45),
     stars: Math.pow(night, 1.6),
