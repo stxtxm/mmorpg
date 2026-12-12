@@ -459,7 +459,10 @@ export class GameRoom extends DurableObject<Env> {
       if (!a.isBot) continue;
       const start = moverStart.get(e);
       const intended = Math.hypot(a.dx, a.dz) > 0.0001;
-      const moved = start !== undefined && (a.x !== start.x || a.z !== start.z);
+      // Déplacement réel = au moins 25 % de la distance attendue sur le tick :
+      // un glissement epsilon le long d'une frontière ne réinitialise pas le
+      // compteur (sinon le bot pressant un mur ne se débloque jamais).
+      const moved = start !== undefined && Math.hypot(a.x - start.x, a.z - start.z) > SPEED * dt * 0.25;
       a.stuckMs = nextStuckMs(a.stuckMs ?? 0, intended, moved, dt * 1000);
       if (a.stuckMs >= STUCK_TELEPORT_MS) {
         console.warn(`[bots] ${a.id} bloqué ${Math.round(a.stuckMs / 1000)} s sans bouger — téléporté au village.`);
@@ -468,6 +471,9 @@ export class GameRoom extends DurableObject<Env> {
         a.dx = 0;
         a.dz = 0;
         a.stuckMs = 0;
+        // Purge de la cible mémorisée : sinon le bot repart vers le mob
+        // inaccessible d'origine au lieu de chasser autour du village.
+        if (a.brain) a.brain.memory.targetId = null;
         e.dirty = true;
       }
     }
