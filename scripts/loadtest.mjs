@@ -79,9 +79,14 @@ for (let i = 0; i < N; i += 1) {
   clients.push(c);
   if (i % 25 === 24) await sleep(60); // connexions étalées
 }
+// Machine chargée : certaines sockets s'ouvrent plusieurs secondes plus tard (30 s au plus).
+for (let t = 0; t < 300 && clients.some((c) => c.ws.readyState === WebSocket.CONNECTING); t += 1) await sleep(100);
 await sleep(2000);
 
-const send = (c, msg, isInput) => { c.ws.send(msg); sentAll += 1; if (isInput) sentInputs += 1; };
+const send = (c, msg, isInput) => {
+  if (c.ws.readyState !== WebSocket.OPEN) return; // jamais ouverte ou déjà fermée : absente de `connected`, seuils en échec
+  c.ws.send(msg); sentAll += 1; if (isInput) sentInputs += 1;
+};
 const input = (c) => send(c, JSON.stringify({ t: 'input', dx: c.dx, dz: c.dz, seq: ++c.seq }), true);
 
 if (SPREAD) {
