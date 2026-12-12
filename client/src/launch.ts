@@ -206,8 +206,12 @@ const CSS = `
 
 /* --- Aperçu 3D --- */
 #launch .preview-stage{position:relative;padding:0;overflow:hidden;min-height:360px;width:100%}
-@media (min-width:900px){#launch .preview-stage{position:sticky;top:12px;min-height:460px}}
 #launch .preview{position:absolute;inset:0;min-height:360px}
+/* Deux colonnes : l'aperçu suit le défilement et ne dépasse jamais la hauteur de l'écran (paysage). */
+@media (min-width:900px){
+  #launch .preview-stage{position:sticky;top:12px;min-height:0;height:min(460px,calc(100vh - 110px))}
+  #launch .preview{min-height:0}
+}
 #launch .preview canvas{display:block;width:100%;height:100%;touch-action:none}
 #launch .preview-tag{
   position:absolute;left:12px;bottom:10px;font-size:12px;font-weight:600;letter-spacing:.04em;
@@ -247,8 +251,8 @@ const CSS = `
 #launch .play:focus-visible{outline:3px solid #ffd24d;outline-offset:2px}
 #launch .note{font-size:12px;opacity:.7;text-align:center;margin:0;line-height:1.5}
 
-/* --- Mobile : layout « app » — hero aperçu en haut, carrousels --- */
-@media (max-width:899px),(pointer:coarse){
+/* --- Une colonne (moins de 900 px de large, quel que soit le pointeur) : aperçu en tête, carrousels --- */
+@media (max-width:899px){
   #launch .layout{display:flex;flex-direction:column;gap:14px}
   #launch .hero h1{font-size:clamp(24px,7vw,30px)}
   #launch .hero .sub{font-size:13px}
@@ -272,7 +276,9 @@ const CSS = `
   #launch .presets{flex-wrap:nowrap;overflow-x:auto;scroll-snap-type:x proximity;padding-bottom:4px;scrollbar-width:none}
   #launch .presets::-webkit-scrollbar{display:none}
   #launch .presets button{flex:none;scroll-snap-align:start}
-  /* Pastilles plus grandes pour le doigt */
+}
+/* --- Doigt ou petit écran : cibles plus grandes --- */
+@media (max-width:899px),(pointer:coarse){
   #launch .swatches{grid-template-columns:repeat(2,1fr);gap:10px}
   #launch .swatch input[type=color]{width:56px;height:50px}
   #launch .play{min-height:58px;font-size:20px;border-radius:16px}
@@ -283,14 +289,14 @@ const CSS = `
   #launch .slot{min-width:160px;min-height:80px}
   #launch .swatches{grid-template-columns:1fr 1fr}
 }
-/* Téléphone en paysage (hauteur très faible) : l'aperçu ne doit pas manger le CTA. */
+/* Téléphone en paysage (hauteur très faible) : ni l'aperçu ni le bouton ne mangent l'écran. */
 @media (pointer:coarse) and (max-height:520px){
-  #launch .preview-stage{height:132px}
   #launch .preview-name{font-size:16px;bottom:34px}
   #launch .preview-hint{display:none}
   #launch .playbar{padding-top:8px;padding-bottom:max(8px,env(safe-area-inset-bottom))}
   #launch .play{min-height:46px;font-size:17px}
 }
+@media (pointer:coarse) and (max-height:520px) and (max-width:899px){#launch .preview-stage{height:132px}}
 @media (prefers-reduced-motion:reduce){
   #launch *{scroll-behavior:auto;transition:none!important}
 }

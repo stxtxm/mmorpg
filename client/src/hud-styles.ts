@@ -1,8 +1,8 @@
 // Feuille de style du HUD (injectée par hud.ts).
-// Un seul jeu de tokens (couleurs, rayons, ombres) et des règles par FORM FACTOR :
-//  - desktop (pointeur fin) : statut haut-centre, vitaux bas-gauche, compétences bas-droite ;
-//  - mobile (pointeur grossier) : barre haute compacte, vitaux au-dessus du joystick,
-//    colonne d'actions au pouce droit, chat en panneau bas, aucune info uniquement par la couleur.
+// Un seul jeu de tokens (couleurs, rayons, ombres) ; la base décrit le bureau (vitaux bas-gauche,
+// compétences bas-droite, fil de chat, suivi), puis trois axes indépendants l'adaptent :
+// tactile (joystick, actions au pouce), étroit (feuilles basses, chat en panneau), bas (paysage).
+// Aucune information portée uniquement par la couleur.
 // Cibles tactiles >= 44px, texte >= 11px, rien hors écran (vérifié par scripts/smoke-browser.mjs).
 
 export const HUD_CSS = `
@@ -250,7 +250,7 @@ export const HUD_CSS = `
 #hud .toasts{
   position:absolute;top:max(70px,calc(env(safe-area-inset-top) + 62px));left:50%;transform:translateX(-50%);
   display:flex;flex-direction:column;gap:6px;align-items:center;
-  max-width:min(520px,92vw);pointer-events:none;
+  max-width:min(520px,calc(100vw - 2*min(340px,30vw) - 52px));pointer-events:none; /* colonne du centre, entre le fil de chat et le suivi */
 }
 #hud .toast{
   padding:7px 13px;border-radius:10px;text-align:center;font-size:13px;line-height:1.3;
@@ -279,8 +279,8 @@ export const HUD_CSS = `
 /* ---------------- Chat ---------------- */
 #hud .chat{
   position:absolute;left:max(12px,env(safe-area-inset-left));
-  top:max(46px,calc(env(safe-area-inset-top) + 38px));
-  width:min(340px,46vw);display:flex;flex-direction:column;gap:5px;pointer-events:none;
+  top:max(64px,calc(env(safe-area-inset-top) + 56px)); /* sous une pastille de statut de deux lignes */
+  width:min(340px,30vw);display:flex;flex-direction:column;gap:5px;pointer-events:none;
 }
 /* 30 lignes gardées ; fermé : les dernières, deux lignes par message au plus ; ouvert : tout, défilable. */
 #hud .chat-feed{max-height:100px;overflow:hidden;font-size:12px}
@@ -306,7 +306,8 @@ export const HUD_CSS = `
 /* ---------------- Modale journal / dialogue PNJ ---------------- */
 #hud .modal{
   position:fixed;inset:0;z-index:30;display:flex;align-items:center;justify-content:center;
-  padding:16px;pointer-events:auto;
+  padding:max(16px,env(safe-area-inset-top)) max(16px,env(safe-area-inset-right)) max(16px,env(safe-area-inset-bottom)) max(16px,env(safe-area-inset-left));
+  pointer-events:auto;
   background:radial-gradient(120% 100% at 50% 0%,rgba(8,12,24,.7),rgba(2,4,10,.88));
   backdrop-filter:blur(3px);
 }
@@ -329,9 +330,9 @@ export const HUD_CSS = `
   border:1px solid rgba(255,255,255,.22);background:rgba(255,255,255,.06);color:#fff;font-size:18px;
 }
 #hud .sheet .close:hover{background:rgba(255,255,255,.14)}
-#hud .sheet .tabs{display:flex;gap:8px;padding:12px 16px 0}
+#hud .sheet .tabs{display:flex;gap:8px;padding:12px 16px 6px;overflow-x:auto;scrollbar-width:none} /* au-delà de trois onglets : défilement */
 #hud .sheet .tabs button{
-  min-height:44px;padding:8px 18px;border-radius:999px;cursor:pointer;font-size:14px;
+  flex:none;min-height:44px;padding:8px 18px;border-radius:999px;cursor:pointer;font-size:14px;
   border:1px solid rgba(255,255,255,.18);background:rgba(255,255,255,.05);color:#fff;
 }
 #hud .sheet .tabs button[aria-pressed="true"]{
@@ -429,7 +430,11 @@ export const HUD_CSS = `
 #hud .empty{padding:10px;text-align:center;font-size:12px;opacity:.72}
 
 /* =====================================================================
-   MOBILE (pointer:coarse) — Pixel 9a : 412 × 915 CSS, DPR 2.625, safe areas
+   Trois axes indépendants (une règle ne dépend que de ce qu'elle mesure) :
+     tactile (pointer:coarse)   : joystick, boutons d'action au pouce droit, vitaux au-dessus du joystick ;
+     étroit  (max-width:599px)  : feuilles basses pleine largeur, suivi d'une ligne, chat en panneau ;
+     bas     (max-height:500px) : chat en panneau, pas de suivi ; sur tactile, vitaux en haut et rangée d'actions.
+   Une tablette (tactile, ni étroite ni basse) garde donc le fil de chat, le suivi et les feuilles centrées.
    ===================================================================== */
 @media (pointer:coarse){
   #hud{font-size:13px}
@@ -448,7 +453,7 @@ export const HUD_CSS = `
   #hud .vitals{
     left:max(12px,env(safe-area-inset-left));
     bottom:max(178px,calc(env(safe-area-inset-bottom) + 170px));
-    width:min(238px,58vw);padding:8px 11px 9px;border-radius:14px;
+    padding:8px 11px 9px;border-radius:14px;
   }
   #hud .vitals .who{margin-bottom:5px}
   #hud #hud-level,#hud #hud-hp-num,#hud .gold{font-size:11px}
@@ -475,40 +480,29 @@ export const HUD_CSS = `
     max-width:min(62vw,230px);min-height:48px;padding:10px 16px;font-size:13px;
   }
   #hud .interact:active{transform:scale(.97)}
+  #hud .toast{font-size:12px;padding:6px 10px}
+}
 
-  #hud .tracker{display:none}
+/* ---------------- Étroit : moins de 600 px de large ---------------- */
+@media (max-width:599px){
+  #hud .vitals{width:min(238px,58vw)}
 
-  /* Notifications sous la barre haute, pleine largeur utile. */
-  #hud .toasts{max-width:calc(100vw - 24px)}
-  #hud .toast{font-size:12px;padding:6px 10px;text-align:center}
-
-  /* Chat : panneau ouvrable en bas (le fil ne pollue plus l'écran). */
-  #hud .chat{
-    display:none;position:absolute;left:max(10px,env(safe-area-inset-left));
-    right:max(10px,env(safe-area-inset-right));top:auto;
-    bottom:calc(env(safe-area-inset-bottom) + 10px);width:auto;
-    padding:9px;border-radius:16px;gap:7px;
-    background:var(--bg-strong);border:1px solid var(--line);
-    box-shadow:0 18px 44px rgba(0,0,0,.55);backdrop-filter:blur(12px);
+  /* Suivi réduit à une ligne sous les boutons de coin : premier objectif de la première quête
+     (titres et autres quêtes sont dans le journal). Les notifications passent dessous. */
+  #hud .tracker{
+    top:max(70px,calc(env(safe-area-inset-top) + 62px));right:max(10px,env(safe-area-inset-right));
+    width:auto;max-width:calc(100vw - 20px);
   }
-  /* Ouvert : le panneau prend les touchers (✕, fil défilable) et reste sous les vitaux (fil de 88 px) ;
-     joystick et capacités, qui se peignaient par-dessus, sont retirés le temps de la saisie. */
-  #hud .chat[data-open="true"]{display:flex;pointer-events:auto}
-  #hud .chat[data-open="true"] .chat-feed{max-height:88px}
-  #hud:has(.chat[data-open="true"]) .touch,#hud:has(.chat[data-open="true"]) .abilities{display:none}
-  #hud .chat[data-open="true"] .chat-close{
-    display:flex;align-items:center;justify-content:center;
-    position:absolute;top:-14px;right:-4px;width:44px;height:44px;border-radius:50%;
-    border:1px solid rgba(255,255,255,.25);background:#1b2440;color:#fff;font-size:16px;cursor:pointer;
-    box-shadow:0 6px 16px rgba(0,0,0,.5);
-  }
-  #hud .chat-input{border-radius:12px}
+  #hud .tracker .tq:not(:first-child),#hud .tracker .tq b,#hud .tracker .tq span:not(:first-of-type){display:none}
+  #hud .tracker .tq{padding:4px 9px}
+  #hud .tracker .tq span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  #hud .toasts{top:max(106px,calc(env(safe-area-inset-top) + 98px));max-width:calc(100vw - 24px)}
 
-  /* Feuille modale en bottom-sheet, poignée visible, contenu scrollable. */
+  /* Feuille basse pleine largeur, poignée visible, contenu défilant, encoches respectées. */
   #hud .modal{align-items:flex-end;padding:0}
   #hud .sheet{
-    width:100%;min-height:min(52vh,520px);max-height:88vh;border-radius:22px 22px 0 0;
-    border-bottom:none;padding-bottom:env(safe-area-inset-bottom);
+    width:100%;min-height:min(52vh,520px);max-height:88vh;border-radius:22px 22px 0 0;border-bottom:none;
+    padding:0 env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
   }
   #hud .sheet::before{
     content:"";display:block;width:44px;height:5px;margin:8px auto 0;border-radius:999px;
@@ -518,7 +512,43 @@ export const HUD_CSS = `
   #hud .sheet .body{padding-bottom:max(20px,env(safe-area-inset-bottom))}
 }
 
-/* Paysage mobile : peu de hauteur -> vitaux en haut à gauche, actions en rangée. */
+/* ---------------- Étroit ou bas : le fil de chat devient un panneau ---------------- */
+@media (max-width:599px),(max-height:500px){
+  /* Fermé : rien à l'écran, les non-lus sont comptés sur le bouton 💬. */
+  #hud .chat{
+    display:none;left:max(10px,env(safe-area-inset-left));
+    right:max(10px,env(safe-area-inset-right));top:auto;
+    bottom:calc(env(safe-area-inset-bottom) + 10px);width:auto;
+    padding:9px;border-radius:16px;gap:7px;
+    background:var(--bg-strong);border:1px solid var(--line);
+    box-shadow:0 18px 44px rgba(0,0,0,.55);backdrop-filter:blur(12px);
+  }
+  /* Ouvert : le panneau prend les touchers (✕, fil défilable) et reste sous les vitaux (fil de 88 px) ;
+     ce qui se peignait par-dessus (joystick, capacités, « Parler », journal de combat) est retiré
+     le temps de la saisie. Au pointeur fin les vitaux sont en bas à gauche : retirés aussi. */
+  #hud .chat[data-open="true"]{display:flex;pointer-events:auto}
+  #hud .chat[data-open="true"] .chat-feed{max-height:88px}
+  #hud:has(.chat[data-open="true"]) :is(.touch,.abilities,.interact,.log){display:none}
+  @media (pointer:fine){#hud:has(.chat[data-open="true"]) .vitals{display:none}}
+  #hud .chat[data-open="true"] .chat-close{
+    display:flex;align-items:center;justify-content:center;
+    position:absolute;top:-14px;right:-4px;width:44px;height:44px;border-radius:50%;
+    border:1px solid rgba(255,255,255,.25);background:#1b2440;color:#fff;font-size:16px;cursor:pointer;
+    box-shadow:0 6px 16px rgba(0,0,0,.5);
+  }
+}
+
+/* ---------------- Bas : 500 px de haut ou moins ---------------- */
+@media (max-height:500px){
+  /* Pas la place pour le suivi (il est dans le journal) ; notifications à droite, sous les boutons. */
+  #hud .tracker{display:none}
+  #hud .toasts{
+    top:max(70px,calc(env(safe-area-inset-top) + 62px));max-width:min(56vw,340px);
+    right:max(10px,env(safe-area-inset-right));left:auto;transform:none;align-items:flex-end;
+  }
+  #hud .toast{text-align:right}
+}
+/* Téléphone en paysage : vitaux en haut à gauche sous le statut, actions en rangée. */
 @media (pointer:coarse) and (max-height:500px){
   #hud .vitals{
     bottom:auto;top:max(58px,calc(env(safe-area-inset-top) + 50px));
@@ -532,8 +562,6 @@ export const HUD_CSS = `
   #hud .ability[data-ability="basic"]{width:70px;height:70px}
   /* « Parler » reste à droite, juste au-dessus de la rangée (84 px de haut). */
   #hud .interact{bottom:calc(env(safe-area-inset-bottom) + 96px);max-width:240px}
-  #hud .toasts{max-width:min(56vw,340px);right:max(10px,env(safe-area-inset-right));left:auto;transform:none;align-items:flex-end}
-  #hud .toast{text-align:right}
 }
 
 @media (max-width:400px){

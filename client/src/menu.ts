@@ -41,7 +41,7 @@ const CSS = `
 #game-menu{position:fixed;inset:0;z-index:40;display:flex;align-items:flex-start;justify-content:center;
   background:radial-gradient(120% 120% at 50% 0%, rgba(12,18,36,.94) 0%, rgba(4,6,14,.97) 100%);
   color:#f4f6fb;font-family:system-ui,sans-serif;overflow:auto;
-  padding:max(16px,env(safe-area-inset-top)) 12px max(16px,env(safe-area-inset-bottom))}
+  padding:max(16px,env(safe-area-inset-top)) max(12px,env(safe-area-inset-right)) max(16px,env(safe-area-inset-bottom)) max(12px,env(safe-area-inset-left))}
 #game-menu[hidden]{display:none}
 #game-menu .panel{width:min(760px,100%);margin:auto;background:rgba(9,14,28,.96);border:1px solid rgba(255,255,255,.16);
   border-radius:16px;padding:16px;box-shadow:0 24px 60px rgba(0,0,0,.55)}
@@ -108,8 +108,9 @@ const CSS = `
   border-radius:6px;padding:4px 8px}
 #game-menu .combatlog li:first-child{border-left-color:#ffd24d}
 @media (min-width:640px){#game-menu .actions{grid-template-columns:1fr 1fr}}
-/* --- Mobile : panneau plein écran ancré en bas, onglets collants --- */
-@media (max-width:639px),(pointer:coarse){
+/* --- Étroit (même seuil que les feuilles du HUD) : panneau ancré en bas, pleine largeur.
+   À partir de 600 px (paysage, tablette, bureau) : carte centrée, quel que soit le pointeur. --- */
+@media (max-width:599px){
   #game-menu{align-items:flex-end;padding:0}
   #game-menu .panel{
     box-sizing:border-box;width:100%;max-height:94vh;overflow:auto;margin:0;
@@ -122,6 +123,9 @@ const CSS = `
   #game-menu .tabs{justify-content:flex-start;flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none}
   #game-menu .tabs::-webkit-scrollbar{display:none}
   #game-menu .tabs button{flex:none}
+}
+/* --- Doigt ou petit écran : cibles et textes plus grands --- */
+@media (max-width:599px),(pointer:coarse){
   #game-menu .actions button{min-height:52px;font-size:16px}
   #game-menu .row{padding:8px 0;gap:10px}
   #game-menu .row > .label{font-size:15px}
