@@ -210,6 +210,10 @@ describe('intégrité pipeline & scripts AI', () => {
     expect(devYml).toContain('origin/$TARGET_BRANCH');
     // Concurrence par issue/PR (plus de file globale qui annulait les runs pending).
     expect(devYml).toContain('ai-dev-${{');
+    // Le corps de PR créé depuis un checkpoint ne doit pas contenir de $'\n' littéral
+    // (ANSI-C quoting à l'intérieur de guillemets doubles = aucun effet, PR #130).
+    expect(devYml).not.toContain("place.$'");
+    expect(devYml).toContain("Closes #'");
     // Review LLM indisponible ≠ REQUEST_CHANGES : pas de boucle ai-dev aveugle.
     expect(reviewYml).toContain('verdict=unavailable');
     // Sous pipefail, `| head` non gardé tue le producteur par SIGPIPE (exit 141)
