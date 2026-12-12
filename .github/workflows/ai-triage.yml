@@ -42,6 +42,8 @@ jobs:
       OPENCODE_MODEL: ${{ vars.OPENCODE_MODEL }}
       OPENCODE_TIMEOUT_MIN: '8'
       OPENCODE_IDLE_S: '90'
+      # La chaîne (5 modèles × 8 min) ne doit pas dépasser le job (20 min).
+      OPENCODE_BUDGET_S: '720'
       REPORT_NAME: ${{ inputs.report }}
       FORCE_TRIAGE: ${{ inputs.force || 'false' }}
     steps:
@@ -62,9 +64,17 @@ jobs:
             REPORT_NAME=$(ls -1 bot-reports | grep -v '^\.' | sort | tail -1)
           fi
           if [ ! -d "bot-reports/$REPORT_NAME" ]; then
-            echo "::error::rapport '$REPORT_NAME' introuvable dans bot-reports/"
-            ls -1 bot-reports
-            exit 1
+            # Rapport nommé absent (course de publication, branche bot-reports
+            # recréée…) : plutôt que d'échouer sec sans triage, replier sur le
+            # rapport le plus récent réellement présent.
+            FALLBACK=$(ls -1 bot-reports | grep -v '^\.' | sort | tail -1 || true)
+            if [ -z "$FALLBACK" ]; then
+              echo "::error::rapport '$REPORT_NAME' introuvable et aucun rapport sur bot-reports/"
+              ls -1 bot-reports
+              exit 1
+            fi
+            echo "::warning::rapport '$REPORT_NAME' introuvable dans bot-reports/ — repli sur le plus récent : $FALLBACK"
+            REPORT_NAME="$FALLBACK"
           fi
           echo "Tri de $REPORT_NAME"
           echo "REPORT_NAME=$REPORT_NAME" >> "$GITHUB_ENV"

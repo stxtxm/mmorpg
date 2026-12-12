@@ -39,6 +39,8 @@ jobs:
       OPENCODE_MODEL: ${{ vars.OPENCODE_MODEL }}
       OPENCODE_TIMEOUT_MIN: '6'
       OPENCODE_IDLE_S: '60'
+      # La chaîne ne doit pas survivre au job (25 min) : budget global 10 min.
+      OPENCODE_BUDGET_S: '600'
       PR_NUMBER: ${{ inputs.pr }}
       CONTEXT_FILE: '.git/ai-review-context.md'
     steps:
@@ -198,8 +200,12 @@ jobs:
         run: |
           set -uo pipefail
           /tmp/run-opencode.sh /tmp/review.md
-          VERDICT=$(grep -ioE 'verdict[[:space:]]*:[[:space:]]*[*_[:space:]]*(approve|request[ _]changes)' /tmp/opencode-run.ok.log \
-            | tail -1 | tr '[:upper:]' '[:lower:]' | tr -d '*_')
+          OC_STATUS=$?
+          VERDICT=""
+          if [ "$OC_STATUS" -eq 0 ] && [ -f /tmp/opencode-run.ok.log ]; then
+            VERDICT=$(grep -ioE 'verdict[[:space:]]*:[[:space:]]*[*_[:space:]]*(approve|request[ _]changes)' /tmp/opencode-run.ok.log \
+              | tail -1 | tr '[:upper:]' '[:lower:]' | tr -d '*_' || true)
+          fi
           case "$VERDICT" in
             *request*changes*)
               echo 'verdict=request_changes' >> "$GITHUB_OUTPUT"
@@ -213,9 +219,13 @@ jobs:
               echo 'Verdict opencode : APPROVE'
               ;;
             *)
-              echo '::error::aucun verdict exploitable dans la réponse du reviewer'
-              tail -n 30 /tmp/opencode-run.ok.log
-              exit 1
+              # LLM mort (quota/timeout) ou verdict absent : ce n'est pas un
+              # REQUEST_CHANGES et il n'y a aucun feedback à faire corriger par
+              # ai-dev. Ne pas faire échouer le job (les steps suivants étaient
+              # alors silencieusement sautés) : verdict=unavailable, le watchdog
+              # relancera la review après cooldown.
+              echo 'verdict=unavailable' >> "$GITHUB_OUTPUT"
+              echo "::warning::review LLM indisponible ou verdict inexploitable (opencode code $OC_STATUS) — aucun merge, pas de boucle ai-dev."
               ;;
           esac
       - name: vérifier les checks requis de la PR
@@ -266,13 +276,18 @@ jobs:
           echo "Checks requis verts sur $HEAD."
       - name: remonter les corrections à ai-dev (boucle review → dev)
         id: feedback
-        if: steps.prep.outputs.skip != 'true' && (steps.review.outputs.verdict == 'request_changes' || (steps.review.outputs.verdict == 'approve' && steps.checks.outcome != 'success'))
+        if: steps.prep.outputs.skip != 'true' && (steps.review.outputs.verdict == 'request_changes' || steps.review.outputs.verdict == 'unavailable' || (steps.review.outputs.verdict == 'approve' && steps.checks.outcome != 'success'))
         env:
           BRANCH: ${{ steps.prep.outputs.branch }}
           VERDICT: ${{ steps.review.outputs.verdict }}
           CHECKS_OUTCOME: ${{ steps.checks.outcome }}
         run: |
           set -euo pipefail
+          if [ "$VERDICT" = "unavailable" ]; then
+            echo "Review LLM indisponible pour PR #$PR_NUMBER : aucun feedback exploitable, ai-dev n'est pas déclenché. Le watchdog relancera ai-review après cooldown."
+            echo "dispatched=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
           PR_META=$(gh pr view "$PR_NUMBER" --json body,labels,comments)
           IS_AI_PR=false
           if [[ "$BRANCH" == ai/* ]] || jq -e '.labels | map(.name) | index("ai")' <<< "$PR_META" >/dev/null 2>&1; then

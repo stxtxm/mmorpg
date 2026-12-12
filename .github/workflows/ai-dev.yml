@@ -28,15 +28,20 @@ permissions:
   pull-requests: write
   actions: write
 
+# Une file par issue/PR : l'ancien groupe global « ai-dev » annulait le run
+# pending d'une issue quand une autre issue était labellée entre-temps
+# (runs « skipped » en rafale), et sérialisait toutes les issues entre elles.
 concurrency:
-  group: ai-dev
+  group: ai-dev-${{ inputs.pr || inputs.issue || github.event.issue.number || github.run_id }}
   cancel-in-progress: false
 
 jobs:
   dev:
     name: implémentation AI de l'issue / correction PR
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    # Doit rester > budget chaîne (40 min) + passe retry éventuelle (20 min) + marge :
+    # un job tué par son timeout ne peut plus ni committer ni poser ai:blocked.
+    timeout-minutes: 75
     if: github.event.label.name == 'ai:dev' || github.event_name == 'workflow_dispatch'
     env:
       GH_TOKEN: ${{ secrets.AI_BOT_PAT || secrets.GITHUB_TOKEN }}
@@ -47,7 +52,11 @@ jobs:
       OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
       OPENCODE_MODEL: ${{ vars.OPENCODE_MODEL }}
       OPENCODE_TIMEOUT_MIN: '12'
-      OPENCODE_IDLE_S: '180'
+      OPENCODE_IDLE_S: '120'
+      # Plafond global de la chaîne (sinon 7 modèles × 12 min ≫ timeout du job).
+      OPENCODE_BUDGET_S: '2400'
+      # Checkpoint branche bot après chaque tentative de modèle (timeout/quota inclus).
+      OPENCODE_ATTEMPT_HOOK: '/tmp/checkpoint.sh'
       ISSUE_NUMBER: ${{ inputs.issue || github.event.issue.number || '' }}
       PR_NUMBER: ${{ inputs.pr || '' }}
       CONTEXT_FILE: '.git/ai-issue-context.md'
@@ -66,6 +75,9 @@ jobs:
           gh label create ai --color 7057ff --description "Issue/PR produite par l'agent AI" --force 2>/dev/null || true
           git config user.name 'github-actions[bot]'
           git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          # Figer le checkpoint de master AVANT tout checkout de branche PR.
+          cp scripts/ai/checkpoint.sh /tmp/checkpoint.sh
+          chmod +x /tmp/checkpoint.sh
 
           TARGET_PR="${PR_NUMBER:-}"
           if [ -z "$TARGET_PR" ] && [ -n "${ISSUE_NUMBER:-}" ]; then
@@ -132,15 +144,40 @@ jobs:
             echo "Mode NOUVELLE ISSUE #$ISSUE_NUMBER"
             cp scripts/ai/run-opencode.sh /tmp/run-opencode.sh
             cp scripts/ai/dev.md /tmp/dev.md
+            cp opencode.json /tmp/opencode.json
             chmod +x /tmp/run-opencode.sh
-            git push origin --delete "ai/issue-$ISSUE_NUMBER" 2>/dev/null || true
+            git update-index --assume-unchanged opencode.json 2>/dev/null || true
+            TARGET_BRANCH="ai/issue-$ISSUE_NUMBER"
+            # NE PAS supprimer la branche distante : si elle existe, c'est le
+            # checkpoint d'un run précédent (quota/timeout après des edits réels,
+            # issue #128). On la reprend au lieu de jeter le travail.
+            BRANCH_EXISTS=false
+            if git ls-remote --exit-code --heads origin "$TARGET_BRANCH" >/dev/null 2>&1; then
+              BRANCH_EXISTS=true
+            fi
             {
               echo "# MODE NOUVELLE ISSUE #$ISSUE_NUMBER"
               gh issue view "$ISSUE_NUMBER" --comments
               echo ""
+              if [ "$BRANCH_EXISTS" = "true" ]; then
+                echo "## Reprise de branche existante \`$TARGET_BRANCH\`"
+                echo "Un run précédent a poussé un checkpoint dessus (quota/timeout). Reprends ce travail : \`git log origin/$TARGET_BRANCH --oneline\`, termine-le, teste, commit, pousse — puis ouvre la PR (ou laisse le workflow la créer depuis la branche)."
+                echo ""
+              fi
               echo "## 10 derniers commits sur master"
               git log --oneline -10
             } > "$CONTEXT_FILE"
+            if [ "$BRANCH_EXISTS" = "true" ]; then
+              git fetch -q origin "$TARGET_BRANCH"
+              git checkout -q -B "$TARGET_BRANCH" "origin/$TARGET_BRANCH"
+              git fetch -q origin master
+              if ! git merge --no-edit origin/master >/dev/null 2>&1; then
+                git merge --abort 2>/dev/null || true
+                echo "master non mergé dans la branche reprise (conflit ou historique shallow) : on garde le checkpoint tel quel."
+              fi
+            else
+              git checkout -q -B "$TARGET_BRANCH"
+            fi
             if ! gh issue view "$ISSUE_NUMBER" --json comments -q '.comments[].body' | grep -q "branche ai/issue-${ISSUE_NUMBER}"; then
               gh issue comment "$ISSUE_NUMBER" --body "Prise en charge par l'agent AI (branche ai/issue-${ISSUE_NUMBER}, run $GITHUB_RUN_ID)." || true
             fi
@@ -152,33 +189,56 @@ jobs:
           echo "before_sha=${BEFORE_SHA}" >> "$GITHUB_OUTPUT"
           echo "TARGET_PR=${TARGET_PR}" >> "$GITHUB_ENV"
           echo "PR_NUMBER=${TARGET_PR}" >> "$GITHUB_ENV"
+          [ -n "${TARGET_BRANCH:-}" ] && echo "AI_TARGET_BRANCH=${TARGET_BRANCH}" >> "$GITHUB_ENV"
+      # continue-on-error : un échec LLM (quota/timeout) ne doit pas empêcher les
+      # steps checkpoint/retry/signalement de tourner. Sans always(), l'ancien
+      # step « deuxième tentative » était purement ignoré dès que la 1re passe
+      # sortait en code 1 — exactement le cas quota/timeout.
       - name: implémenter via opencode
+        id: impl
+        continue-on-error: true
         if: steps.prep.outputs.skip != 'true'
         run: /tmp/run-opencode.sh /tmp/dev.md
+      - name: checkpoint du travail intermédiaire
+        if: always() && steps.prep.outcome == 'success' && steps.prep.outputs.skip != 'true'
+        run: /tmp/checkpoint.sh
       - name: deuxième tentative si aucune PR ouverte / mise à jour poussée
-        if: steps.prep.outputs.skip != 'true'
+        if: always() && steps.prep.outcome == 'success' && steps.prep.outputs.skip != 'true'
         env:
           OPENCODE_TIMEOUT_MIN: '10'
-          OPENCODE_IDLE_S: '150'
+          OPENCODE_IDLE_S: '120'
+          OPENCODE_BUDGET_S: '1200'
         run: |
-          set -euo pipefail
+          set -uo pipefail
           TARGET_PR="${{ steps.prep.outputs.target_pr }}"
           BEFORE_SHA="${{ steps.prep.outputs.before_sha }}"
-          NEED_RETRY=false
+          PROGRESS=false
           if [ -n "$TARGET_PR" ]; then
-            NOW_SHA=$(gh pr view "$TARGET_PR" --json headRefOid -q .headRefOid)
-            [ "$NOW_SHA" = "$BEFORE_SHA" ] && NEED_RETRY=true
+            NOW_SHA=$(gh pr view "$TARGET_PR" --json headRefOid -q .headRefOid 2>/dev/null || true)
+            [ -n "$NOW_SHA" ] && [ "$NOW_SHA" != "$BEFORE_SHA" ] && PROGRESS=true
           else
-            PR=$(gh pr list --head "ai/issue-${ISSUE_NUMBER}" --state open --json number -q '.[0].number // empty')
-            [ -z "$PR" ] && NEED_RETRY=true
+            PR=$(gh pr list --head "ai/issue-${ISSUE_NUMBER}" --state open --json number -q '.[0].number // empty' 2>/dev/null || true)
+            [ -n "${PR:-}" ] && PROGRESS=true
+            if [ "$PROGRESS" = "false" ] && git ls-remote --exit-code --heads origin "ai/issue-${ISSUE_NUMBER}" >/dev/null 2>&1; then
+              git fetch -q origin "+refs/heads/master:refs/remotes/origin/master" "+refs/heads/ai/issue-${ISSUE_NUMBER}:refs/remotes/origin/ai/issue-${ISSUE_NUMBER}" 2>/dev/null || true
+              AHEAD=$(git rev-list --count origin/master..origin/ai/issue-"${ISSUE_NUMBER}" 2>/dev/null || echo 0)
+              [ "${AHEAD:-0}" -gt 0 ] 2>/dev/null && PROGRESS=true
+            fi
           fi
-          if [ "$NEED_RETRY" = "true" ]; then
-            echo "Aucun push/PR après la 1re passe — nouvelle tentative (DEV_RETRY=1)"
-            DEV_RETRY=1 /tmp/run-opencode.sh /tmp/dev.md
+          # Retry seulement si la 1re passe a réussi sans rien produire (agent
+          # sorti proprement sans push) : après un échec quota/timeout de toute
+          # la chaîne, retenter immédiatement brûlerait le même quota. Le
+          # checkpoint + le watchdog (retry différé) prennent le relais.
+          if [ "$PROGRESS" = "false" ] && [ "${{ steps.impl.outcome }}" != "failure" ]; then
+            echo "Aucun push/PR/branche checkpoint après la 1re passe — nouvelle tentative (DEV_RETRY=1)"
+            DEV_RETRY=1 /tmp/run-opencode.sh /tmp/dev.md || true
           fi
+      - name: checkpoint final
+        if: always() && steps.prep.outcome == 'success' && steps.prep.outputs.skip != 'true'
+        run: /tmp/checkpoint.sh
       - name: déclencher la review AI sur la PR
         id: dispatch_review
-        if: steps.prep.outputs.skip != 'true'
+        if: always() && steps.prep.outcome == 'success' && steps.prep.outputs.skip != 'true'
         run: |
           set -euo pipefail
           TARGET_PR="${{ steps.prep.outputs.target_pr }}"
@@ -198,6 +258,25 @@ jobs:
 
           PR=$(gh pr list --head "ai/issue-${ISSUE_NUMBER}" --state open --json number -q '.[0].number // empty')
           if [ -z "$PR" ]; then
+            # L'agent a peut-être produit du code (checkpoint) sans jamais ouvrir
+            # la PR (tué par quota/timeout juste avant). Si la branche bot a des
+            # commits en avance, le workflow ouvre la PR lui-même : la CI + la
+            # review feront le reste (boucle REQUEST_CHANGES → ai-dev).
+            BRANCH="ai/issue-${ISSUE_NUMBER}"
+            if git ls-remote --exit-code --heads origin "$BRANCH" >/dev/null 2>&1; then
+              git fetch -q origin "+refs/heads/master:refs/remotes/origin/master" "+refs/heads/${BRANCH}:refs/remotes/origin/${BRANCH}" 2>/dev/null || true
+              AHEAD=$(git rev-list --count origin/master..origin/${BRANCH} 2>/dev/null || echo 0)
+              if [ "${AHEAD:-0}" -gt 0 ] 2>/dev/null; then
+                TITLE=$(gh issue view "$ISSUE_NUMBER" --json title -q .title)
+                PR_URL=$(gh pr create --head "$BRANCH" --base master --title "$TITLE" \
+                  --body "Implémentation automatique de #${ISSUE_NUMBER} : l'agent AI a poussé son travail sur \`$BRANCH\` (checkpoint) sans ouvrir la PR (run $GITHUB_RUN_ID interrompu avant la fin) — le workflow l'ouvre à sa place.$'\n\nCloses #${ISSUE_NUMBER}\n\nVérifications : CI + review AI ci-dessous.'")
+                PR=$(basename "$PR_URL")
+                gh pr edit "$PR" --add-label ai 2>/dev/null || true
+                echo "PR #$PR créée depuis la branche checkpoint $BRANCH ($AHEAD commit(s) en avance)."
+              fi
+            fi
+          fi
+          if [ -z "${PR:-}" ]; then
             echo "::warning::aucune PR trouvée pour ai/issue-${ISSUE_NUMBER} — review non déclenchée"
             echo "updated=false" >> "$GITHUB_OUTPUT"
             exit 0
@@ -206,7 +285,7 @@ jobs:
           gh workflow run ai-review.yml -f pr="$PR"
           echo "Review déclenchée sur la PR #$PR"
       - name: signaler un dev bloqué (aucune PR / aucune correction poussée)
-        if: always() && steps.prep.outputs.skip != 'true'
+        if: always() && steps.prep.outcome == 'success' && steps.prep.outputs.skip != 'true'
         run: |
           set -uo pipefail
           TARGET_PR="${{ steps.prep.outputs.target_pr }}"
@@ -229,14 +308,28 @@ jobs:
             echo "PR #$PR ouverte : rien à signaler."
             exit 0
           fi
+          # Aucune PR, mais un checkpoint poussé = travail récupérable, pas un
+          # échec définitif : on garde ai:dev (le watchdog relancera ai-dev qui
+          # reprendra la branche) au lieu de poser ai:blocked.
+          BRANCH="ai/issue-${ISSUE_NUMBER}"
+          if git ls-remote --exit-code --heads origin "$BRANCH" >/dev/null 2>&1; then
+            git fetch -q origin "+refs/heads/master:refs/remotes/origin/master" "+refs/heads/${BRANCH}:refs/remotes/origin/${BRANCH}" 2>/dev/null || true
+            AHEAD=$(git rev-list --count origin/master..origin/${BRANCH} 2>/dev/null || echo 0)
+            if [ "${AHEAD:-0}" -gt 0 ] 2>/dev/null; then
+              gh issue comment "$ISSUE_NUMBER" --body "$(printf '<!-- ai-checkpoint -->\nTravail intermédiaire poussé sur \`%s\` (%s commit(s) en avance sur master) mais aucune PR ouverte à la fin du run %s/%s/actions/runs/%s. Le watchdog relancera \`ai-dev\` : il reprendra cette branche au lieu de repartir de zéro. Label \`ai:dev\` conservé.' "$BRANCH" "$AHEAD" "$GITHUB_SERVER_URL" "$GITHUB_REPOSITORY" "$GITHUB_RUN_ID")" 2>/dev/null || true
+              gh issue edit "$ISSUE_NUMBER" --remove-label ai:blocked 2>/dev/null || true
+              exit 0
+            fi
+          fi
           gh label create ai:blocked --color B60205 --description "Dev AI bloqué : intervention humaine" --force 2>/dev/null || true
-          gh issue comment "$ISSUE_NUMBER" --body "L'agent AI n'a pas réussi à ouvrir de PR après deux passes. Détails : $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID. Label \`ai:blocked\` posé." 2>/dev/null || true
+          gh issue comment "$ISSUE_NUMBER" --body "L'agent AI n'a pas réussi à ouvrir de PR (passe principale, et retry si applicable) et aucun checkpoint n'a pu être poussé. Détails : $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID. Label \`ai:blocked\` posé — le watchdog retentera automatiquement après cooldown si le blocage est transitoire (quota)." 2>/dev/null || true
           gh issue edit "$ISSUE_NUMBER" --remove-label ai:dev --add-label ai:blocked 2>/dev/null || true
       - name: résumé
         if: always()
         run: |
           {
             echo "### AI dev (${PR_NUMBER:+PR #$PR_NUMBER}${ISSUE_NUMBER:+ issue #$ISSUE_NUMBER})"
+            echo "- passe principale : \`${{ steps.impl.outcome || 'ignorée' }}\` · branche cible : \`${{ steps.prep.outputs.target_branch || '?' }}\`"
             if [ -f /tmp/opencode-meta.json ]; then
               jq -r '"- **Modèle** : `\(.model)` en `\(.elapsedSec)s` (tentative \(.attempt)/\(.totalModels))"' /tmp/opencode-meta.json || true
             fi
