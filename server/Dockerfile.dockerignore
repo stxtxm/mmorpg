@@ -1,0 +1,8 @@
+# Liste blanche : seuls les fichiers nécessaires au build du serveur entrent dans le contexte.
+**
+!package.json
+!package-lock.json
+!client/package.json
+!server/package.json
+!server/tsconfig.json
+!server/src

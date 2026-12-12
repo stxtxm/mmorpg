@@ -1,0 +1,48 @@
+# Serveur de jeu Node auto-hébergé, sans frais (VM Oracle Always Free, NAS, PC) : docs/HEBERGEMENT.md.
+#
+#   VM avec IP publique      : docker compose --profile tls up -d      (Caddy : certificat et wss automatiques)
+#   NAS / PC derrière une box : docker compose --profile tunnel up -d   (Cloudflare Tunnel : aucun port ouvert)
+#
+# Réglages dans un fichier .env à côté de ce fichier (modèle : .env.example). Aucun secret dans le dépôt.
+services:
+  game:
+    # Publiée par .github/workflows/server-image.yml à chaque changement du serveur sur master.
+    image: ghcr.io/stxtxm/mmorpg-server:latest
+    restart: unless-stopped
+    environment:
+      BOTS_IN_GAME: ${BOTS_IN_GAME:-12}
+      MAX_PLAYERS: ${MAX_PLAYERS:-1000}
+    volumes:
+      - game-data:/data
+    # Le serveur écrit les profils des joueurs à l'arrêt (SIGTERM) : on lui en laisse le temps.
+    stop_grace_period: 15s
+
+  caddy:
+    profiles: [tls]
+    image: caddy:2-alpine
+    restart: unless-stopped
+    environment:
+      GAME_HOST: ${GAME_HOST:-}
+    command:
+      - sh
+      - -c
+      - 'test -n "$$GAME_HOST" || { echo "GAME_HOST manquant dans .env (ex. monjeu.duckdns.org)"; exit 1; }; exec caddy reverse-proxy --from "$$GAME_HOST" --to game:2567'
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - caddy-data:/data
+    depends_on: [game]
+
+  tunnel:
+    profiles: [tunnel]
+    image: cloudflare/cloudflared:latest
+    restart: unless-stopped
+    environment:
+      TUNNEL_TOKEN: ${TUNNEL_TOKEN:-}
+    command: tunnel --no-autoupdate run
+    depends_on: [game]
+
+volumes:
+  game-data:
+  caddy-data:
