@@ -16,7 +16,7 @@ permissions:
   contents: read
   actions: write      # dispatch bots / ai-dev / ai-triage / ai-review
   issues: write       # alerte CI master
-  pull-requests: read
+  pull-requests: write  # retirer ai:blocked d'une PR (§1b)
 
 concurrency:
   group: ai-watchdog
@@ -28,7 +28,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     env:
-      GH_TOKEN: ${{ secrets.AI_BOT_PAT || secrets.GITHUB_TOKEN }}
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
     steps:
       - uses: actions/checkout@v4
       - name: contrôler et relancer les maillons bloqués
