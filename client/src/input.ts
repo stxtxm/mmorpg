@@ -41,6 +41,19 @@ export const ABILITY_BY_ACTION: Record<'action' | 'skill' | 'dodge', AbilityId> 
   dodge: 'dodge',
 };
 
+const KEY_NAMES: Record<string, string> = {
+  ' ': 'Espace', space: 'Espace', enter: 'Entrée', numpadenter: 'Entrée', escape: 'Échap',
+  arrowup: '↑', arrowdown: '↓', arrowleft: '←', arrowright: '→',
+  shiftleft: 'Maj gauche', shiftright: 'Maj droite', controlleft: 'Ctrl gauche', controlright: 'Ctrl droite',
+  altleft: 'Alt gauche', altright: 'Alt droite', backspace: 'Retour arrière', delete: 'Suppr',
+};
+
+/** Libellé lisible des touches d'une action : traduit et sans doublon (« Espace / Entrée », « Z / ↑ »). */
+export function keyLabel(keys: string[]): string {
+  const names = keys.map((k) => KEY_NAMES[k.toLowerCase()] ?? (k.length === 1 ? k.toUpperCase() : k));
+  return [...new Set(names)].join(' / ');
+}
+
 const KEYMAP_KEY = 'mmorpg.keymap.v1';
 
 /** Charge le keymap persistant (remap), en gardant des valeurs sûres. */
