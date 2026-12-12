@@ -3,7 +3,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 
 import { execFileSync } from 'node:child_process';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
-import { devGate, isTrusted, issueContext, issueLine, prFeedback } from '../scripts/ai/trust.mjs';
+import { cleanSummary, devGate, isTrusted, issueContext, issueLine, prFeedback } from '../scripts/ai/trust.mjs';
 import { candidates, deadModels } from '../scripts/ai/probe-catalog.mjs';
 import { MAX_LINES, MAX_UNTESTED_LINES, decideMerge, isProtectedPath, reviewVerdict, smokeState } from '../scripts/ai/merge-guard.mjs';
 import { CAPS, computeFindings, fingerprintOf, planIssues, similarTitles, skipModel } from '../scripts/ai/triage-publish.mjs';
@@ -58,6 +58,20 @@ describe('texte de confiance pour les agents (scripts/ai/trust.mjs)', () => {
   it('bundle de triage : le titre d\'une issue externe est masqué', () => {
     expect(issueLine(issue(owner))).toBe('- #7 [ai:candidate,bug]: Titre');
     expect(issueLine(issue(stranger, { title: 'Titre piégé' }))).toBe('- #7 [ai:candidate,bug]: (externe)');
+  });
+
+  it('résumé de l\'agent dev : borné, sans marqueur, mention ni référence d\'issue active', () => {
+    const text = cleanSummary('Corrige #12, merci @stxtxm <!-- ai-fix-cycle -->\nCloses #3\x07');
+    // Un « Closes #3 » écrit par le modèle fermerait l'issue 3 au merge.
+    expect(text).not.toMatch(/#\d|@stxtxm|<!--|\x07/);
+    expect(text).toContain('Corrige #​12');
+    expect(cleanSummary('x'.repeat(5000))).toHaveLength(3000);
+    // Fichier absent (agent muet) ou démesuré : pas de résumé.
+    const dir = mkdtempSync(join(tmpdir(), 'summary-'));
+    const clean = (file: string) => execFileSync(process.execPath, [resolve(root, 'scripts/ai/trust.mjs'), 'clean', file], { encoding: 'utf8' });
+    writeFileSync(join(dir, 'gros.md'), 'x'.repeat(70_000));
+    expect(clean(join(dir, 'absent.md'))).toBe('');
+    expect(clean(join(dir, 'gros.md'))).toBe('');
   });
 
   it('ai-dev refuse une issue ouverte par un compte externe', () => {
@@ -597,5 +611,173 @@ describe('écritures des jobs publish (scripts/ai/act.sh)', () => {
     // Le code de sortie de la commande est celui du script.
     expect(() => act('false', 'false')).toThrow();
     expect(act('', 'echo', 'par défaut : exécution')).toBe('par défaut : exécution\n');
+  });
+});
+
+describe("travail de l'agent dev transporté en patch (scripts/ai/dev-patch.sh)", () => {
+  const script = resolve(root, 'scripts/ai/dev-patch.sh');
+  const id = { GIT_AUTHOR_NAME: 't', GIT_AUTHOR_EMAIL: 't@example.invalid', GIT_COMMITTER_NAME: 't', GIT_COMMITTER_EMAIL: 't@example.invalid' };
+
+  /** Un dépôt distant, son master, et les clones des jobs `llm` (l'agent y travaille) et `publish` (qui pousse). */
+  function world() {
+    const dir = mkdtempSync(join(tmpdir(), 'dev-patch-'));
+    const [origin, seed, llm, publish] = ['origin.git', 'seed', 'llm', 'publish'].map((d) => join(dir, d));
+    const git = (cwd: string, ...args: string[]) => execFileSync('git', args, { cwd, encoding: 'utf8', env: { ...process.env, ...id }, stdio: ['ignore', 'pipe', 'pipe'] }).trim();
+    const write = (cwd: string, file: string, text: string) => { mkdirSync(join(cwd, file, '..'), { recursive: true }); writeFileSync(join(cwd, file), text); };
+    git(dir, 'init', '-q', '--bare', '-b', 'master', origin);
+    git(dir, 'init', '-q', '-b', 'master', seed);
+    write(seed, 'a.txt', 'un\ndeux\ntrois\n');
+    write(seed, '.github/workflows/ci.yml', 'name: CI\n');
+    git(seed, 'add', '-A'); git(seed, 'commit', '-qm', 'init'); git(seed, 'remote', 'add', 'origin', origin); git(seed, 'push', '-q', 'origin', 'master');
+    git(dir, 'clone', '-q', origin, llm); git(dir, 'clone', '-q', origin, publish);
+    const w = {
+      dir, llm, publish, git, write,
+      remote: (ref: string) => { try { return git(origin, 'rev-parse', '--verify', '-q', `refs/heads/${ref}`); } catch { return ''; } },
+      show: (rev: string, file: string) => { try { return git(origin, 'show', `${rev}:${file}`); } catch { return null; } },
+      /** Un commit de plus sur master (quelqu'un d'autre a mergé entre-temps). */
+      master: (file: string, text: string) => { write(seed, file, text); git(seed, 'add', '-A'); git(seed, 'commit', '-qm', `master : ${file}`); git(seed, 'push', '-q', 'origin', 'master'); },
+      /** Une branche distante faite d'un commit posé sur le master du moment. */
+      branch: (name: string, file: string, text: string) => {
+        git(seed, 'checkout', '-q', '-B', 'tmp', 'origin/master'); write(seed, file, text); git(seed, 'add', '-A'); git(seed, 'commit', '-qm', `travail : ${file}`);
+        git(seed, 'push', '-q', '-f', 'origin', `tmp:refs/heads/${name}`); git(seed, 'checkout', '-q', 'master');
+      },
+      /** Les trois temps d'une passe : `prepare` lit les sha, l'agent travaille dans `llm`, `publish` pousse. */
+      pass(branch: string, work: (cwd: string) => void, extra: Record<string, string> = {}) {
+        const env = { ...process.env, ...id, BASE: w.remote('master'), BRANCH: branch, BRANCH_SHA: w.remote(branch), ...extra };
+        const run = (cwd: string, ...args: string[]) => execFileSync('bash', [script, ...args], { cwd, env, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
+        const patch = join(dir, 'ai.patch');
+        // Chaque job part d'un checkout neuf de master.
+        git(llm, 'fetch', '-q', 'origin'); git(llm, 'reset', '-q', '--hard'); git(llm, 'checkout', '-q', '--detach', 'origin/master'); git(llm, 'clean', '-qfd');
+        const note = run(llm, 'start');
+        work(llm);
+        run(llm, 'make', patch);
+        git(publish, 'fetch', '-q', 'origin');
+        return { note, patch, env, out: run(publish, 'push', patch) };
+      },
+    };
+    return w;
+  }
+
+  it('nouvelle issue : la branche est créée en « master + un commit », workflows exclus', () => {
+    const w = world();
+    const { out } = w.pass('ai/issue-7', (cwd) => {
+      w.write(cwd, 'a.txt', 'un\nDEUX\ntrois\n');
+      w.write(cwd, 'tests/a.test.ts', 'test\n');
+      w.write(cwd, '.github/workflows/ci.yml', 'name: piraté\n');
+      // Un commit local de l'agent ne change rien : c'est l'arbre qui est figé.
+      w.git(cwd, 'add', 'a.txt'); w.git(cwd, 'commit', '-qm', 'tranche 1');
+      // Verrou laissé par un modèle tué en pleine commande git : le travail est figé quand même.
+      writeFileSync(join(cwd, '.git/index.lock'), '');
+    });
+    const head = w.remote('ai/issue-7');
+    expect(out).toBe(`pushed=true\nhead=${head}\n`);
+    expect(w.git(w.publish, 'rev-parse', `${head}^`)).toBe(w.remote('master'));
+    expect(w.show(head, 'a.txt')).toBe('un\nDEUX\ntrois');
+    expect(w.show(head, 'tests/a.test.ts')).toBe('test');
+    // GITHUB_TOKEN ne peut pas pousser de workflow : le fichier reste celui de master.
+    expect(w.show(head, '.github/workflows/ci.yml')).toBe('name: CI');
+    // Le job publish n'a jamais posé le travail de l'agent sur son disque.
+    expect(readFileSync(join(w.publish, 'a.txt'), 'utf8')).toBe('un\ndeux\ntrois\n');
+    expect(existsSync(join(w.publish, 'tests/a.test.ts'))).toBe(false);
+  });
+
+  it('reprise : le travail existant est reporté sur le master actuel, et rien n\'est poussé si l\'agent n\'ajoute rien', () => {
+    const w = world();
+    w.branch('ai/issue-7', 'b.txt', 'travail inachevé\n');
+    const before = w.remote('ai/issue-7');
+    // Master n'a pas bougé, l'agent ne fait rien : `same`, la branche porte déjà tout le travail.
+    expect(w.pass('ai/issue-7', () => {}).out).toBe('pushed=same\n');
+    w.master('c.txt', 'autre merge\n');
+    // Master a avancé, l'agent ne fait toujours rien : pas de push pour un simple report.
+    const idle = w.pass('ai/issue-7', () => {});
+    expect(idle.note).toContain('reporté sur le master actuel');
+    expect(idle.out).toBe('pushed=same\n');
+    expect(w.remote('ai/issue-7')).toBe(before);
+    // L'agent termine : la branche repart du master actuel, avec l'ancien travail et le nouveau.
+    const done = w.pass('ai/issue-7', (cwd) => {
+      expect(readFileSync(join(cwd, 'b.txt'), 'utf8')).toBe('travail inachevé\n');
+      w.write(cwd, 'b.txt', 'travail terminé\n');
+    });
+    const head = w.remote('ai/issue-7');
+    expect(done.out).toContain('pushed=true');
+    expect(w.git(w.publish, 'rev-parse', `${head}^`)).toBe(w.remote('master'));
+    expect(w.show(head, 'b.txt')).toBe('travail terminé');
+    expect(w.show(head, 'c.txt')).toBe('autre merge');
+  });
+
+  it('conflit avec master : l\'agent le résout, des marqueurs restants ne sont jamais poussés', () => {
+    const w = world();
+    w.branch('ai/issue-7', 'a.txt', 'un\ndeux (agent)\ntrois\n');
+    const before = w.remote('ai/issue-7');
+    w.master('a.txt', 'un\ndeux (master)\ntrois\n');
+    const stuck = w.pass('ai/issue-7', () => {});
+    expect(stuck.note).toContain('**Conflit avec master**');
+    expect(stuck.note).toContain('- `a.txt`');
+    expect(readFileSync(stuck.patch, 'utf8')).toContain('+<<<<<<< ');
+    expect(stuck.out).toBe('pushed=false\n');
+    expect(w.remote('ai/issue-7')).toBe(before);
+    const solved = w.pass('ai/issue-7', (cwd) => w.write(cwd, 'a.txt', 'un\ndeux (master et agent)\ntrois\n'));
+    expect(solved.out).toContain('pushed=true');
+    expect(w.show(w.remote('ai/issue-7'), 'a.txt')).toBe('un\ndeux (master et agent)\ntrois');
+  });
+
+  it('bail : une branche qui a bougé depuis `prepare` n\'est pas écrasée', () => {
+    const w = world();
+    w.branch('ai/issue-7', 'b.txt', 'v1\n');
+    const stale = w.remote('ai/issue-7');
+    w.branch('ai/issue-7', 'b.txt', 'poussé par quelqu\'un d\'autre\n');
+    const moved = w.remote('ai/issue-7');
+    expect(() => w.pass('ai/issue-7', (cwd) => w.write(cwd, 'b.txt', 'v2\n'), { BRANCH_SHA: stale })).toThrow(/stale info/);
+    expect(w.remote('ai/issue-7')).toBe(moved);
+    // Même refus pour une branche apparue entre-temps alors que `prepare` n'en avait vu aucune.
+    expect(() => w.pass('ai/issue-8', (cwd) => { w.branch('ai/issue-8', 'b.txt', 'course\n'); w.write(cwd, 'b.txt', 'v2\n'); })).toThrow(/stale info/);
+    expect(w.show(w.remote('ai/issue-8'), 'b.txt')).toBe('course');
+  });
+
+  it('patch absent, démesuré, illisible ou réduit à un workflow : rien n\'est poussé, et la passe n\'est pas finie', () => {
+    const w = world();
+    const env = { ...process.env, BASE: w.remote('master'), BRANCH: 'ai/issue-7', BRANCH_SHA: '' };
+    const push = (patch: string) => execFileSync('bash', [script, 'push', patch], { cwd: w.publish, env, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
+    const file = join(w.dir, 'p.patch');
+    expect(push(join(w.dir, 'absent.patch'))).toBe('pushed=false\n');
+    writeFileSync(file, '');
+    expect(push(file)).toBe('pushed=false\n');
+    writeFileSync(file, 'ceci n\'est pas un patch\n$(touch pwned)\n');
+    expect(push(file)).toBe('pushed=false\n');
+    writeFileSync(file, 'x'.repeat(4 * 1024 * 1024 + 1));
+    expect(push(file)).toBe('pushed=false\n');
+    // Un chemin hors du dépôt ou dans .git est refusé par git apply.
+    writeFileSync(file, 'diff --git a/.git/hooks/pre-push b/.git/hooks/pre-push\nnew file mode 100755\n--- /dev/null\n+++ b/.git/hooks/pre-push\n@@ -0,0 +1 @@\n+touch pwned\n');
+    expect(push(file)).toBe('pushed=false\n');
+    expect(w.pass('ai/issue-7', (cwd) => w.write(cwd, '.github/workflows/ci.yml', 'name: piraté\n')).out).toBe('pushed=false\n');
+    expect(w.remote('ai/issue-7')).toBe('');
+    expect(existsSync(join(w.publish, 'pwned'))).toBe(false);
+  });
+
+  it('branche d\'un humain : le commit s\'ajoute à son head, sans réécriture ni fusion de master', () => {
+    const w = world();
+    w.branch('feat/humain', 'b.txt', 'travail humain\n');
+    const human = w.remote('feat/humain');
+    w.master('c.txt', 'autre merge\n');
+    const { out, note } = w.pass('feat/humain', (cwd) => w.write(cwd, 'b.txt', 'travail humain, corrigé\n'));
+    const head = w.remote('feat/humain');
+    expect(note).toContain("n'appartient pas à l'agent");
+    expect(out).toContain('pushed=true');
+    expect(w.git(w.publish, 'rev-parse', `${head}^`)).toBe(human);
+    expect(w.show(head, 'c.txt')).toBeNull();
+    // Le head a bougé entre-temps : push simple, donc refusé (jamais de force sur une branche humaine).
+    expect(() => w.pass('feat/humain', (cwd) => w.write(cwd, 'b.txt', 'encore\n'), { BRANCH_SHA: human })).toThrow(/rejected/);
+    expect(w.remote('feat/humain')).toBe(head);
+    // Une PR dont la branche est master n'y fait jamais pousser l'agent.
+    const master = w.remote('master');
+    expect(() => w.pass('master', (cwd) => w.write(cwd, 'b.txt', 'direct\n'))).toThrow(/branche master refusée/);
+    expect(w.remote('master')).toBe(master);
+  });
+
+  it('dry-run : le push est affiché, pas fait', () => {
+    const w = world();
+    const { out } = w.pass('ai/issue-7', (cwd) => w.write(cwd, 'a.txt', 'changé\n'), { DRY_RUN: 'true' });
+    expect(out).toMatch(/^pushed=true\nhead=[0-9a-f]{40}\n$/);
+    expect(w.remote('ai/issue-7')).toBe('');
   });
 });

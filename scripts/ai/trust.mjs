@@ -4,6 +4,7 @@
 // Seuls le propriétaire, les collaborateurs et le bot du pipeline parlent aux agents.
 // Les objets manipulés sont ceux de l'API REST de GitHub (issue, commentaire, review).
 import { execFileSync } from 'node:child_process';
+import { readFileSync, statSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
 
 export const BOT_LOGIN = 'github-actions[bot]';
@@ -74,6 +75,13 @@ export function devGate(issue, events = []) {
  */
 export const cleanText = (text) => String(text).replace(/<!--[\s\S]*?(-->|$)/g, '').replace(/[\x00-\x08\x0b-\x1f\x7f]/g, ' ').replace(/@(?=[A-Za-z0-9])/g, '@\u200b');
 
+/**
+ * Résumé écrit par l'agent dev, avant d'en faire le corps ou un commentaire d'une PR : borné, et sans
+ * référence `#N` active (un « Closes #12 » du modèle fermerait l'issue 12 au merge).
+ * shortcut: un mot-clé de fermeture suivi de l'URL complète d'une issue passe encore ; à neutraliser si un merge ferme une issue imprévue.
+ */
+export const cleanSummary = (text) => cleanText(text).replace(/#(?=\d)/g, '#\u200b').trim().slice(0, 3000);
+
 export function api(path) {
   return JSON.parse(execFileSync('gh', ['api', path], { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 }));
 }
@@ -92,11 +100,16 @@ export function apiAll(path) {
 if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href) {
   const [cmd, n = ''] = process.argv.slice(2);
   const repo = `repos/${process.env.GITHUB_REPOSITORY}`;
-  if (cmd === 'open-issues') {
+  if (cmd === 'clean') {
+    // Fichier absent ou démesuré : pas de résumé.
+    let text = '';
+    try { if (statSync(n).size <= 64 * 1024) text = readFileSync(n, 'utf8'); } catch { /* absent */ }
+    process.stdout.write(cleanSummary(text));
+  } else if (cmd === 'open-issues') {
     const open = apiAll(`${repo}/issues?state=open`).filter((i) => !i.pull_request);
     console.log(open.map(issueLine).join('\n'));
   } else if (!/^\d+$/.test(n)) {
-    console.error('usage : trust.mjs issue|pr-feedback|dev-gate <numéro> · trust.mjs open-issues');
+    console.error('usage : trust.mjs issue|pr-feedback|dev-gate <numéro> · trust.mjs open-issues · trust.mjs clean <fichier>');
     process.exit(2);
   } else if (cmd === 'issue') {
     console.log(issueContext(api(`${repo}/issues/${n}`), apiAll(`${repo}/issues/${n}/comments`)));

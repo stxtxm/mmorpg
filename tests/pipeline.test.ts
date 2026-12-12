@@ -16,7 +16,7 @@ import {
 } from '../scripts/bots/triage-helper.mjs';
 
 // Workflows AI découpés en trois jobs (prepare en lecture seule → llm sans jeton → publish par code).
-const TOKENLESS = ['ai-review.yml', 'ai-triage.yml'];
+const TOKENLESS = ['ai-review.yml', 'ai-triage.yml', 'ai-dev.yml'];
 
 describe('triage-helper bots & télémétrie', () => {
   it('regroupe les anomalies variables sous une même empreinte (fingerprint)', () => {
@@ -248,6 +248,10 @@ describe('intégrité pipeline & scripts AI', () => {
       expect(publish, f).toContain('if: always() && needs.prepare.result == \'success\'');
       expect(publish, f).toContain("DRY_RUN: ${{ inputs.dry_run || 'false' }}");
       expect(yml, f).toMatch(/\n {6}dry_run:\n(.*\n){1,3} {8}type: boolean\n {8}default: false\n/);
+      // Le watchdog repère les runs par `#N` ou `PR #N` dans leur titre : un dry-run n'en porte pas, il n'est pas compté.
+      const runName = /^run-name: (.*)$/m.exec(yml)?.[1] ?? '';
+      expect(runName, f).toMatch(/dry-run/);
+      if (f !== 'ai-triage.yml') expect(runName.replace(/!inputs\.dry_run && '#'/g, '').replace(/format\('AI review PR #\{0\}'/, ''), f).not.toContain('#');
       // opencode n'est installé que là où il n'y a pas de jeton.
       for (const other of [prepare, publish]) expect(other, f).not.toContain('setup-opencode');
     }
@@ -279,7 +283,7 @@ describe('intégrité pipeline & scripts AI', () => {
   });
 
   it('scripts bash AI syntaxiquement valides (bash -n)', () => {
-    execFileSync('bash', ['-n', 'scripts/ai/run-opencode.sh', 'scripts/ai/install-opencode.sh', 'scripts/ai/checkpoint.sh', 'scripts/ai/parity-check.sh'], { cwd: root });
+    execFileSync('bash', ['-n', 'scripts/ai/run-opencode.sh', 'scripts/ai/install-opencode.sh', 'scripts/ai/dev-patch.sh', 'scripts/ai/act.sh', 'scripts/ai/parity-check.sh'], { cwd: root });
   });
 
   it('chaînes par défaut : modèles Kilo déclarés dans opencode.json, aucun modèle Zen en review', () => {
@@ -363,7 +367,9 @@ describe('intégrité pipeline & scripts AI', () => {
     expect(watchdog).toContain('index("ai:revue-humaine")');
     expect(watchdog).toContain("--json number,isDraft -q '[.[] | select(.isDraft | not)] | length'");
     expect(devYml).toContain('gh pr create --draft="$DRAFT"');
-    expect(devYml).toContain('gh pr ready "$TARGET_PR" --undo');
+    expect(devYml).toContain('gh pr ready "$PR" --undo');
+    // Un travail absent ou refusé (marqueurs de conflit…) ne fait jamais passer en review le brouillon déjà poussé.
+    expect(job(devYml, 'publish')).toContain('if [ "$PUSHED" = "false" ]; then FINISHED=false; fi');
     // Borne de la reprise des brouillons (sinon boucle sans fin tant que l'agent ne finit pas).
     expect(devYml).toContain('<!-- ai-unfinished -->');
   });
@@ -411,7 +417,7 @@ describe('intégrité pipeline & scripts AI', () => {
     expect(read('actions/publish-bot-report/action.yml')).toContain('head -n -200');
   });
 
-  it('ai-dev : checkpoint entre modèles, retry après échec LLM, reprise de branche, concurrence par issue', () => {
+  it('ai-dev : travail publié même inachevé, retry après une passe vide, reprise de branche, concurrence par issue', () => {
     const devYml = readFileSync(resolve(root, '.github/workflows/ai-dev.yml'), 'utf8');
     const runner = readFileSync(resolve(root, 'scripts/ai/run-opencode.sh'), 'utf8');
     const watchdog = readFileSync(resolve(root, '.github/workflows/ai-watchdog.yml'), 'utf8');
@@ -420,15 +426,21 @@ describe('intégrité pipeline & scripts AI', () => {
     // comme quota, et le budget global empêche la chaîne de dépasser le timeout du job.
     expect(runner).toContain('Sign up for free to continue');
     expect(runner).toContain('OPENCODE_BUDGET_S');
-    expect(runner).toContain('OPENCODE_ATTEMPT_HOOK');
     expect(devYml).toContain('OPENCODE_BUDGET_S');
-    expect(devYml).toContain('/tmp/checkpoint.sh');
-    // Une passe LLM en échec ne doit plus sauter les steps suivants (retry/checkpoint).
-    expect(devYml).toContain('continue-on-error: true');
-    expect(devYml).toContain('always() && steps.prep.outcome');
-    // Une branche checkpoint existante est reprise, jamais supprimée.
+    // Un modèle tué par timeout ou quota ne perd pas son travail (run #128) : l'arbre est figé en patch
+    // quoi qu'il arrive, et publish le pousse (PR en brouillon) même quand le job llm a échoué.
+    const [prepare, llm, publish] = ['prepare', 'llm', 'publish'].map((name) => job(devYml, name));
+    expect(llm).toMatch(/name: figer le travail en patch\n\s+if: always\(\)\n/);
+    expect(llm).toContain('/tmp/dev-patch.sh make');
+    expect(publish).toContain('scripts/ai/dev-patch.sh push');
+    // Une passe terminée sans rien modifier a droit à une seconde passe, plus courte.
+    expect(llm).toContain('DEV_RETRY=1');
+    // Une branche existante est reprise, jamais supprimée.
+    expect(prepare).toContain('git ls-remote origin "refs/heads/$BRANCH"');
+    expect(llm).toContain('/tmp/dev-patch.sh start');
     expect(devYml).not.toContain('push origin --delete');
-    expect(devYml).toContain('origin/$TARGET_BRANCH');
+    // Le job qui tient le jeton en écriture n'exécute aucun script du projet (npm), seulement ceux de master.
+    expect(publish.replace(/^\s*#.*$/gm, '')).not.toMatch(/\bnpm\b|\bnpx\b/);
     // Concurrence par issue/PR (plus de file globale qui annulait les runs pending).
     expect(devYml).toContain('ai-dev-${{');
     // Le corps de PR créé depuis un checkpoint ne doit pas contenir de $'\n' littéral
@@ -465,7 +477,7 @@ describe('intégrité pipeline & scripts AI', () => {
     expect(revYml).toContain('<!-- ai-fix-cycle -->');
     expect(revYml).toContain('gh workflow run ai-dev.yml -f pr="$PR_NUMBER"');
     expect(devYml).toContain('pr:');
-    expect(devYml).toContain('gh workflow run ai-review.yml -f pr="$TARGET_PR"');
+    expect(devYml).toContain('gh workflow run ai-review.yml -f pr="$PR"');
   });
 
   it('la collecte branche sur la session quotidienne et le triage force toujours le modèle', () => {
@@ -492,9 +504,7 @@ describe('run-opencode.sh avec un faux opencode (stub PATH)', () => {
   function makeStub() {
     const dir = mkdtempSync(join(tmpdir(), 'opencode-stub-'));
     const stubLog = join(dir, 'invocations.log');
-    const hookLog = join(dir, 'hook.log');
     writeFileSync(stubLog, '');
-    writeFileSync(hookLog, '');
     const stub = join(dir, 'opencode');
     writeFileSync(stub, [
       '#!/usr/bin/env bash',
@@ -511,12 +521,9 @@ describe('run-opencode.sh avec un faux opencode (stub PATH)', () => {
       '',
     ].join('\n'));
     chmodSync(stub, 0o755);
-    const hook = join(dir, 'checkpoint-hook');
-    writeFileSync(hook, `#!/usr/bin/env bash\necho "hook" >> "${hookLog}"\n`);
-    chmodSync(hook, 0o755);
     const prompt = join(dir, 'prompt.md');
     writeFileSync(prompt, 'faux prompt de test');
-    return { dir, stubLog, hookLog, hook, prompt };
+    return { dir, stubLog, prompt };
   }
 
   const envFor = (s: ReturnType<typeof makeStub>, extra: Record<string, string>) => ({
@@ -525,12 +532,11 @@ describe('run-opencode.sh avec un faux opencode (stub PATH)', () => {
     STUB_LOG: s.stubLog,
     // Journaux privés : deux suites lancées en même temps sur la machine se lisaient l'une l'autre dans /tmp.
     OPENCODE_LOG_DIR: s.dir,
-    OPENCODE_ATTEMPT_HOOK: s.hook,
     OPENCODE_IDLE_S: '60',
     ...extra,
   });
 
-  it('mur de quota Kilo : le provider est sauté, le hook tourne après chaque tentative', () => {
+  it('mur de quota Kilo : les autres modèles du provider saturé sont sautés', () => {
     const s = makeStub();
     execFileSync('bash', [resolve(root, 'scripts/ai/run-opencode.sh'), s.prompt], {
       cwd: s.dir,
@@ -543,8 +549,6 @@ describe('run-opencode.sh avec un faux opencode (stub PATH)', () => {
     const invoked = readFileSync(s.stubLog, 'utf8').trim().split('\n');
     // other-quota (même provider kilo-free saturé) ne doit jamais être lancé.
     expect(invoked).toEqual(['kilo-free/quota-model:free', 'other/fast-model:free']);
-    // Hook après l'échec quota uniquement (pas sur le succès : l'agent committe).
-    expect(readFileSync(s.hookLog, 'utf8').trim().split('\n')).toHaveLength(1);
   }, 60_000);
 
   it('sortie attendue : un modèle qui termine sans l\'écrire n\'a pas abouti, la chaîne continue', () => {
@@ -582,57 +586,5 @@ describe('run-opencode.sh avec un faux opencode (stub PATH)', () => {
     expect(readFileSync(s.stubLog, 'utf8').trim()).toBe('other/slow-model:free');
     expect(Date.now() - t0).toBeGreaterThanOrEqual(10_000);
     expect(Date.now() - t0).toBeLessThan(25_000);
-    const hookLines = readFileSync(s.hookLog, 'utf8').split('\n').filter(Boolean);
-    expect(hookLines).toHaveLength(1);
-  }, 60_000);
-});
-
-describe('checkpoint.sh sur un remote git local', () => {
-  const root = resolve(import.meta.dirname, '..');
-
-  it('committe et pousse le travail intermédiaire, puis devient no-op', () => {
-    const dir = mkdtempSync(join(tmpdir(), 'checkpoint-test-'));
-    const bare = join(dir, 'remote.git');
-    const work = join(dir, 'work');
-    const git = (...args: string[]) => execFileSync('git', args, { cwd: work, encoding: 'utf8' }).trim();
-    execFileSync('git', ['init', '-q', '--bare', bare], { encoding: 'utf8' });
-    execFileSync('git', ['init', '-q', '-b', 'master', work], { encoding: 'utf8' });
-    git('config', 'user.email', 'test@example.com');
-    git('config', 'user.name', 'Test');
-    writeFileSync(join(work, 'f.txt'), 'v1\n');
-    git('add', '-A');
-    git('commit', '-qm', 'init');
-    git('remote', 'add', 'origin', bare);
-    git('push', '-q', 'origin', 'master');
-
-    const checkpoint = resolve(root, 'scripts/ai/checkpoint.sh');
-    const runCp = (branch: string) => execFileSync('bash', [checkpoint], {
-      cwd: work,
-      env: { ...process.env, AI_TARGET_BRANCH: branch, GITHUB_RUN_ID: '4242' },
-      encoding: 'utf8',
-    });
-
-    // Branche bot explicite depuis master (cas agent déjà sur la bonne branche).
-    git('checkout', '-q', '-B', 'ai/issue-42');
-    writeFileSync(join(work, 'f.txt'), 'v2\n');
-    writeFileSync(join(work, 'new.txt'), 'travail intermédiaire\n');
-    runCp('ai/issue-42');
-    const pushed = execFileSync('git', ['--git-dir', bare, 'rev-parse', 'refs/heads/ai/issue-42'], { encoding: 'utf8' }).trim();
-    expect(pushed).toBe(git('rev-parse', 'HEAD'));
-    expect(execFileSync('git', ['--git-dir', bare, 'log', '-1', '--format=%s', 'refs/heads/ai/issue-42'], { encoding: 'utf8' }))
-      .toContain('wip(ai): checkpoint');
-    expect(git('status', '--porcelain')).toBe('');
-
-    // Deuxième passage sans changement : aucun nouveau commit.
-    runCp('ai/issue-42');
-    expect(execFileSync('git', ['--git-dir', bare, 'rev-parse', 'refs/heads/ai/issue-42'], { encoding: 'utf8' }).trim()).toBe(pushed);
-
-    // HEAD détaché (checkout d'événement issue) + branche cible explicite : bascule + push.
-    git('checkout', '-q', '--detach', 'HEAD');
-    writeFileSync(join(work, 'f.txt'), 'v3\n');
-    runCp('ai/issue-43');
-    expect(execFileSync('git', ['--git-dir', bare, 'rev-parse', 'refs/heads/ai/issue-43'], { encoding: 'utf8' }).trim())
-      .toBe(git('rev-parse', 'HEAD'));
-    expect(git('branch', '--show-current')).toBe('ai/issue-43');
   }, 60_000);
 });

@@ -8,12 +8,7 @@
 #   - une détection instantanée de quota/rate-limit dans le log avant même la fin du timeout ;
 #   - un budget global (OPENCODE_BUDGET_S, 0 = illimité dans ce script — les workflows
 #     le fixent) : la chaîne ne peut pas dépasser le timeout du job GitHub, qui tuerait
-#     le runner en plein modèle sans laisser ni commit ni label ai:blocked ;
-#   - un hook optionnel (OPENCODE_ATTEMPT_HOOK, exécutable) lancé après chaque tentative
-#     abandonnée (timeout/idle/quota/erreur) : ai-dev l'utilise pour committer/pousser
-#     le travail intermédiaire sur la branche bot AVANT de passer au modèle suivant,
-#     afin qu'un timeout ou un mur de quota ne perde jamais les edits déjà faits.
-#     (Pas de hook sur succès : l'agent est responsable de son commit final.)
+#     le runner en plein modèle sans laisser publier le travail déjà fait ;
 #   - une sortie attendue optionnelle (OPENCODE_EXPECT_FILE, et OPENCODE_EXPECT_RE qu'une de
 #     ses lignes doit vérifier) : un modèle qui termine sans l'avoir écrite n'a pas abouti,
 #     la chaîne passe au suivant (review : le verdict ; triage : les propositions).
@@ -107,17 +102,6 @@ expected_output_ok() {
   [ -s "$OPENCODE_EXPECT_FILE" ] && grep -qiE -- "${OPENCODE_EXPECT_RE:-.}" "$OPENCODE_EXPECT_FILE"
 }
 
-run_attempt_hook() {
-  local model=$1
-  [ -n "${OPENCODE_ATTEMPT_HOOK:-}" ] || return 0
-  if [ -x "$OPENCODE_ATTEMPT_HOOK" ]; then
-    echo "::notice::hook de checkpoint après la tentative $model…"
-    "$OPENCODE_ATTEMPT_HOOK" || echo "::warning::le hook de checkpoint a échoué (tentative $model) — on continue"
-  else
-    echo "::warning::OPENCODE_ATTEMPT_HOOK=$OPENCODE_ATTEMPT_HOOK introuvable ou non exécutable : hook ignoré"
-  fi
-}
-
 run_with_watchdog() {
   local model=$1
   local timeout_s=${2:-$TIMEOUT_S}
@@ -188,12 +172,12 @@ for MODEL in "${MODELS[@]}"; do
     continue
   fi
   # Budget global : ne jamais laisser le timeout du job GitHub tuer le runner en
-  # pleine tentative (aucun checkpoint, aucun label ai:blocked possible ensuite).
+  # pleine tentative (le travail déjà fait ne serait plus publié).
   EFFECTIVE_TIMEOUT_S="$TIMEOUT_S"
   if [ "$BUDGET_S" -gt 0 ]; then
     REMAINING_S=$(( BUDGET_S - ($(date +%s) - CHAIN_START) ))
     if [ "$REMAINING_S" -lt 10 ]; then
-      echo "::error::budget global épuisé (${BUDGET_S}s) avant $MODEL — arrêt de la chaîne (le checkpoint de la tentative précédente a déjà sauvegardé le travail)"
+      echo "::error::budget global épuisé (${BUDGET_S}s) avant $MODEL — arrêt de la chaîne"
       break
     fi
     [ "$REMAINING_S" -lt "$TIMEOUT_S" ] && EFFECTIVE_TIMEOUT_S="$REMAINING_S"
@@ -228,13 +212,6 @@ for MODEL in "${MODELS[@]}"; do
     fi
     break
   done
-
-  # Sauvegarde intermédiaire AVANT la bascule : le modèle suivant (ou le prochain
-  # run) repartira d'un arbre committé, pas d'un worktree jetable. Sur succès, pas
-  # de hook : l'agent a committé/poussé lui-même (cf. prompt dev).
-  if [ "$status" -ne 0 ]; then
-    run_attempt_hook "$MODEL"
-  fi
 
   if [ "$status" -eq 0 ]; then
     cp "$RUN_LOG" "$LOG_DIR/opencode-run.ok.log"

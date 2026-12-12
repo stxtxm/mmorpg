@@ -52,7 +52,7 @@ jobs:
           fi
 
           # ---------- 1) Issues `ai:dev` sans PR finie : jamais prises en charge, run terminé sans PR, ou PR en brouillon ----------
-          # Une PR en brouillon est un travail inachevé (checkpoint) : ai-dev doit le reprendre.
+          # Une PR en brouillon est un travail inachevé (run interrompu par timeout ou quota) : ai-dev doit le reprendre.
           # Ancien bug : « un run dédié existe après le label → on n'y touche plus »,
           # sans regarder sa conclusion. Un run tué par timeout/quota (qui ne laissait
           # ni PR ni ai:blocked) masquait donc l'issue pour toujours.
@@ -82,15 +82,6 @@ jobs:
                 echo "issue #$ISSUE : run ai-dev en échec il y a $((AGE / 60)) min — cooldown quota de 4 h."
                 continue
               fi
-            fi
-
-            # Prise en charge signalée par commentaire il y a moins de 45 min sans run
-            # encore visible (course d'affichage) : laisser le temps au run d'apparaître.
-            CLAIMED_AT=$(gh api "repos/$REPO/issues/$ISSUE/comments?per_page=50" \
-              -q '[.[] | select(.body | contains("branche ai/issue-")) | .created_at] | max // ""' 2>/dev/null || true)
-            if [ -n "$CLAIMED_AT" ] && [ $(( NOW - $(date -u -d "$CLAIMED_AT" +%s) )) -lt 2700 ]; then
-              echo "issue #$ISSUE : prise en charge récente ($CLAIMED_AT) — ok."
-              continue
             fi
 
             echo "issue #$ISSUE : ai:dev sans PR finie ni run ai-dev exploitable récent → dispatch ai-dev"
@@ -183,8 +174,9 @@ jobs:
               NEEDS_AI=$(gh api "repos/$REPO/contents/${REPORT}/summary.json?ref=bot-reports" \
                 -q '.content' 2>/dev/null | tr -d '\n' | base64 -d 2>/dev/null | jq -r '.needsAiTriage // ((.anomalyCount // 0) > 0)' || echo 'false')
               REPORT_AT=$(gh api "repos/$REPO/commits?path=${REPORT}&sha=bot-reports&per_page=1" -q '.[0].commit.committer.date // empty' 2>/dev/null || true)
-              LATEST_TRIAGE=$(gh run list --workflow ai-triage.yml --limit 10 --json createdAt,conclusion \
-                -q '[.[] | select(.conclusion == "success")] | map(.createdAt) | max // ""')
+              # Un triage en dry-run n'a rien publié : il ne compte pas.
+              LATEST_TRIAGE=$(gh run list --workflow ai-triage.yml --limit 10 --json createdAt,conclusion,displayTitle \
+                -q '[.[] | select(.conclusion == "success" and ((.displayTitle // "") | endswith("[dry-run]") | not))] | map(.createdAt) | max // ""')
               if [ "$NEEDS_AI" = "true" ] && [ -n "$REPORT_AT" ] && { [ -z "$LATEST_TRIAGE" ] || [ "$LATEST_TRIAGE" '<' "$REPORT_AT" ]; }; then
                 echo "rapport critique $REPORT non trié → dispatch ai-triage"
                 gh workflow run ai-triage.yml -f report="$REPORT"
