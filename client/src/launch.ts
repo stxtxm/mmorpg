@@ -132,7 +132,7 @@ const CSS = `
   overflow:hidden;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2}
 #launch .slot .s-meta{font-size:12px;opacity:.72;display:flex;align-items:center;gap:6px;flex-wrap:wrap}
 #launch .slot .dot{width:10px;height:10px;border-radius:50%;display:inline-block;flex:none;border:1px solid rgba(255,255,255,.35)}
-#launch .slot .empty-tag{opacity:.6;font-style:italic}
+#launch .slot .empty-tag{font-style:italic}
 #launch .slot .badge{font-size:11px;font-weight:700;letter-spacing:.05em;flex:none;margin-left:auto;
   background:#2e6bff;color:#fff;border-radius:6px;padding:2px 6px}
 /* 44x44 : cible tactile minimum (un 32x32 était raté au doigt sur mobile). */
@@ -231,7 +231,7 @@ const CSS = `
 #launch .preview-name{
   position:absolute;left:14px;bottom:42px;font-size:clamp(17px,4.5vw,22px);font-weight:800;letter-spacing:.03em;
   text-shadow:0 2px 10px rgba(0,0,0,.9);pointer-events:none;max-width:calc(100% - 140px);
-  overflow:hidden;text-overflow:ellipsis;white-space:nowrap;
+  overflow-wrap:anywhere;line-height:1.15; /* un nom long passe sur deux lignes, il n'est plus coupé */
 }
 
 /* --- Bouton jouer : collé en bas de l'écran sur tous les gabarits (il sortait de l'écran sur bureau) --- */

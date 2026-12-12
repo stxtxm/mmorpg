@@ -162,7 +162,9 @@ export const HUD_CSS = `
 #hud .floats{position:absolute;inset:0;overflow:hidden;pointer-events:none}
 #hud .float{
   position:absolute;transform:translate(-50%,-50%);white-space:nowrap;
-  font-weight:900;font-size:20px;text-shadow:0 2px 6px rgba(0,0,0,.9);
+  font-weight:900;font-size:20px;
+  /* Contour sombre net (quatre ombres dures) puis halo : lisible sur l'herbe claire comme sur la pierre. */
+  text-shadow:1px 1px 0 #0b1020,-1px 1px 0 #0b1020,1px -1px 0 #0b1020,-1px -1px 0 #0b1020,0 2px 6px rgba(0,0,0,.9);
   animation:floatUp .95s ease-out forwards;
 }
 #hud .float[data-kind="hit"]{color:#ffe08a}
