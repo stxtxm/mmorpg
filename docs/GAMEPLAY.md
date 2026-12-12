@@ -32,8 +32,8 @@ Chaque zone ne contient que les monstres et les quêtes de sa fourchette ; le se
 - Le déplacement est **grillé serveur ET client** : dans une zone verrouillée, on glisse le long
   de la frontière au lieu de la franchir (prédiction et réconciliation utilisent la même règle).
 - Chaque débloquage affiche un message « Nouvelle zone : … » et met la carte à jour.
-- La progression d'exploration est **persistée côté Cloudflare** (attachement du Durable Object) :
-  elle survit à la reconnexion.
+- La progression d'exploration fait partie du **profil sauvegardé côté serveur** (jeton du
+  personnage, voir « Sauvegarde du personnage ») : elle survit à la reconnexion.
 
 ### Carte du monde
 
@@ -120,29 +120,39 @@ chasser 3 loups gris (Tomas, niv. 4), tuer 3 loups de brume (Ysolde, niv. 6), é
 - **Bots habitants** (`Bot-Aria`, `Bot-Borin`, …) joués par le serveur : ils apparaissent comme des
   joueurs normaux, chassent, font les quêtes, montent en niveau, achètent, parlent parfois.
   - Côté Cloudflare (prod), leur état est **persisté dans le Durable Object** : ils reprennent leur
-    progression après hibernation. Pour tenir dans le **quota gratuit**, ils ne sont simulés que
-    pendant qu'un joueur est connecté, plus une fenêtre cron bornée (3 min/h à 2 Hz) ; le reste du
-    temps le DO hiberne et le rapport indique `paused: true`.
-  - Côté Node, ils vivent tant que le serveur tourne.
+    progression après un réveil. Ils jouent en continu : à 20 Hz quand un joueur est connecté,
+    à 0,5 Hz sinon (une décision toutes les 0,5 s de jeu), ce qui tient dans le **quota gratuit**.
+  - Côté Node, leur progression est sauvegardée si `DATA_DIR` est défini ; sinon ils vivent tant
+    que le serveur tourne.
   - Leur rapport est disponible à la demande : `GET /bots/report` sur le serveur Node,
     `https://mmorpg-socket.sitizstorm.workers.dev/bots/report` côté Cloudflare. Cette lecture est
     **passive** : elle ne réveille pas la simulation.
 
+## Sauvegarde du personnage
+
+- Chaque emplacement de personnage reçoit un **jeton secret** aléatoire, gardé dans le navigateur
+  (`localStorage`) et envoyé au serveur à l'entrée dans le monde.
+- Le serveur y rattache niveau, XP, PV, or, objets, quêtes, exploration et position : on les
+  retrouve à la reconnexion, après un redémarrage du serveur ou un déploiement.
+- Un personnage ne joue que dans **une fenêtre à la fois** : l'ouvrir ailleurs ferme l'ancienne
+  session (« Connecté ailleurs »), qui ne se reconnecte pas toute seule.
+- Supprimer le personnage (ou vider les données du site) oublie le jeton : le suivant repart de zéro.
+
 ## Boss
 
-Le **boss est actif** (`BOSS_ENABLED = true` dans `server/src/index.ts` et
-`server/cloudflare/src/index.ts`). Le Titan de la clairière apparaît dans le monde, peut être
-ciblé et attaqué (`attack{ability:'boss'}`, dégâts décidés côté serveur) ; à sa mort, un
-événement `bossDefeated` est diffusé puis un boss de tier +1 apparaît. Repasser le drapeau à
-`false` puis redéployer permet de le désactiver rapidement.
+Le **boss est désactivé** (décision du propriétaire ; `BOSS_ENABLED = false` dans
+`server/src/server.ts` et `server/cloudflare/src/index.ts`). Son code reste dans le moteur, testé :
+le Titan de la clairière peut être ciblé et attaqué (`attack{ability:'boss'}`, dégâts décidés côté
+serveur) ; à sa mort, un événement `bossDefeated` est diffusé puis un boss de tier +1 apparaît.
+Repasser le drapeau à `true` puis redéployer le réactive.
 
 ## Limites connues
 
 - Pas de collision avec les bâtiments (on peut les traverser) : les positions restent bornées au monde.
-- Pas de persistance des personnages joueurs (comptes/inventaire) : seule celle des bots CF existe.
+- Pas de comptes : la sauvegarde tient au jeton gardé par le navigateur (pas de récupération ni de
+  changement d'appareil).
 - Quatre zones de chasse et six types de monstres ; le monde fait ±100 m. La découverte des zones
   verrouillées se limite à la chaîne d'exploration (pas de raccourci).
-- La progression d'exploration n'est **pas persistée côté Node** (serveur local sans stockage) ;
-  seule la version Cloudflare la conserve entre deux sessions.
+- Côté Node, rien n'est sauvegardé entre deux lancements du serveur sans `DATA_DIR`.
 - Pas d'anti-triche avancé, pas de groupes/guilde/économie entre joueurs.
 - Rendus et ressenti non mesurés dans un navigateur ici (tests automatisés + build seulement).

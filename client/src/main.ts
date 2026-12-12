@@ -121,7 +121,7 @@ function showLaunch(): void {
     launch = null;
     launchHost?.remove();
     launchHost = null;
-    void enterWorld(res.design, res.name);
+    void enterWorld(res.design, res.name, res.token);
   });
 }
 
@@ -166,6 +166,8 @@ const pendingRemotes = new Map<string, ServerPlayer>();
 let worldRadius = WORLD_RADIUS_DEFAULT;
 let selfId: string | null = null;
 let selfName = '';
+/** Jeton du personnage joué (emplacement de l'écran de lancement) : envoyé dans `hello`. */
+let selfToken = '';
 
 // sync state
 let online = false;
@@ -235,9 +237,10 @@ function resolveWsUrl(): string {
 // ---------------------------------------------------------------------------
 // Entrée / sortie du monde
 // ---------------------------------------------------------------------------
-async function enterWorld(design: CharacterDesign, name: string): Promise<void> {
+async function enterWorld(design: CharacterDesign, name: string, token: string): Promise<void> {
   inWorld = true;
   selfName = name;
+  selfToken = token;
 
   // Restauration de la progression locale (level/xp) depuis la session précédente.
   const saved = loadPlayerProgress(selfName ?? 'unknown');
@@ -886,7 +889,7 @@ function connect(): void {
 
   socket.addEventListener('open', () => {
     if (ws !== socket) return;
-    send({ t: 'hello', name: selfName });
+    send({ t: 'hello', name: selfName, token: selfToken });
     pingMs = -1;
   });
 
@@ -895,7 +898,7 @@ function connect(): void {
     onServerMessage(typeof ev.data === 'string' ? ev.data : String(ev.data));
   });
 
-  socket.addEventListener('close', () => {
+  socket.addEventListener('close', (ev) => {
     if (ws !== socket) return;
     ws = null;
     online = false;
@@ -906,6 +909,12 @@ function connect(): void {
     pendingRemotes.clear();
     hud?.setBoss(null);
     bossInfo = null;
+    // 4001 : ce personnage vient de se connecter ailleurs. Se reconnecter tout seul
+    // éjecterait l'autre fenêtre à son tour, sans fin.
+    if (ev.code === 4001) {
+      hud?.setStatus('Connecté ailleurs — ce personnage joue dans une autre fenêtre. Menu : « Se reconnecter au serveur » pour reprendre ici.', 'offline');
+      return;
+    }
     scheduleRetry('Connexion perdue.');
   });
 

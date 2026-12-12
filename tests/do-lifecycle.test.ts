@@ -3,20 +3,26 @@ import {
   BOTS_SIM_MS,
   BOTS_TICK_HZ,
   DAILY_PING_HOUR_UTC,
+  HELLO_TIMEOUT_MS,
   HUMAN_TICK_HZ,
+  MAX_PLAYERS,
+  SAVE_EVERY_MS,
+  WATCHDOG_MS,
+  helloExpired,
   isDailyPingTime,
   isWorldLive,
-  movementSubSteps,
-  botDecisionEverySubSteps,
-  STUCK_TELEPORT_MS,
+  legacyWorldSave,
   nextAlarmDelayMs,
-  nextStuckMs,
 } from '../server/cloudflare/src/lifecycle';
+import { GameEngine, STUCK_TELEPORT_MS, botDecisionEverySubSteps, movementSubSteps, nextStuckMs } from '../server/cloudflare/src/engine';
 
 // Cycle de vie du Durable Object : les bots jouent en continu à 0,5 Hz sans
 // humain — 43 200 alarmes + écritures `setAlarm` par jour, sous les
 // 100 000/jour du plan gratuit. À 2 Hz en continu, on serait à 172 800/jour :
 // dépassement garanti (c'est pour cela que l'ancien régime fenêtré existait).
+// Avec un humain, le tick 20 Hz tourne en mémoire : l'alarme n'est plus qu'un
+// chien de garde (l'ancienne chaîne d'alarmes à 20 Hz coûtait 72 000 requêtes
+// et 72 000 écritures par heure de jeu).
 
 describe('cycle de vie Durable Object', () => {
   it('aucun humain : alarme continue à 0,5 Hz, monde toujours vivant', () => {
@@ -29,11 +35,56 @@ describe('cycle de vie Durable Object', () => {
     expect(isWorldLive({ humanSockets: 0, botsUntil: 0, now: 999_999 })).toBe(true);
   });
 
-  it('un humain connecté : tick de jeu 20 Hz', () => {
+  it('un humain connecté : tick 20 Hz en mémoire, l’alarme n’est qu’un chien de garde', () => {
     const state = { humanSockets: 1, botsUntil: 0, now: 1_000 };
-    expect(nextAlarmDelayMs(state)).toBe(1000 / HUMAN_TICK_HZ);
-    expect(nextAlarmDelayMs(state)).toBe(50);
+    expect(HUMAN_TICK_HZ).toBe(20);
+    expect(nextAlarmDelayMs(state)).toBe(WATCHDOG_MS);
+    expect(nextAlarmDelayMs(state)).toBe(30_000);
     expect(isWorldLive(state)).toBe(true);
+    // Jamais d'alarme au rythme du tick : c'est elle qui épuisait le quota gratuit.
+    expect(nextAlarmDelayMs({ ...state, humanSockets: 500 })).toBeGreaterThanOrEqual(1000);
+  });
+
+  it('budget avec humains : alarmes et sauvegardes bornées dans le temps, pas par tick', () => {
+    const alarmsPerHour = 3_600_000 / WATCHDOG_MS;
+    expect(alarmsPerHour).toBe(120);
+    // Écritures par heure de jeu : `setAlarm` du chien de garde + sauvegarde du monde,
+    // puis au plus une écriture par minute et par joueur qui progresse.
+    const worldWritesPerHour = alarmsPerHour + 3_600_000 / SAVE_EVERY_MS;
+    expect(worldWritesPerHour).toBe(180);
+    expect(SAVE_EVERY_MS).toBeGreaterThanOrEqual(60_000);
+    // 24 h de jeu continu d'un humain : loin sous l'ancien coût d'une seule heure (72 000).
+    expect(alarmsPerHour * 24).toBeLessThan(5_000);
+  });
+
+  it('garde-fous de connexion : même plafond et même délai de hello que le serveur Node', () => {
+    expect(MAX_PLAYERS).toBe(1000);
+    expect(HELLO_TIMEOUT_MS).toBe(10_000);
+    expect(helloExpired(1_000, 10_999)).toBe(false);
+    expect(helloExpired(1_000, 11_000)).toBe(true);
+    // Session reprise ailleurs (4001) : l'attachement repart à 0, donc expiré d'office.
+    expect(helloExpired(0, 1_700_000_000_000)).toBe(true);
+  });
+
+  it('monde persisté par l’ancienne version : les bots gardent leur progression', () => {
+    const oldBots = [
+      {
+        id: 'b1', name: 'Bot-Aria', x: 22, z: 3, rot: 0, dx: 0, dz: 0, ackSeq: 0, hp: 87, maxHp: 140, level: 3, xp: 55, gold: 31,
+        items: { 'potion-soin': 2 }, quests: [{ id: 'q-bienvenue', progress: [1], acceptedAt: 5, completedAt: 9 }],
+        isBot: true, brain: { memory: { targetId: 'm4', distance: 1234 }, stats: { kills: 17, deaths: 2, questsDone: 1, potions: 3, lastAction: 'se déplace' } },
+      },
+      null,
+      { id: 'b2', name: 'Bot-Borin', level: 'cassé' }, // illisible : ce bot repart neuf
+    ];
+    const save = legacyWorldSave(oldBots, 1_000_000, 2_000_000);
+    const engine = new GameEngine({ send() {} }, { server: 'cloudflare', bots: 3, bossEnabled: false, rng: Math.random, now: 2_000_000 }, save);
+    const report = engine.report(2_000_000);
+    expect(report.uptimeMs).toBe(1_000_000);
+    expect(report.bots[0]).toMatchObject({ name: 'Bot-Aria', level: 3, xp: 55, gold: 31, hp: 87, maxHp: 140, kills: 17, deaths: 2, questsDone: 1, potions: 3, skills: 0, distance: 1234, items: { 'potion-soin': 2 } });
+    expect(report.bots[0].quests).toEqual([{ id: 'q-bienvenue', done: true, progress: [1] }]);
+    expect(report.bots.slice(1).map((b) => b.level)).toEqual([1, 1]);
+    // Rien à reprendre : monde neuf.
+    expect(legacyWorldSave(undefined, undefined, 0)).toBeUndefined();
   });
 
   it('budget quotidien : la cadence bots continue reste sous le quota gratuit avec marge', () => {
