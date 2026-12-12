@@ -7,9 +7,11 @@ export type ClientToServer =
   // `token` : jeton secret du personnage (persistance ; jamais rediffusé). `v` : réservé au protocole compact, ignoré.
   | { t: 'hello'; name: string; token?: string; v?: number }
   | { t: 'input'; dx: number; dz: number; seq: number }
-  | { t: 'attack'; ability: AbilityId }
+  // `target` (facultatif) : id du monstre visé ; absent = monstre déjà en combat avec moi, sinon le plus proche.
+  | { t: 'attack'; ability: AbilityId; target?: string }
   | { t: 'quest'; action: 'accept' | 'turnin' | 'abandon'; id: string; npc?: string }
-  | { t: 'use'; item: string }
+  // `item` : une potion du catalogue (`ItemView.heal`) ; absent = 'potion-soin'.
+  | { t: 'use'; item?: string }
   | { t: 'shop'; action: 'buy'; item: string; npc: string }
   | { t: 'chat'; text: string }
   | { t: 'ping'; ts: number };
@@ -56,6 +58,9 @@ export interface PlayerProgress {
   quests: QuestStateView[];
   /** Zones accessibles (exploration faite). Absent = toutes les zones ouvertes (anciens clients). */
   unlocked?: string[];
+  // --- Refonte du gameplay : ajouts facultatifs (absents d'un ancien serveur) ---
+  /** Heure serveur (ms, même horloge que `serverTime`) à partir de laquelle une potion est de nouveau buvable. 0 = prête. */
+  potionReadyAt?: number;
 }
 
 export interface MobView {
@@ -76,7 +81,11 @@ export interface MobTypeView { type: string; name: string; level: number; maxHp:
 /** Zone de chasse : contour polygonal (x, z) autour du village, réservé à une fourchette de niveaux. */
 export interface ZoneView { id: string; name: string; description: string; levelMin: number; levelMax: number; poly: Array<[number, number]>; from?: string; mobs: Array<{ type: string; name: string; level: number }>; }
 
-export interface ItemView { id: string; name: string; icon: string; description: string; }
+export interface ItemView {
+  id: string; name: string; icon: string; description: string;
+  /** Potion : PV rendus par `use{item}` (absent = objet non utilisable). */
+  heal?: number;
+}
 
 export interface QuestObjectiveView { kind: 'kill' | 'collect' | 'deliver'; target: string; count: number; label: string; }
 
@@ -107,6 +116,8 @@ export interface GameCatalog {
   // --- Refonte du gameplay : ajouts facultatifs (absents d'un ancien serveur) ---
   /** Niveau maximal. À ce niveau, `ServerPlayer.xpToNext` vaut 0. */
   maxLevel?: number;
+  /** Délai commun de réutilisation des potions (ms). */
+  potionCooldownMs?: number;
 }
 
 export type ToastKind = 'quest' | 'loot' | 'level' | 'info' | 'danger' | 'chat';

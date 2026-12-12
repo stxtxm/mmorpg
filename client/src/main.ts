@@ -1239,14 +1239,19 @@ function tryAbility(id: AbilityId, now: number): void {
   if (now < cooldowns[id]) return;
   const ability = ABILITIES[id];
 
-  // L'esquive ne cible personne ; les attaques exigent une portée (mob le plus proche ou boss).
+  // L'esquive ne cible personne ; les attaques exigent une cible à portée (monstre ou boss).
+  // Cible : le monstre en combat le plus proche, sinon le plus proche ; la compétence frappe
+  // autour de LUI. Le serveur décide : sans cible valide, il applique la même règle.
+  let target: MobView | undefined;
   if (id !== 'dodge') {
-    const near = mobSystem?.nearest(predicted.x, predicted.z) ?? null;
-    const mobReach = ability.range + 0.9 + (id === 'skill' ? (ability.aoe ?? 0) : 0);
+    const mobReach = ability.range + 0.9;
+    const distTo = (m: MobView): number => Math.hypot(m.x - predicted.x, m.z - predicted.z);
+    const inReach = lastMobs.filter((m) => m.state !== 'dead' && distTo(m) <= mobReach).sort((a, b) => distTo(a) - distTo(b));
+    target = inReach.find((m) => m.state === 'chase') ?? inReach[0];
     const bossReach = bossInfo
       ? Math.hypot(predicted.x - bossPos.x, predicted.z - bossPos.z) <= ability.range + bossRange + 0.5
       : false;
-    if (!(near && near.dist <= mobReach) && !bossReach) {
+    if (!target && !bossReach) {
       hud?.setStatus(`Trop loin pour ${id === 'skill' ? 'la compétence' : 'frapper'} — approche-toi d'un ennemi.`, online ? 'online' : 'offline');
       if (self) {
         triggerActorAction(self, id === 'skill' ? 'skill' : 'attack', 240, now);
@@ -1262,10 +1267,10 @@ function tryAbility(id: AbilityId, now: number): void {
       return;
     }
     // Oriente le personnage vers la cible visée (retour visuel).
-    if (near && near.dist <= mobReach && self) self.targetRot = Math.atan2(near.x - predicted.x, near.z - predicted.z);
+    if (target && self) self.targetRot = Math.atan2(target.x - predicted.x, target.z - predicted.z);
   }
 
-  send({ t: 'attack', ability: id });
+  send({ t: 'attack', ability: id, target: target?.id });
   cooldowns[id] = now + ability.cooldownMs;
   if (self) {
     const arch = resolveArchetype(self.char.design);

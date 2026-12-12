@@ -38,6 +38,11 @@ export function maxHpForLevel(level: number): number {
   return 100 + (Math.max(1, Math.floor(level)) - 1) * 20;
 }
 
+/** Régénération hors combat : part des PV max rendue par seconde (utile à tout niveau)… */
+export const REGEN_RATIO = 0.06;
+/** …après ce délai sans dégât subi NI monstre à ses trousses (on ne se soigne pas en promenant un ours). */
+export const REGEN_DELAY_MS = 5000;
+
 /** XP gagnée par un participant à la mort d'un boss du tier donné. */
 export function xpReward(tier: number): number {
   return Math.round(XP_PER_TIER * Math.max(1, Math.floor(tier)));

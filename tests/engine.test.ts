@@ -4,7 +4,8 @@ import type { MobView, ServerPlayer, ServerToClient } from '../server/src/protoc
 import { WORLD_RADIUS } from '../server/src/movement';
 import { MAX_LEVEL, RESPAWN_MS } from '../server/src/combat';
 import { encodeBits, zoneIdAt } from '../server/src/zones';
-import { ZONES } from '../server/src/gameplay';
+import { POTION_COOLDOWN_MS, ZONES } from '../server/src/gameplay';
+import type { Mob } from '../server/src/mobs';
 
 // Moteur de jeu partagé (Node + Cloudflare) : testé sans socket, avec un hôte factice,
 // une horloge factice et un hasard à graine. Toute la logique de jeu passe par ici.
@@ -31,6 +32,7 @@ function makeWorld(opts: { bots?: number; seed?: number; saved?: unknown } = {})
   };
   let now = 1_700_000_000_000;
   let seq = 0;
+  const placed = new Set<string>();
   const engine = new GameEngine(host, { server: 'node', bots: opts.bots ?? 0, bossEnabled: false, rng: seeded(opts.seed ?? 7), now }, opts.saved);
   const w = {
     engine, closed, inbox,
@@ -50,6 +52,21 @@ function makeWorld(opts: { bots?: number; seed?: number; saved?: unknown } = {})
       return m;
     },
     toasts(id: string): string[] { return w.all(id, 'toast').map((m) => m.text); },
+    /**
+     * Boîte blanche : installe un monstre de ce type en (x, z) (point d'attache compris, errance
+     * figée) et rend son id. Hors de toute zone, pour une scène sans voisin imprévu.
+     */
+    place(type: string, x: number, z: number): string {
+      const mobs = (engine as unknown as { mobs: Mob[] }).mobs;
+      const i = mobs.findIndex((m) => m.type === type && !placed.has(m.id));
+      mobs[i] = { ...mobs[i], x, z, homeX: x, homeZ: z, wanderX: x, wanderZ: z, wanderAt: Number.MAX_SAFE_INTEGER };
+      placed.add(mobs[i].id);
+      return mobs[i].id;
+    },
+    /** Dégâts infligés par `id` à ce monstre depuis le début. */
+    dealt(id: string, mobId: string): number {
+      return w.all(id, 'damage').flatMap((m) => m.events).filter((e) => e.attacker === id && e.target === mobId).reduce((n, e) => n + e.amount, 0);
+    },
     /** Dernier état public du joueur (après au moins un tick). */
     me(id: string): ServerPlayer {
       const p = w.last(id, 'state').players.find((x) => x.id === id);
@@ -198,8 +215,8 @@ describe('moteur : combat, quêtes, boutique', () => {
     w.walk(a, boar.x, boar.z, 6);
     w.kill(a, boar.id);
     const hits = w.all(a, 'damage').flatMap((m) => m.events).filter((e) => e.attacker === a && e.target === boar.id);
-    expect(hits.length).toBeGreaterThanOrEqual(3); // 36 PV, 10 par coup (16 en critique)
-    expect(hits.reduce((sum, e) => sum + e.amount, 0)).toBe(36);
+    expect(hits.length).toBeGreaterThanOrEqual(8); // 120 PV, 10 par coup (16 en critique)
+    expect(hits.reduce((sum, e) => sum + e.amount, 0)).toBe(120);
     expect(w.me(a)).toMatchObject({ xp: 20, level: 1 });
     expect(w.toasts(a).some((t) => t.includes('Sanglier des bois vaincu · +20 XP'))).toBe(true);
     const progress = w.last(a, 'progress').progress;
@@ -248,7 +265,7 @@ describe('moteur : combat, quêtes, boutique', () => {
     const w = makeWorld();
     const a = w.join('Ana', KEY, profile({ hp: 50, items: { 'potion-soin': 1 } }));
     w.say(a, { t: 'use', item: 'potion-soin' });
-    expect(w.last(a, 'progress').progress.items).toEqual({});
+    expect(w.last(a, 'progress').progress).toMatchObject({ items: {}, potionReadyAt: w.now() + POTION_COOLDOWN_MS });
     w.run(0.05);
     expect(w.me(a).hp).toBe(90);
     w.say(a, { t: 'use', item: 'potion-soin' });
@@ -257,11 +274,115 @@ describe('moteur : combat, quêtes, boutique', () => {
     expect(w.toasts(a).at(-1)).toBe('Objet inutilisable.');
   });
 
+  it('potions : délai commun de 15 s, deux tailles, gardé à la reconnexion', () => {
+    const w = makeWorld();
+    const boar = w.place('sanglier', 0, 40);
+    // Un sanglier aux trousses : pas de régénération, les PV restent loin du maximum (400 au niveau 16).
+    const a = w.join('Ana', KEY, profile({ level: 16, hp: 100, x: 0, z: 38, items: { 'potion-soin': 2, 'potion-majeure': 2 } }));
+    w.say(a, { t: 'attack', ability: 'basic', target: boar });
+    w.say(a, { t: 'use' }); // ancien client : sans `item`, c'est la potion de soin
+    expect(w.toasts(a).at(-1)).toBe('Potion bue : +40 PV.');
+    w.say(a, { t: 'use', item: 'potion-majeure' });
+    expect(w.toasts(a).at(-1)).toBe('Potion prête dans 15 s.');
+    w.run(10);
+    w.say(a, { t: 'use', item: 'potion-soin' });
+    expect(w.toasts(a).at(-1)).toBe('Potion prête dans 5 s.');
+    expect(w.last(a, 'progress').progress.items).toEqual({ 'potion-soin': 1, 'potion-majeure': 2 });
+    // Reconnexion avec le même jeton : le délai continue (pas de potion gratuite par reconnexion).
+    const b = w.join('Ana', KEY, null);
+    w.say(b, { t: 'use', item: 'potion-majeure' });
+    expect(w.toasts(b).at(-1)).toBe('Potion prête dans 5 s.');
+    w.run(5);
+    w.say(b, { t: 'use', item: 'potion-majeure' });
+    expect(w.toasts(b).at(-1)).toBe('Potion bue : +120 PV.');
+    expect(w.last(b, 'progress').progress.items).toEqual({ 'potion-soin': 1, 'potion-majeure': 1 });
+    // Un profil au délai corrompu (très loin dans le futur) est borné à un délai normal.
+    const c = w.join('Zoé', `${KEY}-2`, profile({ hp: 10, items: { 'potion-soin': 1 }, potionReadyAt: 9e15 }));
+    w.say(c, { t: 'use' });
+    expect(w.toasts(c).at(-1)).toBe('Potion prête dans 15 s.');
+  });
+
+  it('ciblage : la cible demandée, sinon le monstre déjà en combat avec moi, sinon le plus proche', () => {
+    const w = makeWorld();
+    const far = w.place('sanglier', 0, 40.4);
+    const near = w.place('sanglier', 0.6, 38.2);
+    const a = w.join('Ana', KEY, profile({ x: 0, z: 38 }));
+    w.say(a, { t: 'attack', ability: 'basic', target: far });
+    expect(w.dealt(a, far)).toBeGreaterThan(0);
+    expect(w.dealt(a, near)).toBe(0);
+    // Sans cible (ancien client) : le sanglier déjà en combat, pas le voisin paisible plus proche.
+    w.run(0.5);
+    w.say(a, { t: 'attack', ability: 'basic' });
+    expect(w.dealt(a, near)).toBe(0);
+    // Cible inconnue, morte ou hors de portée : même règle.
+    w.run(0.5);
+    const before = w.dealt(a, far);
+    w.say(a, { t: 'attack', ability: 'basic', target: 'm-inconnu' });
+    expect(w.dealt(a, far)).toBeGreaterThan(before);
+    expect(w.mobs(a).find((m) => m.id === near)).toMatchObject({ state: 'idle', hp: 120 });
+  });
+
+  it('compétence : frappe la cible et les monstres déjà en combat autour d’elle, jamais la harde au repos', () => {
+    const w = makeWorld();
+    const first = w.place('sanglier', 0, 40);
+    const second = w.place('sanglier', 1.5, 40.5);
+    const a = w.join('Ana', KEY, profile({ x: 0, z: 38 }));
+    w.say(a, { t: 'attack', ability: 'skill', target: first });
+    expect(w.dealt(a, first)).toBeGreaterThan(0);
+    expect(w.dealt(a, second)).toBe(0); // au repos à 1,6 u de la cible : épargné
+    w.say(a, { t: 'attack', ability: 'basic', target: second });
+    const [d1, d2] = [w.dealt(a, first), w.dealt(a, second)];
+    w.run(4.05); // rechargement de la compétence
+    w.say(a, { t: 'attack', ability: 'skill', target: first });
+    expect(w.dealt(a, first)).toBeGreaterThan(d1);
+    expect(w.dealt(a, second)).toBeGreaterThan(d2); // en combat : pris dans la zone
+    // Hors de portée de la compétence (4,5 + rayon du monstre), elle ne part pas sur un voisin lointain.
+    const b = w.join('Bob', undefined, profile({ x: 0, z: 33 }));
+    w.say(b, { t: 'attack', ability: 'skill' });
+    expect(w.all(b, 'damage').flatMap((m) => m.events).filter((e) => e.attacker === b)).toEqual([]);
+  });
+
+  it('meute : un loup frappé appelle les loups au repos à 3 u, pas les ours ni les loups éloignés', () => {
+    const w = makeWorld();
+    const wolf = w.place('loup-gris', 0, 40);
+    const mate = w.place('loup-gris', 2, 41);
+    const loner = w.place('loup-gris', 6, 40);
+    const bear = w.place('ours-brun', -2, 41);
+    const a = w.join('Ana', KEY, profile({ level: 6, hp: 200, x: 0, z: 38 }));
+    w.say(a, { t: 'attack', ability: 'basic', target: wolf });
+    w.run(0.1);
+    const state = (id: string): string => w.mobs(a).find((m) => m.id === id)!.state;
+    expect([state(wolf), state(mate), state(loner), state(bear)]).toEqual(['chase', 'chase', 'idle', 'idle']);
+    // Les deux loups mordent : la meute est bien sur l'attaquant.
+    w.run(2);
+    const biters = new Set(w.all(a, 'damage').flatMap((m) => m.events).filter((e) => e.target === a).map((e) => e.attacker));
+    expect(biters).toEqual(new Set([wolf, mate]));
+  });
+
+  it('régénération : 6 % des PV max par seconde après 5 s sans dégât ni poursuivant', () => {
+    const w = makeWorld();
+    const boar = w.place('sanglier', 0, 40);
+    const a = w.join('Ana', KEY, profile({ level: 6, hp: 100, x: 0, z: 38 })); // 200 PV max
+    w.run(1);
+    expect(w.me(a).hp).toBe(112); // au calme : 12 PV/s
+    w.say(a, { t: 'attack', ability: 'basic', target: boar });
+    w.run(3);
+    const bitten = 112 - w.me(a).hp!;
+    expect(bitten).toBeGreaterThan(0);
+    expect(bitten % 7).toBe(0); // en combat : aucun soin, seulement les morsures (7 PV)
+    w.kill(a, boar);
+    const after = w.me(a).hp!;
+    w.run(4.8);
+    expect(w.me(a).hp).toBe(after); // 5 s de délai après le dernier poursuivant
+    w.run(1.2);
+    expect(w.me(a).hp).toBeGreaterThanOrEqual(after + 10);
+  });
+
   it('mort puis réapparition : le serveur seul décide', () => {
     const w = makeWorld();
     const scout = w.join('Éclaireur');
     const boar = w.boar(scout);
-    const a = w.join('Ana', KEY, profile({ hp: 5, x: boar.x - 1.5, z: boar.z }));
+    const a = w.join('Ana', KEY, profile({ hp: 5, x: boar.x - 1.5, z: boar.z, items: { 'potion-soin': 1 } }));
     w.say(a, { t: 'attack', ability: 'basic' }); // le sanglier riposte : 7 dégâts pour 5 PV
     w.run(0.05);
     expect(w.me(a)).toMatchObject({ dead: true, hp: 0 });
@@ -270,9 +391,12 @@ describe('moteur : combat, quêtes, boutique', () => {
     // Mort : ni déplacement, ni attaque.
     w.say(a, { t: 'input', dx: 1, dz: 0, seq: 1 });
     w.say(a, { t: 'attack', ability: 'basic' });
+    w.say(a, { t: 'use', item: 'potion-soin' }); // un mort ne boit pas
     const hitsBefore = w.all(a, 'damage').length;
     w.run(2);
-    expect(w.me(a)).toMatchObject({ dead: true, x: at.x, z: at.z });
+    expect(w.me(a)).toMatchObject({ dead: true, hp: 0, x: at.x, z: at.z });
+    expect(w.last(a, 'welcome').me?.items).toEqual({ 'potion-soin': 1 });
+    expect(w.all(a, 'progress')).toEqual([]); // potion intacte
     expect(w.all(a, 'damage').length).toBe(hitsBefore);
     w.run(RESPAWN_MS / 1000 - 2 + 0.05);
     expect(w.me(a)).toMatchObject({ dead: false, hp: 100, x: 0, z: 0, respawnIn: 0 });

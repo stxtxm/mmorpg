@@ -5,7 +5,7 @@ import { VILLAGE_SAFE_RADIUS, ZONES } from '../server/src/gameplay';
 import { pointInPolygon } from '../server/src/zones';
 
 // IA des mobs : passifs tant qu'on ne les attaque pas, riposte bornée (leash),
-// jamais dans le village, mort/respawn, butin déterministe.
+// jamais dans le village, mort/respawn, butin déterministe ; choix de cible, meute, attaque à vue.
 
 function seeded(seed: number): () => number {
   let s = seed >>> 0;
@@ -137,6 +137,75 @@ describe('IA des mobs', () => {
     const gold = node.mobGold('sanglier', seeded(2));
     expect(gold).toBeGreaterThanOrEqual(node.mobType('sanglier').goldMin);
     expect(gold).toBeLessThanOrEqual(node.mobType('sanglier').goldMax);
+  });
+
+  it('exigence du propriétaire : les six monstres d’origine restent passifs, aucun ne lâche de potion', () => {
+    for (const type of ['sanglier', 'loup-gris', 'ours-brun', 'loup-de-brume', 'harfang', 'ours-des-falaises']) {
+      expect(node.mobType(type).aggroRange, type).toBe(0);
+      expect(node.mobType(type).drops.some((d) => d.item.startsWith('potion')), type).toBe(false);
+      expect(node.aggroTarget(node.makeMob('m1', type, 20, 0), [{ id: 'p1', x: 20.5, z: 0, level: 1, dx: 1, dz: 0 }]), type).toBeNull();
+    }
+  });
+
+  it('pickTarget : cible demandée, sinon en combat avec moi, sinon la plus proche ; vivante et à portée', () => {
+    const near = mob({ id: 'near', x: 1, z: 0 });
+    const mine = mob({ id: 'mine', x: 3, z: 0, targetId: 'p1', state: 'chase' });
+    const other = mob({ id: 'other', x: 2, z: 0, targetId: 'p2', state: 'chase' });
+    const dead = mob({ id: 'dead', x: 0.5, z: 0, state: 'dead', hp: 0 });
+    const all = [dead, near, other, mine, mob({ id: 'loin', x: 9, z: 0 })];
+    const pick = (wanted?: unknown, reach = 3.7, list = all): string | undefined => list[node.pickTarget(list, 0, 0, reach, 'p1', wanted)]?.id;
+    expect(pick()).toBe('mine');           // déjà en combat avec moi, bien que plus loin
+    expect(pick('other')).toBe('other');   // cible explicite
+    expect(pick('loin')).toBe('mine');     // hors de portée : ignorée
+    expect(pick('dead')).toBe('mine');     // morte : ignorée
+    expect(pick({ id: 'near' })).toBe('mine'); // entrée hostile : ignorée
+    expect(pick(undefined, 3.7, [dead, near, other])).toBe('near'); // personne sur moi : le plus proche
+    expect(pick(undefined, 0.4)).toBeUndefined();
+  });
+
+  it('splashTargets : la cible et les monstres déjà en combat dans le rayon, jamais ceux au repos', () => {
+    const target = mob({ id: 't', x: 0, z: 0 }); // même au repos, la cible est frappée
+    const fighting = mob({ id: 'f', x: 2, z: 0, targetId: 'p2', state: 'chase' });
+    const idle = mob({ id: 'i', x: 1, z: 0 });
+    const far = mob({ id: 'far', x: 3.2, z: 0, targetId: 'p1', state: 'chase' });
+    const dead = mob({ id: 'd', x: 1, z: 1, state: 'dead', hp: 0, targetId: 'p1' });
+    const all = [idle, fighting, target, far, dead];
+    expect(node.splashTargets(all, 2, 3.1).map((i) => all[i].id)).toEqual(['f', 't']);
+  });
+
+  it('meute : seuls les congénères au repos dans le rayon du monstre frappé répondent', () => {
+    const wolf = (id: string, x: number, over: Partial<node.Mob> = {}): node.Mob => ({ ...node.makeMob(id, 'loup-gris', x, 0), ...over });
+    const hit = wolf('hit', 0, { targetId: 'p1', state: 'chase' });
+    const pack = [hit, wolf('a', 2.9), wolf('b', 3.1), wolf('busy', 1, { targetId: 'p2', state: 'chase' }), wolf('back', 1, { state: 'return' }), mob({ id: 'boar', x: 1, z: 0 })];
+    expect(node.packAssist(pack, hit).map((i) => pack[i].id)).toEqual(['a']);
+    // Un sanglier frappé n'appelle personne ; un loup de brume appelle à 4 u.
+    expect(node.packAssist([mob({ id: 'boar' }), wolf('a', 20.5)], mob({ id: 'boar' }))).toEqual([]);
+    const mist = node.makeMob('mist', 'loup-de-brume', 0, 0);
+    expect(node.packAssist([mist, wolf('a', 3.9), wolf('b', 4.1)], mist)).toEqual([1]);
+    expect(node.engageMob(wolf('a', 2), 'p1')).toMatchObject({ targetId: 'p1', state: 'chase' });
+  });
+
+  it('attaque à vue : le plus proche qui bouge, sans 3 niveaux d’avance, hors du village', () => {
+    // Aucun des six monstres d'origine n'attaque à vue : on rend un sanglier agressif le temps du test.
+    const def = node.MOB_TYPES.sanglier;
+    def.aggroRange = 4.5;
+    try {
+      const m = mob(); // (20, 0), niveau 2
+      const p = (over: Partial<node.Prey> = {}): node.Prey => ({ id: 'p1', x: 23, z: 0, level: 2, dx: 1, dz: 0, ...over });
+      expect(node.aggroTarget(m, [p()])).toBe('p1');
+      expect(node.aggroTarget(m, [p({ dx: 0, dz: 0 })])).toBeNull();   // immobile (repos, chat) : ignoré
+      expect(node.aggroTarget(m, [p({ level: 5 })])).toBeNull();       // 3 niveaux d'avance : ignoré
+      expect(node.aggroTarget(m, [p({ level: 4 })])).toBe('p1');
+      expect(node.aggroTarget(m, [p({ x: 24.6 })])).toBeNull();        // hors du rayon
+      expect(node.aggroTarget(m, [p(), p({ id: 'p2', x: 21 })])).toBe('p2'); // le plus proche
+      expect(node.aggroTarget({ ...m, targetId: 'p9', state: 'chase' }, [p()])).toBeNull(); // déjà occupé
+      // Joueur dans le village : jamais attaqué, même à portée.
+      const edge = mob({ x: VILLAGE_SAFE_RADIUS + 1, z: 0 });
+      expect(node.aggroTarget(edge, [p({ x: VILLAGE_SAFE_RADIUS - 1 })])).toBeNull();
+      expect(cf.aggroTarget(m, [p()])).toBeNull(); // la copie Cloudflare a sa propre table, restée passive
+    } finally {
+      def.aggroRange = 0;
+    }
   });
 
   it('Node / Cloudflare : mêmes décisions à rng égal', () => {

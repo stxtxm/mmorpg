@@ -1,7 +1,9 @@
-// Mobs du monde ouvert : contenu, apparition autour du village, IA (errance, aggro à
-// l'attaque, poursuite bornée, retour, respawn) et butin. Module PUR et testable.
+// Mobs du monde ouvert : contenu, apparition autour du village, IA (errance, riposte,
+// poursuite bornée, retour, respawn), choix de cible d'un coup, meute et butin. Module PUR et testable.
 // IMPORTANT : server/cloudflare/src/mobs.ts doit rester IDENTIQUE (test de parité).
-// Les mobs sont PASSIFS tant qu'on ne les attaque pas (exigence de gameplay).
+// Les monstres sont PASSIFS tant qu'on ne les attaque pas (exigence de gameplay) : `aggroRange: 0`.
+// Seule exception possible : un type dont `aggroRange` > 0 attaque à vue (aucun pour l'instant).
+// La meute (`assistRange`) ne répond qu'à une attaque du joueur.
 
 import { NPCS, VILLAGE_SAFE_RADIUS, ZONES, type ZoneDef } from './gameplay.js';
 import { pointInPolygon } from './zones.js';
@@ -14,8 +16,9 @@ export interface MobTypeDef {
   level: number;
   maxHp: number;
   damage: number;
-  speed: number;            // unités/s en poursuite
-  aggroRange: number;       // (informatif : l'aggro vient d'un coup reçu)
+  speed: number;            // unités/s en poursuite (le joueur court à 6 : au-delà, on ne le sème pas)
+  aggroRange: number;       // 0 = passif (ne riposte que frappé) ; > 0 = attaque à vue à cette distance
+  assistRange?: number;     // meute : rayon dans lequel les congénères au repos rejoignent un membre frappé
   attackRange: number;
   attackCooldownMs: number;
   leashRange: number;       // distance max à son point d'apparition avant de rentrer
@@ -27,133 +30,38 @@ export interface MobTypeDef {
   drops: MobDrop[];
 }
 
+// Réglage (docs/GAMEPLAY.md) : un monstre de son niveau tombe en 4 à 10 s et coûte 15 à 35 % des PV.
+// Plus de potion en butin sur les monstres ordinaires : le soin se paie en repos ou en or.
 export const MOB_TYPES: Record<string, MobTypeDef> = {
   sanglier: {
-    type: 'sanglier',
-    name: 'Sanglier des bois',
-    level: 2,
-    maxHp: 36,
-    damage: 7,
-    speed: 3.1,
-    aggroRange: 7,
-    attackRange: 1.9,
-    attackCooldownMs: 1300,
-    leashRange: 14,
-    xp: 20,
-    goldMin: 1,
-    goldMax: 3,
-    respawnMs: 12000,
-    wanderRadius: 5,
-    drops: [
-      { item: 'defense-sanglier', chance: 0.65, count: 1 },
-      { item: 'potion-soin', chance: 0.08, count: 1 },
-    ],
+    type: 'sanglier', name: 'Sanglier des bois', level: 2, maxHp: 120, damage: 7, speed: 3.1, aggroRange: 0,
+    attackRange: 1.9, attackCooldownMs: 1300, leashRange: 14, xp: 20, goldMin: 1, goldMax: 3, respawnMs: 12000, wanderRadius: 5,
+    drops: [{ item: 'defense-sanglier', chance: 0.65, count: 1 }],
   },
   'loup-gris': {
-    type: 'loup-gris',
-    name: 'Loup gris',
-    level: 4,
-    maxHp: 52,
-    damage: 9,
-    speed: 3.6,
-    aggroRange: 8,
-    attackRange: 2.0,
-    attackCooldownMs: 1200,
-    leashRange: 12,
-    xp: 34,
-    goldMin: 2,
-    goldMax: 5,
-    respawnMs: 14000,
-    wanderRadius: 4,
-    drops: [
-      { item: 'croc-de-loup', chance: 0.7, count: 1 },
-      { item: 'potion-soin', chance: 0.06, count: 1 },
-    ],
+    type: 'loup-gris', name: 'Loup gris', level: 4, maxHp: 170, damage: 9, speed: 4.2, aggroRange: 0, assistRange: 3,
+    attackRange: 2.0, attackCooldownMs: 1200, leashRange: 12, xp: 34, goldMin: 2, goldMax: 5, respawnMs: 14000, wanderRadius: 4,
+    drops: [{ item: 'croc-de-loup', chance: 0.7, count: 1 }],
   },
   'ours-brun': {
-    type: 'ours-brun',
-    name: 'Ours brun',
-    level: 6,
-    maxHp: 84,
-    damage: 13,
-    speed: 2.9,
-    aggroRange: 7,
-    attackRange: 2.3,
-    attackCooldownMs: 1600,
-    leashRange: 10,
-    xp: 58,
-    goldMin: 4,
-    goldMax: 8,
-    respawnMs: 22000,
-    wanderRadius: 3,
-    drops: [
-      { item: 'croc-de-loup', chance: 0.3, count: 1 },
-      { item: 'potion-soin', chance: 0.25, count: 1 },
-    ],
+    type: 'ours-brun', name: 'Ours brun', level: 6, maxHp: 260, damage: 13, speed: 2.9, aggroRange: 0,
+    attackRange: 2.3, attackCooldownMs: 1600, leashRange: 10, xp: 58, goldMin: 4, goldMax: 8, respawnMs: 22000, wanderRadius: 3,
+    drops: [{ item: 'croc-de-loup', chance: 0.3, count: 1 }],
   },
   'loup-de-brume': {
-    type: 'loup-de-brume',
-    name: 'Loup de brume',
-    level: 7,
-    maxHp: 64,
-    damage: 11,
-    speed: 3.7,
-    aggroRange: 9,
-    attackRange: 2.0,
-    attackCooldownMs: 1150,
-    leashRange: 13,
-    xp: 46,
-    goldMin: 3,
-    goldMax: 6,
-    respawnMs: 15000,
-    wanderRadius: 5,
-    drops: [
-      { item: 'essence-de-brume', chance: 0.55, count: 1 },
-      { item: 'croc-de-loup', chance: 0.5, count: 1 },
-      { item: 'potion-soin', chance: 0.08, count: 1 },
-    ],
+    type: 'loup-de-brume', name: 'Loup de brume', level: 7, maxHp: 230, damage: 11, speed: 6.2, aggroRange: 0, assistRange: 4,
+    attackRange: 2.0, attackCooldownMs: 1150, leashRange: 12, xp: 46, goldMin: 3, goldMax: 6, respawnMs: 15000, wanderRadius: 5,
+    drops: [{ item: 'essence-de-brume', chance: 0.55, count: 1 }, { item: 'croc-de-loup', chance: 0.25, count: 1 }],
   },
   harfang: {
-    type: 'harfang',
-    name: 'Harfang des falaises',
-    level: 8,
-    maxHp: 74,
-    damage: 12,
-    speed: 4.4,
-    aggroRange: 9,
-    attackRange: 2.1,
-    attackCooldownMs: 1100,
-    leashRange: 14,
-    xp: 54,
-    goldMin: 3,
-    goldMax: 7,
-    respawnMs: 16000,
-    wanderRadius: 6,
-    drops: [
-      { item: 'plume-de-harfang', chance: 0.7, count: 1 },
-      { item: 'potion-soin', chance: 0.1, count: 1 },
-    ],
+    type: 'harfang', name: 'Harfang des falaises', level: 8, maxHp: 250, damage: 12, speed: 6.2, aggroRange: 0,
+    attackRange: 2.1, attackCooldownMs: 1100, leashRange: 13, xp: 54, goldMin: 3, goldMax: 7, respawnMs: 16000, wanderRadius: 6,
+    drops: [{ item: 'plume-de-harfang', chance: 0.7, count: 1 }],
   },
   'ours-des-falaises': {
-    type: 'ours-des-falaises',
-    name: 'Ours des falaises',
-    level: 9,
-    maxHp: 120,
-    damage: 17,
-    speed: 3.0,
-    aggroRange: 8,
-    attackRange: 2.4,
-    attackCooldownMs: 1700,
-    leashRange: 11,
-    xp: 76,
-    goldMin: 5,
-    goldMax: 9,
-    respawnMs: 24000,
-    wanderRadius: 3,
-    drops: [
-      { item: 'griffe-d-ours', chance: 0.6, count: 1 },
-      { item: 'potion-soin', chance: 0.3, count: 1 },
-    ],
+    type: 'ours-des-falaises', name: 'Ours des falaises', level: 9, maxHp: 350, damage: 17, speed: 3.0, aggroRange: 0,
+    attackRange: 2.4, attackCooldownMs: 1700, leashRange: 11, xp: 76, goldMin: 5, goldMax: 9, respawnMs: 24000, wanderRadius: 3,
+    drops: [{ item: 'griffe-d-ours', chance: 0.6, count: 1 }],
   },
 };
 
@@ -278,12 +186,87 @@ export function damageMob(
     ...mob,
     hp,
     contributors,
-    // Un mob attaqué riposte : c'est le SEUL déclencheur d'agressivité.
+    // Un mob attaqué riposte (les prédateurs attaquent aussi à vue : aggroTarget).
     targetId: killed ? null : attackerId,
     state: killed ? 'dead' : 'chase',
     deadUntil: killed ? now + mobType(mob.type).respawnMs : mob.deadUntil,
   };
   return { mob: next, killed };
+}
+
+/** Un monstre au repos prend ce joueur pour cible (meute, attaque à vue). */
+export function engageMob(mob: Mob, targetId: string): Mob {
+  return { ...mob, targetId, state: 'chase' };
+}
+
+/**
+ * Cible d'un coup de joueur parmi les monstres vivants à `reach` : `wanted` (id demandé par le
+ * client) s'il y est ; sinon le monstre déjà en combat avec l'attaquant ; sinon le plus proche.
+ * Retourne son index, -1 si rien n'est à portée.
+ */
+export function pickTarget(mobs: readonly Mob[], x: number, z: number, reach: number, attackerId: string, wanted?: unknown): number {
+  let best = -1;
+  let bestRank = Infinity;
+  for (let i = 0; i < mobs.length; i += 1) {
+    const m = mobs[i];
+    if (m.state === 'dead' || m.hp <= 0) continue;
+    const d = Math.hypot(m.x - x, m.z - z);
+    if (d > reach) continue;
+    const rank = m.id === wanted ? -Infinity : m.targetId === attackerId ? d - 1000 : d;
+    if (rank < bestRank) { bestRank = rank; best = i; }
+  }
+  return best;
+}
+
+/**
+ * Compétence de zone : la cible et, dans `radius` autour d'ELLE, les monstres DÉJÀ en combat.
+ * Un monstre au repos n'est jamais touché : pas de réveil accidentel de la harde.
+ */
+export function splashTargets(mobs: readonly Mob[], index: number, radius: number): number[] {
+  const t = mobs[index];
+  const out: number[] = [];
+  for (let i = 0; i < mobs.length; i += 1) {
+    const m = mobs[i];
+    if (i === index) out.push(i);
+    else if (m.state !== 'dead' && m.hp > 0 && m.targetId !== null && Math.hypot(m.x - t.x, m.z - t.z) <= radius) out.push(i);
+  }
+  return out;
+}
+
+/**
+ * Meute : quand `hit` (au repos jusque-là) est frappé, les congénères AU REPOS dotés d'un
+ * `assistRange` et situés dans celui de `hit` rejoignent le combat. Retourne leurs index.
+ */
+export function packAssist(mobs: readonly Mob[], hit: Mob): number[] {
+  const r = mobType(hit.type).assistRange;
+  const out: number[] = [];
+  if (!r) return out;
+  for (let i = 0; i < mobs.length; i += 1) {
+    const o = mobs[i];
+    if (o.id === hit.id || o.state !== 'idle' || o.targetId || !mobType(o.type).assistRange) continue;
+    if (Math.hypot(o.x - hit.x, o.z - hit.z) <= r) out.push(i);
+  }
+  return out;
+}
+
+export interface Prey { id: string; x: number; z: number; level: number; dx: number; dz: number; }
+
+/**
+ * Attaque à vue d'un prédateur au repos (`aggroRange` > 0) : le joueur le plus proche dans ce
+ * rayon, s'il SE DÉPLACE (« ils chassent ce qui bouge » : on peut se reposer ou écrire sans être
+ * attaqué), s'il a moins de 3 niveaux d'avance et s'il est hors du village. `players` = vivants.
+ */
+export function aggroTarget(mob: Mob, players: readonly Prey[], safeRadius = VILLAGE_SAFE_RADIUS): string | null {
+  const range = mobType(mob.type).aggroRange;
+  if (range <= 0 || mob.state !== 'idle' || mob.targetId) return null;
+  let best: string | null = null;
+  let bestD = range;
+  for (const p of players) {
+    if ((p.dx === 0 && p.dz === 0) || p.level >= mob.level + 3) continue;
+    const d = Math.hypot(p.x - mob.x, p.z - mob.z);
+    if (d < bestD && Math.hypot(p.x, p.z) >= safeRadius) { bestD = d; best = p.id; }
+  }
+  return best;
 }
 
 /** Réapparition à son point d'origine, PV pleins, passive. */
@@ -299,7 +282,8 @@ export function respawnMob(mob: Mob): Mob {
 
 /**
  * Un pas d'IA. `targets` = joueurs vivants (réels + bots).
- * Règles : passif au repos ; poursuit son attaquant sans dépasser le leash ;
+ * Règles : au repos il ne choisit pas de cible ici (riposte : damageMob ; meute : packAssist ;
+ * attaque à vue : aggroTarget) ; poursuit sa cible sans dépasser le leash ;
  * n'entre JAMAIS dans la zone sûre du village ; revient chez lui (et se soigne)
  * quand la cible est morte, partie, ou trop loin.
  */

@@ -12,6 +12,10 @@ export const VILLAGE_SAFE_RADIUS = 16;
 export const NPC_TALK_RANGE = 4;
 /** Potion de soin : PV rendus. */
 export const POTION_HEAL = 40;
+/** PV rendus par potion. */
+export const POTIONS: Record<string, number> = { 'potion-soin': POTION_HEAL, 'potion-majeure': 120 };
+/** Délai commun de réutilisation des potions : sans lui, une potion annule un combat. */
+export const POTION_COOLDOWN_MS = 15_000;
 /** Nombre maximum de quêtes actives simultanément. */
 export const MAX_ACTIVE_QUESTS = 6;
 
@@ -88,6 +92,10 @@ export const ITEMS: Record<string, ItemDef> = {
   'potion-soin': {
     id: 'potion-soin', name: 'Potion de soin', icon: '🧪',
     description: `Rend ${POTION_HEAL} PV. À utiliser quand tu es blessé.`,
+  },
+  'potion-majeure': {
+    id: 'potion-majeure', name: 'Grande potion de soin', icon: '⚗️',
+    description: `Rend ${POTIONS['potion-majeure']} PV. Même délai que la potion de soin.`,
   },
   'lame-du-village': {
     id: 'lame-du-village', name: 'Lame du village', icon: '🗡️',
@@ -693,6 +701,7 @@ export interface ShopEntry { item: string; price: number; }
 export const SHOPS: Record<string, ShopEntry[]> = {
   'npc-marchande': [
     { item: 'potion-soin', price: 12 },
+    { item: 'potion-majeure', price: 40 },
   ],
 };
 
@@ -710,14 +719,22 @@ export function buyItem(
   return { ok: true, gold: gold - entry.price, items: addItem(items, itemId, 1) };
 }
 
-/** Utilise une potion de soin (serveur autoritaire) : rend POTION_HEAL PV sans dépasser le max. */
+/**
+ * Boit une potion (serveur autoritaire) : rend POTIONS[item] PV sans dépasser le max.
+ * `waitMs` = reste du délai commun aux potions (≤ 0 : prête). `item` vient du client.
+ */
 export function usePotion(
   hp: number,
   maxHp: number,
   items: Readonly<Record<string, number>>,
+  item: unknown = 'potion-soin',
+  waitMs = 0,
 ): { ok: boolean; hp: number; items: Record<string, number>; healed: number; reason?: string } {
-  if (countItem(items, 'potion-soin') <= 0) return { ok: false, hp, items: { ...items }, healed: 0, reason: 'Aucune potion de soin.' };
-  if (hp >= maxHp) return { ok: false, hp, items: { ...items }, healed: 0, reason: 'PV déjà au maximum.' };
-  const healed = Math.min(POTION_HEAL, maxHp - hp);
-  return { ok: true, hp: hp + healed, items: removeItem(items, 'potion-soin', 1), healed };
+  const no = (reason: string) => ({ ok: false, hp, items: { ...items }, healed: 0, reason });
+  if (typeof item !== 'string' || !Object.hasOwn(POTIONS, item)) return no('Objet inutilisable.');
+  if (countItem(items, item) <= 0) return no(`Aucune ${ITEMS[item].name.toLowerCase()}.`);
+  if (hp >= maxHp) return no('PV déjà au maximum.');
+  if (waitMs > 0) return no(`Potion prête dans ${Math.ceil(waitMs / 1000)} s.`);
+  const healed = Math.min(POTIONS[item], maxHp - hp);
+  return { ok: true, hp: hp + healed, items: removeItem(items, item, 1), healed };
 }

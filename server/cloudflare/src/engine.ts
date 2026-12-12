@@ -13,18 +13,19 @@ import type {
 import { applyMove, clamp, clampWorld, facingRot, finite, SPEED, TICK_HZ, WORLD_RADIUS } from './movement.js';
 import { RateLimiter } from './ratelimit.js';
 import {
-  ABILITY, BOSS_WINDUP_MS, MAX_LEVEL, RESPAWN_MS, awardXp, canRespawn, canStartStrike, dist, hitsAtImpact,
-  leaderboard, makeBoss, maxHpForLevel, rollHit, xpFactor, xpReward, xpToNext,
+  ABILITY, BOSS_WINDUP_MS, MAX_LEVEL, REGEN_DELAY_MS, REGEN_RATIO, RESPAWN_MS, awardXp, canRespawn, canStartStrike,
+  dist, hitsAtImpact, leaderboard, makeBoss, maxHpForLevel, rollHit, xpFactor, xpReward, xpToNext,
   type AbilityId, type Boss,
 } from './combat.js';
 import {
-  ITEMS, NPCS, NPC_TALK_RANGE, QUESTS, SHOPS, VILLAGE_CENTER, VILLAGE_SAFE_RADIUS, ZONES,
+  ITEMS, NPCS, NPC_TALK_RANGE, POTIONS, POTION_COOLDOWN_MS, QUESTS, SHOPS, VILLAGE_CENTER, VILLAGE_SAFE_RADIUS, ZONES,
   acceptQuest, addItem, applyQuestRewards, buyItem, canAcceptQuest, countItem, isQuestCompleted,
   questById, questReady, recordKill, removeItem, turnInQuest, usePotion,
   type QuestState,
 } from './gameplay.js';
 import {
-  MOB_HIT_RADIUS, MOB_TYPES, damageMob, mobGold, mobType, rollMobLoot, spawnWorldMobs, stepMob,
+  MOB_HIT_RADIUS, MOB_TYPES, aggroTarget, damageMob, engageMob, mobGold, mobType, packAssist, pickTarget, rollMobLoot,
+  spawnWorldMobs, splashTargets, stepMob,
   type Mob,
 } from './mobs.js';
 import { auditWorld, botName, botTick, buildBotsTelemetry, createBotMemory, type BotMemory } from './bots.js';
@@ -71,6 +72,9 @@ export interface PlayerProfile {
   z: number;
   /** Date de la sauvegarde (ms). */
   at: number;
+  // Champs ajoutés par la refonte du gameplay : facultatifs, un profil d'avant reste lisible.
+  /** Fin du délai des potions (ms) : une reconnexion ne le remet pas à zéro. */
+  potionReadyAt?: number;
 }
 
 export interface BotStats {
@@ -162,7 +166,7 @@ const CATALOG: GameCatalog = {
     rewards: { xp: q.rewards.xp, gold: q.rewards.gold, items: q.rewards.items },
     requires: q.requires, minLevel: q.minLevel, zone: q.zone,
   })),
-  items: Object.values(ITEMS).map((i) => ({ id: i.id, name: i.name, icon: i.icon, description: i.description })),
+  items: Object.values(ITEMS).map((i) => ({ id: i.id, name: i.name, icon: i.icon, description: i.description, heal: POTIONS[i.id] })),
   npcs: NPCS.map((n) => ({ id: n.id, name: n.name, role: n.role, x: n.x, z: n.z, greeting: n.greeting, zone: n.zone })),
   mobs: Object.values(MOB_TYPES).map((m) => ({ type: m.type, name: m.name, level: m.level, maxHp: m.maxHp })),
   zones: ZONES.map((z) => ({
@@ -172,6 +176,7 @@ const CATALOG: GameCatalog = {
   shops: SHOP_LIST,
   village: { x: VILLAGE_CENTER.x, z: VILLAGE_CENTER.z, safeRadius: VILLAGE_SAFE_RADIUS },
   maxLevel: MAX_LEVEL,
+  potionCooldownMs: POTION_COOLDOWN_MS,
 };
 
 interface Player {
@@ -181,6 +186,8 @@ interface Player {
   hp: number; maxHp: number; level: number; xp: number; iframesUntil: number;
   readyAt: Record<AbilityId, number>;
   deadUntil: number; lastDamagedAt: number;
+  /** Dernier instant où un monstre le poursuivait (pas de régénération) ; fin du délai des potions. */
+  lastThreatAt: number; potionReadyAt: number;
   gold: number; items: Record<string, number>; quests: QuestState[];
   explored: Uint8Array; unlocked: string[];
   lastChatAt: number; lastWarnAt: number;
@@ -252,6 +259,7 @@ function readProfile(raw: unknown): PlayerProfile | null {
     v: 1, name: sanitizeName(r.name), level, xp, hp: clamp(r.hp, 0, maxHpForLevel(level)), gold: Math.floor(r.gold),
     items, quests, explored: typeof r.explored === 'string' ? r.explored : '',
     x: clampWorld(r.x), z: clampWorld(r.z), at: finite(r.at),
+    potionReadyAt: Math.max(0, finite(r.potionReadyAt)),
   };
 }
 
@@ -274,6 +282,8 @@ export class GameEngine {
   private readonly anomalySeen = new Map<string, number>();
   private readonly limiter = new RateLimiter(120, 1000); // 120 msg/s/connexion max
   private readonly perf = { sumMs: 0, samples: 0, maxMs: 0, slow: 0, peakPlayers: 0, invalid: 0, rateLimited: 0 };
+  /** Dernière passe d'aggro (ms). */
+  private aggroAt = 0;
 
   constructor(private readonly host: EngineHost, private readonly opts: EngineOptions, saved?: unknown) {
     this.mobs = spawnWorldMobs(opts.rng);
@@ -388,9 +398,9 @@ export class GameEngine {
           if (seq > p.ackSeq) p.ackSeq = seq;
           break;
         }
-        case 'attack': this.attack(p, msg.ability, now); break;
+        case 'attack': this.attack(p, msg.ability, msg.target, now); break;
         case 'quest': this.quest(p, msg.action, msg.id, msg.npc, now); break;
-        case 'use': this.use(p, msg.item); break;
+        case 'use': this.use(p, msg.item, now); break;
         case 'shop': this.shop(p, msg.item, msg.npc); break;
         case 'chat': this.chat(p, msg.text, now); break;
         case 'ping': this.send(p, { t: 'pong', ts: finite(msg.ts) }); break;
@@ -453,7 +463,8 @@ export class GameEngine {
       p.brain.memory.targetId = null;
     }
 
-    // IA des mobs : passifs au repos, riposte seulement si attaqués, jamais dans le village.
+    this.aggroPass(now);
+    // IA des mobs : riposte s'ils sont attaqués (meute, prédateurs : cf. mobs.ts), jamais dans le village.
     const hits: DamageEvent[] = [];
     for (let i = 0; i < this.mobs.length; i += 1) {
       const mob = this.mobs[i];
@@ -461,16 +472,17 @@ export class GameEngine {
       const t = mob.targetId ? this.players.get(mob.targetId) : undefined;
       const r = stepMob(mob, t && t.deadUntil <= 0 ? [{ id: t.id, x: t.x, z: t.z, dead: false }] : [], now, dt, this.opts.rng);
       this.mobs[i] = r.mob;
+      if (t && r.mob.targetId) t.lastThreatAt = now; // encore poursuivi : pas de régénération
       const target = r.attack ? this.players.get(r.attack.targetId) : undefined;
       const ev = r.attack && target ? this.damagePlayer(target, r.attack.damage, mob.id, r.mob.x, r.mob.z, 'mob', now) : null;
       if (ev) hits.push(ev);
     }
     if (hits.length > 0) this.damage(hits);
 
-    // Régénération hors combat (on peut récupérer sans potion).
+    // Régénération hors combat (on récupère sans potion, en s'arrêtant) : ni dégât ni poursuivant récent.
     for (const p of this.players.values()) {
-      if (p.deadUntil > 0 || p.hp >= p.maxHp || now - p.lastDamagedAt < 6000) continue;
-      p.hp = Math.min(p.maxHp, p.hp + 3 * dt);
+      if (p.deadUntil > 0 || p.hp >= p.maxHp || now - Math.max(p.lastDamagedAt, p.lastThreatAt) < REGEN_DELAY_MS) continue;
+      p.hp = Math.min(p.maxHp, p.hp + REGEN_RATIO * p.maxHp * dt);
     }
 
     if (this.opts.bossEnabled) this.updateBoss(now, dt);
@@ -573,7 +585,7 @@ export class GameEngine {
     p.dz = action.move.dz;
     if (action.usePotion) {
       const before = countItem(p.items, 'potion-soin');
-      this.use(p, 'potion-soin');
+      this.use(p, 'potion-soin', now);
       if (countItem(p.items, 'potion-soin') < before) brain.stats.potions += 1;
     }
     if (action.buy) {
@@ -588,7 +600,7 @@ export class GameEngine {
       this.quest(p, 'turnin', action.turnIn, action.talk, now);
       if (!wasDone && done()) brain.stats.questsDone += 1;
     }
-    if (action.attack) this.attack(p, action.attack, now);
+    if (action.attack) this.attack(p, action.attack, undefined, now);
     if (action.chat) this.chat(p, action.chat, now);
     brain.stats.lastAction = action.attack ? `attaque ${action.attack}` : action.buy ? `achète ${action.buy.item}` : action.accept ? 'accepte une quête' : action.turnIn ? 'rend une quête' : action.move.dx || action.move.dz ? 'se déplace' : 'observe';
   }
@@ -596,7 +608,7 @@ export class GameEngine {
   // -------------------------------------------------------------------------
   // Combat autoritaire (humains + bots) : mobs d'abord, boss seulement si activé
   // -------------------------------------------------------------------------
-  private attack(p: Player, abilityRaw: unknown, now: number): void {
+  private attack(p: Player, abilityRaw: unknown, targetRaw: unknown, now: number): void {
     if (p.deadUntil > 0) return;
     const ability: AbilityId = abilityRaw === 'skill' || abilityRaw === 'dodge' ? abilityRaw : 'basic';
     if (now < p.readyAt[ability]) return;
@@ -618,13 +630,12 @@ export class GameEngine {
       return;
     }
 
-    const reach = ab.range + MOB_HIT_RADIUS + (ability === 'skill' ? (ab.aoe ?? 0) : 0);
-    const inRange = this.mobs
-      .map((m, i) => ({ m, i, d: dist(p.x, p.z, m.x, m.z) }))
-      .filter((c) => c.m.state !== 'dead' && c.m.hp > 0 && c.d <= reach)
-      .sort((u, v) => u.d - v.d);
-    if (inRange.length > 0) {
-      for (const c of ability === 'skill' ? inRange : [inRange[0]]) this.hitMob(p, c.i, ability, now);
+    // shortcut: pickTarget et splashTargets parcourent tous les monstres à chaque coup, à brancher
+    // sur la grille spatiale du lot réseau si la mesure de foule (docs/GAMEPLAY.md) le demande.
+    const index = pickTarget(this.mobs, p.x, p.z, ab.range + MOB_HIT_RADIUS, p.id, targetRaw);
+    if (index >= 0) {
+      const hit = ability === 'skill' ? splashTargets(this.mobs, index, (ab.aoe ?? 0) + MOB_HIT_RADIUS) : [index];
+      for (const i of hit) this.hitMob(p, i, ability, now);
       return;
     }
     if (this.opts.bossEnabled) this.attackBoss(p, ability);
@@ -639,6 +650,24 @@ export class GameEngine {
     this.mobs[index] = next;
     this.damage([damageEvent(p.id, next.id, amount, hit.crit, ability, next.x, next.z)]);
     if (killed) this.onMobKilled(next);
+    // Meute : un monstre tiré du repos appelle ses congénères proches.
+    else if (mob.targetId === null) for (const i of packAssist(this.mobs, next)) this.mobs[i] = engageMob(this.mobs[i], p.id);
+  }
+
+  /** Attaque à vue des prédateurs au repos, 5 fois par seconde (une fois par pas en régime « bots seuls »). */
+  private aggroPass(now: number): void {
+    if (now - this.aggroAt < 200) return;
+    this.aggroAt = now;
+    // shortcut: double boucle prédateurs au repos × joueurs en mouvement, à brancher sur la grille
+    // spatiale du lot réseau si la mesure de foule (docs/GAMEPLAY.md) le demande.
+    let prey: Player[] | null = null;
+    for (let i = 0; i < this.mobs.length; i += 1) {
+      const mob = this.mobs[i];
+      if (mob.state !== 'idle' || mobType(mob.type).aggroRange <= 0) continue;
+      prey ??= [...this.players.values()].filter((p) => p.deadUntil <= 0 && (p.dx !== 0 || p.dz !== 0));
+      const id = aggroTarget(mob, prey);
+      if (id) this.mobs[i] = engageMob(mob, id);
+    }
   }
 
   private onMobKilled(mob: Mob): void {
@@ -753,12 +782,14 @@ export class GameEngine {
     this.progress(p);
   }
 
-  private use(p: Player, item: string): void {
-    if (item !== 'potion-soin') { this.toast(p, 'danger', 'Objet inutilisable.'); return; }
-    const res = usePotion(p.hp, p.maxHp, p.items);
+  /** `item` absent (client d'avant les deux tailles de potion) : potion de soin. */
+  private use(p: Player, item: unknown, now: number): void {
+    if (p.deadUntil > 0) return;
+    const res = usePotion(p.hp, p.maxHp, p.items, item === undefined ? 'potion-soin' : item, p.potionReadyAt - now);
     if (!res.ok) { this.toast(p, 'danger', res.reason ?? 'Impossible.'); return; }
     p.hp = res.hp;
     p.items = res.items;
+    p.potionReadyAt = now + POTION_COOLDOWN_MS;
     this.toast(p, 'info', `Potion bue : +${res.healed} PV.`);
     this.progress(p);
   }
@@ -943,6 +974,7 @@ export class GameEngine {
     return {
       v: 1, name: p.name, level: p.level, xp: p.xp, hp: p.hp, gold: p.gold, items: p.items, quests: p.quests,
       explored: encodeBits(p.explored), x: p.x, z: p.z, at: now,
+      potionReadyAt: p.potionReadyAt,
     };
   }
 
@@ -959,7 +991,9 @@ export class GameEngine {
       readyAt: { basic: 0, skill: 0, dodge: 0 },
       // Sauvegardé mort : le délai de réapparition repart (pas de résurrection par reconnexion).
       deadUntil: hp <= 0 ? now + RESPAWN_MS : 0,
-      lastDamagedAt: 0,
+      lastDamagedAt: 0, lastThreatAt: 0,
+      // Borné : une valeur corrompue ne prive pas de potions pour toujours.
+      potionReadyAt: Math.min(profile?.potionReadyAt ?? 0, now + POTION_COOLDOWN_MS),
       gold: profile?.gold ?? 0, items: profile?.items ?? {}, quests: profile?.quests ?? [],
       explored, unlocked: unlockedZones(GRID, explored), lastChatAt: 0, lastWarnAt: 0,
       dirty: false, fromX: x, fromZ: z, stuckMs: 0,
@@ -1001,7 +1035,10 @@ export class GameEngine {
   }
 
   private progressOf(p: Player): PlayerProgress {
-    return { gold: p.gold, items: { ...p.items }, quests: p.quests.map((q) => ({ id: q.id, progress: [...q.progress], acceptedAt: q.acceptedAt, completedAt: q.completedAt })), unlocked: p.unlocked };
+    return {
+      gold: p.gold, items: { ...p.items }, quests: p.quests.map((q) => ({ id: q.id, progress: [...q.progress], acceptedAt: q.acceptedAt, completedAt: q.completedAt })), unlocked: p.unlocked,
+      potionReadyAt: p.potionReadyAt || undefined,
+    };
   }
 
   private snapshot(now: number): ServerPlayer[] {
