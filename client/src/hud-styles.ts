@@ -3,7 +3,8 @@
 // compétences bas-droite, fil de chat, suivi), puis trois axes indépendants l'adaptent :
 // tactile (joystick, actions au pouce), étroit (feuilles basses, chat en panneau), bas (paysage).
 // Aucune information portée uniquement par la couleur.
-// Cibles tactiles >= 44px, texte >= 11px, rien hors écran (vérifié par scripts/smoke-browser.mjs).
+// Cibles >= 44 px, texte >= 11 px. scripts/smoke-browser.mjs échoue si deux blocs se recouvrent,
+// si une cible fait moins de 44 px ou si un texte de bouton est coupé.
 
 /** Mouvement réduit : mêmes règles pour la préférence du système et pour le réglage du menu. */
 const reduced = (hud: string): string => `
