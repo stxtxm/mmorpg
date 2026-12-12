@@ -4,18 +4,19 @@ name: Bots playtest
 # - COLLECTE (défaut, ~12 s, sur push/cron/manuel) : lit /bots/report des bots
 #   habitants, calcule les deltas vs le dernier rapport sur bot-reports, produit
 #   summary.json + triage-digest.md et déclenche ai-triage si anomalie, panne/gel ou
-#   forçage manuel. La lecture est PASSIVE : elle ne réveille pas le DO. Une fenêtre cron CF
-#   bornée (3 min/h, cf. wrangler.toml) fait progresser les bots ; le reste du
-#   temps le rapport indique `paused: true`.
+#   forçage manuel. La lecture est PASSIVE : elle ne déclenche aucun tick. Côté CF,
+#   les bots jouent en continu à 0,5 Hz (43 200 alarmes/jour, ~43 % du quota
+#   gratuit — cf. server/cloudflare/src/lifecycle.ts) : le rapport est donc
+#   presque toujours vivant et frais, `paused` ne survient qu'en quota épuisé.
 #   Pour proposer des issues TOUS LES JOURS alors que GitHub abandonne souvent les runs
-#   planifiés : sans triage réussi depuis >= 20 h, la collecte relance une session
-#   PLAYTEST (qui force le triage), même si le monde est en pause.
+#   planifiés : sans triage de playtest réussi depuis >= 12 h, la collecte relance une
+#   session PLAYTEST (qui force le triage), même si le monde est en pause.
 # - PLAYTEST (manuel ou session quotidienne) : session complète locale (serveur Node +
 #   bots habitants + bots clients WS) pour tester en profondeur combat, boutique, ping et quêtes.
 on:
   schedule:
-    # :23 tombe dans la fenêtre de simulation CF (rapport vivant) ; le second créneau
-    # double les chances qu'au moins une collecte parte chaque jour.
+    # Deux créneaux horaires : les runs planifiés GitHub sont souvent abandonnés,
+    # la collecte multi-créneaux + les déclenchements push/watchdog gardent la chaîne fraîche.
     - cron: '23 * * * *'
     - cron: '47 * * * *'
   push:

@@ -9,15 +9,20 @@ import {
   nextAlarmDelayMs,
 } from '../server/cloudflare/src/lifecycle';
 
-// Cycle de vie du Durable Object : garantir qu'aucune alarme ne tourne 24/7.
-// Une alarme à 2 Hz = 172 800 requêtes + écritures `setAlarm` par jour, au-delà
-// des 100 000/jour du plan gratuit Cloudflare.
+// Cycle de vie du Durable Object : les bots jouent en continu à 0,5 Hz sans
+// humain — 43 200 alarmes + écritures `setAlarm` par jour, sous les
+// 100 000/jour du plan gratuit. À 2 Hz en continu, on serait à 172 800/jour :
+// dépassement garanti (c'est pour cela que l'ancien régime fenêtré existait).
 
 describe('cycle de vie Durable Object', () => {
-  it('aucun humain et hors fenêtre cron : alarme arrêtée (null)', () => {
-    expect(nextAlarmDelayMs({ humanSockets: 0, botsUntil: 0, now: 1_000 })).toBeNull();
-    expect(isWorldLive({ humanSockets: 0, botsUntil: 0, now: 1_000 })).toBe(false);
-    expect(nextAlarmDelayMs({ humanSockets: 0, botsUntil: 1_000, now: 1_000 })).toBeNull();
+  it('aucun humain : alarme continue à 0,5 Hz, monde toujours vivant', () => {
+    const state = { humanSockets: 0, botsUntil: 0, now: 1_000 };
+    expect(nextAlarmDelayMs(state)).toBe(1000 / BOTS_TICK_HZ);
+    expect(nextAlarmDelayMs(state)).toBe(2000);
+    expect(isWorldLive(state)).toBe(true);
+    // Même hors hypothétique fenêtre cron.
+    expect(nextAlarmDelayMs({ humanSockets: 0, botsUntil: 1_000, now: 999_999 })).toBe(2000);
+    expect(isWorldLive({ humanSockets: 0, botsUntil: 0, now: 999_999 })).toBe(true);
   });
 
   it('un humain connecté : tick de jeu 20 Hz', () => {
@@ -27,21 +32,17 @@ describe('cycle de vie Durable Object', () => {
     expect(isWorldLive(state)).toBe(true);
   });
 
-  it('fenêtre cron sans humain : tick réduit 2 Hz', () => {
-    const state = { humanSockets: 0, botsUntil: 10_000, now: 1_000 };
-    expect(nextAlarmDelayMs(state)).toBe(1000 / BOTS_TICK_HZ);
-    expect(nextAlarmDelayMs(state)).toBe(500);
-    expect(isWorldLive(state)).toBe(true);
+  it('budget quotidien : la cadence bots continue reste sous le quota gratuit avec marge', () => {
+    const alarmsPerDay = 86_400 * BOTS_TICK_HZ;
+    expect(alarmsPerDay).toBe(43_200);
+    // Quota gratuit : 100 000 requêtes (et écritures) par jour. On garde plus
+    // de la moitié de marge pour les joueurs réels et les autres requêtes DO.
+    expect(alarmsPerDay).toBeLessThan(60_000);
+    expect(BOTS_TICK_HZ).toBeLessThanOrEqual(0.5);
   });
 
-  it('la fenêtre cron est bornée à 3 minutes', () => {
+  it('l\'ancienne fenêtre cron reste exposée pour le handler scheduled', () => {
     expect(BOTS_SIM_MS).toBe(180_000);
-    expect(BOTS_SIM_MS).toBeLessThanOrEqual(5 * 60 * 1000);
-  });
-
-  it('budget quotidien : 3 min/h à 2 Hz reste très sous le quota gratuit', () => {
-    const alarmsPerDay = (BOTS_SIM_MS / 1000) * BOTS_TICK_HZ * 24;
-    expect(alarmsPerDay).toBeLessThan(20_000); // quota gratuit : 100 000 requêtes/jour
   });
 
   it('le cron ne relance le pipeline GitHub qu’un seul passage par jour', () => {

@@ -152,11 +152,10 @@ export default {
   },
 
   /**
-   * Cron horaire : ouvre une fenêtre de simulation BORNÉE (3 min à 2 Hz) pour que
-   * les bots progressent et que le rapport reste frais. Sans cela, l'ancienne
-   * alarme tournait 24/7 et dépassait le quota gratuit de Durable Objects.
-   * La room se remet en veille toute seule à la fin de la fenêtre.
-   * Une fois par jour, il relance aussi le pipeline GitHub si un jeton est configuré.
+   * Cron horaire : les bots tournent en continu à 0,5 Hz (cf. lifecycle.ts,
+   * budget quota), donc plus besoin de fenêtre bornée — l'appel simulate
+   * horaire est conservé au cas où le DO aurait été évicté sans alarme.
+   * Une fois par jour (05:xx UTC), il relance aussi le pipeline GitHub si un jeton est configuré.
    */
   async scheduled(controller: ScheduledController, env: Env, _ctx: ExecutionContext): Promise<void> {
     try {
@@ -269,7 +268,7 @@ export class GameRoom extends DurableObject<Env> {
     await this.load();
     if (request.headers.get('Upgrade') !== 'websocket') {
       const url = new URL(request.url);
-      // Route interne (cron) : ouvre une fenêtre de simulation bornée, jamais 24/7.
+      // Route interne (cron) : mémorise botsUntil (vestigial) et garantit l'alarme.
       if (url.pathname === '/bots/simulate') {
         const requested = Number(url.searchParams.get('ms') ?? BOTS_SIM_MS);
         const ms = Math.min(Math.max(Number.isFinite(requested) ? requested : BOTS_SIM_MS, 1000), BOTS_SIM_MS);
@@ -278,8 +277,8 @@ export class GameRoom extends DurableObject<Env> {
         await this.ensureAlarm();
         return jsonResponse({ ok: true, ...this.liveState() });
       }
-      // Consultation PASSIVE : on ne réveille plus la simulation. Les bots ne
-      // tournent que pendant une partie humaine ou une fenêtre cron bornée.
+      // Consultation PASSIVE : aucun tick déclenché par la lecture. Les bots
+      // tournent en continu à 0,5 Hz via l'alarme programmée (cf. lifecycle.ts).
       try {
         return jsonResponse(this.botReport());
       } catch (error) {
@@ -386,20 +385,15 @@ export class GameRoom extends DurableObject<Env> {
   }
 
   // -----------------------------------------------------------------------
-  // Tick : 20 Hz avec joueurs, 2 Hz pendant une fenêtre cron, sinon ARRÊT.
-  // Ne jamais laisser une alarme tourner 24/7 (quota gratuit Durable Objects).
+  // Tick : 20 Hz avec joueurs, sinon 0,5 Hz en continu pour les bots
+  // (43 200 alarmes/jour, ~43 % du quota gratuit — cf. lifecycle.ts).
   // -----------------------------------------------------------------------
   async alarm(): Promise<void> {
     const t0 = Date.now();
     await this.load();
     const sockets = this.ctx.getWebSockets();
     const now = Date.now();
-    const interval = nextAlarmDelayMs({ humanSockets: sockets.length, botsUntil: this.botsUntil, now });
-    if (interval === null) {
-      await this.stopAlarm();
-      return;
-    }
-    const dt = interval / 1000;
+    const dt = nextAlarmDelayMs({ humanSockets: sockets.length, botsUntil: this.botsUntil, now }) / 1000;
     // Une seule copie canonique par entité pendant tout le tick (cf. activeEntries).
     this.activeEntries = this.freshEntries();
     try {
@@ -480,15 +474,14 @@ export class GameRoom extends DurableObject<Env> {
       for (const ws of sockets) { try { ws.send(data); } catch { /* socket fermé */ } }
     }
 
-    // Prochaine alarme seulement si le monde est encore vivant. Sinon on persiste
-    // l'état et on supprime l'alarme : le DO hiberne et ne consomme plus rien.
+    // Prochaine alarme : toujours programmée (20 Hz avec humain, 0,5 Hz sinon).
+    // Le DO hiberne entre les alarmes ; il ne consomme des requêtes qu'au réveil.
     const nextDelay = nextAlarmDelayMs({
       humanSockets: this.ctx.getWebSockets().length,
       botsUntil: this.botsUntil,
       now: Date.now(),
     });
-    if (nextDelay === null) await this.stopAlarm();
-    else await this.ctx.storage.setAlarm(Date.now() + nextDelay);
+    await this.ctx.storage.setAlarm(Date.now() + nextDelay);
     const tickMs = Date.now() - t0;
     this.tickSumMs += tickMs;
     this.tickSamples += 1;
@@ -893,10 +886,10 @@ export class GameRoom extends DurableObject<Env> {
     if (current !== null) return;
     const now = Date.now();
     const delay = nextAlarmDelayMs({ humanSockets: this.ctx.getWebSockets().length, botsUntil: this.botsUntil, now });
-    if (delay !== null) await this.ctx.storage.setAlarm(now + delay);
+    await this.ctx.storage.setAlarm(now + delay);
   }
 
-  /** Après une fermeture : coupe l'alarme si plus aucun humain et hors fenêtre cron. */
+  /** Après une fermeture : l'alarme continue à 0,5 Hz pour les bots (cf. lifecycle.ts). */
   private async stopIfIdle(closed?: WebSocket): Promise<void> {
     const humanSockets = this.ctx.getWebSockets().filter((s) => s !== closed).length;
     if (isWorldLive({ humanSockets, botsUntil: this.botsUntil, now: Date.now() })) return;

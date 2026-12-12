@@ -95,6 +95,22 @@ describe('bots habitants', () => {
     const rHit = node.botTick(baseView({ self: { id: 'b1', x: 0, z: 0, hp: 100, maxHp: 100, level: 3, dead: false }, boss: { ...boss, windupIn: 0, state: 'aggro' } }), mem(), NOW, seeded(3));
     expect(rHit.action.attack).toBeDefined();
   });
+
+  it('boss prioritaire sur les mobs (niveau >= 2, bonne santé), ignoré en dessous', () => {
+    const boss = { id: 'boss-t1', x: 30, z: 0, hp: 300, maxHp: 400, state: 'aggro', windupIn: 0 };
+    const mobFar = { id: 'm1', x: -10, z: 0, hp: 30, state: 'idle' as const };
+    // Niveau 3 en pleine santé : marche vers le boss, pas vers le mob.
+    const rBoss = node.botTick(baseView({ self: { id: 'b1', x: 0, z: 0, hp: 100, maxHp: 100, level: 3, dead: false }, boss, mobs: [mobFar] }), mem(), NOW, seeded(3));
+    expect(rBoss.action.move.dx).toBeGreaterThan(0);
+    expect(rBoss.memory.targetId).toBeNull();
+    // À portée du boss avec un mob ailleurs dans le monde : attaque le boss.
+    const rHit = node.botTick(baseView({ self: { id: 'b1', x: 28, z: 0, hp: 100, maxHp: 100, level: 3, dead: false }, boss, mobs: [mobFar] }), mem(), NOW, seeded(3));
+    expect(rHit.action.attack).toBeDefined();
+    // Niveau 1 : le boss est ignoré, le mob reste la cible.
+    const rLow = node.botTick(baseView({ self: { id: 'b1', x: 0, z: 0, hp: 100, maxHp: 100, level: 1, dead: false }, boss, mobs: [mobFar] }), mem(), NOW, seeded(3));
+    expect(rLow.action.move.dx).toBeLessThan(0);
+    expect(rLow.memory.targetId).toBe('m1');
+  });
 });
 
 describe('audit du monde (QA des bots)', () => {
