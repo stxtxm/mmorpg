@@ -220,6 +220,73 @@ describe('IA des mobs', () => {
     expect(cf.aggroTarget(m, [p()])).toBe('p1');
   });
 
+  it('densité : 2,5 monstres par chasseur, entre la harde de base et un monstre pour 25 u² ; réapparition jusqu’à 3 fois plus courte', () => {
+    expect(node.zoneMobTarget(18, 608, 0)).toBe(18);
+    expect(node.zoneMobTarget(18, 608, 8)).toBe(20);
+    expect(node.zoneMobTarget(18, 608, 50)).toBe(24);   // plafond : 608 u² / 25
+    expect(node.zoneMobTarget(20, 1765, 12)).toBe(30);
+    expect(node.zoneMobTarget(18, 100, 50)).toBe(18);   // zone minuscule : jamais sous la harde de base
+    expect(node.respawnFactor(24, 0)).toBe(1);
+    expect(node.respawnFactor(24, 8)).toBe(1);          // 24 monstres pour 8 chasseurs : assez
+    expect(node.respawnFactor(24, 20)).toBeCloseTo(0.48);
+    expect(node.respawnFactor(24, 500)).toBeCloseTo(1 / 3);
+    expect(node.polygonArea(SQUARE)).toBe(400);
+    // Capacité du monde (docs/GAMEPLAY.md) : aire des zones et plafond de monstres ordinaires.
+    expect(ZONES.map((z) => Math.round(node.polygonArea(z.poly)))).toEqual([608, 1765, 1754, 970, 2282, 2372]);
+    expect(ZONES.reduce((n, z) => n + Math.floor(node.polygonArea(z.poly) / node.MIN_AREA_PER_MOB), 0)).toBe(387);
+    // Un monstre tué en zone saturée revient plus vite.
+    const dead = node.damageMob(mob(), 999, 'p1', NOW, 0.5).mob;
+    expect(dead.deadUntil).toBe(NOW + node.mobType('sanglier').respawnMs / 2);
+    expect(cf.zoneMobTarget(20, 1765, 12)).toBe(30);
+    expect(cf.respawnFactor(24, 20)).toBeCloseTo(0.48);
+  });
+
+  it('passe de densité : +6 au plus par zone, par déficit de type, jamais d’élite ; −4 au plus, seulement des ajoutés au repos, à pleine vie, loin des joueurs', () => {
+    const world = node.spawnWorldMobs(seeded(11));
+    const bois = ZONES.find((z) => z.id === 'bois-sombres')!;
+    const inBois = (list: readonly node.Mob[]): node.Mob[] => list.filter((m) => pointInPolygon(m.homeX, m.homeZ, bois.poly) && !node.mobType(m.type).elite);
+    // Sans joueur : la harde de base ne bouge pas.
+    const calm = node.rebalanceMobs(world, [], world.length + 1, seeded(1));
+    expect(calm.mobs).toEqual(world);
+    expect(calm.nextId).toBe(world.length + 1);
+    expect(Object.values(calm.respawn)).toEqual(ZONES.map(() => 1));
+    // 16 chasseurs dans le Bois (base : 12 loups, 8 ours) : cible 40, six de plus par passe.
+    const hunters = Array.from({ length: 16 }, () => ({ x: -50, z: -48 }));
+    let state = { mobs: world, nextId: world.length + 1, respawn: {} as Record<string, number> };
+    const sizes: number[] = [];
+    const factors: number[] = [];
+    for (let pass = 0; pass < 5; pass += 1) {
+      state = node.rebalanceMobs(state.mobs, hunters, state.nextId, seeded(pass));
+      sizes.push(inBois(state.mobs).length);
+      factors.push(state.respawn['bois-sombres']);
+    }
+    expect(sizes).toEqual([26, 32, 38, 40, 40]);
+    expect(factors).toEqual([0.5, 0.65, 0.8, 0.95, 1]); // mesuré avant l'ajout de la passe
+    const added = state.mobs.filter((m) => m.added);
+    expect(added.map((m) => m.id)).toEqual(Array.from({ length: 20 }, (_, i) => `m${world.length + 1 + i}`));
+    expect(added.every((m) => pointInPolygon(m.homeX, m.homeZ, bois.poly) && Math.hypot(m.x + 50, m.z + 48) >= 7)).toBe(true);
+    const count = (type: string): number => inBois(state.mobs).filter((m) => m.type === type).length;
+    expect([count('loup-gris'), count('ours-brun')]).toEqual([24, 16]); // proportions de la harde de base
+    expect(state.mobs.filter((m) => node.mobType(m.type).elite).length).toBe(ZONES.length);
+    expect(state.mobs.length).toBe(world.length + 20); // les autres zones n'ont pas bougé
+    // Les chasseurs partent : quatre retirés par passe, jamais un monstre de base, blessé, en combat ou près d'un joueur.
+    const [hurt, busy, watched] = added;
+    let mobs = state.mobs.map((m): node.Mob => (m.id === hurt.id ? { ...m, hp: m.hp - 1 } : m.id === busy.id ? { ...m, state: 'chase', targetId: 'p1' } : m));
+    const watcher = [{ x: watched.x, z: watched.z }];
+    const left: number[] = [];
+    for (let pass = 0; pass < 8; pass += 1) {
+      mobs = node.rebalanceMobs(mobs, watcher, state.nextId, seeded(pass)).mobs;
+      left.push(mobs.filter((m) => m.added).length);
+    }
+    expect(left.slice(0, 2)).toEqual([16, 12]);
+    expect(left.at(-1)).toBe(left.at(-2)); // stable
+    const kept = mobs.filter((m) => m.added);
+    expect(kept.map((m) => m.id)).toEqual(expect.arrayContaining([hurt.id, busy.id, watched.id]));
+    expect(kept.every((m) => m.id === hurt.id || m.id === busy.id || Math.hypot(m.x - watched.x, m.z - watched.z) < 15)).toBe(true);
+    expect(mobs.filter((m) => !m.added)).toEqual(world);
+    expect(cf.rebalanceMobs(world, hunters, world.length + 1, seeded(3))).toEqual(node.rebalanceMobs(world, hunters, world.length + 1, seeded(3)));
+  });
+
   it('Node / Cloudflare : mêmes décisions à rng égal', () => {
     const fresh = () => node.makeMob('m1', 'sanglier', 20, 0);
     const a = node.stepMob(node.damageMob(fresh(), 4, 'p1', NOW).mob, [player()], NOW, 0.05, seeded(9));

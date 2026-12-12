@@ -2,7 +2,7 @@ import { describe, it, expect } from 'vitest';
 import * as node from '../server/src/gameplay';
 import * as cf from '../server/cloudflare/src/gameplay';
 import * as mobs from '../server/src/mobs';
-import { ARMOR_HP, WEAPON_BONUS, deathFee, maxHpForLevel as nodeMaxHp, rollHit } from '../server/src/combat';
+import { ARMOR_HP, WEAPON_BONUS, deathFee, groupXpBonus, killShares, maxHpForLevel as nodeMaxHp, minShare, rollHit } from '../server/src/combat';
 import * as cfCombat from '../server/cloudflare/src/combat';
 import { pointInPolygon } from '../server/src/zones';
 import { WORLD_RADIUS } from '../server/src/movement';
@@ -265,6 +265,48 @@ describe('cycle des quêtes', () => {
     expect(node.questTurnIns('npc-marchande', r.quests, r.items).map((q) => q.id)).toEqual(['q-bienvenue']);
     expect(node.questTurnIns('npc-maire', r.quests, r.items)).toEqual([]);
     expect(node.questsInProgressAt('npc-marchande', r.quests).map((q) => q.id)).toEqual(['q-bienvenue']);
+  });
+});
+
+describe('combat à plusieurs : partage par contribution', () => {
+  const rng = (v: number) => () => v;
+
+  it('bonus de groupe (+20 % par contributeur, +60 % au plus) et part minimale (10 %, 0,5 / n en foule)', () => {
+    expect([1, 2, 3, 4, 5, 20].map(groupXpBonus)).toEqual([1, 1.2, 1.4, 1.6, 1.6, 1.6]);
+    expect([1, 2, 5, 10, 20].map(minShare)).toEqual([0.1, 0.1, 0.1, 0.05, 0.025]);
+  });
+
+  it('seul : toute l’XP, tout l’or, le butin, sans tirage', () => {
+    let draws = 0;
+    expect(killShares({ p1: 120 }, 3, () => { draws += 1; return 0.5; })).toEqual([{ id: 'p1', xp: 1, gold: 3, loot: true }]);
+    expect(draws).toBe(0);
+    expect(killShares({}, 3, rng(0.5))).toEqual([]);
+    expect(killShares({ p1: 0 }, 3, rng(0.5))).toEqual([]);
+  });
+
+  it('à deux : XP à la part des dégâts × 1,2, or au prorata sans en créer, butin à un seul', () => {
+    const shares = killShares({ p1: 90, p2: 30 }, 7, rng(0.8));
+    expect(shares).toEqual([
+      { id: 'p1', xp: 0.75 * 1.2, gold: 5, loot: false },
+      { id: 'p2', xp: 0.25 * 1.2, gold: 2, loot: true }, // tirage 0,8 × 120 = 96 > 90 : le second
+    ]);
+    expect(killShares({ p1: 90, p2: 30 }, 7, rng(0.1)).map((s) => s.loot)).toEqual([true, false]);
+    for (const gold of [0, 1, 2, 7, 13, 66]) {
+      const split = killShares({ a: 50, b: 30, c: 20, d: 17 }, gold, rng(0.3));
+      expect(split.reduce((n, s) => n + s.gold, 0), `or ${gold}`).toBe(gold);
+      expect(split.filter((s) => s.loot).length).toBe(1);
+      expect(split.every((s) => Number.isInteger(s.gold) && s.gold >= 0)).toBe(true);
+    }
+  });
+
+  it('un coup isolé ne rapporte rien ; à vingt sur un monstre, personne n’est exclu', () => {
+    // 5 % des dégâts à deux : sous les 10 %, donc rien, et le bonus de groupe ne compte pas le passager.
+    expect(killShares({ p1: 114, p2: 6 }, 4, rng(0.99))).toEqual([{ id: 'p1', xp: 1, gold: 4, loot: true }]);
+    const crowd = Object.fromEntries(Array.from({ length: 20 }, (_, i) => [`p${i}`, 5]));
+    const split = killShares(crowd, 40, rng(0.5));
+    expect(split.length).toBe(20);
+    expect(split.every((s) => Math.abs(s.xp - 0.05 * 1.6) < 1e-12 && s.gold === 2)).toBe(true);
+    expect(cfCombat.killShares({ p1: 90, p2: 30 }, 7, rng(0.8))).toEqual(killShares({ p1: 90, p2: 30 }, 7, rng(0.8)));
   });
 });
 

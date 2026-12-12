@@ -575,6 +575,68 @@ describe('moteur : combat, quêtes, boutique', () => {
     expect(w.all(b, 'damage').flatMap((m) => m.events).filter((e) => e.attacker === b)).toEqual([]);
   });
 
+  it('combat à plusieurs : XP à la part des dégâts (+20 % à deux), or partagé sans en créer, quête créditée à chacun', () => {
+    const w = makeWorld();
+    const boar = w.place('sanglier', 0, 40);
+    const hunt = { quests: [{ id: 'q-sangliers', progress: [0], acceptedAt: 1 }] };
+    const a = w.join('Ana', KEY, profile({ ...hunt, x: 0, z: 38.5 }));
+    const b = w.join('Bob', `${KEY}-b`, profile({ ...hunt, x: 1, z: 38.5 }));
+    // Bob frappe trois fois, Ana finit le sanglier (120 PV).
+    for (let i = 0; i < 3; i += 1) { w.say(b, { t: 'attack', ability: 'basic', target: boar }); w.run(0.5); }
+    for (let i = 0; i < 20 && w.mobs(a).some((m) => m.id === boar); i += 1) { w.say(a, { t: 'attack', ability: 'basic', target: boar }); w.run(0.5); }
+    const dealt = { a: w.dealt(a, boar), b: w.dealt(b, boar) };
+    expect(dealt.a + dealt.b).toBe(120);
+    expect(dealt.b).toBeGreaterThanOrEqual(30);
+    const xp = (id: string): number => w.me(id).xp!;
+    expect(xp(a)).toBe(Math.round(20 * (dealt.a / 120) * 1.2));
+    expect(xp(b)).toBe(Math.round(20 * (dealt.b / 120) * 1.2));
+    const pa = w.last(a, 'progress').progress;
+    const pb = w.last(b, 'progress').progress;
+    expect(pa.gold + pb.gold).toBeGreaterThanOrEqual(1);
+    expect(pa.gold + pb.gold).toBeLessThanOrEqual(3); // un seul butin d'or (1 à 3), jamais doublé
+    expect((pa.items['defense-sanglier'] ?? 0) + (pb.items['defense-sanglier'] ?? 0)).toBeLessThanOrEqual(1);
+    expect([pa.quests[0].progress, pb.quests[0].progress]).toEqual([[1], [1]]);
+  });
+
+  it('combat à plusieurs : un coup isolé (moins de 10 % des dégâts) ne rapporte ni XP, ni or, ni crédit de quête', () => {
+    const w = makeWorld();
+    const bear = w.place('ours-brun', 0, 40); // 260 PV : un coup de niveau 1 en retire au plus 16
+    const quests = [{ id: 'q-ours', progress: [0], acceptedAt: 1 }];
+    const tagger = w.join('Tag', KEY, profile({ quests, x: 1, z: 38.5 }));
+    const hunter = w.join('Ana', `${KEY}-a`, profile({ level: 8, hp: 240, quests, x: 0, z: 38.5 }));
+    w.say(tagger, { t: 'attack', ability: 'basic', target: bear });
+    w.walk(tagger, 1, 30, 0.5); // puis s'écarte : l'ours reste sur le dernier attaquant
+    for (let i = 0; i < 60 && w.mobs(hunter).some((m) => m.id === bear); i += 1) { w.say(hunter, { t: 'attack', ability: 'basic', target: bear }); w.run(0.5); }
+    expect(w.dealt(tagger, bear)).toBeGreaterThan(0);
+    expect(w.dealt(tagger, bear) / 260).toBeLessThan(0.1);
+    expect(w.me(tagger)).toMatchObject({ level: 1, xp: 0 });
+    expect(w.all(tagger, 'progress')).toEqual([]);
+    expect(w.toasts(tagger)).toEqual([]);
+    // Le chasseur reçoit tout, sans bonus de groupe (le passager ne compte pas).
+    expect(w.toasts(hunter).some((t) => t.startsWith('Ours brun vaincu · +58 XP'))).toBe(true);
+    expect(w.last(hunter, 'progress').progress.quests[0].progress).toEqual([1]);
+  });
+
+  it('densité : la harde d’une zone suit le nombre de joueurs présents, puis revient à sa base', () => {
+    const w = makeWorld();
+    const watcher = w.join('Vigie'); // au centre du village, à plus de 15 u de tout monstre
+    const boars = (): number => w.mobs(watcher).filter((m) => m.type === 'sanglier').length;
+    expect(boars()).toBe(18);
+    const crowd = Array.from({ length: 12 }, (_, i) => w.join(`J${i}`, `${KEY}-${i}`, profile({ x: 24, z: 0 })));
+    w.run(0.1);
+    expect(boars()).toBe(24); // 12 chasseurs × 2,5 = 30, plafonné à 608 u² / 25 = 24
+    w.run(20);
+    expect(boars()).toBe(24);
+    expect(new Set(w.mobs(watcher).map((m) => m.id)).size).toBe(w.mobs(watcher).length);
+    for (const id of crowd) w.engine.leave(id, w.now());
+    w.run(10);
+    expect(boars()).toBe(20); // quatre de moins par passe de 10 s
+    w.run(10);
+    expect(boars()).toBe(18);
+    w.run(30);
+    expect(boars()).toBe(18);
+  });
+
   it('attaque à vue : seuls la vipère et le lynx engagent un joueur qui passe ; ni au repos, ni trop fort, ni les autres monstres', () => {
     const w = makeWorld();
     const viper = w.place('vipere-des-roseaux', 0, 40);

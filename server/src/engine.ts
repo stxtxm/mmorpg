@@ -14,7 +14,7 @@ import { applyMove, clamp, clampWorld, facingRot, finite, SPEED, TICK_HZ, WORLD_
 import { RateLimiter } from './ratelimit.js';
 import {
   ABILITY, BOSS_WINDUP_MS, MAX_LEVEL, REGEN_DELAY_MS, REGEN_RATIO, RESPAWN_MS, awardXp, canRespawn, canStartStrike,
-  deathFee, dist, hitsAtImpact, leaderboard, makeBoss, maxHpForLevel, rollHit, xpFactor, xpReward, xpToNext,
+  deathFee, dist, hitsAtImpact, killShares, leaderboard, makeBoss, maxHpForLevel, rollHit, xpFactor, xpReward, xpToNext,
   type AbilityId, type Boss,
 } from './combat.js';
 import {
@@ -25,8 +25,8 @@ import {
   type Gear, type QuestDef, type QuestState,
 } from './gameplay.js';
 import {
-  MOB_HIT_RADIUS, MOB_TYPES, aggroTarget, damageMob, engageMob, mobGold, mobType, packAssist, pickTarget, rollMobLoot,
-  spawnWorldMobs, splashTargets, stepMob,
+  MOB_HIT_RADIUS, MOB_TYPES, aggroTarget, damageMob, engageMob, mobGold, mobType, packAssist, pickTarget, rebalanceMobs,
+  rollMobLoot, spawnWorldMobs, splashTargets, stepMob,
   type Mob,
 } from './mobs.js';
 import { auditWorld, botName, botTick, buildBotsTelemetry, createBotMemory, type BotMemory } from './bots.js';
@@ -286,7 +286,7 @@ export class GameEngine {
   /** Humains connectés : seuls destinataires des messages (les bots n'ont pas de socket). */
   private readonly humans = new Set<Player>();
   private readonly bots: Player[] = [];
-  private readonly mobs: Mob[];
+  private mobs: Mob[];
   /** Zone de chaque mob, calculée au plus une fois par pas (les mobs bougent en fin de pas). */
   private mobZones: Array<string | null> | null = null;
   private boss: Boss | null = null;
@@ -301,10 +301,15 @@ export class GameEngine {
   private aggroAt = 0;
   /** Jour UTC du dernier pas : à son changement, les contrats du jour sont purgés. */
   private day: number;
+  /** Densité : dernière passe (ms), numéro du prochain monstre ajouté, facteur de réapparition par zone. */
+  private densityAt = 0;
+  private mobSeq: number;
+  private respawnScale: Record<string, number> = {};
 
   constructor(private readonly host: EngineHost, private readonly opts: EngineOptions, saved?: unknown) {
     this.day = dayIndex(opts.now);
     this.mobs = spawnWorldMobs(opts.rng);
+    this.mobSeq = this.mobs.length + 1;
     const save = saved && typeof saved === 'object' && (saved as { v?: unknown }).v === 2 ? (saved as Partial<WorldSave>) : null;
     this.startedAt = finite(save?.startedAt) || opts.now;
     this.nextId = Math.max(1, Math.floor(finite(save?.nextId)));
@@ -482,6 +487,7 @@ export class GameEngine {
     }
 
     this.dailyPass(now);
+    this.densityPass(now);
     this.aggroPass(now);
     // IA des mobs : riposte s'ils sont attaqués (meute, prédateurs : cf. mobs.ts), jamais dans le village.
     const hits: DamageEvent[] = [];
@@ -666,7 +672,7 @@ export class GameEngine {
     const hit = rollHit(ability, p.level, mob.level, this.opts.rng(), p.gear.weapon);
     const amount = Math.min(hit.amount, mob.hp);
     if (p.brain) p.brain.stats.damageDealt += amount;
-    const { mob: next, killed } = damageMob(mob, amount, p.id, now);
+    const { mob: next, killed } = damageMob(mob, amount, p.id, now, this.respawnScale[zoneIdAt(ZONES, mob.homeX, mob.homeZ) ?? ''] ?? 1);
     this.mobs[index] = next;
     this.damage([damageEvent(p.id, next.id, amount, hit.crit, ability, next.x, next.z)]);
     if (killed) this.onMobKilled(next);
@@ -690,6 +696,18 @@ export class GameEngine {
     }
   }
 
+  /** La harde de chaque zone suit le nombre de joueurs présents (règle : `rebalanceMobs`), toutes les 10 s. */
+  private densityPass(now: number): void {
+    if (now - this.densityAt < 10_000) return;
+    this.densityAt = now;
+    const alive = [...this.players.values()].filter((p) => p.deadUntil <= 0);
+    const next = rebalanceMobs(this.mobs, alive, this.mobSeq, this.opts.rng);
+    this.mobs = next.mobs;
+    this.mobSeq = next.nextId;
+    this.respawnScale = next.respawn;
+    this.mobZones = null;
+  }
+
   /** Minuit UTC : contrats de la veille retirés (pli non remis compris), nouvelle offre envoyée. */
   private dailyPass(now: number): void {
     const day = dayIndex(now);
@@ -704,24 +722,23 @@ export class GameEngine {
     }
   }
 
+  /** Récompenses d'un monstre vaincu, partagées entre les contributeurs encore présents (règle : `killShares`). */
   private onMobKilled(mob: Mob): void {
     const def = mobType(mob.type);
-    const contributors = Object.entries(mob.contributors).filter(([, d]) => d > 0).sort((a, b) => b[1] - a[1]);
-    const topId = contributors[0]?.[0];
     const loot = rollMobLoot(mob.type, this.opts.rng);
     const gold = mobGold(mob.type, this.opts.rng);
-    for (const [id] of contributors) {
-      const p = this.players.get(id);
-      if (!p) continue;
-      const xp = Math.round(def.xp * xpFactor(p.level, mob.level));
+    const present = Object.fromEntries(Object.entries(mob.contributors).filter(([id]) => this.players.has(id)));
+    for (const share of killShares(present, gold, this.opts.rng)) {
+      const p = this.players.get(share.id)!;
+      const xp = Math.round(def.xp * xpFactor(p.level, mob.level) * share.xp);
       this.gainXp(p, xp);
       const kill = recordKill(p.quests, mob.type);
       p.quests = kill.quests;
+      p.gold += share.gold;
       let text = `${def.name} vaincu · +${xp} XP`;
-      if (id === topId) {
-        p.gold += gold;
+      if (share.gold > 0) text += ` · +${share.gold} or`;
+      if (share.loot) {
         for (const l of loot) p.items = addItem(p.items, l.item, l.count);
-        if (gold > 0) text += ` · +${gold} or`;
         for (const l of loot) text += ` · ${ITEMS[l.item]?.name ?? l.item} ×${l.count}`;
       }
       if (p.brain) p.brain.stats.kills += 1;

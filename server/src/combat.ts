@@ -74,6 +74,42 @@ export function xpFactor(playerLevel: number, mobLevel: number): number {
   return Math.max(0, Math.min(1, 1 - 0.25 * (playerLevel - mobLevel - 2)));
 }
 
+/** Bonus d'XP à plusieurs sur un même monstre : +20 % par contributeur supplémentaire, +60 % au plus. */
+export function groupXpBonus(n: number): number {
+  return 1 + 0.2 * Math.min(3, Math.max(0, n - 1));
+}
+
+/** Part minimale des dégâts pour être récompensé : 10 %, moins quand on est très nombreux (0,5 / n). */
+export function minShare(n: number): number {
+  return Math.min(0.10, 0.5 / Math.max(1, n));
+}
+
+/**
+ * Partage d'un monstre vaincu entre ses contributeurs (dégâts par joueur). Sont récompensés ceux
+ * dont la part des dégâts atteint `minShare` : un coup isolé ne rapporte rien. Pour chacun :
+ * `xp` = part de l'XP du monstre (part des dégâts × bonus de groupe), or au prorata (somme
+ * conservée : la foule ne crée pas d'or), butin à UN seul, tiré au sort pondéré par les dégâts.
+ * Seul, on reçoit tout, sans tirage.
+ */
+export function killShares(
+  contributors: Readonly<Record<string, number>>,
+  gold: number,
+  rng: () => number,
+): Array<{ id: string; xp: number; gold: number; loot: boolean }> {
+  const all = Object.entries(contributors).filter(([, d]) => d > 0).sort((a, b) => b[1] - a[1]);
+  const total = all.reduce((s, [, d]) => s + d, 0);
+  const rewarded = all.filter(([, d]) => d / total >= minShare(all.length));
+  const sum = rewarded.reduce((s, [, d]) => s + d, 0);
+  let roll = rewarded.length > 1 ? rng() * sum : 0;
+  const looter = rewarded.find(([, d]) => (roll -= d) <= 0)?.[0];
+  let left = gold;
+  return rewarded.map(([id, d], k) => {
+    const g = k === rewarded.length - 1 ? left : Math.floor((gold * d) / sum);
+    left -= g;
+    return { id, xp: (d / sum) * groupXpBonus(rewarded.length), gold: g, loot: id === looter };
+  });
+}
+
 /** Ajoute de l'XP et résout les montées de niveau, jusqu'à MAX_LEVEL (l'XP y reste à 0). */
 export function awardXp(level: number, xp: number, gain: number): { level: number; xp: number } {
   let nextLevel = Math.min(MAX_LEVEL, Math.max(1, Math.floor(level)));

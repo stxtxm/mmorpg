@@ -150,6 +150,8 @@ export interface Mob {
   wanderZ: number;
   wanderAt: number;
   contributors: Record<string, number>;
+  /** Ajouté par la passe de densité (`rebalanceMobs`) : seul un tel monstre peut être retiré. */
+  added?: true;
 }
 
 export interface MobTarget { id: string; x: number; z: number; dead: boolean; }
@@ -227,12 +229,92 @@ export function spawnWorldMobs(rng: () => number): Mob[] {
   return mobs;
 }
 
-/** Coup porté à un mob : réveille l'aggro sur l'attaquant, suit la contribution, gère la mort. */
+// --- Densité selon la population ---------------------------------------------
+// Une harde fixe nourrit 10 à 15 chasseurs par zone. La harde suit donc le nombre de joueurs
+// présents : 2,5 monstres par chasseur, jamais moins que la harde de base, jamais plus d'un
+// monstre pour 25 u² ; au plafond, la réapparition accélère jusqu'à 3 fois.
+/** Monstres ordinaires visés par chasseur présent dans la zone. */
+export const MOBS_PER_HUNTER = 2.5;
+/** Surface minimale par monstre (u²) : plafond de densité d'une zone. */
+export const MIN_AREA_PER_MOB = 25;
+
+export function polygonArea(poly: ReadonlyArray<readonly [number, number]>): number {
+  let s = 0;
+  for (let i = 0; i < poly.length; i += 1) {
+    const [a, b] = poly[i];
+    const [c, d] = poly[(i + 1) % poly.length];
+    s += a * d - c * b;
+  }
+  return Math.abs(s) / 2;
+}
+
+/** Effectif visé d'une zone : `base` = harde de base (monstres ordinaires), `hunters` = joueurs vivants présents. */
+export function zoneMobTarget(base: number, area: number, hunters: number): number {
+  const cap = Math.max(base, Math.floor(area / MIN_AREA_PER_MOB));
+  return Math.max(base, Math.min(cap, Math.ceil(MOBS_PER_HUNTER * hunters)));
+}
+
+/** Facteur du délai de réapparition (1 = normal, 1/3 au plus court) quand `slots` monstres ne suffisent plus. */
+export function respawnFactor(slots: number, hunters: number): number {
+  return hunters <= 0 ? 1 : Math.max(1 / 3, Math.min(1, slots / (MOBS_PER_HUNTER * hunters)));
+}
+
+/**
+ * Passe de densité (le moteur l'appelle toutes les 10 s). Par zone : ajoute au plus 6 monstres
+ * ordinaires (le type le plus en déficit par rapport à la harde de base, hors avant-poste), ou
+ * retire au plus 4 monstres AJOUTÉS, au repos, à pleine vie, sans joueur à moins de 15 u. Jamais
+ * d'élite ajouté ni de monstre de base retiré. Un monstre appartient à la zone de son point
+ * d'attache. `hunters` = joueurs vivants. Rend aussi le facteur de réapparition de chaque zone.
+ */
+export function rebalanceMobs(
+  mobs: readonly Mob[],
+  hunters: ReadonlyArray<{ x: number; z: number }>,
+  nextId: number,
+  rng: () => number,
+): { mobs: Mob[]; nextId: number; respawn: Record<string, number> } {
+  const drop = new Set<string>();
+  const added: Mob[] = [];
+  const respawn: Record<string, number> = {};
+  for (const zone of ZONES) {
+    const types = zone.spawns.filter((s) => !mobType(s.type).elite);
+    const base = types.reduce((n, s) => n + s.count, 0);
+    const present = hunters.filter((h) => pointInPolygon(h.x, h.z, zone.poly)).length;
+    const herd = mobs.filter((m) => !mobType(m.type).elite && pointInPolygon(m.homeX, m.homeZ, zone.poly));
+    const want = zoneMobTarget(base, polygonArea(zone.poly), present);
+    respawn[zone.id] = respawnFactor(herd.length, present);
+    if (herd.length < want) {
+      const avoid = NPCS.filter((n) => n.zone === zone.id).map((n) => ({ x: n.x, z: n.z, r: 7 }));
+      const count = new Map(types.map((s) => [s.type, herd.filter((m) => m.type === s.type).length]));
+      for (const pos of spawnPositions(Math.min(want - herd.length, 6), rng, zone.poly, avoid)) {
+        const ratio = (s: { type: string; count: number }): number => (count.get(s.type)! + 1) / s.count;
+        const s = types.reduce((best, t) => (ratio(t) < ratio(best) ? t : best));
+        count.set(s.type, count.get(s.type)! + 1);
+        added.push({ ...makeMob(`m${nextId}`, s.type, pos.x, pos.z), added: true });
+        nextId += 1;
+      }
+    } else {
+      let extra = Math.min(herd.length - want, 4);
+      for (let k = herd.length - 1; k >= 0 && extra > 0; k -= 1) {
+        const m = herd[k];
+        if (!m.added || m.state !== 'idle' || m.hp < m.maxHp || hunters.some((h) => Math.hypot(h.x - m.x, h.z - m.z) < 15)) continue;
+        drop.add(m.id);
+        extra -= 1;
+      }
+    }
+  }
+  return { mobs: mobs.filter((m) => !drop.has(m.id)).concat(added), nextId, respawn };
+}
+
+/**
+ * Coup porté à un mob : réveille l'aggro sur l'attaquant, suit la contribution, gère la mort.
+ * `respawnScale` raccourcit la réapparition en zone saturée (`respawnFactor`).
+ */
 export function damageMob(
   mob: Mob,
   amount: number,
   attackerId: string,
   now: number,
+  respawnScale = 1,
 ): { mob: Mob; killed: boolean } {
   if (mob.state === 'dead' || amount <= 0) return { mob, killed: false };
   const hp = Math.max(0, mob.hp - Math.round(amount));
@@ -245,7 +327,7 @@ export function damageMob(
     // Un mob attaqué riposte (les prédateurs attaquent aussi à vue : aggroTarget).
     targetId: killed ? null : attackerId,
     state: killed ? 'dead' : 'chase',
-    deadUntil: killed ? now + mobType(mob.type).respawnMs : mob.deadUntil,
+    deadUntil: killed ? now + mobType(mob.type).respawnMs * respawnScale : mob.deadUntil,
   };
   return { mob: next, killed };
 }
