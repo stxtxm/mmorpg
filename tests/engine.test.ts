@@ -167,6 +167,49 @@ describe('moteur : mouvement autoritaire', () => {
     expect(w.me(a).z).toBe(0);
   });
 
+  it('mouvement sur l’horloge : ni 100 entrées par seconde ni la gigue des ticks ne changent la vitesse', () => {
+    const w = makeWorld();
+    const [calm, spam, jitter] = [w.join('Ana'), w.join('Bob'), w.join('Cléa')];
+    const t0 = w.now();
+    const input = (id: string, at: number, seq: number): void => w.engine.message(id, JSON.stringify({ t: 'input', dx: 1, dz: 0, seq }), at);
+    input(calm, t0, 1);
+    input(jitter, t0, 1);
+    // Ticks irréguliers (20 à 140 ms), 2 s au total ; « Bob » envoie une entrée toutes les 10 ms.
+    const gaps = [20, 140, 35, 65, 90, 50];
+    let t = t0;
+    let seq = 0;
+    for (let i = 0; t < t0 + 2000; i += 1) {
+      const next = Math.min(t0 + 2000, t + gaps[i % gaps.length]);
+      for (let at = t; at < next; at += 10) input(spam, at, ++seq);
+      t = next;
+      w.engine.step(t);
+    }
+    // 2 s à 6 u/s = 12 u pour tous, à l'arrondi de diffusion près.
+    for (const id of [calm, spam, jitter]) expect(w.me(id).x).toBeCloseTo(12, 2);
+    expect(seq).toBeGreaterThanOrEqual(200); // ~100 entrées par seconde, sous le rate-limit
+  });
+
+  it('mouvement sur l’horloge : l’ancienne intention vaut jusqu’à la réception de la nouvelle, rattrapage plafonné', () => {
+    const w = makeWorld();
+    const a = w.join('Ana');
+    const t0 = w.now();
+    const input = (at: number, dx: number, dz: number, seq: number): void => w.engine.message(a, JSON.stringify({ t: 'input', dx, dz, seq }), at);
+    input(t0, 1, 0, 1);
+    w.engine.step(t0 + 50);
+    input(t0 + 70, 0, 1, 2); // est pendant 70 ms, puis nord
+    w.engine.step(t0 + 100);
+    expect(w.me(a).x).toBeCloseTo(0.42, 2);
+    expect(w.me(a).z).toBeCloseTo(0.18, 2);
+    // Serveur figé 3 s : un seul rattrapage de 250 ms (1,5 u), pas un bond de 18 u.
+    w.engine.step(t0 + 3100);
+    expect(w.me(a).z).toBeCloseTo(0.18 + 1.5, 2);
+    // Arrêt : plus aucun déplacement, quel que soit le nombre de ticks.
+    input(t0 + 3100, 0, 0, 3);
+    w.engine.step(t0 + 3150);
+    w.engine.step(t0 + 3200);
+    expect(w.me(a).z).toBeCloseTo(0.18 + 1.5, 2);
+  });
+
   it('zone verrouillée infranchissable tant que la précédente n’est pas explorée', () => {
     const w = makeWorld();
     const locked = w.join('Ana');

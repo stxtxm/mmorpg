@@ -136,6 +136,9 @@ export function nextStuckMs(prevMs: number, intended: boolean, moved: boolean, d
 // ---------------------------------------------------------------------------
 // Constantes et contenu statique
 // ---------------------------------------------------------------------------
+/** Mouvement des humains sur l'horloge : pas d'intégration (ms) et rattrapage maximal après un trou. */
+const MOVE_STEP_MS = 50;
+const MOVE_CATCHUP_MS = 250;
 const MAX_NAME = 24;
 const CHAT_MAX = 140;
 /** Au-delà, un message entrant est compté invalide sans être analysé. */
@@ -174,6 +177,8 @@ interface Player {
   id: string; name: string; x: number; z: number; rot: number; ackSeq: number;
   /** Dernière intention de déplacement (humain : `input` borné ; bot : décision). */
   dx: number; dz: number;
+  /** Humains : instant de la dernière intégration du mouvement, et durée déjà appliquée à l'entrée `ackSeq` (ms). */
+  movedAt: number; ackMs: number;
   hp: number; maxHp: number; level: number; xp: number; iframesUntil: number;
   readyAt: Record<AbilityId, number>;
   deadUntil: number; lastDamagedAt: number;
@@ -376,11 +381,13 @@ export class GameEngine {
     try {
       switch (msg.t) {
         case 'input': {
+          // L'ancienne intention vaut jusqu'à maintenant, la nouvelle à partir de maintenant.
+          this.integrate(p, now);
           // Bornes : pas de NaN/Infinity, magnitude plafonnée à 1 (serveur autoritaire).
           p.dx = clamp(finite(msg.dx), -1, 1);
           p.dz = clamp(finite(msg.dz), -1, 1);
           const seq = finite(msg.seq);
-          if (seq > p.ackSeq) p.ackSeq = seq;
+          if (seq > p.ackSeq) { p.ackSeq = seq; p.ackMs = 0; }
           break;
         }
         case 'attack': this.attack(p, msg.ability, now); break;
@@ -401,9 +408,10 @@ export class GameEngine {
   // Tick autoritaire
   // -------------------------------------------------------------------------
   /**
-   * Un pas de simulation de `dt` secondes (1/20 par défaut). Un pas long (régime « bots seuls »,
-   * dt=2) est découpé en sous-pas (mouvement des joueurs ET des mobs), avec décisions des bots
-   * toutes les 0,5 s simulées.
+   * Un pas de simulation. Les humains avancent sur l'horloge (`now`, cf. `integrate`) ; les bots
+   * et les mobs d'un pas fixe de `dt` secondes (1/20 par défaut). Un pas long (régime « bots
+   * seuls », dt=2) est découpé en sous-pas (bots ET mobs), avec décisions des bots toutes les
+   * 0,5 s simulées.
    */
   step(now: number, dt = 1 / TICK_HZ): void {
     // Mort : aucune entrée appliquée ; réapparition AU CENTRE DU VILLAGE après RESPAWN_MS.
@@ -418,6 +426,9 @@ export class GameEngine {
       p.fromZ = p.z;
     }
 
+    for (const p of this.humans) this.integrate(p, now);
+
+    // Bots et mobs : pas fixe, découpé en sous-pas dans un pas long.
     const subSteps = movementSubSteps(dt);
     const subDt = dt / subSteps;
     const decideEvery = botDecisionEverySubSteps(subDt);
@@ -425,8 +436,8 @@ export class GameEngine {
       // Le temps simulé avance par sous-pas (cooldowns des bots, cadence des mobs).
       const simNow = now + s * subDt * 1000;
       if (s % decideEvery === 0) for (const b of this.bots) if (b.deadUntil <= 0) this.runBot(b, simNow);
-      // Un joueur tué par un mob au milieu d'un pas long ne bouge plus.
-      for (const p of movers) if (p.deadUntil <= 0) this.move(p, subDt);
+      // Un bot tué par un mob au milieu d'un pas long ne bouge plus.
+      for (const p of movers) if (p.brain && p.deadUntil <= 0) this.move(p, subDt);
       this.stepMobs(simNow, subDt);
     }
 
@@ -496,6 +507,20 @@ export class GameEngine {
     this.perf.samples += 1;
     if (ms > this.perf.maxMs) this.perf.maxMs = ms;
     if (ms > 25) this.perf.slow += 1;
+  }
+
+  /**
+   * Humains : le mouvement suit l'HORLOGE, ni le nombre de messages (anti speed-hack) ni la
+   * régularité des ticks. L'intention courante est intégrée sur le temps écoulé depuis la
+   * dernière intégration, plafonné (serveur figé un instant : pas de bond), par pas de 50 ms au
+   * plus pour glisser le long des zones verrouillées.
+   */
+  private integrate(p: Player, now: number): void {
+    const ms = Math.min(now - p.movedAt, MOVE_CATCHUP_MS);
+    p.movedAt = now;
+    if (ms <= 0 || p.deadUntil > 0) return;
+    p.ackMs += ms;
+    for (let left = ms; left > 0; left -= MOVE_STEP_MS) this.move(p, Math.min(left, MOVE_STEP_MS) / 1000);
   }
 
   private move(p: Player, dt: number): void {
@@ -955,7 +980,7 @@ export class GameEngine {
     const x = profile?.x ?? VILLAGE_CENTER.x;
     const z = profile?.z ?? VILLAGE_CENTER.z;
     return {
-      id, name, x, z, rot: 0, ackSeq: 0, dx: 0, dz: 0,
+      id, name, x, z, rot: 0, ackSeq: 0, dx: 0, dz: 0, movedAt: now, ackMs: 0,
       hp, maxHp, level, xp: profile?.xp ?? 0, iframesUntil: 0,
       readyAt: { basic: 0, skill: 0, dodge: 0 },
       // Sauvegardé mort : le délai de réapparition repart (pas de résurrection par reconnexion).
