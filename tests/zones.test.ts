@@ -50,6 +50,28 @@ describe('zones polygonales', () => {
     expect(Z.unlockedZones(g, new Uint8Array(Z.exploreBitsSize(g)))).toEqual([]);
   });
 
+  it('lockedAtFrom : jamais bloqué dans sa zone courante, toujours pour y entrer', () => {
+    const c = square('c', -60, -40, 20, 'a');
+    const shapes = [a, b, c];
+    const unlocked = ['a']; // b et c verrouillées
+    // Depuis l'intérieur de b (verrouillée) : bouger dedans et en sortir sont libres.
+    const fromB = Z.lockedAtFrom(shapes, unlocked, -30, -30);
+    expect(fromB(-25, -25)).toBe(false); // toujours dans b
+    expect(fromB(0, 0)).toBe(false); // sortie vers la plaine
+    expect(fromB(15, 15)).toBe(false); // vers a (déverrouillée)
+    // Depuis b vers une autre zone verrouillée (c) : bloqué.
+    expect(fromB(-50, -30)).toBe(true);
+    // Depuis la plaine : entrer dans b reste bloqué.
+    const fromPlain = Z.lockedAtFrom(shapes, unlocked, 0, 0);
+    expect(fromPlain(-30, -30)).toBe(true);
+    expect(fromPlain(15, 15)).toBe(false);
+    // Depuis a : entrer dans b reste bloqué.
+    const fromA = Z.lockedAtFrom(shapes, unlocked, 15, 15);
+    expect(fromA(-30, -30)).toBe(true);
+    // lockedAt classique inchangé : destination seule (bloque aussi de l'intérieur).
+    expect(Z.lockedAt(shapes, unlocked)(-30, -30)).toBe(true);
+  });
+
   it('encodage base64 aller-retour, texte invalide => vide', () => {
     const g = Z.makeExploreGrid([a, b], 50);
     const bits = new Uint8Array(Z.exploreBitsSize(g));
