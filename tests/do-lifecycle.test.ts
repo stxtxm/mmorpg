@@ -7,6 +7,7 @@ import {
   isDailyPingTime,
   isWorldLive,
   movementSubSteps,
+  botDecisionEverySubSteps,
   STUCK_TELEPORT_MS,
   nextAlarmDelayMs,
   nextStuckMs,
@@ -58,6 +59,18 @@ describe('cycle de vie Durable Object', () => {
     for (const dt of [0.05, 0.5, 2]) {
       expect(dt / movementSubSteps(dt)).toBeLessThanOrEqual(0.05 + 1e-9);
     }
+  });
+
+  it('cadence de décision des bots : toutes les 0,5 s de simulation dans l\'alarme', () => {
+    // Sous-pas de 0,05 s (dt=2 découpé en 40) : décision tous les 10 sous-pas = 0,5 s.
+    expect(botDecisionEverySubSteps(0.05)).toBe(10);
+    expect(0.05 * botDecisionEverySubSteps(0.05)).toBeCloseTo(0.5);
+    // Pas de 3 u entre décisions à SPEED=6 : moins que le diamètre d'attaque
+    // mob (5 u) et boss (6,4 u) — traverser la cible ne peut plus la rater toujours.
+    expect(6 * 0.05 * botDecisionEverySubSteps(0.05)).toBeCloseTo(3);
+    expect(botDecisionEverySubSteps(0.5)).toBe(1);
+    expect(botDecisionEverySubSteps(0)).toBe(1);
+    expect(botDecisionEverySubSteps(Number.NaN)).toBe(1);
   });
 
   it('anti-blocage bots : accumulation seulement si mouvement intenté sans déplacement', () => {
