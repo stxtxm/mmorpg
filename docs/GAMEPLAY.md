@@ -130,9 +130,11 @@ chasser 3 loups gris (Tomas, niv. 4), tuer 3 loups de brume (Ysolde, niv. 6), é
 
 ## Boss
 
-Le **boss est désactivé pour le moment** (`BOSS_ENABLED = false` dans `server/src/index.ts` et
-`server/cloudflare/src/index.ts`). Le code (télégraphe, tiers, télégraphe au sol, récompenses)
-reste en place et testé : repasser le drapeau à `true` puis redéployer pour le réactiver.
+Le **boss est actif** (`BOSS_ENABLED = true` dans `server/src/index.ts` et
+`server/cloudflare/src/index.ts`). Le Titan de la clairière apparaît dans le monde, peut être
+ciblé et attaqué (`attack{ability:'boss'}`, dégâts décidés côté serveur) ; à sa mort, un
+événement `bossDefeated` est diffusé puis un boss de tier +1 apparaît. Repasser le drapeau à
+`false` puis redéployer permet de le désactiver rapidement.
 
 ## Limites connues
 

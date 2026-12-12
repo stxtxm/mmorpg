@@ -163,7 +163,7 @@ ws.on('message', (d) => {
 
   if (typeof m.tick !== 'number') fail('state sans tick');
   if (typeof m.serverTime !== 'number') fail('state sans serverTime');
-  if (m.boss && (typeof m.boss.id !== 'string' || typeof m.boss.hp !== 'number' || typeof m.boss.state !== 'string')) fail('le boss présent dans state doit être cohérent');
+  if (!m.boss || typeof m.boss.id !== 'string' || typeof m.boss.hp !== 'number' || typeof m.boss.state !== 'string') fail('le boss devrait être présent et cohérent dans state');
   if (Array.isArray(m.mobs)) {
     mobsSeenInState = true;
     mobs = m.mobs;
