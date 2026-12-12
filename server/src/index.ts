@@ -389,12 +389,14 @@ function runBot(p: Player, now: number): void {
   // Cibles réellement atteignables uniquement (zone courante, plaine ou
   // déverrouillée) : sans ce filtre, le bot presse indéfiniment la frontière
   // d'une zone verrouillée derrière laquelle se trouve sa cible la plus proche.
+  // Même filtre pour les PNJ : une quête à accepter/rendre chez un donneur
+  // inaccessible ferait marcher le bot indéfiniment avant la phase de combat.
   const bRaw = BOSS_ENABLED ? bossView() : null;
   const b = bRaw && isReachableZone(ZONES, p.unlocked, p.x, p.z, bRaw.x, bRaw.z) ? bRaw : null;
   const { action, memory } = botTick({
     self: { id: p.id, x: p.x, z: p.z, hp: p.hp, maxHp: p.maxHp, level: p.level, dead: p.deadUntil > 0 },
     mobs: [...mobs.values()].filter((m) => m.state !== 'dead' && isReachableZone(ZONES, p.unlocked, p.x, p.z, m.x, m.z)).map((m) => ({ id: m.id, x: m.x, z: m.z, hp: m.hp, state: m.state })),
-    npcs: NPCS.map((n) => ({ id: n.id, x: n.x, z: n.z })),
+    npcs: NPCS.filter((n) => isReachableZone(ZONES, p.unlocked, p.x, p.z, n.x, n.z)).map((n) => ({ id: n.id, x: n.x, z: n.z })),
     quests: questViews,
     items: p.items,
     safeRadius: VILLAGE_SAFE_RADIUS,
