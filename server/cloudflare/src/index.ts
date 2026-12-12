@@ -3,7 +3,7 @@
 // RPG : village (PNJ, quêtes, boutique), mobs passifs autour du village, mort/respawn.
 // Bots « habitants » joués PAR LE DO : visibles et jouables avec les humains, persistés
 // dans le storage (ils reprennent leur progression), et publiés sur GET /bots/report.
-// Apparition (et réapparition) TOUJOURS au centre du village. Boss DÉSACTIVÉ (BOSS_ENABLED=false).
+// Apparition (et réapparition) TOUJOURS au centre du village. Boss activé (BOSS_ENABLED=true).
 // Déploiement : wrangler deploy (cf. wrangler.toml). Sécrets/vars CF : PAS dans le repo.
 
 import { DurableObject } from 'cloudflare:workers';
@@ -924,7 +924,7 @@ export class GameRoom extends DurableObject<Env> {
   }
 
   // -----------------------------------------------------------------------
-  // Boss (désactivé pour le moment : conservé derrière BOSS_ENABLED)
+  // Boss (activé derrière BOSS_ENABLED)
   // -----------------------------------------------------------------------
   private attackBoss(a: Attach, ability: AbilityId, now: number): void {
     const b = this.ensureBoss();

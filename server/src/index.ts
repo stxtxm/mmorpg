@@ -4,7 +4,7 @@
 // - Bots « habitants » joués par le serveur : visibles et jouables avec les humains,
 //   ils persistent tant que le serveur tourne et publient leurs stats sur /bots/report.
 // - Apparition (et réapparition) TOUJOURS au centre du village.
-// - Boss DÉSACTIVÉ pour le moment (BOSS_ENABLED=false) : le code reste pour plus tard.
+// - Boss activé (BOSS_ENABLED=true) : code existant et testé, prêt à être joué.
 // Perf : perMessageDeflate=false, skipUTF8Validation, snapshot JSON une seule fois/tick,
 // mobs diffusés à 10 Hz (toutes les 2 ticks) et arrondis.
 
