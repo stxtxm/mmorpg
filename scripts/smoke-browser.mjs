@@ -103,32 +103,49 @@ if (!WEB_URL) {
 const SITE_URL = WEB_URL || `http://localhost:${WEB_PORT}/`;
 
 // --- 3) Chrome headless + CDP ---
+// Lancement résilient : un runner chargé peut mettre bien plus que les anciennes
+// 20 s à démarrer Chrome (constaté sur le push master 882b100 : « Chrome n'a pas
+// annoncé son port CDP » alors que le smoke passait sur tous les autres runs).
+// 45 s par tentative, et une relance complète (profil frais) avant d'échouer —
+// le tout reste borné par le watchdog global (SMOKE_TIMEOUT_MS).
 step('lancement de Chrome headless (WebGL logiciel)');
-profile = mkdtempSync(join(tmpdir(), 'mmorpg-chrome-'));
-const chrome = spawn(CHROME, [
-  '--headless=new', '--no-sandbox', '--disable-dev-shm-usage',
-  '--enable-unsafe-swiftshader', '--use-angle=swiftshader',
-  `--remote-debugging-port=${CDP_PORT}`, `--user-data-dir=${profile}`, 'about:blank',
-], { stdio: ['ignore', 'ignore', 'pipe'], detached: true });
-children.push(chrome);
-chrome.on('error', (e) => abortSpawn(`chrome (${CHROME})`, e));
-let chromeStderr = '';
-chrome.stderr.on('data', (d) => { chromeStderr = (chromeStderr + d).slice(-4000); });
 let cdpPort = CDP_PORT;
-try {
-  if (cdpPort === 0) {
+let chromeStderr = '';
+for (let attempt = 1; attempt <= 2 && !cdpPort; attempt++) {
+  profile = mkdtempSync(join(tmpdir(), 'mmorpg-chrome-'));
+  const chrome = spawn(CHROME, [
+    '--headless=new', '--no-sandbox', '--disable-dev-shm-usage',
+    '--enable-unsafe-swiftshader', '--use-angle=swiftshader',
+    `--remote-debugging-port=${CDP_PORT}`, `--user-data-dir=${profile}`, 'about:blank',
+  ], { stdio: ['ignore', 'ignore', 'pipe'], detached: true });
+  children.push(chrome);
+  chrome.on('error', (e) => abortSpawn(`chrome (${CHROME})`, e));
+  chrome.stderr.on('data', (d) => { chromeStderr = (chromeStderr + d).slice(-4000); });
+
+  if (!cdpPort && CDP_PORT === 0) {
     const portFile = join(profile, 'DevToolsActivePort');
-    const deadline = Date.now() + 20_000;
+    const deadline = Date.now() + 45_000;
     while (!cdpPort && chrome.exitCode === null && chrome.signalCode === null && Date.now() < deadline) {
-      if (existsSync(portFile)) cdpPort = Number(readFileSync(portFile, 'utf8').split('\n')[0]);
+      if (existsSync(portFile)) {
+        try { cdpPort = Number(readFileSync(portFile, 'utf8').split('\n')[0]); } catch { cdpPort = 0; }
+      }
       if (!cdpPort) await delay(100);
     }
-    if (!cdpPort) throw new Error('Chrome n’a pas annoncé son port CDP');
   }
-  await httpOk(`http://127.0.0.1:${cdpPort}/json/version`);
-} catch (e) {
+  if (cdpPort) {
+    try {
+      await httpOk(`http://127.0.0.1:${cdpPort}/json/version`, 10_000);
+      break; // Chrome répond : on garde ce lancement.
+    } catch { cdpPort = 0; }
+  }
   const status = chrome.signalCode ?? chrome.exitCode ?? 'en cours';
-  throw new Error(`${e.message} (Chrome : ${status})${chromeStderr ? `\n${chromeStderr.trim()}` : ''}`, { cause: e });
+  console.error(`Chrome pas prêt après la tentative ${attempt} (état : ${status})${attempt < 2 ? ' — nouvelle tentative avec un profil frais…' : ''}`);
+  try { process.kill(-chrome.pid, 'SIGKILL'); } catch { try { chrome.kill('SIGKILL'); } catch { /* noop */ } }
+  try { rmSync(profile, { recursive: true, force: true }); } catch { /* noop */ }
+  if (attempt === 2) {
+    throw new Error(`Chrome n'a pas annoncé son port CDP après 2 tentatives (Chrome : ${status})${chromeStderr ? `\n${chromeStderr.trim()}` : ''}`);
+  }
+  await delay(500);
 }
 
 const page = await (await fetch(`http://127.0.0.1:${cdpPort}/json/new?${encodeURIComponent(SITE_URL)}`, { method: 'PUT', signal: AbortSignal.timeout(CDP_TIMEOUT_MS) })).json();
