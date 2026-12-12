@@ -467,10 +467,11 @@ export const HUD_CSS = `
   #hud .ability[data-ability="basic"]{width:84px;height:84px}
   #hud .ability[data-ability="basic"] .sigil{font-size:29px}
 
-  /* Bouton contextuel au-dessus de la colonne d'actions, jamais sur le joystick. */
+  /* Bouton contextuel au-dessus de la colonne d'actions, jamais sur le joystick ni sur les
+     vitaux (dont le haut est à 271 px du bas) : 284 px. */
   #hud .interact{
     left:auto;right:max(12px,env(safe-area-inset-right));transform:none;
-    bottom:calc(env(safe-area-inset-bottom) + 262px);
+    bottom:calc(env(safe-area-inset-bottom) + 284px);
     max-width:min(62vw,230px);min-height:48px;padding:10px 16px;font-size:13px;
   }
   #hud .interact:active{transform:scale(.97)}
@@ -525,14 +526,12 @@ export const HUD_CSS = `
   }
   #hud .joystick{width:118px;height:118px}
   #hud .joystick .stick{width:54px;height:54px;margin:-27px 0 0 -27px}
-  #hud .abilities{flex-direction:row;align-items:flex-end;gap:8px}
+  /* Rangée inversée : l'attaque, la plus utilisée, est dans le coin, sous le pouce. */
+  #hud .abilities{flex-direction:row-reverse;align-items:flex-end;gap:8px}
   #hud .ability{width:62px;height:62px}
   #hud .ability[data-ability="basic"]{width:70px;height:70px}
-  #hud .interact{
-    left:50%;right:auto;transform:translateX(-50%);
-    bottom:calc(env(safe-area-inset-bottom) + 84px);max-width:240px;
-  }
-  #hud .interact:active{transform:translateX(-50%) scale(.97)}
+  /* « Parler » reste à droite, juste au-dessus de la rangée (84 px de haut). */
+  #hud .interact{bottom:calc(env(safe-area-inset-bottom) + 96px);max-width:240px}
   #hud .toasts{max-width:min(56vw,340px);right:max(10px,env(safe-area-inset-right));left:auto;transform:none;align-items:flex-end}
   #hud .toast{text-align:right}
 }
@@ -542,7 +541,6 @@ export const HUD_CSS = `
   #hud .vitals{width:min(224px,60vw)}
   #hud .ability{width:62px;height:62px}
   #hud .ability[data-ability="basic"]{width:76px;height:76px}
-  #hud .interact{bottom:calc(env(safe-area-inset-bottom) + 240px)}
   #hud .sheet header h2{font-size:15px}
 }
 
