@@ -31,6 +31,8 @@ export interface ServerOptions {
   helloTimeoutMs?: number;
   /** Période du battement de cœur ws : ping, puis coupure des sockets restées muettes. */
   heartbeatMs?: number;
+  /** Tests de charge : nombre de monstres visé (cf. `EngineOptions.mobs`). */
+  mobs?: number;
 }
 
 /** Sauvegardes JSON : un fichier par nom sous `dir`, ou en mémoire si `dir` est absent. */
@@ -110,7 +112,7 @@ export async function startServer(opts: ServerOptions): Promise<{ port: number; 
       ws?.close(code, reason);
     },
     log(level, msg) { console[level === 'warn' ? 'warn' : 'log'](msg); },
-  }, { server: 'node', bots: opts.bots, bossEnabled: BOSS_ENABLED, rng: Math.random, now: Date.now() }, store.read('world'));
+  }, { server: 'node', bots: opts.bots, bossEnabled: BOSS_ENABLED, rng: Math.random, now: Date.now(), mobs: opts.mobs }, store.read('world'));
 
   const profiles = profileQueue((key, profile) => store.write(`players/${key}`, profile));
   const saveProfile = (saved: { key: string; profile: unknown } | null): void => {

@@ -10,6 +10,8 @@ const server = await startServer({
   // Sans DATA_DIR rien n'est écrit sur disque (CI, tests, sessions de playtest).
   dataDir: process.env.DATA_DIR || undefined,
   maxPlayers: Number(process.env.MAX_PLAYERS) || undefined,
+  // Tests de charge seulement (scripts/loadtest.mjs --mobs) : harde gonflée.
+  mobs: Number(process.env.LOADTEST_MOBS) || undefined,
 });
 
 function shutdown(): void {

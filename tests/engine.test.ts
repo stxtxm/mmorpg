@@ -18,7 +18,7 @@ function seeded(seed: number): () => number {
 
 const KEY = 'cle-de-profil-de-test';
 
-function makeWorld(opts: { bots?: number; seed?: number; saved?: unknown; boss?: boolean } = {}) {
+function makeWorld(opts: { bots?: number; seed?: number; saved?: unknown; boss?: boolean; mobs?: number } = {}) {
   const inbox = new Map<string, ServerToClient[]>();
   const closed: Array<{ id: string; code: number; reason: string }> = [];
   const host: EngineHost = {
@@ -31,7 +31,7 @@ function makeWorld(opts: { bots?: number; seed?: number; saved?: unknown; boss?:
   };
   let now = 1_700_000_000_000;
   let seq = 0;
-  const engine = new GameEngine(host, { server: 'node', bots: opts.bots ?? 0, bossEnabled: opts.boss ?? false, rng: seeded(opts.seed ?? 7), now }, opts.saved);
+  const engine = new GameEngine(host, { server: 'node', bots: opts.bots ?? 0, bossEnabled: opts.boss ?? false, rng: seeded(opts.seed ?? 7), now, mobs: opts.mobs }, opts.saved);
   const w = {
     engine, closed, inbox,
     now: () => now,
@@ -765,6 +765,32 @@ describe('moteur : bots habitants et rapport', () => {
     expect(report.bots.reduce((n, b) => n + b.questsDone, 0)).toBeGreaterThan(0);
     expect(report.bots.every((b) => b.distance > 0)).toBe(true);
   }, 60_000);
+
+  it('bots à 20 Hz : chacun décide tous les 4 ticks, et les décisions sont étalées sur les ticks', () => {
+    const w = makeWorld({ bots: 8, seed: 3 });
+    const eye = w.join('Œil');
+    // Un bot ne change de direction (`rot`) qu'à une décision : on relève à quels ticks cela arrive.
+    const phases = new Map<string, Set<number>>();
+    const rot = new Map<string, number>();
+    for (let n = 0; n < 600; n += 1) {
+      w.run(0.05);
+      const state = w.last(eye, 'state');
+      state.players.filter((p) => p.bot).forEach((p, i) => {
+        // Décision du bot de rang i au tick T-1 (le tick diffusé est celui d'après le pas) si (T-1+i) % 4 = 0.
+        if (rot.has(p.id) && rot.get(p.id) !== p.rot) phases.set(p.id, (phases.get(p.id) ?? new Set()).add((state.tick - 1 + i) % 4));
+        rot.set(p.id, p.rot);
+      });
+    }
+    expect(phases.size).toBe(8); // tous ont tourné au moins une fois en 30 s
+    for (const seen of phases.values()) expect([...seen]).toEqual([0]);
+  });
+
+  it('option `mobs` (tests de charge) : la harde est répétée jusqu’à l’effectif visé, identifiants uniques', () => {
+    const w = makeWorld({ mobs: 400 });
+    const ids = w.last(w.join('Ana'), 'welcome').mobs!.map((m) => m.id);
+    expect(ids.length).toBeGreaterThanOrEqual(400);
+    expect(new Set(ids).size).toBe(ids.length);
+  });
 
   it('pas long : les mobs avancent par sous-pas (pas de saut par-dessus la cible, coups à leur cadence)', () => {
     const w = makeWorld();

@@ -51,6 +51,8 @@ export interface EngineOptions {
   rng: () => number;
   /** Instant de création (ms) : origine de l'uptime quand aucune sauvegarde n'est fournie. */
   now: number;
+  /** Tests de charge : nombre de monstres visé (la harde de base est répétée jusqu'à l'atteindre). */
+  mobs?: number;
 }
 
 /** `hello` validé. `v` : version la plus haute parlée par le client (>= 2 : session en protocole v2). */
@@ -142,6 +144,8 @@ const MOVE_STEP_MS = 50;
 const MOVE_CATCHUP_MS = 250;
 /** Protocole v2 : un snapshot tous les 2 ticks (10 Hz). */
 const SNAPSHOT_EVERY_TICKS = 2;
+/** À 20 Hz, un bot décide tous les 4 ticks (200 ms) ; les bots sont étalés sur les ticks. */
+const BOT_DECIDE_TICKS = 4;
 /**
  * Zone d'intérêt d'une session v2 : disque centré AOI_AHEAD unités DEVANT le joueur (vers −Z, là
  * où regarde la caméra fixe du client), entrée à AOI_ENTER, sortie à AOI_LEAVE (hystérésis).
@@ -366,6 +370,10 @@ export class GameEngine {
 
   constructor(private readonly host: EngineHost, private readonly opts: EngineOptions, saved?: unknown) {
     this.mobs = spawnWorldMobs(opts.rng);
+    // shortcut: harde gonflée pour les tests de charge seulement (`opts.mobs`) ; à retirer quand la densité de monstres du jeu atteindra ces effectifs.
+    for (let n = 2; this.mobs.length > 0 && this.mobs.length < (opts.mobs ?? 0); n += 1) {
+      this.mobs.push(...spawnWorldMobs(opts.rng).map((m) => ({ ...m, id: `${m.id}x${n}` })));
+    }
     const save = saved && typeof saved === 'object' && (saved as { v?: unknown }).v === 1 ? (saved as Partial<WorldSave>) : null;
     this.startedAt = finite(save?.startedAt) || opts.now;
     this.nextId = Math.max(1, Math.floor(finite(save?.nextId)));
@@ -533,7 +541,7 @@ export class GameEngine {
     for (let s = 0; s < subSteps; s += 1) {
       // Le temps simulé avance par sous-pas (cooldowns des bots, cadence des mobs).
       const simNow = now + s * subDt * 1000;
-      if (s % decideEvery === 0) for (const b of this.bots) if (b.deadUntil <= 0) this.runBot(b, simNow);
+      this.runBots(simNow, subSteps === 1 ? BOT_DECIDE_TICKS : s % decideEvery === 0 ? 1 : 0);
       // Un bot tué par un mob au milieu d'un pas long ne bouge plus.
       for (const p of movers) if (p.brain && p.deadUntil <= 0) this.move(p, subDt);
       this.stepMobs(simNow, subDt);
@@ -569,6 +577,17 @@ export class GameEngine {
     if (this.tick % TICK_HZ === 0) this.audit(now);
 
     this.publish(now);
+  }
+
+  /**
+   * Décisions des bots vivants : un bot sur `every` à chaque appel, étalés par rang (`every` = 1 :
+   * tous, pas long ; 0 : aucun). Entre deux décisions un bot garde sa direction.
+   */
+  private runBots(now: number, every: number): void {
+    for (let i = 0; i < this.bots.length; i += 1) {
+      const b = this.bots[i];
+      if (every > 0 && (this.tick + i) % every === 0 && b.deadUntil <= 0) this.runBot(b, now);
+    }
   }
 
   /**
