@@ -1,0 +1,2 @@
+import{E as e}from"./index-DiXJz1uR.js";var t=`kernelBlurVaryingDeclaration`,n=`varying sampleCoord{X}: vec2f;`;e.IncludesShadersStoreWGSL[t]||(e.IncludesShadersStoreWGSL[t]=n);var r={name:t,shader:n};export{r as t};
+//# sourceMappingURL=kernelBlurVaryingDeclaration-qwyFqW6b.js.map
