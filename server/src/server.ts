@@ -179,7 +179,7 @@ export async function startServer(opts: ServerOptions): Promise<{ port: number; 
       }
       id = engine.newId();
       sockets.set(id, ws);
-      engine.join({ name: hello.name, key }, profile, Date.now(), id);
+      engine.join({ name: hello.name, key, v: hello.v }, profile, Date.now(), id);
       console.log(`[server] + ${id} (${sockets.size} en ligne)`);
     });
     ws.on('close', () => {

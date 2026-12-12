@@ -6,9 +6,10 @@
 // que le transport, l'horloge et le stockage.
 // Fichier IDENTIQUE dans server/src et server/cloudflare/src (test de parité).
 
-import type {
-  BossReward, ClientToServer, DamageEvent, GameCatalog, MobView, PlayerProgress, ServerBoss,
-  ServerPlayer, ServerToClient, ToastKind,
+import {
+  DAMAGE_ABILITIES_V2, MOB_STATES_V2,
+  type BossReward, type ClientToServer, type DamageEvent, type GameCatalog, type MobView, type PlayerProgress,
+  type ServerBoss, type ServerPlayer, type ServerToClient, type ToastKind,
 } from './protocol.js';
 import { applyMove, clamp, clampWorld, facingRot, finite, SPEED, TICK_HZ, WORLD_RADIUS } from './movement.js';
 import { RateLimiter } from './ratelimit.js';
@@ -52,7 +53,7 @@ export interface EngineOptions {
   now: number;
 }
 
-/** `hello` validé. `v` est réservé au protocole compact (ignoré pour l'instant). */
+/** `hello` validé. `v` : version la plus haute parlée par le client (>= 2 : session en protocole v2). */
 export interface Hello { name: unknown; token?: string; v?: number; }
 
 /** Sauvegarde d'un personnage. Version inconnue ou contenu corrompu = joueur neuf. */
@@ -139,6 +140,33 @@ export function nextStuckMs(prevMs: number, intended: boolean, moved: boolean, d
 /** Mouvement des humains sur l'horloge : pas d'intégration (ms) et rattrapage maximal après un trou. */
 const MOVE_STEP_MS = 50;
 const MOVE_CATCHUP_MS = 250;
+/** Protocole v2 : un snapshot tous les 2 ticks (10 Hz). */
+const SNAPSHOT_EVERY_TICKS = 2;
+/**
+ * Zone d'intérêt d'une session v2 : disque centré AOI_AHEAD unités DEVANT le joueur (vers −Z, là
+ * où regarde la caméra fixe du client), entrée à AOI_ENTER, sortie à AOI_LEAVE (hystérésis).
+ * Vérifié dans le client (caméra à 20 u, écran 16:9, brouillard négligeable à ces distances) :
+ * l'écran montre le sol de 8 u derrière le joueur à 40 u devant, sur 39 u de chaque côté au
+ * fond ; ce disque couvre tout l'écran (cf. docs/PERF_SYNC.md pour les autres réglages).
+ * shortcut: suppose la caméra fixe tournée vers −Z ; si elle devient orientable, remettre AOI_AHEAD à 0 et porter le rayon à ~56.
+ */
+const AOI_AHEAD = 16;
+const AOI_ENTER2 = 45 * 45;
+const AOI_LEAVE2 = 52 * 52;
+/** Grille spatiale (cellules de 32 u), reconstruite à chaque snapshot. */
+const CELL = 32;
+const CELLS = Math.ceil((2 * WORLD_RADIUS) / CELL);
+/** Plafond en foule : entités suivies par client, les plus proches d'abord. */
+const MAX_TRACKED_PLAYERS = 48;
+const MAX_TRACKED_MOBS = 40;
+/** Plafond atteint : le choix des plus proches est revu tous les 5 snapshots (0,5 s), clients étalés. */
+const RESELECT_EVERY = 5;
+/** Une entité suivie ne cède sa place qu'à une entité à moins de 80 % de sa distance (0,8²) : pas de va-et-vient. */
+const RESELECT_BIAS = 0.64;
+/** Dégâts des autres joueurs transmis à un client, par envoi (les siens passent toujours). */
+const MAX_DAMAGE_PER_SEND = 24;
+/** Répliques des bots : au plus une dans le monde entier par période. */
+const BOT_CHAT_EVERY_MS = 20_000;
 const MAX_NAME = 24;
 const CHAT_MAX = 140;
 /** Au-delà, un message entrant est compté invalide sans être analysé. */
@@ -173,6 +201,56 @@ const CATALOG: GameCatalog = {
   village: { x: VILLAGE_CENTER.x, z: VILLAGE_CENTER.z, safeRadius: VILLAGE_SAFE_RADIUS },
 };
 
+/** État répliqué d'une entité (joueur ou monstre), arrondi comme sur le fil, rafraîchi à chaque snapshot. */
+interface Rep {
+  idJson: string;
+  x: number; z: number;
+  /** 4e et 5e champs du tuple rapide : rotation et PV (joueur), PV et index d'état (monstre). */
+  u: number; v: number;
+  level: number; maxHp: number;
+  /** Version (incrémentée quand un champ répliqué change) et JSON du tuple rapide (`p`/`m`). */
+  ver: number; fast: string;
+  /** Tuple court `[id, x, z]`, et version à laquelle `u` ou `v` ont changé pour la dernière fois. */
+  short: string; uvVer: number;
+  /** Champs lents (`pn`/`mn`) : JSON, et version à laquelle ils ont changé pour la dernière fois. */
+  slow: string; slowVer: number;
+  /** Plus répliquée : joueur parti, monstre mort ou retiré du monde. */
+  gone: boolean;
+  /** Variables de travail : dernier rafraîchissement qui l'a vue ; distance² au client en cours et « déjà suivie par lui ». */
+  stamp: number; d2: number; tracked: boolean;
+}
+
+/** Entités suivies par une session v2 et version envoyée de chacune (tableaux parallèles, compacts en mémoire). */
+interface Tracked { reps: Rep[]; sent: number[] }
+
+/** Ce qu'une session v2 connaît déjà (réplication par delta). */
+interface View {
+  players: Tracked;
+  mobs: Tracked;
+  /** Dernier bloc `me` envoyé, sans `ackMs`. */
+  me: string;
+  /** Dégâts en attente (JSON) : joints au prochain snapshot, ou dès ce tick s'ils concernent le client (`urgent`). */
+  hits: string[];
+  urgent: boolean;
+  /** Décalage du tour de réévaluation en foule (étale les clients). */
+  phase: number;
+}
+
+function cellOf(v: number): number {
+  return clamp(Math.floor((v + WORLD_RADIUS) / CELL), 0, CELLS - 1);
+}
+
+/** Place les `k` entités les plus proches (champ `d2`) en tête de liste. */
+function nearestFirst(list: Rep[], k: number): void {
+  if (k >= list.length) return;
+  if (k > 8) { list.sort((a, b) => a.d2 - b.d2); return; }
+  for (let i = 0; i < k; i += 1) {
+    let best = i;
+    for (let j = i + 1; j < list.length; j += 1) if (list[j].d2 < list[best].d2) best = j;
+    const tmp = list[i]; list[i] = list[best]; list[best] = tmp;
+  }
+}
+
 interface Player {
   id: string; name: string; x: number; z: number; rot: number; ackSeq: number;
   /** Dernière intention de déplacement (humain : `input` borné ; bot : décision). */
@@ -187,6 +265,8 @@ interface Player {
   lastChatAt: number; lastWarnAt: number;
   /** Clé de sauvegarde (dérivée du jeton par l'adaptateur). Absente : client hérité ou bot. */
   key?: string;
+  /** Session en protocole v2 (absente : bot ou session v1, servie à l'ancienne). */
+  view?: View;
   /** Progression modifiée depuis le dernier `takeDirtyProfiles`. */
   dirty: boolean;
   /** Anti-blocage des bots : position au début du pas et durée passée à pousser sans bouger. */
@@ -262,6 +342,15 @@ export class GameEngine {
   private readonly players = new Map<string, Player>();
   /** Humains connectés : seuls destinataires des messages (les bots n'ont pas de socket). */
   private readonly humans = new Set<Player>();
+  /** Parmi eux, les sessions v1 : `state` complet, `join`/`leave`/`damage` globaux. */
+  private readonly legacy = new Set<Player>();
+  /** Protocole v2 : état répliqué des entités, grilles spatiales et numéro du snapshot courant. */
+  private readonly playerReps = new Map<string, Rep>();
+  private readonly mobReps = new Map<string, Rep>();
+  private readonly playerCells: Rep[][] = Array.from({ length: CELLS * CELLS }, () => []);
+  private readonly mobCells: Rep[][] = Array.from({ length: CELLS * CELLS }, () => []);
+  private snap = 0;
+  private lastBotChatAt = 0;
   private readonly bots: Player[] = [];
   private readonly mobs: Mob[];
   /** Zone de chaque mob, calculée au plus une fois par sous-pas (invalidée quand les mobs bougent). */
@@ -329,9 +418,10 @@ export class GameEngine {
 
   /**
    * Fait entrer un humain : profil restauré si fourni et valide, `welcome` pour lui, `join` pour
-   * les autres. `key` = clé de sauvegarde opaque (dérivée du jeton) ; `id` explicite = ré-hydratation.
+   * les sessions v1. `key` = clé de sauvegarde opaque (dérivée du jeton) ; `v` = version demandée
+   * par son `hello` (>= 2 : protocole v2) ; `id` explicite = ré-hydratation.
    */
-  join(hello: { name: unknown; key?: string }, profile: unknown, now: number, id = this.newId()): string {
+  join(hello: { name: unknown; key?: string; v?: number }, profile: unknown, now: number, id = this.newId()): string {
     let saved = readProfile(profile);
     let dirty = false;
     if (hello.key) {
@@ -355,11 +445,19 @@ export class GameEngine {
     this.players.set(id, p);
     this.humans.add(p);
     this.perf.peakPlayers = Math.max(this.perf.peakPlayers, this.players.size);
-    this.send(p, {
-      t: 'welcome', id, players: this.snapshot(now), worldRadius: WORLD_RADIUS, speed: SPEED, serverTime: now,
-      boss: this.opts.bossEnabled ? this.bossView(now) : null, catalog: CATALOG, me: this.progressOf(p), mobs: this.mobsView(),
-    });
-    this.broadcast({ t: 'join', player: this.pub(p, now) }, p);
+    const welcome = {
+      t: 'welcome' as const, id, worldRadius: WORLD_RADIUS, speed: SPEED, serverTime: now,
+      boss: this.opts.bossEnabled ? this.bossView(now) : null, catalog: CATALOG, me: this.progressOf(p),
+    };
+    if ((hello.v ?? 0) >= 2) {
+      // Session v2 : le monde arrive par les snapshots `s` de sa zone d'intérêt.
+      p.view = { players: { reps: [], sent: [] }, mobs: { reps: [], sent: [] }, me: '', hits: [], urgent: false, phase: this.humans.size % RESELECT_EVERY };
+      this.send(p, { ...welcome, players: [this.pub(p, now)], v: 2, online: this.players.size });
+    } else {
+      this.legacy.add(p);
+      this.send(p, { ...welcome, players: this.snapshot(now), mobs: this.mobsView() });
+    }
+    this.broadcastLegacy({ t: 'join', player: this.pub(p, now) }, p);
     return id;
   }
 
@@ -470,14 +568,7 @@ export class GameEngine {
     // Audit du monde par les bots (détection de bugs moteur/gameplay), 1×/s à 20 Hz.
     if (this.tick % TICK_HZ === 0) this.audit(now);
 
-    if (this.humans.size > 0) {
-      // Mobs diffusés un tick sur deux (10 Hz) ; le client interpole.
-      this.broadcast({
-        t: 'state', players: this.snapshot(now), tick: this.tick, serverTime: now,
-        boss: this.opts.bossEnabled ? this.bossView(now) : null,
-        mobs: this.tick % 2 === 0 ? this.mobsView() : undefined,
-      });
-    }
+    this.publish(now);
   }
 
   /**
@@ -801,9 +892,12 @@ export class GameEngine {
 
   private chat(p: Player, raw: unknown, now: number): void {
     if (now - p.lastChatAt < 1000) return; // anti-spam
+    // Des centaines de bots ne doivent pas noyer le chat : une réplique de bot à la fois dans le monde.
+    if (p.brain && now - this.lastBotChatAt < BOT_CHAT_EVERY_MS) return;
     const text = sanitizeChat(raw);
     if (!text) return;
     p.lastChatAt = now;
+    if (p.brain) this.lastBotChatAt = now;
     this.broadcast({ t: 'chat', from: p.id, name: p.name, text, at: now });
   }
 
@@ -995,8 +1089,9 @@ export class GameEngine {
   private remove(p: Player): void {
     this.players.delete(p.id);
     this.humans.delete(p);
+    this.legacy.delete(p);
     this.limiter.reset(p.id);
-    this.broadcast({ t: 'leave', id: p.id });
+    this.broadcastLegacy({ t: 'leave', id: p.id });
   }
 
   // -------------------------------------------------------------------------
@@ -1016,8 +1111,220 @@ export class GameEngine {
     this.send(p, { t: 'toast', kind, text });
   }
 
+  /** Sessions v1 : messages hérités (`state`, `join`, `leave`, `damage`), sérialisés une seule fois. */
+  private broadcastLegacy(msg: ServerToClient, except?: Player): void {
+    if (this.legacy.size === 0) return;
+    const data = JSON.stringify(msg);
+    for (const p of this.legacy) if (p !== except) this.host.send(p.id, data);
+  }
+
+  /**
+   * Dégâts : tous pour les sessions v1 ; pour une session v2, ceux de sa zone d'intérêt
+   * (plafonnés, joints au prochain snapshot) et toujours ceux dont elle est l'attaquant ou la
+   * cible (envoyés dès la fin de ce tick).
+   */
   private damage(events: DamageEvent[]): void {
-    this.broadcast({ t: 'damage', events });
+    this.broadcastLegacy({ t: 'damage', events });
+    if (this.humans.size === this.legacy.size) return;
+    for (const e of events) {
+      let json = '';
+      for (const p of this.humans) {
+        const view = p.view;
+        if (!view) continue;
+        if (e.attacker === p.id || e.target === p.id) view.urgent = true;
+        else {
+          if (view.hits.length >= MAX_DAMAGE_PER_SEND) continue;
+          const dx = e.x - p.x;
+          const dz = e.z - (p.z - AOI_AHEAD);
+          if (dx * dx + dz * dz > AOI_ENTER2) continue;
+        }
+        json ||= `[${JSON.stringify(e.attacker)},${JSON.stringify(e.target)},${e.amount},${e.crit ? 1 : 0},${DAMAGE_ABILITIES_V2.indexOf(e.ability)},${e.x},${e.z}]`;
+        view.hits.push(json);
+      }
+    }
+  }
+
+  // -------------------------------------------------------------------------
+  // Diffusion de fin de tick : `state` complet (v1), snapshots par zone d'intérêt (v2)
+  // -------------------------------------------------------------------------
+  private publish(now: number): void {
+    if (this.legacy.size > 0) {
+      // Mobs diffusés un tick sur deux (10 Hz) ; le client interpole.
+      this.broadcastLegacy({
+        t: 'state', players: this.snapshot(now), tick: this.tick, serverTime: now,
+        boss: this.opts.bossEnabled ? this.bossView(now) : null,
+        mobs: this.tick % 2 === 0 ? this.mobsView() : undefined,
+      });
+    }
+    if (this.humans.size === this.legacy.size) return;
+    // Sessions v2 : un message `s` par client, seulement s'il y a quelque chose à dire.
+    const full = this.tick % SNAPSHOT_EVERY_TICKS === 0;
+    if (full) this.refreshReps();
+    const boss = full && this.opts.bossEnabled ? `,"boss":${JSON.stringify(this.bossView(now))}` : '';
+    for (const p of this.humans) {
+      const view = p.view;
+      if (!view) continue;
+      let body = full ? this.snapshotFor(p, view, now) + boss : '';
+      // Chaque message coûte un appel système par client : seuls ses propres dégâts n'attendent pas le snapshot.
+      if (view.hits.length > 0 && (full || view.urgent)) {
+        body += `,"d":[${view.hits.join()}]`;
+        view.hits.length = 0;
+        view.urgent = false;
+      }
+      if (body) this.host.send(p.id, `{"t":"s","ts":${now}${body}}`);
+    }
+  }
+
+  /** État répliqué de toutes les entités (versions incrémentées au changement) et grilles spatiales. */
+  private refreshReps(): void {
+    this.snap += 1;
+    for (const cell of this.playerCells) cell.length = 0;
+    for (const cell of this.mobCells) cell.length = 0;
+    for (const p of this.players.values()) {
+      // PV entiers : 0 = mort, un vivant en montre toujours au moins 1.
+      const hp = p.deadUntil > 0 ? 0 : Math.max(1, Math.round(p.hp));
+      this.touch(this.playerReps, this.playerCells, p.id, p.name, p.brain ? ',1' : ',0', round2(p.x), round2(p.z), round2(p.rot), hp, p.level, p.maxHp, false);
+    }
+    for (const m of this.mobs) {
+      const dead = m.state === 'dead';
+      // État = index dans la table du protocole (un état inconnu de la table est montré « idle »).
+      const state = Math.max(0, (MOB_STATES_V2 as readonly string[]).indexOf(m.state));
+      this.touch(this.mobReps, this.mobCells, m.id, m.type, '', round2(m.x), round2(m.z), dead ? 0 : Math.max(1, Math.round(m.hp)), state, m.level, m.maxHp, dead);
+    }
+    // Entités disparues (joueur parti, monstre retiré) : les clients qui les suivent les retirent.
+    for (const reps of [this.playerReps, this.mobReps]) {
+      if (reps.size === (reps === this.playerReps ? this.players.size : this.mobs.length)) continue;
+      for (const [id, r] of reps) if (r.stamp !== this.snap) { r.gone = true; reps.delete(id); }
+    }
+  }
+
+  /** Rafraîchit une entité : tuple rapide `[id, x, z, u, v]` (court : `[id, x, z]`), champs lents `[id, label, level, maxHp<tail>]`. */
+  private touch(reps: Map<string, Rep>, cells: Rep[][], id: string, label: string, tail: string, x: number, z: number, u: number, v: number, level: number, maxHp: number, gone: boolean): void {
+    let r = reps.get(id);
+    if (!r) {
+      r = { idJson: JSON.stringify(id), x: NaN, z: NaN, u: NaN, v: NaN, level: -1, maxHp: 0, ver: 0, fast: '', short: '', uvVer: 0, slow: '', slowVer: 0, gone, stamp: 0, d2: 0, tracked: false };
+      reps.set(id, r);
+    }
+    r.stamp = this.snap;
+    r.gone = gone;
+    const slow = r.level !== level || r.maxHp !== maxHp;
+    const uv = r.u !== u || r.v !== v;
+    if (slow || uv || r.x !== x || r.z !== z) {
+      r.x = x; r.z = z; r.u = u; r.v = v;
+      r.ver += 1;
+      if (uv) r.uvVer = r.ver;
+      r.short = `[${r.idJson},${x},${z}]`;
+      r.fast = `[${r.idJson},${x},${z},${u},${v}]`;
+    }
+    if (slow) {
+      r.level = level; r.maxHp = maxHp;
+      r.slowVer = r.ver;
+      r.slow = `[${r.idJson},${JSON.stringify(label)},${level},${maxHp}${tail}]`;
+    }
+    if (!gone) cells[cellOf(z) * CELLS + cellOf(x)].push(r);
+  }
+
+  /** Corps du snapshot d'un client : `me` s'il a changé, puis entrées, mises à jour et sorties de sa zone d'intérêt. */
+  private snapshotFor(p: Player, view: View, now: number): string {
+    let body = '';
+    const hp = p.deadUntil > 0 ? 0 : Math.max(1, Math.round(p.hp));
+    const head = `${round2(p.x)},${round2(p.z)},${p.ackSeq}`;
+    const tail = `${hp},${p.maxHp},${p.level},${p.xp},${xpToNext(p.level)},${Math.max(0, Math.round(p.iframesUntil - now))},${Math.max(0, Math.round(p.deadUntil - now))}`;
+    // `ackMs` change à chaque tick : il ne suffit pas à justifier un envoi.
+    if (head + tail !== view.me) {
+      view.me = head + tail;
+      body += `,"me":[${head},${Math.round(p.ackMs)},${tail}]`;
+    }
+    const cx = p.x;
+    const cz = p.z - AOI_AHEAD;
+    const reselect = (this.snap + view.phase) % RESELECT_EVERY === 0;
+    const { fast, slow, gone } = this.out;
+    this.track(view.players, this.playerCells, cx, cz, MAX_TRACKED_PLAYERS, reselect, this.playerReps.get(p.id));
+    if (slow.length > 0) body += `,"pn":[${slow.join()}]`;
+    if (fast.length > 0) body += `,"p":[${fast.join()}]`;
+    if (gone.length > 0) body += `,"pg":[${gone.join()}]`;
+    this.track(view.mobs, this.mobCells, cx, cz, MAX_TRACKED_MOBS, reselect);
+    if (slow.length > 0) body += `,"mn":[${slow.join()}]`;
+    if (fast.length > 0) body += `,"m":[${fast.join()}]`;
+    if (gone.length > 0) body += `,"mg":[${gone.join()}]`;
+    return body;
+  }
+
+  /** Tampons réutilisés par `track` (aucune allocation par client et par snapshot). */
+  private readonly out = { fast: [] as string[], slow: [] as string[], gone: [] as string[], cand: [] as Rep[] };
+
+  /**
+   * Zone d'intérêt d'un client pour une famille d'entités : sorties (hors zone, disparues),
+   * mises à jour (version différente de celle envoyée), puis entrées par la grille, les plus
+   * proches d'abord, sans dépasser `cap`. Remplit `this.out` (JSON prêts à joindre).
+   */
+  private track(known: Tracked, cells: Rep[][], cx: number, cz: number, cap: number, reselect: boolean, self?: Rep): void {
+    const { fast, slow, gone, cand } = this.out;
+    fast.length = 0; slow.length = 0; gone.length = 0; cand.length = 0;
+    const { reps, sent } = known;
+    for (let i = reps.length - 1; i >= 0; i -= 1) {
+      const r = reps[i];
+      const dx = r.x - cx;
+      const dz = r.z - cz;
+      r.d2 = dx * dx + dz * dz;
+      if (r.gone || r.d2 > AOI_LEAVE2) {
+        // Monstre mort : son dernier état (PV à 0) part avant le retrait, le client sait qu'il est mort.
+        if (r.gone && sent[i] !== r.ver) fast.push(r.fast);
+        gone.push(r.idJson);
+        // La dernière entrée (déjà traitée : le parcours descend) prend la place libérée.
+        reps[i] = reps[reps.length - 1];
+        sent[i] = sent[sent.length - 1];
+        reps.pop();
+        sent.pop();
+        continue;
+      }
+      if (sent[i] === r.ver) continue;
+      if (sent[i] < r.slowVer) slow.push(r.slow);
+      // Seule la position a changé depuis ce que ce client a reçu : tuple court (un tiers d'octets en moins).
+      fast.push(sent[i] < r.uvVer ? r.fast : r.short);
+      sent[i] = r.ver;
+    }
+    const room = cap - reps.length;
+    if (room <= 0 && !reselect) return;
+
+    // Candidates : entités non suivies dans le rayon d'entrée (cellules de la grille qui le recouvrent).
+    for (const r of reps) r.tracked = true;
+    const reach = Math.sqrt(AOI_ENTER2);
+    const i1 = cellOf(cx + reach);
+    const j1 = cellOf(cz + reach);
+    for (let j = cellOf(cz - reach); j <= j1; j += 1) {
+      for (let i = cellOf(cx - reach); i <= i1; i += 1) {
+        for (const r of cells[j * CELLS + i]) {
+          const dx = r.x - cx;
+          const dz = r.z - cz;
+          const d2 = dx * dx + dz * dz;
+          if (d2 > AOI_ENTER2 || r === self || r.tracked) continue;
+          r.d2 = d2;
+          cand.push(r);
+        }
+      }
+    }
+    for (const r of reps) r.tracked = false;
+    if (cand.length === 0) return;
+    const admit = (r: Rep, i: number): void => {
+      reps[i] = r;
+      sent[i] = r.ver;
+      slow.push(r.slow);
+      fast.push(r.fast);
+    };
+    if (room > 0) {
+      nearestFirst(cand, room);
+      for (let n = 0; n < room && n < cand.length; n += 1) admit(cand[n], reps.length);
+      return;
+    }
+    // Foule (plafond atteint) : une suivie cède sa place à une candidate nettement plus proche.
+    const order = reps.map((_, i) => i).sort((a, b) => reps[b].d2 - reps[a].d2);
+    const far = reps[order[0]].d2 * RESELECT_BIAS;
+    const near = cand.filter((r) => r.d2 < far).sort((a, b) => a.d2 - b.d2);
+    for (let n = 0; n < near.length && n < order.length && near[n].d2 < reps[order[n]].d2 * RESELECT_BIAS; n += 1) {
+      gone.push(reps[order[n]].idJson);
+      admit(near[n], order[n]);
+    }
   }
 
   /** Progression personnelle modifiée : à sauvegarder et à renvoyer au joueur. */

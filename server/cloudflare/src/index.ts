@@ -27,8 +27,8 @@ const BOSS_ENABLED = false;
 /** Dépôt du pipeline AI : `bots.yml` y décide lui-même ce qu'il faut relancer. */
 const GITHUB_PIPELINE_REPO = 'stxtxm/mmorpg';
 
-/** Attachement d'une socket : joueur en jeu, ou date d'arrivée tant qu'elle n'a pas dit `hello`. */
-type Attach = { id: string; key?: string; name: string } | { since: number };
+/** Attachement d'une socket : joueur en jeu (`v` : version de protocole de son `hello`), ou date d'arrivée tant qu'elle n'a pas dit `hello`. */
+type Attach = { id: string; key?: string; name: string; v?: number } | { since: number };
 
 function jsonResponse(body: unknown, status = 200): Response {
   return new Response(JSON.stringify(body), {
@@ -178,7 +178,7 @@ export class GameRoom extends DurableObject<Env> {
       const profile = a.key ? await storage.get(`player:${a.key}`) : null;
       this.ids.set(ws, a.id);
       this.sockets.set(a.id, ws);
-      this.engine.join({ name: a.name, key: a.key }, profile, now, a.id);
+      this.engine.join({ name: a.name, key: a.key, v: a.v }, profile, now, a.id);
     }
     if (this.sockets.size > 0) this.startLoop();
   }
@@ -263,8 +263,8 @@ export class GameRoom extends DurableObject<Env> {
     const id = this.engine.newId();
     this.ids.set(ws, id);
     this.sockets.set(id, ws);
-    ws.serializeAttachment({ id, key, name: sanitizeName(hello.name) } satisfies Attach);
-    this.engine.join({ name: hello.name, key }, profile, Date.now(), id);
+    ws.serializeAttachment({ id, key, name: sanitizeName(hello.name), v: hello.v } satisfies Attach);
+    this.engine.join({ name: hello.name, key, v: hello.v }, profile, Date.now(), id);
     this.startLoop();
   }
 
