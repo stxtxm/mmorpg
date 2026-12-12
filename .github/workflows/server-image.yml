@@ -1,0 +1,56 @@
+name: Image du serveur Node
+
+# Image Docker du serveur de jeu pour l'auto-hébergement gratuit (docs/HEBERGEMENT.md).
+# PR : build seul (valide le Dockerfile, amd64 + arm64). master : build + publication sur
+# ghcr.io/<propriétaire>/mmorpg-server avec le GITHUB_TOKEN (aucun secret à créer).
+on:
+  push:
+    branches: [master]
+    paths:
+      - 'server/src/**'
+      - 'server/package.json'
+      - 'server/tsconfig.json'
+      - 'server/Dockerfile*'
+      - 'package-lock.json'
+      - '.github/workflows/server-image.yml'
+  pull_request:
+    paths:
+      - 'server/src/**'
+      - 'server/package.json'
+      - 'server/tsconfig.json'
+      - 'server/Dockerfile*'
+      - 'package-lock.json'
+      - '.github/workflows/server-image.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  packages: write
+
+concurrency:
+  group: server-image-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  image:
+    name: image Docker du serveur
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: build (amd64 + arm64), publication sur master
+        env:
+          PUBLISH: ${{ github.event_name != 'pull_request' && github.ref == 'refs/heads/master' }}
+          REGISTRY_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          image="ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/mmorpg-server"
+          args=()
+          if [ "$PUBLISH" = "true" ]; then
+            echo "$REGISTRY_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+            args=(--push -t "$image:latest" -t "$image:$GITHUB_SHA")
+          fi
+          # Builder docker-container : requis pour une image multi-architecture.
+          docker buildx create --use >/dev/null
+          docker buildx build -f server/Dockerfile --platform linux/amd64,linux/arm64 \
+            --label "org.opencontainers.image.source=$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" \
+            "${args[@]}" .
