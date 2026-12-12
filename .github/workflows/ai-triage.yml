@@ -34,7 +34,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 20
     env:
-      GH_TOKEN: ${{ secrets.AI_BOT_PAT || secrets.GITHUB_TOKEN }}
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
       OPENCODE_MODELS: ${{ vars.OPENCODE_TRIAGE_MODELS || vars.OPENCODE_MODELS }}
       GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
       GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
@@ -59,7 +59,7 @@ jobs:
           fi
           rm -rf bot-reports
           git clone -q --depth 1 --branch bot-reports \
-            "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" bot-reports
+            "https://github.com/${GITHUB_REPOSITORY}.git" bot-reports
           if [ -z "${REPORT_NAME:-}" ]; then
             REPORT_NAME=$(ls -1 bot-reports | grep -v '^\.' | sort | tail -1)
           fi

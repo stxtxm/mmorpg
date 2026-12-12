@@ -36,7 +36,7 @@ bots.yml (collect ~12 s ou playtest)
 
 3. **Review parallèle (`ai-review.yml`)** :
    - Met à jour la branche `BEHIND` **avant** la review pour que la CI s'exécute pendant l'analyse LLM.
-   - Réutilise la CI `pull_request` déjà déclenchée par `AI_BOT_PAT` (zéro doublon `workflow_dispatch` inutile).
+   - Lance la CI sur la branche par `workflow_dispatch` si aucun run n'existe pour le head (une PR ouverte avec `GITHUB_TOKEN` ne déclenche pas la CI `pull_request` ; aucun jeton personnel n'est utilisé).
    - Pré-injecte PR, issue liée, contrôle de parité Node/Cloudflare et diff dans `.git/ai-review-context.md`.
    - Attend strictement les deux checks requis via `@tsv` (sans boucle bloquée ni faux positifs sur les jobs optionnels).
    - Laisse `ai-watchdog.yml` (`workflow_run` sur `CI`) surveiller `master` en asynchrone sans bloquer le runner 90 s après le merge.

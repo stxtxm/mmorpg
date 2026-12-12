@@ -202,6 +202,13 @@ describe('intégrité pipeline & scripts AI', () => {
     }
   });
 
+  it('aucun workflow ne confie un jeton personnel aux agents (GITHUB_TOKEN seul)', () => {
+    const dir = resolve(root, '.github/workflows');
+    for (const f of readdirSync(dir)) {
+      expect(readFileSync(join(dir, f), 'utf8'), f).not.toMatch(/secrets\.[A-Z_]*PAT\b/);
+    }
+  });
+
   it('scripts bash AI syntaxiquement valides (bash -n)', () => {
     execFileSync('bash', ['-n', 'scripts/ai/run-opencode.sh', 'scripts/ai/install-opencode.sh', 'scripts/ai/checkpoint.sh'], { cwd: root });
   });
