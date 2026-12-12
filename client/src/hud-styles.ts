@@ -418,7 +418,10 @@ export const HUD_CSS = `
   background:linear-gradient(180deg,#3aa85c,#237a41);border-color:#3fb96a;font-weight:800;
 }
 #hud .sheet .btn.buy{background:linear-gradient(180deg,#8a6414,#5e440c);border-color:#b98a22}
-#hud .sheet .btn:disabled{opacity:.45;cursor:not-allowed}
+#hud .sheet .btn[aria-disabled="true"]{opacity:.45;cursor:not-allowed}
+/* Bouton à confirmation (data-confirm), armé par un premier appui : le libellé change, pas seulement la couleur. */
+#hud .sheet .btn[data-armed="true"]{background:linear-gradient(180deg,#b3382c,#7d241b);border-color:#e0594b;font-weight:800}
+#hud .sheet .section-title{margin:6px 0 0;font-size:13px;opacity:.8}
 #hud .inv-item{
   display:flex;align-items:center;gap:10px;padding:9px 11px;border-radius:14px;
   background:rgba(255,255,255,.035);border:1px solid rgba(255,255,255,.11);
@@ -426,7 +429,9 @@ export const HUD_CSS = `
 #hud .inv-item .ico{flex:none;font-size:22px}
 #hud .inv-item .txt{flex:1;min-width:0}
 #hud .inv-item b{display:block;font-size:13px}
-#hud .inv-item small{display:block;margin-top:1px;font-size:11px;line-height:1.35;opacity:.72}
+#hud .inv-item small{display:block;margin-top:1px;font-size:12px;line-height:1.35;opacity:.72}
+#hud .inv-item .act{flex:none;display:grid;gap:3px;justify-items:end}
+#hud .inv-item .why{color:#ffd98a;opacity:1} /* raison du refus d'achat */
 #hud .empty{padding:10px;text-align:center;font-size:12px;opacity:.72}
 
 /* =====================================================================

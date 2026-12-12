@@ -59,7 +59,7 @@ export interface NpcDialogView {
   offers: QuestFullView[];
   turnIns: QuestFullView[];
   inProgress: QuestFullView[];
-  shop: Array<{ item: string; name: string; description: string; price: number; canAfford: boolean }>;
+  shop: Array<{ item: string; name: string; description: string; price: number; canAfford: boolean; icon?: string }>;
 }
 
 export interface NpcHandlers {
@@ -98,7 +98,7 @@ const mapWhere = (d: MapData, live: MapLive): string => {
 
 /** Sélecteur stable d'un contrôle de feuille (ses attributs data-*) : lui rendre le focus après un re-rendu. */
 const focusKey = (el: Element): string =>
-  [...el.attributes].filter((a) => a.name.startsWith('data-')).map((a) => `[${a.name}="${CSS.escape(a.value)}"]`).join('');
+  [...el.attributes].filter((a) => a.name.startsWith('data-') && a.name !== 'data-armed').map((a) => `[${a.name}="${CSS.escape(a.value)}"]`).join('');
 
 const SIGILS: Record<AbilityId, string> = { basic: '⚔', skill: '✦', dodge: '⇢' };
 const DEFAULT_KEYS: Record<AbilityId, string> = { basic: 'Espace', skill: 'E', dodge: 'F' };
@@ -151,6 +151,7 @@ export class Hud {
   private chatBadgeEl: HTMLElement;
   private chatCloseEl: HTMLElement;
   private unread = 0;
+  private gold = 0;
   private hudEl: HTMLElement;
   private modalReturn: HTMLElement | null = null; // élément à qui rendre le focus à la fermeture
   private backModal = (): void => this.closeModal();
@@ -432,7 +433,8 @@ export class Hud {
   // RPG : or, quêtes, notifications, PNJ, sac, chat
   // -------------------------------------------------------------------------
   setGold(gold: number): void {
-    this.goldEl.textContent = `${Math.max(0, Math.round(gold))} or`;
+    this.gold = Math.max(0, Math.round(gold));
+    this.goldEl.textContent = `${this.gold} or`;
   }
 
   /** Tracker compact des quêtes suivies + pastille sur le bouton Journal. */
@@ -696,14 +698,16 @@ export class Hud {
       </div>`;
   }
 
-  private questCardHtml(q: QuestFullView, action: 'accept' | 'turnin' | null): string {
+  private questCardHtml(q: QuestFullView, action: 'accept' | 'turnin' | 'abandon' | null): string {
     const objectives = q.objectives.map((o) => `
       <div class="obj" data-done="${o.have >= o.need}"><span>${escapeText(o.label)}</span><span>${o.have}/${o.need}</span></div>`).join('');
     const btn = action === 'accept'
       ? `<button type="button" class="btn primary" data-accept="${escapeText(q.id)}">Accepter la quête</button>`
       : action === 'turnin'
         ? `<button type="button" class="btn primary" data-turnin="${escapeText(q.id)}">Remettre la quête</button>`
-        : '';
+        : action === 'abandon'
+          ? `<button type="button" class="btn" data-abandon="${escapeText(q.id)}" data-confirm="Confirmer l'abandon">Abandonner</button>`
+          : '';
     return `
       <article class="qcard" data-ready="${q.ready}">
         <h3>${escapeText(q.title)}</h3>
@@ -720,10 +724,10 @@ export class Hud {
       ? `<div class="empty">Aucune quête active. Parle aux habitants du village (bouton « Parler »).</div>`
       : '';
     const questBody = v.active.length > 0
-      ? v.active.map((q) => this.questCardHtml(q, null)).join('')
+      ? v.active.map((q) => this.questCardHtml(q, 'abandon')).join('')
       : quests;
     const completed = v.completed.length > 0
-      ? `<h3 style="margin:6px 0 0;font-size:13px;opacity:.8">Quêtes terminées</h3>` + v.completed.map((q) => `
+      ? `<h3 class="section-title">Quêtes terminées</h3>` + v.completed.map((q) => `
         <div class="qcard"><h3>✓ ${escapeText(q.title)}</h3><p>${escapeText(q.summary)}</p></div>`).join('')
       : '';
     const bag = v.items.length > 0
@@ -750,16 +754,23 @@ export class Hud {
     const offers = v.offers.map((q) => this.questCardHtml(q, 'accept')).join('');
     const ongoing = v.inProgress.map((q) => this.questCardHtml(q, null)).join('');
     const shop = v.shop.length > 0
-      ? `<h3 style="margin:6px 0 0;font-size:13px;opacity:.8">Boutique</h3>` + v.shop.map((s) => `
+      ? `<h3 class="section-title">Boutique</h3>` + v.shop.map((s) => {
+        // Trop cher : le bouton reste atteignable au clavier (aria-disabled) et dit pourquoi, en clair.
+        const why = s.canAfford ? '' : `Il te manque ${Math.max(1, s.price - this.gold)} or`;
+        return `
         <div class="inv-item">
-          <span class="ico" aria-hidden="true">🧪</span>
+          <span class="ico" aria-hidden="true">${escapeText(s.icon ?? '🧪')}</span>
           <div class="txt"><b>${escapeText(s.name)}</b><small>${escapeText(s.description)}</small></div>
-          <button type="button" class="btn buy" data-buy="${escapeText(s.item)}" ${s.canAfford ? '' : 'disabled'}>${s.price} or</button>
-        </div>`).join('')
+          <div class="act">
+            <button type="button" class="btn buy" data-buy="${escapeText(s.item)}" aria-disabled="${!s.canAfford}" aria-label="Acheter ${escapeText(s.name)} pour ${s.price} or${why ? ` — ${why.toLowerCase()}` : ''}">Acheter · ${s.price} or</button>
+            ${why ? `<small class="why">${why}</small>` : ''}
+          </div>
+        </div>`;
+      }).join('')
       : '';
     return `
       <div class="sheet" role="dialog" aria-modal="true" aria-label="Dialogue avec ${escapeText(v.npc.name)}">
-        <header><h2>${escapeText(v.npc.name)} <span class="sub">${escapeText(v.npc.role)}</span></h2><button type="button" class="close" aria-label="Fermer">✕</button></header>
+        <header><h2>${escapeText(v.npc.name)} <span class="sub">${escapeText(v.npc.role)} · ${this.gold} or</span></h2><button type="button" class="close" aria-label="Fermer">✕</button></header>
         <div class="body">
           <p>« ${escapeText(v.greeting)} »</p>
           ${turnIns}${offers}${ongoing}${shop}
@@ -772,8 +783,17 @@ export class Hud {
   private onModalClick(e: MouseEvent): void {
     const t = e.target as HTMLElement;
     if (t === this.modalEl || t.closest('.close')) { this.closeModal(); return; }
-    const d = t.closest<HTMLButtonElement>('button')?.dataset;
-    if (!d) return;
+    const b = t.closest<HTMLButtonElement>('button');
+    if (!b || b.getAttribute('aria-disabled') === 'true') return;
+    const d = b.dataset;
+    // Confirmation par second appui (data-confirm) : le premier arme le bouton et change son libellé 4 s.
+    if (d.confirm && d.armed !== 'true') {
+      const label = b.textContent;
+      d.armed = 'true';
+      b.textContent = d.confirm;
+      window.setTimeout(() => { d.armed = 'false'; b.textContent = label; }, 4000);
+      return;
+    }
     if (d.jtab) { this.journalTab = d.jtab === 'bag' ? 'bag' : 'quests'; this.renderModal(); }
     else if (d.abandon) this.journalHandlers?.onAbandon(d.abandon);
     else if (d.use) this.journalHandlers?.onUse(d.use);

@@ -1341,7 +1341,8 @@ function questViewFrom(def: NonNullable<ReturnType<typeof questDef>>, state?: Qu
     summary: def.summary,
     giverName: npcDef(def.giver)?.name ?? def.giver,
     turnInName: npcDef(def.turnIn)?.name ?? def.turnIn,
-    objectives,
+    // Un objectif « remettre » n'est atteint qu'une fois la quête rendue : l'objet en sac ne le coche pas.
+    objectives: objectives.map((o, i) => (def.objectives[i].kind === 'deliver' && state?.completedAt === undefined ? { ...o, have: 0 } : o)),
     rewards: rewardText(def),
     ready: state !== undefined && state.completedAt === undefined && objectives.every((o) => o.have >= o.need),
   };
