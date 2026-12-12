@@ -1,0 +1,4 @@
+import{Rt as e}from"./index-CJJxbbpw.js";var t=`oitFinalSimpleBlendPixelShader`,n=`var uFrontColor: texture_2d<f32>;@fragment
+fn main(input: FragmentInputs)->FragmentOutputs {var fragCoord: vec2i=vec2i(fragmentInputs.position.xy);var frontColor: vec4f=textureLoad(uFrontColor,fragCoord,0);fragmentOutputs.color=frontColor;}
+`;e.ShadersStoreWGSL[t]||(e.ShadersStoreWGSL[t]=n);var r={name:t,shader:n};export{r as oitFinalSimpleBlendPixelShaderWGSL};
+//# sourceMappingURL=oitFinalSimpleBlend.fragment-B6IfvfRg.js.map
