@@ -5,6 +5,15 @@
 // Aucune information portée uniquement par la couleur.
 // Cibles tactiles >= 44px, texte >= 11px, rien hors écran (vérifié par scripts/smoke-browser.mjs).
 
+/** Mouvement réduit : mêmes règles pour la préférence du système et pour le réglage du menu. */
+const reduced = (hud: string): string => `
+  ${hud} .ability:active,${hud} .corner button:active,${hud} .interact:active{transform:none}
+  ${hud} .float{animation-duration:.5s}
+  ${hud} .toast{animation:none}
+  ${hud} .status::before,${hud} .hp-fill{animation:none}
+  ${hud} .hurt{display:none} /* pas de flash rouge plein écran : barre de vie, nombre et journal le disent */
+`;
+
 export const HUD_CSS = `
 #hud{
   --bg:rgba(10,15,28,.76);
@@ -595,10 +604,5 @@ export const HUD_CSS = `
 @keyframes hudPulse{0%,100%{opacity:.35}50%{opacity:1}}
 @keyframes hudLowAlert{0%,100%{filter:brightness(1)}50%{filter:brightness(1.35)}}
 
-@media (prefers-reduced-motion:reduce){
-  #hud .ability:active,#hud .corner button:active,#hud .interact:active{transform:none}
-  #hud .float{animation-duration:.5s}
-  #hud .toast{animation:none}
-  #hud .status::before,#hud .hp-fill{animation:none}
-}
-`;
+@media (prefers-reduced-motion:reduce){${reduced('#hud')}}
+${reduced('#hud[data-reduced-motion="true"]')}`;

@@ -18,6 +18,7 @@ import {
   type CharacterDesign, type Character, type RaceStyle, type BodyType, type CharacterArchetype, type HairStyle,
 } from './character';
 import { cobbleTexture, stoneBlocksTexture } from './textures';
+import { loadSettings } from './settings';
 
 export interface LaunchResult {
   slot: number;
@@ -620,7 +621,8 @@ export class Launch {
     cam.lowerRadiusLimit = 2.0; cam.upperRadiusLimit = 5.5;
     cam.lowerBetaLimit = 0.65; cam.upperBetaLimit = 1.4;
     cam.attachControl(canvas, true);
-    cam.useAutoRotationBehavior = true;
+    // Pas de rotation automatique si le réglage du menu ou la préférence du système demande moins de mouvement.
+    cam.useAutoRotationBehavior = !(loadSettings().reducedMotion || matchMedia('(prefers-reduced-motion: reduce)').matches);
     if (cam.autoRotationBehavior) {
       cam.autoRotationBehavior.idleRotationSpeed = 0.36;
       cam.autoRotationBehavior.idleRotationWaitTime = 2400;

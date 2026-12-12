@@ -173,6 +173,12 @@ export class Menu {
     this.root.hidden = true;
     this.root.addEventListener('click', (e) => { if (e.target === this.root) this.close(); }); // clic sur le fond
     mount.appendChild(this.root);
+    this.applyMotion();
+  }
+
+  /** « Réduire les animations » vaut aussi pour le HUD (hud-styles.ts double la préférence du système). */
+  private applyMotion(): void {
+    document.getElementById('hud')?.setAttribute('data-reduced-motion', String(this.opts.settings.reducedMotion));
   }
 
   get isOpen(): boolean { return !this.root.hidden; }
@@ -207,6 +213,7 @@ export class Menu {
    */
   syncSettings(settings: GameSettings, qualityChanged = false): void {
     this.opts.settings = settings;
+    this.applyMotion();
     // Pas de re-rendu sur un simple changement de valeur (drag du curseur caméra),
     // seulement quand la qualité change : les listes doivent la refléter.
     if (qualityChanged && this.isOpen && this.tab === 'display') this.render(true);
@@ -429,6 +436,7 @@ export class Menu {
 
   private emit(next: GameSettings, rerender = true): void {
     this.opts.settings = next;
+    this.applyMotion();
     this.opts.onChange(next);
     if (rerender && this.tab === 'display') this.render(true);
   }
