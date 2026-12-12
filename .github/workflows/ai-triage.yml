@@ -1,12 +1,17 @@
 name: AI triage
-run-name: "AI triage (${{ inputs.report || 'latest' }})"
+run-name: "AI triage (${{ inputs.report || 'latest' }})${{ inputs.dry_run && ' [dry-run]' || '' }}"
 
-# Analyse les rapports de bots (branche bot-reports) avec opencode et ouvre des
-# issues label `ai:candidate` (et `ai:dev` si correctif mineur confiné).
-# Optimisation vitesse : pré-compile un bundle complet dans bot-reports/.triage-bundle.md
-# (digest, anomalies dédupliquées, événements clés, issues ouvertes) et court-circuite
-# instantanément si le rapport est sain et qu'une proposition d'amélioration a été créée
-# depuis moins de 12 h. Sinon le modèle tourne : le pipeline doit proposer une issue chaque jour.
+# Triage en deux temps des rapports de bots (branche bot-reports), en trois jobs :
+# - prepare (lecture seule) : choisit le rapport, calcule les constats (session plantée, anomalies
+#   critiques nouvelles) et assemble le bundle donné au modèle ;
+# - llm (aucun jeton, aucun secret) : opencode PROPOSE dans `triage-output.json` (bugs analysés, un
+#   contenu mineur, une innovation majeure sourcée) ;
+# - publish (GITHUB_TOKEN) : scripts/ai/triage-publish.mjs valide, dédoublonne, plafonne, pose les
+#   labels de classe et lance ai-dev sur les issues mineures. Les constats calculés deviennent des
+#   issues même quand tous les modèles sont à sec.
+# Court-circuit du modèle si le rapport est sain et qu'une innovation a été proposée depuis moins de
+# 12 h ; sinon il tourne : le pipeline doit proposer une issue chaque jour.
+# `dry_run` : publish affiche ce qu'il ferait, sans rien écrire.
 on:
   workflow_dispatch:
     inputs:
@@ -19,93 +24,91 @@ on:
         required: false
         type: boolean
         default: false
+      dry_run:
+        description: "Ne rien écrire sur GitHub : le job publish affiche ce qu'il ferait"
+        required: false
+        type: boolean
+        default: false
 
 permissions:
   contents: read
-  issues: write
 
 concurrency:
   group: ai-triage
   cancel-in-progress: false
 
 jobs:
-  triage:
-    name: triage des rapports bots
+  prepare:
+    name: préparer le bundle (lecture seule)
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      issues: read
+    outputs:
+      found: ${{ steps.reports.outputs.found }}
+      report: ${{ steps.reports.outputs.report }}
+      skip_llm: ${{ steps.prep.outputs.skip_llm }}
     env:
-      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-      OPENCODE_MODELS: ${{ vars.OPENCODE_TRIAGE_MODELS || vars.OPENCODE_MODELS }}
-      GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
-      GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
-      OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
-      OPENCODE_MODEL: ${{ vars.OPENCODE_MODEL }}
-      OPENCODE_TIMEOUT_MIN: '8'
-      OPENCODE_IDLE_S: '90'
-      # La chaîne (5 modèles × 8 min) ne doit pas dépasser le job (20 min).
-      OPENCODE_BUDGET_S: '720'
       REPORT_NAME: ${{ inputs.report }}
       FORCE_TRIAGE: ${{ inputs.force || 'false' }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - name: récupérer les rapports de bots
         id: reports
         run: |
           set -euo pipefail
-          echo 'found=false' >> "$GITHUB_OUTPUT"
-          if ! git ls-remote --exit-code --heads origin bot-reports >/dev/null 2>&1; then
-            echo "::notice::branche bot-reports absente : triage ignoré."
+          skip () {
+            echo "::notice::$1 : triage ignoré."
+            echo 'found=false' >> "$GITHUB_OUTPUT"
             exit 0
-          fi
+          }
+          git ls-remote --exit-code --heads origin bot-reports >/dev/null 2>&1 || skip "branche bot-reports absente"
           rm -rf bot-reports
           git clone -q --depth 1 --branch bot-reports \
             "https://github.com/${GITHUB_REPOSITORY}.git" bot-reports
+          LATEST=$(find bot-reports -mindepth 1 -maxdepth 1 -type d ! -name '.*' -printf '%f\n' | sort | tail -1)
+          # Le nom sert de chemin et passe d'un job à l'autre : lettres, chiffres et tirets seulement.
+          case "$LATEST" in ''|*[!0-9A-Za-z-]*) skip "aucun rapport exploitable sur bot-reports" ;; esac
+          case "${REPORT_NAME:-}" in *[!0-9A-Za-z-]*) echo "::warning::nom de rapport invalide : repli sur le plus récent."; REPORT_NAME="" ;; esac
           if [ -z "${REPORT_NAME:-}" ]; then
-            REPORT_NAME=$(ls -1 bot-reports | grep -v '^\.' | sort | tail -1)
+            REPORT_NAME="$LATEST"
           fi
           if [ ! -d "bot-reports/$REPORT_NAME" ]; then
             # Rapport nommé absent (course de publication, branche bot-reports
             # recréée…) : plutôt que d'échouer sec sans triage, replier sur le
             # rapport le plus récent réellement présent.
-            FALLBACK=$(ls -1 bot-reports | grep -v '^\.' | sort | tail -1 || true)
-            if [ -z "$FALLBACK" ]; then
-              echo "::error::rapport '$REPORT_NAME' introuvable et aucun rapport sur bot-reports/"
-              ls -1 bot-reports
-              exit 1
-            fi
-            echo "::warning::rapport '$REPORT_NAME' introuvable dans bot-reports/ — repli sur le plus récent : $FALLBACK"
-            REPORT_NAME="$FALLBACK"
+            echo "::warning::rapport '$REPORT_NAME' introuvable dans bot-reports/ — repli sur le plus récent : $LATEST"
+            REPORT_NAME="$LATEST"
           fi
           echo "Tri de $REPORT_NAME"
           echo "REPORT_NAME=$REPORT_NAME" >> "$GITHUB_ENV"
-          echo 'found=true' >> "$GITHUB_OUTPUT"
+          {
+            echo "report=$REPORT_NAME"
+            echo 'found=true'
+          } >> "$GITHUB_OUTPUT"
       - name: préparer le bundle de triage + court-circuit sain
         id: prep
         if: steps.reports.outputs.found == 'true'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           set -euo pipefail
           SUMMARY="bot-reports/$REPORT_NAME/summary.json"
           DIGEST="bot-reports/$REPORT_NAME/triage-digest.md"
           EVENTS="bot-reports/$REPORT_NAME/events.jsonl"
-          BUNDLE="bot-reports/.triage-bundle.md"
 
-          gh issue list --state open --limit 100 --json number,title,labels,createdAt > /tmp/open-issues.json
-          OPEN_AMELIO=$(jq '[.[] | select(.labels | map(.name) | index("ai:amelioration"))] | length' /tmp/open-issues.json)
-          # Proposition faite depuis moins de 12 h : inutile d'en réclamer une autre tout de suite.
-          RECENT_AMELIO=$(jq '[.[] | select(.labels | map(.name) | index("ai:amelioration")) | select(now - (.createdAt | fromdateiso8601) < 43200)] | length' /tmp/open-issues.json)
-          ANOMALY_COUNT=$(jq -r '.anomalyCount // 0' "$SUMMARY" 2>/dev/null || echo 0)
-          NEEDS_AI=$(jq -r '.needsAiTriage // false' "$SUMMARY" 2>/dev/null || echo 'true')
-          STATUS=$(jq -r '.status // "unknown"' "$SUMMARY" 2>/dev/null || echo 'unknown')
-          MODE=$(jq -r '.mode // "collect"' "$SUMMARY" 2>/dev/null || echo 'collect')
-
-          SKIP_LLM=false
-          if [ "$FORCE_TRIAGE" != "true" ] && [ "$MODE" = "collect" ] && [ "$NEEDS_AI" != "true" ] && [ "$ANOMALY_COUNT" -eq 0 ] && [ "$RECENT_AMELIO" -ge 1 ]; then
-            SKIP_LLM=true
-          fi
+          # Innovations en attente de décision, et celles proposées depuis moins de 12 h.
+          AMELIO=$(gh issue list --state open --label ai:amelioration --limit 100 --json createdAt \
+            -q '[length, ([.[] | select(now - (.createdAt | fromdateiso8601) < 43200)] | length)] | @tsv')
+          read -r OPEN_AMELIO RECENT_AMELIO <<< "$AMELIO"
+          SKIP_LLM=$(node scripts/ai/triage-publish.mjs skip-model "$SUMMARY" "$FORCE_TRIAGE" "$RECENT_AMELIO")
 
           {
             echo "# Bundle de triage pré-calculé"
-            echo "- Rapport cible: \`$REPORT_NAME\` (\`$MODE\`, statut \`$STATUS\`, anomalies=$ANOMALY_COUNT)"
+            echo "- Rapport cible: \`$REPORT_NAME\`"
             echo "- Propositions \`ai:amelioration\` déjà ouvertes: **$OPEN_AMELIO** · créées il y a moins de 12 h: **$RECENT_AMELIO**"
             echo ""
             if [ -f "$DIGEST" ]; then
@@ -120,37 +123,130 @@ jobs:
               grep -E '"(anomaly|session_error|session_end|death|boss_defeated|quest_done)"' "$EVENTS" | tail -n 40 || true
               echo ""
             fi
+            echo "## Constats calculés (déjà transformés en issues par le programme : ne pas les reproposer)"
+            node scripts/ai/triage-publish.mjs findings "$SUMMARY" "$REPORT_NAME"
+            echo ""
             echo "## Issues actuellement ouvertes (à dédoublonner strictement)"
-            jq -r '.[] | "- #\(.number) [\(.labels | map(.name) | join(","))]: \(.title)"' /tmp/open-issues.json
-          } > "$BUNDLE"
+            # Le titre d'une issue ouverte par un compte externe est masqué : « #N (externe) ».
+            node scripts/ai/trust.mjs open-issues
+          } > bot-reports/triage-bundle.md
+          # Artefact des deux jobs suivants : le bundle et le rapport trié, pas toute la branche bot-reports.
+          mkdir -p "$RUNNER_TEMP/bundle"
+          cp -r bot-reports/triage-bundle.md "bot-reports/$REPORT_NAME" "$RUNNER_TEMP/bundle/"
 
           echo "skip_llm=$SKIP_LLM" >> "$GITHUB_OUTPUT"
-          echo "skip_llm=$SKIP_LLM (mode=$MODE, needs=$NEEDS_AI, anomalies=$ANOMALY_COUNT, recent_amelio=$RECENT_AMELIO)"
-      - name: labels AI
-        if: steps.reports.outputs.found == 'true' && steps.prep.outputs.skip_llm != 'true'
-        run: |
-          gh label create ai:candidate --color FBCA04 --description 'Issue candidate AI (triage bots)' --force
-          gh label create ai:dev --color 0E8A16 --description 'Declenche le dev AI sur cette issue' --force
-          gh label create ai:amelioration --color D93F0B --description 'Proposition d amelioration substantielle (grosse update)' --force
-          gh label create ai:blocked --color B60205 --description 'Dev AI bloque : intervention humaine' --force
-          gh label create ai --color 7057ff --description "Issue/PR produite par l'agent AI" --force
-      - uses: ./.github/actions/setup-opencode
-        if: steps.reports.outputs.found == 'true' && steps.prep.outputs.skip_llm != 'true'
-      - name: triage par opencode
-        id: llm
-        if: steps.reports.outputs.found == 'true' && steps.prep.outputs.skip_llm != 'true'
-        run: scripts/ai/run-opencode.sh scripts/ai/triage.md
-      - name: résumé
-        if: always() && steps.reports.outputs.found == 'true'
-        run: |
           {
             echo "### Triage \`$REPORT_NAME\`"
-            if [ -f "bot-reports/$REPORT_NAME/triage-digest.md" ]; then
-              cat "bot-reports/$REPORT_NAME/triage-digest.md"
-            fi
-            if [ "${{ steps.prep.outputs.skip_llm }}" = "true" ]; then
+            if [ -f "$DIGEST" ]; then cat "$DIGEST"; fi
+            if [ "$SKIP_LLM" = "true" ]; then
               echo "- **Court-circuit rapide** : rapport sain, aucune anomalie et une proposition déjà faite il y a moins de 12 h (LLM économisé)."
-            elif [ -f /tmp/opencode-meta.json ]; then
-              jq -r '"- **Modèle** : `\(.model)` en `\(.elapsedSec)s` (tentative \(.attempt)/\(.totalModels))"' /tmp/opencode-meta.json || true
             fi
           } >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        if: steps.reports.outputs.found == 'true'
+        with:
+          name: triage-bundle
+          path: ${{ runner.temp }}/bundle
+          retention-days: 3
+
+  llm:
+    name: propositions par opencode (sans jeton)
+    needs: prepare
+    if: needs.prepare.outputs.found == 'true' && needs.prepare.outputs.skip_llm == 'false'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    env:
+      OPENCODE_MODELS: ${{ vars.OPENCODE_TRIAGE_MODELS || vars.OPENCODE_MODELS }}
+      OPENCODE_ROLE: triage
+      OPENCODE_MODEL: ${{ vars.OPENCODE_MODEL }}
+      # Configuration d'opencode figée dans /tmp, rien du dossier de travail (cf. ai-review.yml).
+      OPENCODE_CONFIG: /tmp/opencode.json
+      OPENCODE_DISABLE_PROJECT_CONFIG: '1'
+      OPENCODE_TIMEOUT_MIN: '8'
+      OPENCODE_IDLE_S: '90'
+      # La chaîne (5 modèles × 8 min) ne doit pas dépasser le job (20 min).
+      OPENCODE_BUDGET_S: '720'
+      # Un modèle qui termine sans écrire ses propositions n'a pas abouti : la chaîne passe au suivant.
+      OPENCODE_EXPECT_FILE: triage-output.json
+      OPENCODE_EXPECT_RE: '"issues"'
+      REPORT_NAME: ${{ needs.prepare.outputs.report }}
+      GIT_TERMINAL_PROMPT: '0'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup-opencode
+      - uses: actions/download-artifact@v4
+        with:
+          name: triage-bundle
+          path: bot-reports
+      # Job rouge si aucun modèle n'a répondu : la porte de la collecte retente alors une session
+      # dans 4 h. Le job publish tourne quand même et publie les constats calculés.
+      - name: propositions par opencode
+        id: opencode
+        run: |
+          set -euo pipefail
+          # AGENTS.md est joint au prompt : opencode ne le lit plus lui-même (configuration du projet désactivée).
+          cp opencode.json /tmp/opencode.json
+          { cat scripts/ai/triage.md; printf '\n\n---\n# AGENTS.md (règles du projet)\n\n'; cat AGENTS.md; } > /tmp/triage.md
+          rm -f "$OPENCODE_EXPECT_FILE"
+          scripts/ai/run-opencode.sh /tmp/triage.md
+      - name: résumé
+        if: always()
+        run: |
+          if [ -f /tmp/opencode-meta.json ]; then
+            jq -r '"- **Modèle** : `\(.model)` en `\(.elapsedSec)s` (tentative \(.attempt)/\(.totalModels))"' /tmp/opencode-meta.json >> "$GITHUB_STEP_SUMMARY" || true
+          fi
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: triage-output
+          path: triage-output.json
+          if-no-files-found: ignore
+          retention-days: 3
+
+  publish:
+    name: publier les issues (validation, dédoublonnage, plafonds, labels)
+    needs: [prepare, llm]
+    if: always() && needs.prepare.result == 'success' && needs.prepare.outputs.found == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      issues: write
+      actions: write   # gh workflow run ai-dev.yml sur les issues mineures créées
+    env:
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      DRY_RUN: ${{ inputs.dry_run || 'false' }}
+      REPORT_NAME: ${{ needs.prepare.outputs.report }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: triage-bundle
+          path: bot-reports
+      # Absent si le modèle a été court-circuité ou n'a rien écrit : seuls les constats calculés sont publiés.
+      - uses: actions/download-artifact@v4
+        if: needs.llm.result != 'skipped'
+        continue-on-error: true
+        with:
+          name: triage-output
+          path: ${{ runner.temp }}/triage
+      - name: publier les issues
+        run: |
+          set -euo pipefail
+          scripts/ai/act.sh gh label create ai:candidate --color FBCA04 --description 'Issue candidate AI (triage bots)' --force
+          scripts/ai/act.sh gh label create ai:dev --color 0E8A16 --description 'Declenche le dev AI sur cette issue' --force
+          scripts/ai/act.sh gh label create ai:amelioration --color D93F0B --description 'Proposition d amelioration substantielle (grosse update)' --force
+          scripts/ai/act.sh gh label create ai:blocked --color B60205 --description 'Dev AI bloque : intervention humaine' --force
+          scripts/ai/act.sh gh label create ai --color 7057ff --description "Issue/PR produite par l'agent AI" --force
+          scripts/ai/act.sh gh label create equilibrage --color 1D76DB --description 'Changement borne d une constante, prouve par la simulation' --force
+          scripts/ai/act.sh gh label create contenu --color C2E0C6 --description 'Ajout mineur avec les mecaniques existantes' --force
+          # `bug` existe déjà sur le dépôt : sans --force, on garde le sien.
+          scripts/ai/act.sh gh label create bug --color d73a4a --description 'Defaut prouve par un rapport' 2>/dev/null || true
+          # La sortie du modèle est une donnée : validée par le programme, jamais exécutée.
+          node scripts/ai/triage-publish.mjs publish "bot-reports/$REPORT_NAME/summary.json" "$REPORT_NAME" "$RUNNER_TEMP/triage/triage-output.json"

@@ -1,66 +1,125 @@
-# Pipeline AI auto-dev (bots -> triage -> dev -> review -> merge)
+# Pipeline AI d'auto-développement
 
-Chaîne automatisée optimisée pour limiter les coûts/latences, éviter la saturation des modèles gratuits et garantir la sécurité de `master`.
-
-## Vue d'ensemble
+Des bots jouent, un modèle gratuit trie leur rapport en issues, un agent implémente, un autre relit, et le code décide du merge. Tout tourne sur GitHub Actions avec `GITHUB_TOKEN` seul (aucun jeton personnel) et des modèles gratuits sans clé d'API.
 
 ```
-bots.yml (collect ~12 s ou playtest)
-   ├─ bots.ts / engine.ts (Node & Cloudflare DO) -> métriques combat, perf, économie, couverture, signaux
-   ├─ scripts/bots/collect.mjs / run.mjs + triage-helper.mjs -> summary.json + delta + triage-digest.md
-   └─► push `bot-reports` ─► `ai-triage.yml` si anomalie / gel / playtest / forçage,
-         sinon session PLAYTEST (triage forcé) dès 12 h sans triage de playtest réussi, même monde en pause
-         ├─ pre-bundle `bot-reports/.triage-bundle.md` (zéro redondance LLM)
-         ├─ court-circuit immédiat si sain + proposition faite depuis moins de 12 h
-         └─ sinon crée max 4 issues `ai:candidate` (+ `ai:dev` si correctif mineur confiné)
-               et au plus 1 amélioration par run (`ai:dev` si mineure, sinon `ai:amelioration`)
-               └─► `ai-dev.yml` (`run-name: AI dev #N`, contexte `.git/ai-issue-context.md`, checkpoint de branche entre modèles)
-                     └─ PR `ai/issue-N` ─► `ai-review.yml` (CI + review LLM en parallèle !)
-                           ├─ Si `REQUEST_CHANGES` ou CI KO (max 2 cycles) ─► commente la PR + relance `ai-dev.yml -f pr=P` ─► commit/push sur même PR ─► relance `ai-review.yml` !
-                           ├─ Checks requis verts + `APPROVE` ─► squash merge (`Closes #N`)
-                           └─► `pages.yml` (+ `deploy-cloudflare.yml` si worker touché)
+bots.yml (collecte deux fois par heure, playtest quotidien) ──► rapport sur la branche bot-reports
+  └─► ai-triage.yml ──► issues : bug, equilibrage, contenu (+ ai:dev) ; innovation (ai:amelioration)
+        └─► ai-dev.yml ──► PR ai/issue-N (en brouillon tant que l'agent n'a pas fini)
+              └─► ai-review.yml ──► squash merge du commit relu ──► pages.yml, deploy-cloudflare.yml
+                    └─ corrections, CI rouge ou conflit ──► ai-dev.yml -f pr=P (2 cycles au plus)
+ai-watchdog.yml : relance tout maillon resté en plan (fin de CI, AI dev, AI triage ; et toutes les heures)
 ```
 
-## Améliorations clés (vitesse & fiabilité)
+## Trois jobs par workflow AI
 
-1. **Actions réutilisables & cache** :
-   - `.github/actions/setup-opencode` met en cache `~/.opencode/bin` (`opencode v2.4.6` épinglé) via `actions/cache@v4`.
-   - `ci.yml` & `deploy-cloudflare.yml` mettent en cache les dépendances Cloudflare (`server/cloudflare/package-lock.json`).
-   - `smoke-browser` s'exécute **en parallèle** sans bloquer les checks requis de `CI` (gate requis réduit à ~20-30 s).
+Un modèle lit du texte public (issues, diffs, rapports) : il peut être manipulé. Il ne tient donc jamais de jeton.
 
-2. **Modèles gratuits rapides et spécialisés par rôle (`opencode.json` + `run-opencode.sh`)** :
-   - **Triage & Review** : Kilo Auto Free en tête, puis Nemotron 3.5 Lightning, Muse Ember, Flint et OpenRouter Free via Kilo.
-   - **Dev (`ai-dev.yml`)** : Nemotron 3 Ultra et Nemotron 3.5 Super VL précèdent la même chaîne.
-   - Les modèles par défaut sont facturés 0, utilisables sans clé API et compatibles avec les appels d'outils. Les quotas gratuits et la disponibilité des modèles restent variables.
-   - **Watchdog d'inactivité (`OPENCODE_IDLE_S`)** : après 60 à 180 s sans sortie selon le workflow, le runner passe au modèle suivant.
+| Job | Droits | Rôle |
+|---|---|---|
+| `prepare` | lecture seule, `persist-credentials: false` | valide la demande, construit le contexte (artefact) |
+| `llm` | `contents: read`, aucun `secrets.*`, aucun jeton ni identifiant git | opencode, configuration figée de `master` (`OPENCODE_CONFIG=/tmp/opencode.json`, `OPENCODE_DISABLE_PROJECT_CONFIG=1`), écrit un fichier |
+| `publish` | `GITHUB_TOKEN` en écriture, borné par `permissions:` | lit ce fichier comme une donnée (taille et format validés), n'exécute rien qui vienne de l'agent ; chaque écriture passe par `scripts/ai/act.sh` |
 
-3. **Review parallèle (`ai-review.yml`)** :
-   - Met à jour la branche `BEHIND` **avant** la review pour que la CI s'exécute pendant l'analyse LLM.
-   - Lance la CI sur la branche par `workflow_dispatch` si aucun run n'existe pour le head (une PR ouverte avec `GITHUB_TOKEN` ne déclenche pas la CI `pull_request` ; aucun jeton personnel n'est utilisé).
-   - Pré-injecte PR, issue liée, contrôle de parité Node/Cloudflare et diff dans `.git/ai-review-context.md`.
-   - Attend strictement les deux checks requis via `@tsv` (sans boucle bloquée ni faux positifs sur les jobs optionnels).
-   - Laisse `ai-watchdog.yml` (`workflow_run` sur `CI`) surveiller `master` en asynchrone sans bloquer le runner 90 s après le merge.
+`publish` tourne même quand le modèle a échoué (`always()`) :
 
-4. **Bots & télémétrie enrichie** :
-   - Bots habitants (`server/{,cloudflare/}src/bots.ts`) : combat mob + boss (quand `BOSS_ENABLED`), compétence, esquive (`dodge`), achat boutique (`npc-marchande`), quêtes et `auditWorld` étendu (doublons, boss, mort bloquée, XP/or).
-   - Rapport `/bots/report` enrichi (`perf`, `combat`, `economy`, `coverage`, `signals`, `live`/`paused`) partagé par `buildBotsTelemetry`. Côté CF, la lecture est passive et les bots habitants jouent **en continu à 0,5 Hz** même sans humain (décision toutes les 2 s, dt=2 par tick) : 43 200 alarmes/jour, ~43 % du quota gratuit DO — le rapport est donc presque toujours vivant et frais, avec des deltas réels entre collectes. Un rapport `paused` (quota épuisé ponctuel) reste sain (aucune fausse alerte) et n'arrête pas le pipeline : la session quotidienne tourne quand même.
-   - `scripts/bots/collect.mjs` & `scripts/bots/run.mjs` (`triage-helper.mjs`) : calcul des deltas entre rapports (détection de gel tick/bots `tickFrozen` / `stalled`), déduplication par empreinte (`fingerprint`), fichiers suspects automatiques, ping RTT, contrôle `ackSeq`, sonde de sanitisation, correction de `botsConnected`, et `triage-digest.md`.
+- **ai-triage** : `triage-output.json` (256 Kio au plus) → `scripts/ai/triage-publish.mjs`. Les constats calculés sont publiés même si aucun modèle n'a répondu.
+- **ai-review** : `.git/ai-review-output.md`, dont seule la dernière ligne `VERDICT: APPROVE|REQUEST_CHANGES` compte (jamais le journal du modèle) → `scripts/ai/merge-guard.mjs`. Sans verdict : `unavailable`, ni merge ni renvoi.
+- **ai-dev** : tout l'arbre de travail figé en patch, plus le résumé `.git/ai-summary.md` → `scripts/ai/dev-patch.sh push`.
 
-5. **Watchdog précis (`ai-watchdog.yml`)** :
-   - Déclenché à l'achèvement de `CI` / `AI dev` / `AI triage` (+ cron `:17`), sans tempête sur chaque `push`.
-   - Corrélation exacte par numéro d'issue (`AI dev #N`) et numéro de PR (`AI review PR #N`), en tenant compte de la **conclusion** du dernier run (un run échoué ne masque plus l'issue ; cooldown de 4 h après échec pour ne pas brûler le même quota).
-   - **Retry différé des `ai:blocked`** : un échec de chaîne LLM est le plus souvent un mur de quota transitoire. Après 12 h, le watchdog repose `ai:dev` (max 3 tentatives tracées par le marqueur `<!-- ai-retry -->`), au lieu d'exiger une intervention humaine.
+Seul le texte d'auteurs de confiance (propriétaire, membres, collaborateurs, bot du pipeline) entre dans un prompt (`scripts/ai/trust.mjs`). Une PR de fork n'est ni relue ni reprise ; une PR en brouillon n'est pas relue.
 
-6. **Checkpoint de branche + budgets (`ai-dev.yml`, `run-opencode.sh`, `checkpoint.sh`)** :
-   - Contexte : le run `AI dev #128` du 2026-12-12 a perdu des edits réels — 3 modèles tués au timeout de 720 s, puis mur Kilo (« Sign up for free… ») non reconnu comme quota, et la branche distante supprimée au run suivant.
-   - `scripts/ai/checkpoint.sh` est lancé après **chaque tentative de modèle abandonnée** (hook `OPENCODE_ATTEMPT_HOOK`) et en filet de sécurité dans `ai-dev.yml` : il committe/pousse l'arbre sur `ai/issue-N` (jamais master). Le run suivant **reprend** cette branche au lieu de la supprimer ; si elle a des commits en avance sans PR, le workflow ouvre la PR lui-même puis déclenche la review.
-   - **Budgets globaux** (`OPENCODE_BUDGET_S`) par workflow (dev 40 min + retry 20 min sous un job de 75 min, review 10 min, triage 12 min) : la chaîne ne peut plus dépasser le timeout du job, qui tuerait le runner sans checkpoint ni label.
-   - Le step « deuxième tentative » tourne en `always()` avec la passe principale en `continue-on-error` (avant, un code 1 de la 1re passe le sautait silencieusement) ; il ne retente que si la passe a réussi sans rien produire — après un échec quota, le checkpoint + le retry différé du watchdog prennent le relais.
-   - Concurrence **par issue/PR** (`ai-dev-#N`) au lieu d'un groupe global qui annulait les runs pending d'autres issues.
-   - Une review LLM indisponible rend `verdict=unavailable` (pas un `REQUEST_CHANGES`, aucun merge, pas de boucle dev aveugle) ; le watchdog relance la review après un cooldown de 30 min.
-   - Ces comportements sont testés sans réseau dans `tests/pipeline.test.ts` (faux `opencode` sur PATH : saut du provider saturé, hook, budget ; vrai `checkpoint.sh` sur remote git local).
+## Taxonomie et labels
 
-7. **Une session de triage par jour, quoi qu'il arrive** :
-   - GitHub abandonne souvent ses runs planifiés sous charge (2 runs sur environ 39 créneaux horaires observés). `bots.yml` a donc deux créneaux horaires, le watchdog relance la collecte dès que la chaîne a plus de 4 h 30, et le cron Cloudflare (fiable) envoie un rappel quotidien à GitHub quand le secret Worker `GITHUB_DISPATCH_TOKEN` est configuré (`docs/DEPLOY.md`, optionnel).
-   - La porte de la collecte est une fonction pure testée, `decideCollectTrigger` (`scripts/bots/triage-helper.mjs`) : forçage ou anomalie → triage ; sinon, dès `DAILY_SESSION_MS` (12 h) sans triage de playtest réussi → session de playtest (bots clients jouant comme de vrais joueurs), qui force le triage, **même si le monde est en pause**. Un triage en cours ou qui vient d'échouer retient la nouvelle tentative pendant `TRIAGE_RETRY_MS` (4 h).
-   - Le triage propose au plus une amélioration par run, jamais deux à moins de 12 h d'intervalle, sans plafond lié au nombre de propositions en attente. Une amélioration mineure et confinée reçoit `ai:dev` et part en développement automatique ; les autres restent des `ai:amelioration` à décider.
+| Label | Posé par | Effet |
+|---|---|---|
+| `ai:candidate` | triage (toute issue créée), watchdog (alerte « CI rouge sur master ») | issue proposée par le pipeline |
+| `bug`, `equilibrage`, `contenu` | triage | classe mineure : `ai:dev` posé en même temps |
+| `ai:amelioration` | triage | innovation ou contenu majeur : décision humaine |
+| `ai:dev` | triage (classes mineures), humain (feu vert d'une `ai:amelioration`), watchdog (nouvelle tentative) | lance ai-dev |
+| `ai` | ai-dev | PR écrite par l'agent |
+| `ai:revue-humaine` | ai-review (garde-fou 2, 3 ou 9) | merge à faire à la main ; plus aucune relance automatique |
+| `ai:blocked` | ai-dev (aucun travail publiable, ou 3 passes inachevées), ai-review (2 cycles de correction sans succès) | intervention humaine ; le watchdog retente l'issue après 12 h, 3 fois au plus |
+
+Un label posé avec `GITHUB_TOKEN` ne déclenche aucun workflow : le triage lance lui-même ai-dev sur les issues mineures.
+
+**Mineur ou majeur.** Le modèle propose (`bug`, `contenu`, `innovation`), le code décide (`planIssues`, fonction pure) :
+
+- `equilibrage` est réservé aux constats calculés (simulation, à venir) ;
+- un `contenu` qui touche `protocol.ts` ou annonce plus de 3 fichiers de code devient une innovation ;
+- une innovation cite au moins une source sur `oldschool.runescape.wiki`, `en.wikipedia.org` ou `bg3.wiki` ;
+- plafonds par exécution : 4 bugs, 2 équilibrages, 1 contenu, 1 innovation ; une innovation au plus par 12 h ;
+- dédoublonnage par empreinte (`<!-- fp:… -->`) contre les issues ouvertes et celles fermées « not planned » depuis moins de 30 jours, puis par titre proche ;
+- titres refusés par décision du propriétaire : le boss mondial (désactivé) n'est jamais reproposé ;
+- aucun plafond sur le nombre d'issues ouvertes, aucun blocage sur un monde en pause.
+
+**Porte d'ai-dev** (`devGate`, au début du job `prepare`) : une issue ouverte par un compte externe est refusée (label retiré, commentaire) ; une `ai:amelioration` n'est développée qu'après un `ai:dev` posé par un humain et pas retiré par un humain depuis (les poses et retraits faits par une application `[bot]` ne comptent pas).
+
+## Garde-fous d'auto-merge
+
+`decideMerge` (`scripts/ai/merge-guard.mjs`) juge des faits lus par l'API GitHub (fichiers de la PR, checks du commit relu), jamais la sortie d'un agent. Mêmes règles pour toutes les classes, dans cet ordre :
+
+| Règle | Condition | Décision |
+|---|---|---|
+| 1 | PR de fork | ignorée |
+| 2 | chemin protégé modifié (liste `PROTECTED` : pipeline et sa configuration, dépendances, `tsconfig`, juges d'une PR, hôtes du serveur, page et fichiers statiques du client), ou liste de fichiers incomplète | revue humaine |
+| 3 | plus de 200 lignes modifiées hors `tests/`, `docs/` et `*.md` (la copie Cloudflare d'un fichier de `server/src` compte une fois) | revue humaine |
+| 9 | fichier de test supprimé ou renommé, ou plus de lignes retirées qu'ajoutées sous `tests/` | revue humaine |
+| 5 | plus de 10 lignes de code (`client/src`, `server/**/src`, `scripts/bots`) sans aucun test ajouté | renvoi à ai-dev |
+| 6 | PR qui touche `client/` et smoke navigateur en échec (attendu 5 min au plus) | renvoi à ai-dev |
+| 7 | simulation A/B d'équilibrage non confirmée (emplacement prêt, inactif tant que la simulation n'existe pas) | renvoi à ai-dev |
+| 8 | verdict `unavailable` / `REQUEST_CHANGES` ou checks requis non verts / sinon | attente / renvoi à ai-dev / merge |
+
+Le merge est un squash du commit relu exactement (`--match-head-commit`), tenté pendant 3 min. Une branche en retard est mise à jour par GitHub (deux fois au plus), et le nouveau head n'est accepté que s'il fusionne master dans le commit relu ; la CI est alors relancée et l'attente repart pour 3 min. Un conflit renvoie à ai-dev. Après le merge : issues `Closes #N` fermées, puis `pages.yml` et `deploy-cloudflare.yml` lancés selon leurs filtres de chemins (un merge par `GITHUB_TOKEN` ne déclenche aucun `push`). Un renvoi à ai-dev laisse un commentaire `<!-- ai-fix-cycle -->` ; au troisième, `ai:blocked`.
+
+## ai-dev
+
+- **Mode issue** (`ai:dev`, ou `-f issue=N`) : branche `ai/issue-N`, reconstruite à chaque passe en « master + un commit » (`--force-with-lease` sur le head lu par `prepare`) : le diff de la PR est exactement le travail de l'agent.
+- **Mode correction** (`-f pr=P`, lancé par ai-review) : retours de review et de CI dans le contexte. Sur la branche d'un humain, le commit s'ajoute sans rien réécrire. `master` et `main` sont refusés.
+- **Reprise** : le travail déjà poussé est reporté sur le master actuel avant que l'agent commence ; en cas de conflit, les fichiers marqués sont listés dans son contexte, et un patch qui garde des marqueurs n'est jamais publié. Entre deux modèles, l'arbre reste en place : le suivant reprend le travail.
+- **Fini ou pas** : « fini » = la chaîne de modèles est sortie proprement. Sinon le travail est publié quand même, en PR brouillon sans review, et le watchdog relance ai-dev ; trois passes inachevées → `ai:blocked`. Une passe terminée sans aucune modification a droit à une seconde passe plus courte (`DEV_RETRY=1`).
+- **Publication** : patch de 4 Mio au plus, rejoué dans un index temporaire (jamais posé sur le disque de `publish`) ; `.github/workflows/` est exclu (`GITHUB_TOKEN` ne peut pas les pousser). Le résumé de l'agent devient le corps de la PR, sans mention ni référence `#N` active. ai-dev lance ensuite la CI de la branche puis ai-review.
+
+## Modèles et budgets
+
+Chaînes par défaut (`scripts/ai/run-opencode.sh --list-models`, avec `OPENCODE_ROLE`) ; les variables de dépôt `OPENCODE_DEV_MODELS`, `OPENCODE_TRIAGE_MODELS`, `OPENCODE_REVIEW_MODELS` (ou `OPENCODE_MODELS`) les remplacent, `OPENCODE_MODEL` passe un modèle en tête.
+
+| Rôle | Chaîne | Par modèle | Muet | Chaîne entière | Job |
+|---|---|---|---|---|---|
+| dev | `opencode/deepseek-v4.1-flash-free`, `opencode/big-pickle`, `kilo-free/nvidia/nemotron-3.5-lightning:free`, `kilo-free/stealth/glyph-cluster`, `kilo-free/kilo-auto/free`, `opencode/nemotron-3.5-lightning-free` | 12 min | 120 s | 40 min (+ seconde passe : 20 min, 10 min par modèle) | 75 min |
+| triage | `opencode/deepseek-v4.1-flash-free`, les deux Kilo rapides, `kilo-free/kilo-auto/free`, `opencode/big-pickle` | 8 min | 90 s | 12 min | 20 min |
+| review | les deux Kilo rapides, `kilo-free/reflection/beam-contributor`, `kilo-free/kilo-auto/free` (pas de Zen : son palier gratuit refuse la review) | 6 min | 60 s | 10 min | 15 min |
+
+Un mur de quota (dont « Sign up for free to continue » de Kilo) fait sauter les autres modèles du même fournisseur. Un modèle qui termine sans écrire la sortie attendue (verdict, propositions) n'a pas abouti : la chaîne passe au suivant. `ai-models-probe.yml`, lancé par le watchdog toutes les 24 h, vérifie depuis un runner que chaque modèle existe, reste gratuit et sait appeler un outil, et ouvre une issue sinon.
+
+## Cadence et watchdog
+
+- `bots.yml` lit `/bots/report` (lecture passive) et lance le triage sur anomalie ou forçage. Sans triage de playtest réussi depuis 12 h, il lance une session de playtest qui force le triage, **même si le monde est en pause** ; après un échec, nouvel essai au plus tôt 4 h plus tard (`decideCollectTrigger`, `scripts/bots/triage-helper.mjs`). Seuls les 200 derniers rapports restent sur `bot-reports`.
+- Le triage saute le modèle seulement si le rapport de collecte est sain et qu'une innovation a été proposée depuis moins de 12 h (`skipModel`).
+- `ai-watchdog.yml` relance : `bots.yml` si aucun de ses runs n'a réussi depuis 4 h 30 ; ai-dev pour une issue `ai:dev` sans PR finie (45 min après son dernier run, 4 h après un échec ; une issue par passage) ; `ai:dev` sur une issue `ai:blocked` depuis 12 h (3 fois au plus, marqueur `<!-- ai-retry -->`) ; ai-review pour une PR `ai/issue-*` prête dont le head n'a pas de review récente (30 min entre deux reviews) ; ai-triage pour un rapport critique non trié ; la sonde des modèles. Il ouvre une issue si la CI `push` de master est rouge, et une alerte « Pipeline AI muet » si aucune issue `ai:candidate` n'a été créée depuis 36 h.
+- Le rappel quotidien par le cron du Worker Cloudflare (optionnel) est décrit dans `docs/DEPLOY.md`.
+
+## Mode `dry_run`
+
+Chaque workflow AI a une entrée `dry_run` (défaut `false`). `prepare` et `llm` tournent pour de vrai (lectures, appel au modèle, quota gratuit consommé) ; `publish` affiche chaque écriture (`[dry-run] gh …`, `[dry-run] git push …`) au lieu de la faire, et son résumé indique « dry-run : rien n'a été écrit ». Le titre du run porte « dry-run » sans `#N` : le watchdog et la porte de la collecte ne le comptent pas.
+
+```
+gh workflow run ai-triage.yml --ref <branche> -f dry_run=true [-f report=<dossier de bot-reports>] [-f force=true]
+gh workflow run ai-dev.yml    --ref <branche> -f dry_run=true -f issue=<N>   # ou -f pr=<P>
+gh workflow run ai-review.yml --ref <branche> -f dry_run=true -f pr=<P>
+```
+
+## À la main
+
+- Décider des `ai:amelioration` : poser `ai:dev` (feu vert), ou fermer en « not planned » (pas reproposée pendant 30 jours).
+- Relire et merger, ou fermer, les PR `ai:revue-humaine`.
+- Reprendre les `ai:blocked` après trois nouvelles tentatives, et fermer les alertes « CI rouge sur master » et « Pipeline AI muet » une fois réglées.
+- Réglages du dépôt : « Allow GitHub Actions to create and approve pull requests » activé (ai-dev ouvre ses PR avec `GITHUB_TOKEN`) ; protection de `master` décrite dans `docs/DEPLOY.md`.
+- Lancer les trois `dry_run` sur une branche qui modifie le pipeline, avant de la merger.
+
+## Limites connues
+
+- Un job `llm` tué par son timeout ou un runner perdu ne publie rien : les budgets de chaîne restent sous le timeout du job pour l'éviter.
+- Les sorties du job `llm` (fin ou non de l'agent) sont des données non fiables : elles choisissent entre brouillon et review, jamais le merge.
+- Le cache d'Actions reste partagé par branche : le binaire opencode est mis en cache avant que l'agent tourne, et le job `llm` n'utilise pas le cache npm.
+- Règle 9 : un test neutralisé sans retirer de ligne (`it.skip`) n'est vu que par la review.

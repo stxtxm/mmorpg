@@ -35,6 +35,7 @@ export function resolveWorldRadius(value, fallback = DEFAULT_WORLD_RADIUS) {
  */
 export function playerOutOfBoundsAxes(pos, worldRadius = DEFAULT_WORLD_RADIUS) {
   const radius = resolveWorldRadius(worldRadius);
+  /** @type {('x'|'z')[]} */
   const axes = [];
   if (Number.isFinite(pos?.x) && Math.abs(pos.x) > radius + 1) axes.push('x');
   if (Number.isFinite(pos?.z) && Math.abs(pos.z) > radius + 1) axes.push('z');
