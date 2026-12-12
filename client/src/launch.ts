@@ -118,14 +118,18 @@ const CSS = `
 #launch .slot{
   position:relative;display:flex;flex-direction:column;gap:4px;text-align:left;
   border:2px solid rgba(255,255,255,.16);border-radius:14px;background:rgba(255,255,255,.045);
-  padding:12px 56px 12px 12px;min-height:86px;cursor:pointer;color:#fff;
+  padding:12px;min-height:86px;cursor:pointer;color:#fff;
   transition:border-color .15s,background .15s,transform .1s;
 }
+#launch .slot:has(.slot-del){padding-right:56px} /* place du ✕, seulement s'il y en a un */
 #launch .slot:hover{border-color:rgba(255,255,255,.35);background:rgba(255,255,255,.08)}
 #launch .slot:active{transform:scale(.985)}
 #launch .slot.sel{border-color:#4f8cff;background:rgba(79,140,255,.16);box-shadow:0 0 0 1px rgba(79,140,255,.4) inset}
+/* La remise à zéro vit ici, AVANT la règle de focus : en style en ligne elle effaçait le contour. */
+#launch .slot .slot-main{all:unset;display:flex;flex-direction:column;gap:4px;flex:1;min-width:0;cursor:pointer}
 #launch .slot .slot-main:focus-visible{outline:3px solid #ffd24d;outline-offset:2px;border-radius:10px}
-#launch .slot .s-name{font-weight:700;font-size:15px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#launch .slot .s-name{font-weight:700;font-size:15px;overflow-wrap:anywhere;
+  overflow:hidden;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2}
 #launch .slot .s-meta{font-size:12px;opacity:.72;display:flex;align-items:center;gap:6px;flex-wrap:wrap}
 #launch .slot .dot{width:10px;height:10px;border-radius:50%;display:inline-block;flex:none;border:1px solid rgba(255,255,255,.35)}
 #launch .slot .empty-tag{opacity:.6;font-style:italic}
@@ -226,8 +230,13 @@ const CSS = `
   overflow:hidden;text-overflow:ellipsis;white-space:nowrap;
 }
 
-/* --- Bouton jouer --- */
-#launch .playbar{display:grid;gap:8px}
+/* --- Bouton jouer : collé en bas de l'écran sur tous les gabarits (il sortait de l'écran sur bureau) --- */
+#launch .playbar{
+  position:sticky;bottom:0;z-index:2;
+  margin-bottom:calc(-1 * max(24px,env(safe-area-inset-bottom)));
+  padding:12px 0 max(12px,env(safe-area-inset-bottom));
+  background:linear-gradient(180deg,rgba(5,7,15,0) 0%,rgba(5,7,15,.94) 40%,#05070f 100%);
+}
 #launch .play{
   min-height:56px;font-size:19px;font-weight:800;letter-spacing:.04em;border-radius:14px;border:none;
   background:linear-gradient(180deg,#43a047,#2e7d32);color:#fff;cursor:pointer;width:100%;
@@ -238,9 +247,8 @@ const CSS = `
 #launch .play:focus-visible{outline:3px solid #ffd24d;outline-offset:2px}
 #launch .note{font-size:12px;opacity:.7;text-align:center;margin:0;line-height:1.5}
 
-/* --- Mobile : layout « app » — hero aperçu en haut, carrousels, CTA fixé --- */
+/* --- Mobile : layout « app » — hero aperçu en haut, carrousels --- */
 @media (max-width:899px),(pointer:coarse){
-  #launch{padding-bottom:max(116px,calc(102px + env(safe-area-inset-bottom)))}
   #launch .layout{display:flex;flex-direction:column;gap:14px}
   #launch .hero h1{font-size:clamp(24px,7vw,30px)}
   #launch .hero .sub{font-size:13px}
@@ -267,12 +275,6 @@ const CSS = `
   /* Pastilles plus grandes pour le doigt */
   #launch .swatches{grid-template-columns:repeat(2,1fr);gap:10px}
   #launch .swatch input[type=color]{width:56px;height:50px}
-  /* CTA fixe en bas, style app */
-  #launch .playbar{
-    position:fixed;left:0;right:0;bottom:0;z-index:52;
-    padding:12px max(14px,env(safe-area-inset-right)) max(12px,env(safe-area-inset-bottom)) max(14px,env(safe-area-inset-left));
-    background:linear-gradient(180deg,rgba(5,7,15,0) 0%,rgba(5,7,15,.94) 40%,#05070f 100%);
-  }
   #launch .play{min-height:58px;font-size:20px;border-radius:16px}
   #launch .note{display:none}
   #launch input[type=text]{font-size:16px} /* évite le zoom iOS */
@@ -286,7 +288,7 @@ const CSS = `
   #launch .preview-stage{height:132px}
   #launch .preview-name{font-size:16px;bottom:34px}
   #launch .preview-hint{display:none}
-  #launch .playbar{padding-top:8px;padding-bottom:8px}
+  #launch .playbar{padding-top:8px;padding-bottom:max(8px,env(safe-area-inset-bottom))}
   #launch .play{min-height:46px;font-size:17px}
 }
 @media (prefers-reduced-motion:reduce){
@@ -343,7 +345,7 @@ export class Launch {
           <div class="col-main">
             <section class="card" aria-label="Slots de personnage">
               <h2>Personnages</h2>
-              <div class="slots" role="listbox" aria-label="Slots de personnage">${this.slots.map((slot, i) => this.slotHtml(slot, i)).join('')}</div>
+              <div class="slots" role="group" aria-label="Slots de personnage">${this.slots.map((slot, i) => this.slotHtml(slot, i)).join('')}</div>
             </section>
 
             <section class="card" aria-label="Création et design du personnage">
@@ -403,9 +405,9 @@ export class Launch {
           </aside>
         </div>
 
+        <p class="note">Clavier : Z Q S D / flèches pour bouger · Espace attaque · E compétence · F esquive · T parler · J journal · Échap menu. Mobile : joystick + boutons.</p>
         <div class="playbar">
           <button class="play" id="play" type="button">${name ? `Jouer — ${escapeHtml(name)}` : 'Jouer'}</button>
-          <p class="note">Clavier : Z Q S D / flèches pour bouger · Espace attaque · E compétence · F esquive · T parler · J journal · Échap menu. Mobile : joystick + boutons.</p>
         </div>
       </div>`;
 
@@ -417,6 +419,8 @@ export class Launch {
         if ((e.target as HTMLElement).closest('[data-slot-del]')) return;
         this.selected = Number(b.dataset.slot);
         this.render();
+        // Le rendu recrée la carte : le focus clavier reste sur le slot choisi.
+        this.root.querySelector<HTMLElement>(`.slot[data-slot="${this.selected}"] .slot-main`)?.focus();
       }));
     this.root.querySelectorAll<HTMLButtonElement>('[data-slot-del]').forEach((b) =>
       b.addEventListener('click', (e) => { e.stopPropagation(); this.deleteSlot(Number(b.dataset.slotDel)); }));
@@ -493,9 +497,9 @@ export class Launch {
       ? `<span class="dot" style="background:${slot.design.outfitColor}" aria-hidden="true"></span>${escapeHtml(presetLabel(slot.design))}`
       : '<span class="empty-tag">Nouveau personnage</span>';
     return `
-      <div class="slot${sel ? ' sel' : ''}" data-slot="${i}" role="option" aria-selected="${sel}">
-        <button type="button" class="slot-main" aria-pressed="${sel}" style="all:unset;display:flex;flex-direction:column;gap:4px;flex:1;min-width:0;cursor:pointer">
-          <span class="s-name">${slot ? escapeHtml(slot.name || `Slot ${i + 1}`) : `Slot ${i + 1} — vide`}</span>
+      <div class="slot${sel ? ' sel' : ''}" data-slot="${i}">
+        <button type="button" class="slot-main" aria-pressed="${sel}"${slot ? '' : ` aria-label="Slot ${i + 1} : vide, nouveau personnage"`}>
+          <span class="s-name">${slot ? escapeHtml(slot.name || `Slot ${i + 1}`) : 'Vide'}</span>
           <span class="s-meta">${meta}${sel ? '<span class="badge">Sélectionné</span>' : ''}</span>
         </button>
         ${slot ? `<button type="button" class="slot-del" data-slot-del="${i}" aria-label="Supprimer le personnage du slot ${i + 1}">✕</button>` : ''}
