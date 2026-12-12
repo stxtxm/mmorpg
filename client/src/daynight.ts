@@ -9,7 +9,7 @@ export interface SkyState {
   elevation: number;      // -1..1 hauteur du soleil
   day: number;            // 0..1
   night: number;          // 0..1
-  sunDirection: Rgb;      // direction de PROPAGATION de la lumière (vers le sol)
+  sunDirection: Rgb;      // direction de PROPAGATION de la lumière de l'astre levé (soleil ou lune), vers le sol
   sunColor: Rgb;
   sunIntensity: number;
   moonLight: number;      // part de la lumière venant de la lune (0..1)
@@ -68,27 +68,15 @@ export function skyStateAt(t: number, cycle = 1): SkyState {
   const night = 1 - day;
   const twilight = clamp01(1 - Math.abs(elevation) / 0.38);
 
-  // direction de propagation : de la position du soleil vers le sol
+  // Un seul astre éclaire à la fois : le soleil au-dessus de l'horizon, la lune (à l'opposé)
+  // en dessous. La direction bascule d'un coup à l'horizon, là où l'intensité s'annule
+  // (`horizon`) : elle ne passe jamais par zéro et ne pointe jamais vers le haut.
   const px = Math.cos(u * Math.PI * 2) * 0.55;
-  const py = elevation;
   const pz = 0.42;
-  const len = Math.hypot(px, py, pz) || 1;
-  const sunDirection: Rgb = [-px / len, -py / len, -pz / len];
-
+  const moonUp = elevation < 0;
+  const k = (moonUp ? 1 : -1) / (Math.hypot(px, elevation, pz) || 1);
+  const horizon = smoothstep(0, 0.1, Math.abs(elevation));
   const warm = 1 - smoothstep(0.02, 0.45, elevation);
-  const sunColor = mix(SUN_HIGH, SUN_LOW, warm);
-  const sunIntensity = 0.05 + 1.12 * day;
-
-  // La nuit, la lumière vient de la LUNE (position opposée au soleil, donc au-dessus du sol)
-  // -> sinon la direction pointerait vers le haut et éclairerait par-dessous.
-  const moonLight = smoothstep(0.35, 0.85, night);
-  const lightDir: Rgb = [
-    sunDirection[0] + (-sunDirection[0] - sunDirection[0]) * moonLight,
-    sunDirection[1] + (-sunDirection[1] - sunDirection[1]) * moonLight,
-    sunDirection[2] + (-sunDirection[2] - sunDirection[2]) * moonLight,
-  ];
-  const dim = Math.hypot(lightDir[0], lightDir[1], lightDir[2]) || 1;
-  const finalDir: Rgb = [lightDir[0] / dim, lightDir[1] / dim, lightDir[2] / dim];
 
   const morning = u < 0.5;
   let label: string;
@@ -101,10 +89,10 @@ export function skyStateAt(t: number, cycle = 1): SkyState {
     elevation,
     day,
     night,
-    sunDirection: finalDir,
-    sunColor: mix(sunColor, MOON_COLOR, moonLight),
-    sunIntensity: sunIntensity + 0.8 * moonLight, // clair de lune : le monde reste lisible
-    moonLight,
+    sunDirection: [px * k, elevation * k, pz * k],
+    sunColor: moonUp ? MOON_COLOR : mix(SUN_HIGH, SUN_LOW, warm),
+    sunIntensity: (moonUp ? 0.85 : 0.05 + 1.12 * day) * horizon, // clair de lune franc : le monde reste lisible
+    moonLight: moonUp ? horizon : 0,
     hemiDiffuse: mix(NIGHT_HEMI, DAY_HEMI, day),
     hemiGround: mix(NIGHT_GROUND, DAY_GROUND, day),
     hemiIntensity: 0.76 + 0.16 * day,

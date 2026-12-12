@@ -54,6 +54,27 @@ describe('cycle jour/nuit', () => {
     expect(DAY_CYCLE_SECONDS).toBeGreaterThan(30);
   });
 
+  // B8 : la direction était interpolée du soleil vers son opposé ; elle passait par zéro puis
+  // pointait vers le haut (le monde éclairé par-dessous) tant que le soleil était encore levé.
+  it('la lumière ne pointe jamais vers le haut : un seul astre à la fois, éteint à l\'horizon', () => {
+    for (let i = 0; i < 2000; i++) {
+      const s = skyStateAt(i / 2000);
+      expect(s.sunDirection[1], `t=${i / 2000}`).toBeLessThanOrEqual(0);
+      expect(Math.hypot(...s.sunDirection), `t=${i / 2000}`).toBeCloseTo(1, 6); // jamais nulle
+      expect(s.sunIntensity).toBeGreaterThanOrEqual(0);
+    }
+    // Lever (0,25) et coucher (0,75) : la direction bascule du soleil à la lune, à l'opposé,
+    // là où l'intensité est nulle — la bascule ne se voit donc pas.
+    for (const t of [0.25, 0.75]) {
+      const a = skyStateAt(t - 0.001);
+      const b = skyStateAt(t + 0.001);
+      const dot = a.sunDirection[0] * b.sunDirection[0] + a.sunDirection[1] * b.sunDirection[1] + a.sunDirection[2] * b.sunDirection[2];
+      expect(dot).toBeLessThan(-0.99);
+      expect(Math.max(a.sunIntensity, b.sunIntensity)).toBeLessThan(0.01);
+      expect(a.moonLight > 0).not.toBe(b.moonLight > 0);
+    }
+  });
+
   it('l\'aube est plus chaude que midi (soleil plus rouge)', () => {
     const dawn = skyStateAt(0.26);
     const noon = skyStateAt(0.5);
