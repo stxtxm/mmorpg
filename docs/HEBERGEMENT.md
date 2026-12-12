@@ -20,7 +20,8 @@ changent sans préavis : Cloudflare reste le repli, il suffit de retirer les deu
 
 `server/Dockerfile` construit une image de ~240 Mo (amd64 et arm64), exécutée sans droits root. Le workflow
 `.github/workflows/server-image.yml` la publie sur `ghcr.io/stxtxm/mmorpg-server:latest` à chaque changement du
-serveur sur `master`.
+serveur sur `master`, après l'avoir démarrée et interrogée sur `/health` : une image qui ne démarre pas ou ne
+s'arrête pas proprement n'est jamais publiée (jamais non plus depuis une PR).
 
 - `DATA_DIR=/data` (volume) : profils des joueurs et monde des bots. Sans ce volume, la progression est perdue
   au redémarrage.
@@ -97,4 +98,5 @@ Limites : débit montant du foyer (compter ~20 Mbit/s pour 300 joueurs), coupure
 
 - Aucune inscription Oracle réelle n'a été faite : disponibilité par région, pare-feu par défaut de l'image et
   puissance d'un OCPU Ampere sont à constater sur place.
-- Le profil `tunnel` n'a pas été essayé avec un vrai tunnel (le profil `tls` et l'image l'ont été en local).
+- Le profil `tunnel` n'a pas été essayé avec un vrai tunnel. Vérifié en local : le profil `tls`, l'image, la
+  restauration d'un profil de joueur après arrêt (`SIGTERM`) et redémarrage du conteneur sur le même volume.
