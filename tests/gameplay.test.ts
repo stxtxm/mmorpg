@@ -2,8 +2,8 @@ import { describe, it, expect } from 'vitest';
 import * as node from '../server/src/gameplay';
 import * as cf from '../server/cloudflare/src/gameplay';
 import * as mobs from '../server/src/mobs';
-import { maxHpForLevel as nodeMaxHp } from '../server/src/combat';
-import { maxHpForLevel as cfMaxHp } from '../server/cloudflare/src/combat';
+import { ARMOR_HP, WEAPON_BONUS, deathFee, maxHpForLevel as nodeMaxHp, rollHit } from '../server/src/combat';
+import * as cfCombat from '../server/cloudflare/src/combat';
 import { pointInPolygon } from '../server/src/zones';
 import { WORLD_RADIUS } from '../server/src/movement';
 
@@ -212,7 +212,99 @@ describe('boutique & potions', () => {
     expect(nodeMaxHp(1)).toBe(100);
     expect(nodeMaxHp(2)).toBeGreaterThan(nodeMaxHp(1));
     expect(nodeMaxHp(0)).toBe(nodeMaxHp(1)); // borné
-    expect(cfMaxHp(7)).toBe(nodeMaxHp(7));
+    expect(cfCombat.maxHpForLevel(7)).toBe(nodeMaxHp(7));
+  });
+
+  it('revente : prix de rachat, quantité bornée, marchand obligatoire, entrées hostiles refusées', () => {
+    const items = { 'croc-de-loup': 5, 'lettre-du-maire': 1 };
+    expect(node.sellItem('npc-marchande', 'croc-de-loup', 2, 10, items)).toMatchObject({ ok: true, gold: 12, sold: 2, items: { 'croc-de-loup': 3, 'lettre-du-maire': 1 } });
+    expect(node.sellItem('npc-marchande', 'croc-de-loup', undefined, 10, items)).toMatchObject({ ok: true, gold: 11, sold: 1 });
+    const all = node.sellItem('npc-marchande', 'croc-de-loup', 999, 10, items);
+    expect(all).toMatchObject({ ok: true, gold: 15, sold: 5 });
+    expect(all.items).toEqual({ 'lettre-du-maire': 1 });
+    for (const [npc, item, count] of [
+      ['npc-maire', 'croc-de-loup', 1], ['npc-inconnu', 'croc-de-loup', 1], ['__proto__', 'croc-de-loup', 1],
+      ['npc-marchande', 'lettre-du-maire', 1], ['npc-marchande', 'inconnu', 1], ['npc-marchande', 'toString', 1],
+      ['npc-marchande', 'potion-soin', 1], ['npc-marchande', 'croc-de-loup', 0], ['npc-marchande', 'croc-de-loup', -3],
+      ['npc-marchande', 'croc-de-loup', 0.9], ['npc-marchande', 'croc-de-loup', Infinity], ['npc-marchande', 'croc-de-loup', '2'],
+    ] as const) {
+      const r = node.sellItem(npc, item, count, 10, items);
+      expect(r, `${npc} ${item} ${count}`).toMatchObject({ ok: false, gold: 10, sold: 0, items });
+      expect(r.reason).toBeTruthy();
+    }
+  });
+
+  it('pas de boucle à or : tout prix de rachat est sous le prix d’achat, les objets de quête sont invendables', () => {
+    for (const [id, price] of Object.entries(node.SELL)) {
+      expect(node.ITEMS[id], id).toBeDefined();
+      expect(price, id).toBeGreaterThan(0);
+      expect(Number.isInteger(price), id).toBe(true);
+    }
+    for (const entries of Object.values(node.SHOPS)) {
+      for (const e of entries) expect(node.SELL[e.item] ?? 0, e.item).toBeLessThan(e.price);
+    }
+    const questItems = node.QUESTS.flatMap((q) => [...(q.startItems ?? []), ...q.objectives.filter((o) => o.kind === 'deliver').map((o) => ({ id: o.target }))]);
+    for (const it of questItems) expect(node.SELL[it.id], it.id).toBeUndefined();
+    expect(cf.SELL).toEqual(node.SELL);
+  });
+
+  it('équipement : paliers ordonnés, matériaux connus et lâchés par des monstres du niveau du palier', () => {
+    expect(node.npcById(node.GEAR_NPC)).toBeDefined();
+    expect(cf.GEAR).toEqual(node.GEAR);
+    for (const slot of ['weapon', 'armor'] as const) {
+      const tiers = node.GEAR[slot];
+      expect(tiers.length, slot).toBeLessThan(ARMOR_HP.length);
+      tiers.forEach((g, i) => {
+        expect(g.tier, g.name).toBe(i + 1);
+        expect(g.bonus, g.name).toBe(slot === 'weapon' ? WEAPON_BONUS[g.tier] : ARMOR_HP[g.tier]);
+        if (i > 0) {
+          expect(g.minLevel, g.name).toBeGreaterThan(tiers[i - 1].minLevel);
+          expect(g.gold, g.name).toBeGreaterThan(tiers[i - 1].gold);
+          expect(g.bonus, g.name).toBeGreaterThan(tiers[i - 1].bonus);
+        }
+        for (const m of g.mats) {
+          expect(node.ITEMS[m.id], `${g.name} : ${m.id}`).toBeDefined();
+          expect(m.count).toBeGreaterThan(0);
+          // Le matériau tombe d'un monstre que le joueur peut affronter à ce palier.
+          const droppers = Object.values(mobs.MOB_TYPES).filter((t) => t.drops.some((d) => d.item === m.id));
+          expect(droppers.some((t) => t.level <= g.minLevel + 1), `${g.name} : ${m.id}`).toBe(true);
+        }
+      });
+    }
+    expect(node.nextGear('weapon', 0)?.name).toBe('Épieu à défenses');
+    expect(node.nextGear('armor', node.GEAR.armor.length)).toBeNull();
+  });
+
+  it('upgradeGear : niveau, or, matériaux ; consomme exactement le prix ; refus sans effet', () => {
+    const gear = { weapon: 0, armor: 0 };
+    const items = { 'defense-sanglier': 8, 'croc-de-loup': 20 };
+    const ok = node.upgradeGear('armor', gear, 2, 50, items);
+    expect(ok).toMatchObject({ ok: true, gear: { weapon: 0, armor: 1 }, gold: 10, items: { 'defense-sanglier': 2, 'croc-de-loup': 20 } });
+    expect(gear).toEqual({ weapon: 0, armor: 0 }); // entrées non modifiées
+    expect(items).toEqual({ 'defense-sanglier': 8, 'croc-de-loup': 20 });
+    expect(node.upgradeGear('armor', gear, 1, 50, items)).toEqual({ ok: false, reason: 'Niveau 2 requis.' });
+    expect(node.upgradeGear('armor', gear, 2, 39, items)).toEqual({ ok: false, reason: 'Il te faut 40 or.' });
+    expect(node.upgradeGear('armor', gear, 2, 50, { 'defense-sanglier': 5 })).toEqual({ ok: false, reason: 'Il te faut 6 × Défense de sanglier.' });
+    expect(node.upgradeGear('weapon', { weapon: 1, armor: 0 }, 5, 219, items)).toEqual({ ok: false, reason: 'Il te faut 220 or.' });
+    expect(node.upgradeGear('weapon', { weapon: 1, armor: 0 }, 5, 220, items)).toMatchObject({ ok: true, gear: { weapon: 2, armor: 0 }, gold: 0, items: { 'defense-sanglier': 8 } });
+    expect(node.upgradeGear('weapon', { weapon: node.GEAR.weapon.length, armor: 0 }, 16, 1e6, items)).toEqual({ ok: false, reason: 'Équipement au maximum.' });
+    for (const slot of [undefined, null, 'casque', '__proto__', 'constructor', 0]) {
+      expect(node.upgradeGear(slot, gear, 16, 1e6, items), String(slot)).toEqual({ ok: false, reason: 'Équipement inconnu.' });
+    }
+  });
+
+  it('bonus d’équipement et frais de réapparition (formules)', () => {
+    expect(ARMOR_HP).toEqual([0, 20, 45, 75, 110, 150]);
+    expect(WEAPON_BONUS).toEqual([0, 0.1, 0.2, 0.3, 0.4, 0.5]);
+    expect(nodeMaxHp(5, 2)).toBe(180 + 45);
+    expect(nodeMaxHp(5, 99)).toBe(180); // palier inconnu : aucun bonus, aucun NaN
+    expect(rollHit('basic', 1, 2, 0.99).amount).toBe(10);
+    expect(rollHit('basic', 1, 2, 0.99, 5).amount).toBe(15);
+    expect(rollHit('skill', 1, 2, 0, 2)).toEqual({ amount: Math.round(22 * 1.2 * 1.6), crit: true });
+    expect(rollHit('basic', 1, 2, 0.99, 99).amount).toBe(10);
+    expect(cfCombat.rollHit('skill', 9, 9, 0.5, 3)).toEqual(rollHit('skill', 9, 9, 0.5, 3));
+    expect([[0, 5], [9, 1], [99, 1], [100, 1], [150, 1], [5000, 3], [83_000, 16], [-50, 3]].map(([g, l]) => deathFee(g, l))).toEqual([0, 0, 9, 10, 10, 30, 160, 0]);
+    expect(cfCombat.deathFee(5000, 3)).toBe(30);
   });
 
   it('Node / Cloudflare : mêmes résultats sur les opérations de quête', () => {

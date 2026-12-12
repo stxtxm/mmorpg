@@ -14,14 +14,15 @@ import { applyMove, clamp, clampWorld, facingRot, finite, SPEED, TICK_HZ, WORLD_
 import { RateLimiter } from './ratelimit.js';
 import {
   ABILITY, BOSS_WINDUP_MS, MAX_LEVEL, REGEN_DELAY_MS, REGEN_RATIO, RESPAWN_MS, awardXp, canRespawn, canStartStrike,
-  dist, hitsAtImpact, leaderboard, makeBoss, maxHpForLevel, rollHit, xpFactor, xpReward, xpToNext,
+  deathFee, dist, hitsAtImpact, leaderboard, makeBoss, maxHpForLevel, rollHit, xpFactor, xpReward, xpToNext,
   type AbilityId, type Boss,
 } from './combat.js';
 import {
-  ITEMS, NPCS, NPC_TALK_RANGE, POTIONS, POTION_COOLDOWN_MS, QUESTS, SHOPS, VILLAGE_CENTER, VILLAGE_SAFE_RADIUS, ZONES,
+  GEAR, GEAR_NPC, ITEMS, NPCS, NPC_TALK_RANGE, POTIONS, POTION_COOLDOWN_MS, QUESTS, SELL, SHOPS, VILLAGE_CENTER,
+  VILLAGE_SAFE_RADIUS, ZONES,
   acceptQuest, addItem, applyQuestRewards, buyItem, canAcceptQuest, countItem, isQuestCompleted,
-  questById, questReady, recordKill, removeItem, turnInQuest, usePotion,
-  type QuestState,
+  questById, questReady, recordKill, removeItem, sellItem, shopFor, turnInQuest, upgradeGear, usePotion,
+  type Gear, type QuestState,
 } from './gameplay.js';
 import {
   MOB_HIT_RADIUS, MOB_TYPES, aggroTarget, damageMob, engageMob, mobGold, mobType, packAssist, pickTarget, rollMobLoot,
@@ -75,6 +76,8 @@ export interface PlayerProfile {
   // Champs ajoutés par la refonte du gameplay : facultatifs, un profil d'avant reste lisible.
   /** Fin du délai des potions (ms) : une reconnexion ne le remet pas à zéro. */
   potionReadyAt?: number;
+  /** Paliers d'équipement (absent = aucun). */
+  gear?: Gear;
 }
 
 export interface BotStats {
@@ -166,7 +169,7 @@ const CATALOG: GameCatalog = {
     rewards: { xp: q.rewards.xp, gold: q.rewards.gold, items: q.rewards.items },
     requires: q.requires, minLevel: q.minLevel, zone: q.zone,
   })),
-  items: Object.values(ITEMS).map((i) => ({ id: i.id, name: i.name, icon: i.icon, description: i.description, heal: POTIONS[i.id] })),
+  items: Object.values(ITEMS).map((i) => ({ id: i.id, name: i.name, icon: i.icon, description: i.description, heal: POTIONS[i.id], sell: SELL[i.id] })),
   npcs: NPCS.map((n) => ({ id: n.id, name: n.name, role: n.role, x: n.x, z: n.z, greeting: n.greeting, zone: n.zone })),
   mobs: Object.values(MOB_TYPES).map((m) => ({ type: m.type, name: m.name, level: m.level, maxHp: m.maxHp })),
   zones: ZONES.map((z) => ({
@@ -177,6 +180,7 @@ const CATALOG: GameCatalog = {
   village: { x: VILLAGE_CENTER.x, z: VILLAGE_CENTER.z, safeRadius: VILLAGE_SAFE_RADIUS },
   maxLevel: MAX_LEVEL,
   potionCooldownMs: POTION_COOLDOWN_MS,
+  gear: { npc: GEAR_NPC, ...GEAR },
 };
 
 interface Player {
@@ -188,7 +192,7 @@ interface Player {
   deadUntil: number; lastDamagedAt: number;
   /** Dernier instant où un monstre le poursuivait (pas de régénération) ; fin du délai des potions. */
   lastThreatAt: number; potionReadyAt: number;
-  gold: number; items: Record<string, number>; quests: QuestState[];
+  gold: number; items: Record<string, number>; quests: QuestState[]; gear: Gear;
   explored: Uint8Array; unlocked: string[];
   lastChatAt: number; lastWarnAt: number;
   /** Clé de sauvegarde (dérivée du jeton par l'adaptateur). Absente : client hérité ou bot. */
@@ -238,6 +242,11 @@ function readProfile(raw: unknown): PlayerProfile | null {
   // XP au-delà du seuil (barème modifié entre deux versions) : convertie en niveaux. Un niveau
   // au-dessus du plafond y est ramené (XP à 0) : or, objets et quêtes sont gardés.
   const { level, xp } = awardXp(r.level, r.xp, 0);
+  const g = (r.gear && typeof r.gear === 'object' ? r.gear : {}) as Partial<Gear>;
+  const gear: Gear = {
+    weapon: clamp(Math.floor(finite(g.weapon)), 0, GEAR.weapon.length),
+    armor: clamp(Math.floor(finite(g.armor)), 0, GEAR.armor.length),
+  };
   const items: Record<string, number> = {};
   for (const [id, n] of Object.entries(r.items)) {
     if (Object.hasOwn(ITEMS, id) && isNum(n) && n >= 1) items[id] = Math.floor(n);
@@ -256,10 +265,10 @@ function readProfile(raw: unknown): PlayerProfile | null {
     quests.push(state);
   }
   return {
-    v: 1, name: sanitizeName(r.name), level, xp, hp: clamp(r.hp, 0, maxHpForLevel(level)), gold: Math.floor(r.gold),
+    v: 1, name: sanitizeName(r.name), level, xp, hp: clamp(r.hp, 0, maxHpForLevel(level, gear.armor)), gold: Math.floor(r.gold),
     items, quests, explored: typeof r.explored === 'string' ? r.explored : '',
     x: clampWorld(r.x), z: clampWorld(r.z), at: finite(r.at),
-    potionReadyAt: Math.max(0, finite(r.potionReadyAt)),
+    potionReadyAt: Math.max(0, finite(r.potionReadyAt)), gear,
   };
 }
 
@@ -399,9 +408,9 @@ export class GameEngine {
           break;
         }
         case 'attack': this.attack(p, msg.ability, msg.target, now); break;
-        case 'quest': this.quest(p, msg.action, msg.id, msg.npc, now); break;
+        case 'quest': this.quest(p, msg.action, msg.id, now); break;
         case 'use': this.use(p, msg.item, now); break;
-        case 'shop': this.shop(p, msg.item, msg.npc); break;
+        case 'shop': this.shop(p, msg); break;
         case 'chat': this.chat(p, msg.text, now); break;
         case 'ping': this.send(p, { t: 'pong', ts: finite(msg.ts) }); break;
       }
@@ -590,14 +599,14 @@ export class GameEngine {
     }
     if (action.buy) {
       const before = countItem(p.items, action.buy.item);
-      this.shop(p, action.buy.item, action.buy.npc);
+      this.shop(p, action.buy);
       if (countItem(p.items, action.buy.item) > before) brain.stats.shopBuys += 1;
     }
-    if (action.accept) this.quest(p, 'accept', action.accept, action.talk, now);
+    if (action.accept) this.quest(p, 'accept', action.accept, now);
     if (action.turnIn) {
       const done = (): boolean => isQuestCompleted(p.quests.find((q) => q.id === action.turnIn));
       const wasDone = done();
-      this.quest(p, 'turnin', action.turnIn, action.talk, now);
+      this.quest(p, 'turnin', action.turnIn, now);
       if (!wasDone && done()) brain.stats.questsDone += 1;
     }
     if (action.attack) this.attack(p, action.attack, undefined, now);
@@ -643,7 +652,7 @@ export class GameEngine {
 
   private hitMob(p: Player, index: number, ability: AbilityId, now: number): void {
     const mob = this.mobs[index];
-    const hit = rollHit(ability, p.level, mob.level, this.opts.rng());
+    const hit = rollHit(ability, p.level, mob.level, this.opts.rng(), p.gear.weapon);
     const amount = Math.min(hit.amount, mob.hp);
     if (p.brain) p.brain.stats.damageDealt += amount;
     const { mob: next, killed } = damageMob(mob, amount, p.id, now);
@@ -710,6 +719,12 @@ export class GameEngine {
     if (target.hp === 0) {
       target.deadUntil = now + RESPAWN_MS;
       if (target.brain) target.brain.stats.deaths += 1;
+      const fee = deathFee(target.gold, target.level);
+      if (fee > 0) {
+        target.gold -= fee;
+        this.toast(target, 'danger', `Tu es tombé. Frais de réapparition : ${fee} or.`);
+        this.progress(target);
+      }
     }
     return damageEvent(attackerId, target.id, real, false, ability, x, z);
   }
@@ -721,7 +736,7 @@ export class GameEngine {
     p.xp = next.xp;
     p.dirty = true;
     if (next.level > before) {
-      p.maxHp = maxHpForLevel(p.level);
+      p.maxHp = maxHpForLevel(p.level, p.gear.armor);
       p.hp = p.maxHp;
       this.toast(p, 'level', `Niveau ${p.level} atteint ! PV maximum ${p.maxHp}.`);
     }
@@ -730,19 +745,22 @@ export class GameEngine {
   // -------------------------------------------------------------------------
   // Quêtes, boutique, objets, chat (autorité serveur, humains + bots)
   // -------------------------------------------------------------------------
-  private nearNpc(p: Player, npcId: string | undefined): boolean {
-    if (!npcId) return true; // pas de PNJ fourni : le serveur ne peut pas vérifier la proximité
+  private nearNpc(p: Player, npcId: string): boolean {
     const npc = NPCS.find((n) => n.id === npcId);
     return npc !== undefined && dist(p.x, p.z, npc.x, npc.z) <= NPC_TALK_RANGE;
   }
 
-  private quest(p: Player, action: string, id: string, npcId: string | undefined, now: number): void {
+  /**
+   * Le PNJ nommé par le client n'est jamais cru : la proximité se vérifie sur le donneur
+   * (accept) ou le receveur (turnin) inscrit dans la quête.
+   */
+  private quest(p: Player, action: string, id: string, now: number): void {
     const def = questById(id);
     if (!def) { this.toast(p, 'danger', 'Quête inconnue.'); return; }
     const state = p.quests.find((q) => q.id === def.id);
 
     if (action === 'accept') {
-      if (!this.nearNpc(p, npcId ?? def.giver)) { this.toast(p, 'danger', 'Approche-toi du donneur de quête.'); return; }
+      if (!this.nearNpc(p, def.giver)) { this.toast(p, 'danger', 'Approche-toi du donneur de quête.'); return; }
       const check = canAcceptQuest(def, p.quests, p.level);
       if (!check.ok) { this.toast(p, 'danger', check.reason ?? 'Quête indisponible.'); return; }
       const next = acceptQuest(p.quests, def, p.items, now);
@@ -755,7 +773,7 @@ export class GameEngine {
 
     if (!state || isQuestCompleted(state)) { this.toast(p, 'danger', 'Quête non active.'); return; }
     if (action === 'turnin') {
-      if (!this.nearNpc(p, npcId ?? def.turnIn)) { this.toast(p, 'danger', 'Va voir la personne indiquée pour rendre la quête.'); return; }
+      if (!this.nearNpc(p, def.turnIn)) { this.toast(p, 'danger', 'Va voir la personne indiquée pour rendre la quête.'); return; }
       if (!questReady(def, state, p.items)) { this.toast(p, 'danger', 'Objectifs de la quête non terminés.'); return; }
       const turned = turnInQuest(p.quests, def, p.items, now);
       const rewards = applyQuestRewards(def, p.level, p.xp, p.gold, turned.items);
@@ -766,7 +784,7 @@ export class GameEngine {
       p.items = rewards.items;
       this.toast(p, 'quest', `Quête terminée : « ${def.title} » · +${def.rewards.xp} XP · +${def.rewards.gold} or.`);
       if (rewards.leveledUp) {
-        p.maxHp = maxHpForLevel(p.level);
+        p.maxHp = maxHpForLevel(p.level, p.gear.armor);
         p.hp = p.maxHp;
         this.toast(p, 'level', `Niveau ${p.level} atteint ! PV maximum ${p.maxHp}.`);
       }
@@ -794,9 +812,42 @@ export class GameEngine {
     this.progress(p);
   }
 
-  private shop(p: Player, item: string, npcId: string): void {
-    if (!this.nearNpc(p, npcId)) { this.toast(p, 'danger', 'Approche-toi de la marchande.'); return; }
-    const res = buyItem(npcId, item, p.gold, p.items);
+  /**
+   * Achat, revente, amélioration. Tout vient du client : le PNJ doit tenir boutique ET être à
+   * portée (l'amélioration se fait chez la forgeronne, quel que soit le `npc` envoyé) ; or et
+   * objets ne changent que par les règles pures de gameplay.ts.
+   */
+  private shop(p: Player, m: { action?: unknown; item?: unknown; npc?: unknown; count?: unknown; slot?: unknown }): void {
+    if (p.deadUntil > 0) return;
+    const action = m.action ?? 'buy'; // client d'avant la revente : pas d'`action`
+    if (action === 'upgrade') {
+      if (!this.nearNpc(p, GEAR_NPC)) { this.toast(p, 'danger', 'Approche-toi de la forgeronne.'); return; }
+      const res = upgradeGear(m.slot, p.gear, p.level, p.gold, p.items);
+      if (!res.ok) { this.toast(p, 'danger', res.reason); return; }
+      p.gear = res.gear;
+      p.gold = res.gold;
+      p.items = res.items;
+      const maxHp = maxHpForLevel(p.level, p.gear.armor);
+      p.hp += maxHp - p.maxHp; // l'armure ajoute ses PV tout de suite
+      p.maxHp = maxHp;
+      this.toast(p, 'loot', `Équipement amélioré : ${res.tier.name}.`);
+      this.progress(p);
+      return;
+    }
+    const npc = typeof m.npc === 'string' && shopFor(m.npc).length > 0 ? m.npc : null;
+    if (!npc || !this.nearNpc(p, npc)) { this.toast(p, 'danger', 'Approche-toi de la marchande.'); return; }
+    const item = typeof m.item === 'string' ? m.item : '';
+    if (action === 'sell') {
+      const res = sellItem(npc, item, m.count, p.gold, p.items);
+      if (!res.ok) { this.toast(p, 'danger', res.reason ?? 'Vente impossible.'); return; }
+      this.toast(p, 'loot', `Vendu : ${ITEMS[item].name} ×${res.sold} · +${res.gold - p.gold} or.`);
+      p.gold = res.gold;
+      p.items = res.items;
+      this.progress(p);
+      return;
+    }
+    if (action !== 'buy') return; // action inconnue : ignorée
+    const res = buyItem(npc, item, p.gold, p.items);
     if (!res.ok) { this.toast(p, 'danger', res.reason ?? 'Achat impossible.'); return; }
     p.gold = res.gold;
     p.items = res.items;
@@ -831,7 +882,7 @@ export class GameEngine {
     const b = this.ensureBoss();
     const ab = ABILITY[ability];
     if (b.hp <= 0 || dist(p.x, p.z, b.x, b.z) > ab.range + b.range + (ab.aoe ?? 0)) return;
-    const hit = rollHit(ability, p.level, b.level, this.opts.rng());
+    const hit = rollHit(ability, p.level, b.level, this.opts.rng(), p.gear.weapon);
     b.hp = Math.max(0, b.hp - hit.amount);
     b.contributors[p.id] = (b.contributors[p.id] ?? 0) + hit.amount;
     b.state = b.hp === 0 ? 'dead' : 'aggro';
@@ -974,13 +1025,14 @@ export class GameEngine {
     return {
       v: 1, name: p.name, level: p.level, xp: p.xp, hp: p.hp, gold: p.gold, items: p.items, quests: p.quests,
       explored: encodeBits(p.explored), x: p.x, z: p.z, at: now,
-      potionReadyAt: p.potionReadyAt,
+      potionReadyAt: p.potionReadyAt, gear: p.gear,
     };
   }
 
   private makePlayer(id: string, name: string, profile: PlayerProfile | null, now: number): Player {
     const level = profile?.level ?? 1;
-    const maxHp = maxHpForLevel(level);
+    const gear = profile?.gear ?? { weapon: 0, armor: 0 };
+    const maxHp = maxHpForLevel(level, gear.armor);
     const hp = profile?.hp ?? maxHp;
     const explored = decodeBits(profile?.explored, GRID_BYTES);
     const x = profile?.x ?? VILLAGE_CENTER.x;
@@ -994,7 +1046,7 @@ export class GameEngine {
       lastDamagedAt: 0, lastThreatAt: 0,
       // Borné : une valeur corrompue ne prive pas de potions pour toujours.
       potionReadyAt: Math.min(profile?.potionReadyAt ?? 0, now + POTION_COOLDOWN_MS),
-      gold: profile?.gold ?? 0, items: profile?.items ?? {}, quests: profile?.quests ?? [],
+      gold: profile?.gold ?? 0, items: profile?.items ?? {}, quests: profile?.quests ?? [], gear,
       explored, unlocked: unlockedZones(GRID, explored), lastChatAt: 0, lastWarnAt: 0,
       dirty: false, fromX: x, fromZ: z, stuckMs: 0,
     };
@@ -1037,7 +1089,7 @@ export class GameEngine {
   private progressOf(p: Player): PlayerProgress {
     return {
       gold: p.gold, items: { ...p.items }, quests: p.quests.map((q) => ({ id: q.id, progress: [...q.progress], acceptedAt: q.acceptedAt, completedAt: q.completedAt })), unlocked: p.unlocked,
-      potionReadyAt: p.potionReadyAt || undefined,
+      potionReadyAt: p.potionReadyAt || undefined, gear: p.gear,
     };
   }
 

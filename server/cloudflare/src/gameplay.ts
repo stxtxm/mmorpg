@@ -2,7 +2,7 @@
 // Module PUR (aucune dépendance DOM/Babylon) : testé par vitest.
 // IMPORTANT : server/cloudflare/src/gameplay.ts doit rester IDENTIQUE (test de parité).
 
-import { awardXp } from './combat.js';
+import { ARMOR_HP, WEAPON_BONUS, awardXp } from './combat.js';
 
 /** Centre du village : point d'apparition (et de réapparition) de tous les joueurs. */
 export const VILLAGE_CENTER = { x: 0, z: 0 } as const;
@@ -705,7 +705,7 @@ export const SHOPS: Record<string, ShopEntry[]> = {
   ],
 };
 
-export function shopFor(npcId: string): ShopEntry[] { return SHOPS[npcId] ?? []; }
+export function shopFor(npcId: string): ShopEntry[] { return Object.hasOwn(SHOPS, npcId) ? SHOPS[npcId] : []; }
 
 export function buyItem(
   npcId: string,
@@ -717,6 +717,87 @@ export function buyItem(
   if (!entry) return { ok: false, gold, items: { ...items }, reason: 'Article indisponible.' };
   if (gold < entry.price) return { ok: false, gold, items: { ...items }, reason: `Il te faut ${entry.price} or.` };
   return { ok: true, gold: gold - entry.price, items: addItem(items, itemId, 1) };
+}
+
+/**
+ * Prix de rachat par TOUT marchand (absent = invendable : objets de quête). Toujours sous le prix
+ * d'achat : acheter puis revendre perd de l'or.
+ */
+export const SELL: Record<string, number> = {
+  'defense-sanglier': 1, 'croc-de-loup': 1, 'essence-de-brume': 2, 'plume-de-harfang': 2, 'griffe-d-ours': 2,
+  'potion-soin': 4, 'potion-majeure': 13,
+};
+
+/** Revend `count` exemplaires (borné à ce que le joueur possède) à un PNJ qui tient boutique. */
+export function sellItem(
+  npcId: string,
+  itemId: unknown,
+  count: unknown,
+  gold: number,
+  items: Readonly<Record<string, number>>,
+): { ok: boolean; gold: number; items: Record<string, number>; sold: number; reason?: string } {
+  const no = (reason: string) => ({ ok: false, gold, items: { ...items }, sold: 0, reason });
+  if (shopFor(npcId).length === 0) return no('Ce personnage n’achète rien.');
+  if (typeof itemId !== 'string' || !Object.hasOwn(SELL, itemId)) return no('Cet objet ne se vend pas.');
+  const wanted = count === undefined ? 1 : typeof count === 'number' && Number.isFinite(count) ? Math.floor(count) : 0;
+  if (wanted < 1) return no('Quantité invalide.');
+  const sold = Math.min(wanted, countItem(items, itemId));
+  if (sold < 1) return no('Tu n’en as pas.');
+  return { ok: true, gold: gold + sold * SELL[itemId], items: removeItem(items, itemId, sold), sold };
+}
+
+// --- Équipement -------------------------------------------------------------
+// Deux emplacements, des paliers améliorés DANS L'ORDRE chez la forgeronne, payés en or et en
+// butin de la zone du palier. Pas d'objet équipable : deux entiers dans le profil.
+export type GearSlot = 'weapon' | 'armor';
+export interface Gear { weapon: number; armor: number; }
+export interface GearTier {
+  tier: number;
+  name: string;
+  minLevel: number;
+  gold: number;
+  mats: Array<{ id: string; count: number }>;
+  /** Arme : part de dégâts ajoutée (0.1 = +10 %). Armure : PV max ajoutés. */
+  bonus: number;
+}
+
+export const GEAR_NPC = 'npc-forgeron';
+
+export const GEAR: Record<GearSlot, GearTier[]> = {
+  weapon: [
+    { tier: 1, name: 'Épieu à défenses', minLevel: 2, gold: 40, mats: [{ id: 'defense-sanglier', count: 6 }] },
+    { tier: 2, name: 'Lame à crocs', minLevel: 5, gold: 220, mats: [{ id: 'croc-de-loup', count: 20 }] },
+    { tier: 3, name: 'Lame de brume', minLevel: 8, gold: 600, mats: [{ id: 'essence-de-brume', count: 15 }, { id: 'griffe-d-ours', count: 8 }] },
+  ].map((g) => ({ ...g, bonus: WEAPON_BONUS[g.tier] })),
+  armor: [
+    { tier: 1, name: 'Gilet de cuir de sanglier', minLevel: 2, gold: 40, mats: [{ id: 'defense-sanglier', count: 6 }] },
+    { tier: 2, name: 'Brigandine de loup', minLevel: 5, gold: 220, mats: [{ id: 'croc-de-loup', count: 20 }] },
+    { tier: 3, name: 'Manteau de plumes', minLevel: 8, gold: 600, mats: [{ id: 'plume-de-harfang', count: 15 }, { id: 'griffe-d-ours', count: 8 }] },
+  ].map((g) => ({ ...g, bonus: ARMOR_HP[g.tier] })),
+};
+
+/** Prochain palier d'un emplacement (`tier` = palier actuel, 0 = rien), ou null au maximum. */
+export function nextGear(slot: GearSlot, tier: number): GearTier | null { return GEAR[slot][tier] ?? null; }
+
+/** Améliore un emplacement d'un palier : niveau, or et matériaux vérifiés, puis consommés. */
+export function upgradeGear(
+  slot: unknown,
+  gear: Readonly<Gear>,
+  level: number,
+  gold: number,
+  items: Readonly<Record<string, number>>,
+): { ok: false; reason: string } | { ok: true; gear: Gear; gold: number; items: Record<string, number>; tier: GearTier } {
+  if (slot !== 'weapon' && slot !== 'armor') return { ok: false, reason: 'Équipement inconnu.' };
+  const next = nextGear(slot, gear[slot]);
+  if (!next) return { ok: false, reason: 'Équipement au maximum.' };
+  if (level < next.minLevel) return { ok: false, reason: `Niveau ${next.minLevel} requis.` };
+  if (gold < next.gold) return { ok: false, reason: `Il te faut ${next.gold} or.` };
+  for (const m of next.mats) {
+    if (countItem(items, m.id) < m.count) return { ok: false, reason: `Il te faut ${m.count} × ${ITEMS[m.id]?.name ?? m.id}.` };
+  }
+  let left: Record<string, number> = { ...items };
+  for (const m of next.mats) left = removeItem(left, m.id, m.count);
+  return { ok: true, gear: { ...gear, [slot]: next.tier }, gold: gold - next.gold, items: left, tier: next };
 }
 
 /**

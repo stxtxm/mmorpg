@@ -142,7 +142,7 @@ describe('moteur : connexion', () => {
     expect(welcome.players.map((p) => p.id)).toEqual(['b1', 'b2', a, b]);
     const self = welcome.players.find((p) => p.id === b)!;
     expect(self).toMatchObject({ name: 'Bob le très très très lo', x: 0, z: 0, hp: 100, maxHp: 100, level: 1, xp: 0, dead: false });
-    expect(welcome.me).toEqual({ gold: 0, items: {}, quests: [], unlocked: ['lisiere'] });
+    expect(welcome.me).toEqual({ gold: 0, items: {}, quests: [], unlocked: ['lisiere'], gear: { weapon: 0, armor: 0 } });
     expect(welcome.catalog?.quests.length).toBeGreaterThan(3);
     expect(welcome.mobs?.length).toBeGreaterThan(50);
     expect(w.all(a, 'join').map((m) => m.player.id)).toEqual([b]);
@@ -246,6 +246,142 @@ describe('moteur : combat, quêtes, boutique', () => {
     expect(w.me(a).xp).toBe(40);
     w.say(a, { t: 'quest', action: 'abandon', id: 'q-bienvenue' });
     expect(w.toasts(a).at(-1)).toBe('Quête non active.');
+  });
+
+  it('quêtes : la proximité se vérifie sur le donneur et le receveur, pas sur le `npc` envoyé', () => {
+    const w = makeWorld();
+    const a = w.join('Ana'); // au centre du village, à 4,5 u du maire : trop loin
+    for (const npc of [undefined, '', 'npc-inconnu', 'npc-chasseur', 42]) {
+      w.say(a, { t: 'quest', action: 'accept', id: 'q-bienvenue', npc });
+      expect(w.toasts(a).at(-1), String(npc)).toBe('Approche-toi du donneur de quête.');
+    }
+    // À côté de Rowan (un autre PNJ), le nommer ne donne pas la quête du maire.
+    w.walk(a, 6, 4.5, 2);
+    w.say(a, { t: 'quest', action: 'accept', id: 'q-bienvenue', npc: 'npc-chasseur' });
+    expect(w.toasts(a).at(-1)).toBe('Approche-toi du donneur de quête.');
+    expect(w.all(a, 'progress')).toEqual([]);
+    // Rendu : il faut être près du receveur (Mira), quel que soit le PNJ annoncé.
+    w.walk(a, 0, -4.5, 2);
+    w.say(a, { t: 'quest', action: 'accept', id: 'q-bienvenue' });
+    expect(w.last(a, 'progress').progress.items).toEqual({ 'lettre-du-maire': 1 });
+    for (const npc of [undefined, '', 'npc-maire', 'npc-marchande']) {
+      w.say(a, { t: 'quest', action: 'turnin', id: 'q-bienvenue', npc });
+      expect(w.toasts(a).at(-1), String(npc)).toBe('Va voir la personne indiquée pour rendre la quête.');
+    }
+    expect(w.last(a, 'progress').progress).toMatchObject({ gold: 0, items: { 'lettre-du-maire': 1 } });
+    w.walk(a, -5.5, 4, 2);
+    w.say(a, { t: 'quest', action: 'turnin', id: 'q-bienvenue', npc: 'npc-maire' }); // `npc` faux mais sans effet
+    expect(w.last(a, 'progress').progress).toMatchObject({ gold: 8, items: {} });
+  });
+
+  it('boutique : le PNJ nommé doit tenir boutique ET être à portée', () => {
+    const w = makeWorld();
+    // À côté du maire (qui ne vend rien), loin de Mira.
+    const a = w.join('Ana', KEY, profile({ gold: 100, x: 0, z: -4.5, items: { 'croc-de-loup': 3 } }));
+    for (const npc of [undefined, '', 'npc-maire', 'npc-marchande', 'npc-forgeron', '__proto__', {}]) {
+      w.say(a, { t: 'shop', item: 'potion-soin', npc });
+      w.say(a, { t: 'shop', action: 'sell', item: 'croc-de-loup', npc });
+      expect(w.toasts(a).slice(-2), String(npc)).toEqual(['Approche-toi de la marchande.', 'Approche-toi de la marchande.']);
+    }
+    w.say(a, { t: 'shop', action: 'upgrade', slot: 'weapon', npc: 'npc-maire' });
+    expect(w.toasts(a).at(-1)).toBe('Approche-toi de la forgeronne.');
+    expect(w.all(a, 'progress')).toEqual([]);
+  });
+
+  it('revente : or crédité au prix de rachat, quantité bornée au sac, objets de quête invendables', () => {
+    const w = makeWorld();
+    const a = w.join('Ana', KEY, profile({ gold: 5, x: -5.5, z: 4, items: { 'croc-de-loup': 7, 'essence-de-brume': 2, 'lettre-du-maire': 1, 'potion-soin': 1 } }));
+    w.say(a, { t: 'shop', action: 'sell', item: 'croc-de-loup', count: 3, npc: 'npc-marchande' });
+    expect(w.last(a, 'progress').progress).toMatchObject({ gold: 8, items: { 'croc-de-loup': 4 } });
+    expect(w.toasts(a).at(-1)).toBe('Vendu : Croc de loup ×3 · +3 or.');
+    w.say(a, { t: 'shop', action: 'sell', item: 'essence-de-brume', npc: 'npc-marchande' }); // sans quantité : un seul
+    expect(w.last(a, 'progress').progress).toMatchObject({ gold: 10, items: { 'essence-de-brume': 1 } });
+    w.say(a, { t: 'shop', action: 'sell', item: 'croc-de-loup', count: 1e9, npc: 'npc-marchande' }); // borné à ce qu'il possède
+    expect(w.last(a, 'progress').progress.gold).toBe(14);
+    expect(w.last(a, 'progress').progress.items['croc-de-loup']).toBeUndefined();
+    // Suites hostiles : rien ne se crée, rien ne se perd.
+    const before = w.last(a, 'progress').progress;
+    const hostile = [
+      { item: 'croc-de-loup', count: 1 }, { item: 'essence-de-brume', count: -5 }, { item: 'essence-de-brume', count: 0 },
+      { item: 'essence-de-brume', count: 0.5 }, { item: 'essence-de-brume', count: Number.NaN }, { item: 'essence-de-brume', count: '3' },
+      { item: 'essence-de-brume', count: null }, { item: 'lettre-du-maire', count: 1 }, { item: 'objet-inconnu', count: 1 },
+      { item: '__proto__', count: 1 }, { item: { id: 'x' }, count: 1 }, { count: 1 },
+    ];
+    for (const h of hostile) w.say(a, { t: 'shop', action: 'sell', npc: 'npc-marchande', ...h });
+    w.say(a, { t: 'shop', action: 'offrir', item: 'potion-soin', npc: 'npc-marchande' }); // action inconnue : ignorée
+    expect(w.last(a, 'progress').progress).toEqual(before);
+    expect(before).toMatchObject({ gold: 14, items: { 'essence-de-brume': 1, 'lettre-du-maire': 1, 'potion-soin': 1 } });
+    // Acheter puis revendre perd de l'or : pas de boucle à or.
+    w.say(a, { t: 'shop', item: 'potion-soin', npc: 'npc-marchande' });
+    w.say(a, { t: 'shop', action: 'sell', item: 'potion-soin', count: 2, npc: 'npc-marchande' });
+    expect(w.last(a, 'progress').progress.gold).toBe(14 - 12 + 2 * 4);
+  });
+
+  it('équipement : amélioré dans l’ordre chez la forgeronne, contre or et matériaux', () => {
+    const w = makeWorld();
+    const boar = w.place('sanglier', 0, 40);
+    const a = w.join('Ana', KEY, profile({ level: 2, hp: 120, gold: 100, x: -5, z: -6, items: { 'defense-sanglier': 13, 'croc-de-loup': 40 } }));
+    w.say(a, { t: 'shop', action: 'upgrade', slot: 'weapon' });
+    expect(w.last(a, 'progress').progress).toMatchObject({ gold: 60, items: { 'defense-sanglier': 7 }, gear: { weapon: 1, armor: 0 } });
+    expect(w.toasts(a).at(-1)).toBe('Équipement amélioré : Épieu à défenses.');
+    w.say(a, { t: 'shop', action: 'upgrade', slot: 'armor', npc: 'npc-maire' }); // `npc` ignoré : c'est la forgeronne qui compte
+    expect(w.last(a, 'progress').progress).toMatchObject({ gold: 20, items: { 'defense-sanglier': 1 }, gear: { weapon: 1, armor: 1 } });
+    w.run(0.05);
+    expect(w.me(a)).toMatchObject({ hp: 140, maxHp: 140 }); // 120 au niveau 2, +20 d'armure, tout de suite
+    // Refus : rien n'est débité.
+    const before = w.last(a, 'progress').progress;
+    w.say(a, { t: 'shop', action: 'upgrade', slot: 'weapon' });
+    expect(w.toasts(a).at(-1)).toBe('Niveau 5 requis.'); // palier 2 : pas de saut de palier, pas d'avance sur le niveau
+    for (const slot of [undefined, 'casque', '__proto__', 7, { slot: 'weapon' }]) {
+      w.say(a, { t: 'shop', action: 'upgrade', slot });
+      expect(w.toasts(a).at(-1), String(slot)).toBe('Équipement inconnu.');
+    }
+    expect(w.last(a, 'progress').progress).toEqual(before);
+    // Le profil garde l'équipement ; l'arme ajoute 10 % aux dégâts (niveau 2 : 10,4 → 11 ; critique 18).
+    const left = w.engine.leave(a, w.now())!;
+    expect(left.profile.gear).toEqual({ weapon: 1, armor: 1 });
+    const b = w.join('Ana', KEY, JSON.parse(JSON.stringify({ ...left.profile, x: 0, z: 38 })));
+    expect(w.last(b, 'welcome').players.find((p) => p.id === b)).toMatchObject({ hp: 140, maxHp: 140 });
+    w.say(b, { t: 'attack', ability: 'basic', target: boar });
+    expect([11, 18]).toContain(w.dealt(b, boar));
+  });
+
+  it('équipement : refus sans or ou sans matériaux, plafond au dernier palier', () => {
+    const w = makeWorld();
+    const a = w.join('Ana', KEY, profile({ level: 16, gold: 30, x: -5, z: -6, items: { 'defense-sanglier': 5 }, gear: { weapon: 3, armor: 0 } }));
+    w.say(a, { t: 'shop', action: 'upgrade', slot: 'weapon' });
+    expect(w.toasts(a).at(-1)).toBe('Équipement au maximum.');
+    w.say(a, { t: 'shop', action: 'upgrade', slot: 'armor' });
+    expect(w.toasts(a).at(-1)).toBe('Il te faut 40 or.');
+    const b = w.join('Bob', `${KEY}-2`, profile({ level: 16, gold: 500, x: -5, z: -6, items: { 'defense-sanglier': 5 } }));
+    w.say(b, { t: 'shop', action: 'upgrade', slot: 'armor' });
+    expect(w.toasts(b).at(-1)).toBe('Il te faut 6 × Défense de sanglier.');
+    expect(w.all(a, 'progress').concat(w.all(b, 'progress'))).toEqual([]);
+  });
+
+  it('frais de réapparition : 10 % de l’or porté, plafonnés à 10 × niveau, jamais d’XP ni d’objet perdu', () => {
+    const w = makeWorld();
+    const cases = [
+      { gold: 9, level: 1, fee: 0 }, { gold: 55, level: 1, fee: 5 }, { gold: 5000, level: 3, fee: 30 },
+    ];
+    cases.forEach((c, i) => {
+      const boar = w.place('sanglier', i * 10, 40);
+      const id = w.join(`J${i}`, `${KEY}-${i}`, profile({ level: c.level, xp: 77, hp: 5, gold: c.gold, x: i * 10, z: 38.5, items: { 'croc-de-loup': 4 } }));
+      w.say(id, { t: 'attack', ability: 'basic', target: boar });
+      w.run(0.05);
+      expect(w.me(id), JSON.stringify(c)).toMatchObject({ dead: true, level: c.level, xp: 77 });
+      if (c.fee > 0) {
+        expect(w.last(id, 'progress').progress).toMatchObject({ gold: c.gold - c.fee, items: { 'croc-de-loup': 4 } });
+        expect(w.toasts(id).at(-1)).toBe(`Tu es tombé. Frais de réapparition : ${c.fee} or.`);
+      } else {
+        expect(w.all(id, 'progress')).toEqual([]);
+      }
+    });
+    // Mort : ni achat, ni vente, ni amélioration.
+    const dead = w.join('Mort', `${KEY}-mort`, profile({ hp: 0, gold: 500, x: -5.5, z: 4, items: { 'croc-de-loup': 4 } }));
+    w.say(dead, { t: 'shop', item: 'potion-soin', npc: 'npc-marchande' });
+    w.say(dead, { t: 'shop', action: 'sell', item: 'croc-de-loup', npc: 'npc-marchande' });
+    expect(w.all(dead, 'progress')).toEqual([]);
   });
 
   it('achat en boutique : or débité, objet reçu, refus loin de la marchande ou sans or', () => {
@@ -465,7 +601,7 @@ describe('moteur : persistance des joueurs', () => {
     for (const bad of corrupt) {
       const id = w.join('Ana', undefined, bad);
       expect(w.last(id, 'welcome').players.find((p) => p.id === id), JSON.stringify(bad)).toMatchObject({ level: 1, xp: 0, hp: 100, x: 0, z: 0 });
-      expect(w.last(id, 'welcome').me).toEqual({ gold: 0, items: {}, quests: [], unlocked: ['lisiere'] });
+      expect(w.last(id, 'welcome').me).toEqual({ gold: 0, items: {}, quests: [], unlocked: ['lisiere'], gear: { weapon: 0, armor: 0 } });
     }
   });
 
@@ -485,7 +621,12 @@ describe('moteur : persistance des joueurs', () => {
     const welcome = w.last(id, 'welcome');
     // 950 XP au niveau 2 (seuil 400) : convertis en niveaux → niveau 3, 550 XP.
     expect(welcome.players.find((p) => p.id === id)).toMatchObject({ level: 3, xp: 550, hp: 140, maxHp: 140, x: WORLD_RADIUS, z: -WORLD_RADIUS });
-    expect(welcome.me).toEqual({ gold: 12, items: { 'potion-soin': 2 }, quests: [{ id: 'q-sangliers', progress: [6], acceptedAt: 1 }], unlocked: ['lisiere'] });
+    expect(welcome.me).toEqual({ gold: 12, items: { 'potion-soin': 2 }, quests: [{ id: 'q-sangliers', progress: [6], acceptedAt: 1 }], unlocked: ['lisiere'], gear: { weapon: 0, armor: 0 } });
+    // Équipement d'un profil : absent, illisible ou hors bornes → ramené dans les paliers existants.
+    for (const [gear, want] of [[undefined, { weapon: 0, armor: 0 }], ['x', { weapon: 0, armor: 0 }], [{ weapon: 2.9, armor: -4 }, { weapon: 2, armor: 0 }], [{ weapon: 99, armor: 'x' }, { weapon: 3, armor: 0 }]] as const) {
+      const p = w.join('Bob', undefined, { ...profile(), gear });
+      expect(w.last(p, 'welcome').me?.gear, JSON.stringify(gear)).toEqual(want);
+    }
   });
 
   it('profil au-dessus du niveau maximal : ramené au plafond, or, objets et quêtes gardés', () => {

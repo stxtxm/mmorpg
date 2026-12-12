@@ -14,16 +14,16 @@ export const CRIT_MULT = 1.6;
 export interface HitResult { amount: number; crit: boolean; }
 
 /**
- * Dégâts d'une capacité sur le boss : scaling de niveau, mitigation par niveau du boss, coup critique.
+ * Dégâts d'une capacité (monstre ou boss) : scaling de niveau, bonus d'arme, mitigation par niveau de la cible, coup critique.
  * `critRoll` ∈ [0,1) est injecté pour rester PUR et testable.
  */
-export function rollHit(ability: AbilityId, attackerLevel: number, bossLevel: number, critRoll: number): HitResult {
+export function rollHit(ability: AbilityId, attackerLevel: number, bossLevel: number, critRoll: number, weaponTier = 0): HitResult {
   const ab = ABILITY[ability];
   // Mitigation BASÉE SUR L'ÉCART de niveau : un joueur qui progresse au même
   // rythme que le boss ne voit pas ses dégâts fondre. Pas d'écart = pas de malus.
   const levelGap = Math.max(0, bossLevel - attackerLevel);
   const mitigation = 1 / (1 + levelGap * 0.005);
-  const base = ab.damage * (1 + Math.max(0, attackerLevel - 1) * 0.04) * mitigation;
+  const base = ab.damage * (1 + Math.max(0, attackerLevel - 1) * 0.04) * mitigation * (1 + (WEAPON_BONUS[weaponTier] ?? 0));
   const crit = critRoll < CRIT_CHANCE;
   return { amount: Math.max(1, Math.round(base * (crit ? CRIT_MULT : 1))), crit };
 }
@@ -33,9 +33,18 @@ export function rollHit(ability: AbilityId, attackerLevel: number, bossLevel: nu
 // niveau du joueur suit l'escalade. Node et Cloudflare DOIVENT être identiques.
 export const XP_PER_TIER = 100;
 
-/** PV maximum pour un niveau : la progression augmente vraiment la survie. */
-export function maxHpForLevel(level: number): number {
-  return 100 + (Math.max(1, Math.floor(level)) - 1) * 20;
+/** Équipement : PV max ajoutés par palier d'armure, bonus de dégâts par palier d'arme (palier 0 = rien). */
+export const ARMOR_HP = [0, 20, 45, 75, 110, 150];
+export const WEAPON_BONUS = [0, 0.10, 0.20, 0.30, 0.40, 0.50];
+
+/** PV maximum pour un niveau et un palier d'armure : la progression augmente vraiment la survie. */
+export function maxHpForLevel(level: number, armorTier = 0): number {
+  return 100 + (Math.max(1, Math.floor(level)) - 1) * 20 + (ARMOR_HP[armorTier] ?? 0);
+}
+
+/** Frais de réapparition : 10 % de l'or porté, plafonné à 10 × niveau. Jamais d'XP ni d'objet perdu. */
+export function deathFee(gold: number, level: number): number {
+  return Math.max(0, Math.min(Math.floor(gold * 0.10), 10 * level));
 }
 
 /** Régénération hors combat : part des PV max rendue par seconde (utile à tout niveau)… */

@@ -9,10 +9,13 @@ export type ClientToServer =
   | { t: 'input'; dx: number; dz: number; seq: number }
   // `target` (facultatif) : id du monstre visé ; absent = monstre déjà en combat avec moi, sinon le plus proche.
   | { t: 'attack'; ability: AbilityId; target?: string }
+  // `npc` est ignoré : le serveur vérifie la proximité du donneur (accept) ou du receveur (turnin) de la quête.
   | { t: 'quest'; action: 'accept' | 'turnin' | 'abandon'; id: string; npc?: string }
   // `item` : une potion du catalogue (`ItemView.heal`) ; absent = 'potion-soin'.
   | { t: 'use'; item?: string }
-  | { t: 'shop'; action: 'buy'; item: string; npc: string }
+  // `action` absente = 'buy'. buy : `item`, `npc` marchand. sell : `item`, `count` (défaut 1, borné au sac),
+  // `npc` marchand. upgrade : `slot` ; se fait chez `GameCatalog.gear.npc`, `npc` est ignoré.
+  | { t: 'shop'; action?: 'buy' | 'sell' | 'upgrade'; item?: string; npc?: string; count?: number; slot?: 'weapon' | 'armor' }
   | { t: 'chat'; text: string }
   | { t: 'ping'; ts: number };
 
@@ -59,8 +62,10 @@ export interface PlayerProgress {
   /** Zones accessibles (exploration faite). Absent = toutes les zones ouvertes (anciens clients). */
   unlocked?: string[];
   // --- Refonte du gameplay : ajouts facultatifs (absents d'un ancien serveur) ---
-  /** Heure serveur (ms, même horloge que `serverTime`) à partir de laquelle une potion est de nouveau buvable. 0 = prête. */
+  /** Heure serveur (ms, même horloge que `serverTime`) à partir de laquelle une potion est de nouveau buvable. Absent = prête. */
   potionReadyAt?: number;
+  /** Paliers d'équipement possédés (0 = rien) : index + 1 dans `GameCatalog.gear.weapon` / `.armor`. */
+  gear?: { weapon: number; armor: number };
 }
 
 export interface MobView {
@@ -85,7 +90,12 @@ export interface ItemView {
   id: string; name: string; icon: string; description: string;
   /** Potion : PV rendus par `use{item}` (absent = objet non utilisable). */
   heal?: number;
+  /** Prix de rachat par un marchand, en or (absent = invendable). */
+  sell?: number;
 }
+
+/** Palier d'équipement. `bonus` : arme = part de dégâts ajoutée (0.1 = +10 %) ; armure = PV max ajoutés. */
+export interface GearTierView { tier: number; name: string; minLevel: number; gold: number; mats: Array<{ id: string; count: number }>; bonus: number; }
 
 export interface QuestObjectiveView { kind: 'kill' | 'collect' | 'deliver'; target: string; count: number; label: string; }
 
@@ -118,6 +128,8 @@ export interface GameCatalog {
   maxLevel?: number;
   /** Délai commun de réutilisation des potions (ms). */
   potionCooldownMs?: number;
+  /** Équipement : PNJ qui améliore, paliers par emplacement (dans l'ordre). */
+  gear?: { npc: string; weapon: GearTierView[]; armor: GearTierView[] };
 }
 
 export type ToastKind = 'quest' | 'loot' | 'level' | 'info' | 'danger' | 'chat';
