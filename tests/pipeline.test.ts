@@ -328,6 +328,24 @@ describe('intégrité pipeline & scripts AI', () => {
     expect(devYml).toContain('<!-- ai-unfinished -->');
   });
 
+  it('triage en deux temps : le modèle propose dans un fichier, le programme publie', () => {
+    const triageYml = readFileSync(resolve(root, '.github/workflows/ai-triage.yml'), 'utf8');
+    const prompt = readFileSync(resolve(root, 'scripts/ai/triage.md'), 'utf8');
+    // Le modèle n'écrit plus sur GitHub : aucune commande `gh` à exécuter dans son prompt.
+    expect(prompt).not.toMatch(/gh (issue|label|pr|api|workflow) /);
+    expect(prompt).toContain('triage-output.json');
+    // Les constats calculés sont annoncés au modèle, puis tout passe par le publieur.
+    expect(triageYml).toContain('triage-publish.mjs findings');
+    expect(triageYml).toContain('triage-publish.mjs publish');
+    expect(triageYml).not.toMatch(/gh issue (create|edit)/);
+    // Labels de la taxonomie créés par le workflow lui-même.
+    for (const label of ['ai:candidate', 'ai:dev', 'ai:amelioration', 'equilibrage', 'contenu', 'bug']) {
+      expect(triageYml, label).toContain(`gh label create ${label} `);
+    }
+    // Une issue majeure n'est développée qu'après un `ai:dev` humain : vérifié par code à l'entrée d'ai-dev.
+    expect(readFileSync(resolve(root, 'scripts/ai/trust.mjs'), 'utf8')).toContain("includes('ai:amelioration')");
+  });
+
   it('CI, Pages, Cloudflare et watchdog : réglages verrouillés', () => {
     const read = (f: string) => readFileSync(resolve(root, '.github', f), 'utf8');
     const ciYml = read('workflows/ci.yml');

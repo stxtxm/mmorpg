@@ -6,6 +6,7 @@ import { join, resolve } from 'node:path';
 import { devGate, isTrusted, issueContext, issueLine, prFeedback } from '../scripts/ai/trust.mjs';
 import { candidates, deadModels } from '../scripts/ai/probe-catalog.mjs';
 import { MAX_LINES, MAX_UNTESTED_LINES, decideMerge, isProtectedPath, smokeState } from '../scripts/ai/merge-guard.mjs';
+import { CAPS, computeFindings, fingerprintOf, planIssues, similarTitles } from '../scripts/ai/triage-publish.mjs';
 
 const root = resolve(import.meta.dirname, '..');
 
@@ -65,6 +66,24 @@ describe('texte de confiance pour les agents (scripts/ai/trust.mjs)', () => {
     const refused = devGate(issue(stranger));
     expect(refused.ok).toBe(false);
     expect(refused.reason).toContain('inconnu');
+  });
+
+  it('ai-dev ne développe une issue majeure que sur un `ai:dev` posé par un humain', () => {
+    const major = issue(bot, { labels: [{ name: 'ai:candidate' }, { name: 'ai:amelioration' }, { name: 'ai:dev' }] });
+    const event = (name: string, login: string, label = 'ai:dev') => ({ event: name, actor: { login }, label: { name: label } });
+    const byBot = (name: string) => event(name, 'github-actions[bot]');
+    expect(devGate(major, []).ok).toBe(false);
+    // Le triage ou le watchdog ne peuvent pas donner le feu vert à la place du propriétaire.
+    expect(devGate(major, [byBot('labeled')]).ok).toBe(false);
+    expect(devGate(major, [event('labeled', 'autre-app[bot]'), { event: 'labeled', actor: null, label: { name: 'ai:dev' } }]).ok).toBe(false);
+    expect(devGate(major, [event('labeled', 'stxtxm', 'ai:amelioration')]).ok).toBe(false);
+    expect(devGate(major, [event('labeled', 'stxtxm')]).ok).toBe(true);
+    // Blocage puis relance par le watchdog : le feu vert humain tient toujours.
+    expect(devGate(major, [event('labeled', 'stxtxm'), byBot('unlabeled'), byBot('labeled')]).ok).toBe(true);
+    // Feu vert retiré par un humain : une pose ultérieure du bot ne le rétablit pas.
+    expect(devGate(major, [event('labeled', 'stxtxm'), event('unlabeled', 'stxtxm'), byBot('labeled')]).ok).toBe(false);
+    // Les classes mineures n'ont pas besoin de feu vert humain.
+    expect(devGate(issue(bot, { labels: [{ name: 'ai:candidate' }, { name: 'bug' }, { name: 'ai:dev' }] }), [byBot('labeled')]).ok).toBe(true);
   });
 });
 
@@ -290,5 +309,235 @@ describe('garde-fous d\'auto-merge (scripts/ai/merge-guard.mjs)', () => {
     expect(smokeState([run('2026-12-12T10:00:00Z', 'completed', 'failure'), run('2026-12-12T11:00:00Z', 'completed', 'success')])).toBe('ok');
     expect(smokeState([run('2026-12-12T11:00:00Z', 'in_progress'), run('2026-12-12T10:00:00Z', 'completed', 'success')])).toBe('pending');
     expect(smokeState([run('2026-12-12T10:00:00Z', 'completed', 'cancelled')])).toBe('ok');
+  });
+});
+
+describe('triage en deux temps (scripts/ai/triage-publish.mjs)', () => {
+  const now = Date.parse('2026-12-12T12:00:00Z');
+  const hoursAgo = (h: number) => new Date(now - h * 3_600_000).toISOString();
+  const criteria = "\n\n## Critères d'acceptation\n- observable en jeu";
+  const proposal = (kind: string, title: string, extra: object = {}) => ({ kind, title, body: `Description de « ${title} ».${criteria}`, ...extra });
+  const existing = (number: number, title: string, extra: object = {}) => ({
+    number, title, body: '', state: 'open', state_reason: null, labels: [{ name: 'ai:candidate' }], created_at: hoursAgo(100), closed_at: null, ...extra,
+  });
+  const plan = (issues: unknown[], extra: object = {}) => planIssues({ proposals: { issues }, nowMs: now, reportName: 'r1', ...extra });
+  const wiki = 'https://oldschool.runescape.wiki/w/Fishing';
+
+  describe('constats par calcul', () => {
+    const anomaly = (type: string, fingerprint: string, count: number, extra: object = {}) => ({
+      type, fingerprint, count, severity: 'critical', detail: `${type} détail`, suggestedFiles: ['server/src/mobs.ts'], ...extra,
+    });
+
+    it('session plantée : une issue de bug dont l\'empreinte ne dépend pas du run', () => {
+      const killed = (run: number) => ({
+        mode: 'playtest', status: 'killed', anomalies: [],
+        fatal: `session interrompue avant la fin (timeout ou crash) : voir https://github.com/o/r/actions/runs/${run}\nfile:///repo/scripts/bots/run.mjs:465\nReferenceError: awardXp is not defined\n    at main (run.mjs:465:3)`,
+      });
+      const [a] = computeFindings(killed(111), 'r1');
+      const [b] = computeFindings(killed(222), 'r2');
+      expect(a.kind).toBe('bug');
+      expect(a.title).toBe('Session de playtest plantée : ReferenceError: awardXp is not defined');
+      expect(a.fingerprint).toBe(b.fingerprint);
+      expect(a.body).toContain('ReferenceError: awardXp is not defined');
+      expect(a.body).toContain("Critères d'acceptation");
+      // Erreur attrapée par le script (statut `error`) ou session tuée sans trace : un constat aussi.
+      expect(computeFindings({ mode: 'local', status: 'error', fatal: 'Error: serveur terminé prématurément\n  at x', anomalies: [] })[0].title).toContain('serveur terminé prématurément');
+      expect(computeFindings({ mode: 'playtest', status: 'killed', fatal: 'session interrompue : voir https://x/1', anomalies: [] })[0].fingerprint).toBe("playtest:session interrompue sans message d'erreur");
+      // Une collecte en erreur (endpoint injoignable) n'est pas une session plantée.
+      expect(computeFindings({ mode: 'collect', status: 'error', fatal: 'HTTP 500', anomalies: [anomaly('endpoint_unreachable', 'e', 1)] })).toEqual([]);
+    });
+
+    it('anomalies critiques : une issue par type, les plus fréquentes d\'abord', () => {
+      const findings = computeFindings({
+        mode: 'local', status: 'ok',
+        anomalies: [
+          anomaly('out_of_bounds', 'out_of_bounds@ci-bot-1:joueur p# x=#', 30),
+          anomaly('mob_out_of_bounds', 'mob_out_of_bounds@ci-bot-1:mob m# (#,#)', 15414),
+          anomaly('ingame:mob_out_of_bounds', 'ingame:mob_out_of_bounds:m# (#, #)', 75, { suggestedFiles: ['server/cloudflare/src/mobs.ts'] }),
+          anomaly('coverage_gap', 'coverage_gap:x', 1, { severity: 'warn' }),
+        ],
+      }, 'r1');
+      expect(findings.map((f) => f.fingerprint)).toEqual(['anomalie:mob_out_of_bounds', 'anomalie:out_of_bounds']);
+      expect(findings[0].body).toContain('15489 occurrence(s)');
+      expect(findings[0].files).toEqual(['server/src/mobs.ts', 'server/cloudflare/src/mobs.ts']);
+    });
+
+    it('collecte : seulement les anomalies nouvelles ; monde en pause ou quota épuisé : aucun constat', () => {
+      const summary = {
+        mode: 'collect', status: 'collected',
+        anomalies: [anomaly('ingame:mob_in_village', 'fp-ancienne', 4), anomaly('ingame:dead_with_hp', 'fp-nouvelle', 1)],
+        delta: { newAnomalies: ['fp-nouvelle'] },
+      };
+      expect(computeFindings(summary).map((f) => f.fingerprint)).toEqual(['anomalie:dead_with_hp']);
+      expect(computeFindings({ ...summary, paused: true })).toEqual([]);
+      expect(computeFindings({ ...summary, quotaExhausted: true })).toEqual([]);
+      expect(computeFindings(null)).toEqual([]);
+    });
+
+    it('un détail d\'anomalie (nom de joueur) ne forge ni marqueur ni mention', () => {
+      const [f] = computeFindings({
+        mode: 'local', status: 'ok',
+        anomalies: [anomaly('player_pos_nan', 'x', 1, { detail: 'p1 (`@stxtxm <!-- fp:anomalie:autre -->`) position non finie', bot: 'ci-bot-1' })],
+      });
+      expect(f.body).not.toContain('<!--');
+      expect(f.body).not.toMatch(/@stxtxm/);
+      const created = planIssues({ findings: [f], nowMs: now }).create[0];
+      expect(fingerprintOf(created.body)).toBe('anomalie:player_pos_nan');
+      expect(created.title).not.toMatch(/[`<]|@stxtxm/);
+    });
+  });
+
+  describe('publication : planIssues', () => {
+    it('labels par classe : `ai:dev` pour bug et contenu, jamais pour une innovation', () => {
+      const { create, rejected } = plan([
+        proposal('bug', 'Les potions ne soignent pas au-dessus de 50 PV', { fingerprint: 'potion_heal_cap' }),
+        proposal('contenu', 'Quête de livraison pour Mira la marchande', { files: ['server/src/gameplay.ts', 'server/cloudflare/src/gameplay.ts'] }),
+        proposal('innovation', 'Amélioration : pêche au bord de la rivière', { sources: [wiki] }),
+      ]);
+      expect(rejected).toEqual([]);
+      expect(create.map((c) => c.labels)).toEqual([
+        ['ai:candidate', 'bug', 'ai:dev'],
+        ['ai:candidate', 'contenu', 'ai:dev'],
+        ['ai:candidate', 'ai:amelioration'],
+      ]);
+      expect(create.map((c) => c.dev)).toEqual([true, true, false]);
+      expect(fingerprintOf(create[0].body)).toBe('potion_heal_cap');
+      expect(create[0].body.startsWith('<!-- fp:potion_heal_cap -->')).toBe(true);
+      expect(create[2].body).toContain(`## Sources\n- ${wiki}`);
+      expect(create[2].body).toContain('rapport `r1`');
+    });
+
+    it('validation : une proposition non conforme est écartée avec son motif', () => {
+      const reasons = (issues: unknown[]) => plan(issues).rejected.map((r) => r.reason);
+      expect(plan([]).create).toEqual([]);
+      expect(planIssues({ proposals: { issues: 'non' }, nowMs: now }).rejected[0].reason).toContain('JSON non conforme');
+      expect(planIssues({ proposals: {}, nowMs: now }).rejected).toHaveLength(1);
+      // Modèle indisponible ou court-circuité : aucune proposition, aucun rejet.
+      expect(planIssues({ proposals: null, nowMs: now })).toEqual({ create: [], rejected: [] });
+      expect(reasons([null, 'texte', []])).toEqual(['proposition illisible', 'proposition illisible', 'proposition illisible']);
+      // L'équilibrage ne passe jamais par le modèle.
+      expect(reasons([proposal('equilibrage', 'Loup gris : 52 PV au lieu de 62')])[0]).toContain('réservée au calcul');
+      expect(reasons([proposal('bug', 'x'.repeat(91))])[0]).toContain('91 caractères');
+      expect(reasons([proposal('bug', 'Court')])[0]).toContain('caractères');
+      expect(reasons([{ ...proposal('bug', 'Titre correct du bug'), body: 'x'.repeat(6001) }])[0]).toContain('6 000');
+      expect(reasons([{ kind: 'bug', title: 'Titre correct du bug', body: 'Sans la section attendue.' }])[0]).toContain("Critères d'acceptation");
+      expect(reasons([{ kind: 'bug', title: 42, body: {} }])[0]).toBe('titre ou corps manquant');
+      // Au plus 12 propositions lues par exécution.
+      expect(plan(Array.from({ length: 40 }, (_, i) => proposal('contenu', `Objet décoratif numéro ${i} très distinct ${'abcdefghijklmnop'[i % 16].repeat(6)}`))).rejected.length).toBeLessThanOrEqual(11);
+    });
+
+    it('plafonds par exécution, et aucun plafond sur le nombre d\'issues ouvertes', () => {
+      const titles = [
+        'Potions : aucun soin au-dessus de 50 PV', 'Marchand : achat accepté sans or', 'Sangliers immobiles après une réapparition',
+        'Réapparition du joueur hors du village', 'Inventaire : objets dupliqués à la reconnexion', 'Dialogue de Mira fermé par le chat',
+      ];
+      const bugs = plan(titles.map((title, i) => proposal('bug', title, { fingerprint: `defaut-${i}` })));
+      expect(bugs.create).toHaveLength(CAPS.bug);
+      expect(bugs.rejected.map((r) => r.reason)).toEqual(Array(2).fill('plafond de 4 « bug » par exécution atteint'));
+      expect(plan([proposal('contenu', 'Quête de livraison pour Mira'), proposal('contenu', 'Nouveau dialogue pour Bruni le forgeron')]).create).toHaveLength(1);
+      const innovations = [proposal('innovation', 'Amélioration : pêche en rivière', { sources: [wiki] }), proposal('innovation', 'Amélioration : émotes sociales', { sources: [wiki] })];
+      expect(plan(innovations).create).toHaveLength(1);
+      // Dix propositions majeures en attente de décision n'éteignent pas le pipeline.
+      const waiting = Array.from({ length: 10 }, (_, i) => existing(100 + i, `Amélioration : sujet en attente ${'xyzuvwrstq'[i].repeat(5)}`, { labels: [{ name: 'ai:amelioration' }] }));
+      expect(plan(innovations.slice(0, 1), { existing: waiting }).create).toHaveLength(1);
+    });
+
+    it('une seule innovation par 12 h', () => {
+      const innovation = [proposal('innovation', 'Amélioration : pêche en rivière', { sources: [wiki] })];
+      const recent = (h: number, state = 'open') => [existing(7, 'Amélioration : système de groupe', { labels: [{ name: 'ai:amelioration' }], created_at: hoursAgo(h), state })];
+      expect(plan(innovation, { existing: recent(3) }).rejected[0].reason).toContain('moins de 12 h (#7)');
+      expect(plan(innovation, { existing: recent(3, 'closed') }).create).toHaveLength(0);
+      expect(plan(innovation, { existing: recent(13) }).create).toHaveLength(1);
+      // Le délai ne retient pas les autres classes.
+      expect(plan([proposal('contenu', 'Quête de livraison pour Mira')], { existing: recent(3) }).create).toHaveLength(1);
+    });
+
+    it('dédoublonnage par empreinte : issue ouverte, ou refusée depuis moins de 30 jours', () => {
+      const bug = [proposal('bug', 'Les sangliers traversent la palissade', { fingerprint: 'Mob_In_Village' })];
+      const tracked = (extra: object) => [existing(9, 'Titre sans rapport aucun', { body: 'x\n<!-- fp:mob_in_village -->\ny', ...extra })];
+      expect(plan(bug, { existing: tracked({}) }).rejected[0].reason).toBe('déjà suivie par #9 (même empreinte)');
+      const closed = (reason: string, days: number) => tracked({ state: 'closed', state_reason: reason, closed_at: hoursAgo(days * 24) });
+      expect(plan(bug, { existing: closed('not_planned', 10) }).rejected[0].reason).toContain('refusée il y a moins de 30 jours (#9)');
+      expect(plan(bug, { existing: closed('not_planned', 40) }).create).toHaveLength(1);
+      // Un bug corrigé qui revient est un nouveau bug.
+      expect(plan(bug, { existing: closed('completed', 2) }).create).toHaveLength(1);
+      // Sans empreinte fournie, le titre en tient lieu.
+      const untitled = [proposal('bug', 'Les sangliers traversent la palissade')];
+      expect(fingerprintOf(plan(untitled).create[0].body)).toBe('les sangliers traversent la palissade');
+    });
+
+    it('dédoublonnage par titre proche, y compris dans la même exécution', () => {
+      expect(similarTitles('Critique : Endpoint de reporting des bots inaccessible (HTTP 503)', "[Critical] Échec de reporting des bots : HTTP 500 sur l'endpoint Cloudflare")).toBe(true);
+      expect(similarTitles('Amélioration : système de pêche et ressources alimentaires', 'Amélioration : système de groupe (party) pour jeu coopératif')).toBe(false);
+      const open = [existing(148, 'Amélioration : système de craft à partir du butin (cuir, défenses, crocs)')];
+      expect(plan([proposal('innovation', 'Amélioration : craft avec le butin des sangliers', { sources: [wiki] })], { existing: open }).rejected[0].reason).toBe('titre trop proche de #148');
+      const twice = plan([proposal('bug', 'Potions de soin sans effet en combat', { fingerprint: 'a' }), proposal('bug', 'Potions de soin : aucun effet en combat', { fingerprint: 'b' })]);
+      expect(twice.create).toHaveLength(1);
+      expect(twice.rejected[0].reason).toBe('doublon dans cette exécution');
+    });
+
+    it('décisions du propriétaire : le boss n\'est plus reproposé', () => {
+      const refused = plan([
+        proposal('innovation', 'Amélioration : activer le boss mondial', { sources: [wiki] }),
+        proposal('bug', 'Le Titan de la clairière n\'est jamais attaqué'),
+      ]);
+      expect(refused.create).toEqual([]);
+      expect(refused.rejected.map((r) => r.reason)).toEqual(Array(2).fill('sujet écarté par une décision du propriétaire'));
+    });
+
+    it('innovation : au moins une source sur un hôte autorisé ; un contenu trop large est reclassé', () => {
+      const idea = (sources: unknown) => plan([proposal('innovation', 'Amélioration : pêche en rivière', { sources })]);
+      for (const bad of [undefined, [], ['http://oldschool.runescape.wiki/w/Fishing'], ['https://oldschool.runescape.wiki.evil.example/w'], ['https://fandom.com/x'], ['pas une url'], [42]]) {
+        expect(idea(bad).create, JSON.stringify(bad)).toEqual([]);
+      }
+      expect(idea(['https://fandom.com/x', 'https://en.wikipedia.org/wiki/Fishing']).create[0].body).not.toContain('fandom');
+      // Mineur ou majeur : l'annonce du modèle n'est qu'une proposition.
+      const wide = (files: string[], sources?: string[]) => plan([proposal('contenu', 'Quête de livraison pour Mira', { files, sources })]);
+      expect(wide(['server/src/protocol.ts']).rejected[0].reason).toContain('reclassé en innovation');
+      expect(wide(['server/src/a.ts', 'server/src/b.ts', 'client/src/c.ts', 'client/src/d.ts']).create).toEqual([]);
+      expect(wide(['server/src/protocol.ts'], [wiki]).create[0].labels).toEqual(['ai:candidate', 'ai:amelioration']);
+      expect(wide(['server/src/gameplay.ts', 'server/cloudflare/src/gameplay.ts', 'tests/gameplay.test.ts', 'docs/GAMEPLAY.md']).create[0].labels).toContain('contenu');
+    });
+
+    it('constats calculés : publiés sans modèle, complétés par son analyse, classe équilibrage comprise', () => {
+      const findings = computeFindings({ mode: 'local', status: 'ok', anomalies: [{ type: 'mob_in_village', fingerprint: 'x', count: 3, severity: 'critical', detail: 'm3 à 11 u' }] }, 'r1');
+      // Tous les modèles à sec : le constat devient quand même une issue.
+      const alone = planIssues({ findings, proposals: null, nowMs: now, reportName: 'r1' });
+      expect(alone.create).toHaveLength(1);
+      expect(alone.create[0]).toMatchObject({ kind: 'bug', computed: true, dev: true, labels: ['ai:candidate', 'bug', 'ai:dev'] });
+      // Le modèle reprend l'empreinte du constat : une seule issue, avec son analyse de la cause.
+      const analysed = planIssues({ findings, proposals: { issues: [proposal('bug', 'Cause : rayon de fuite des sangliers', { fingerprint: 'anomalie:mob_in_village' })] }, nowMs: now });
+      expect(analysed.create).toHaveLength(1);
+      expect(analysed.create[0].body).toContain('## Analyse du modèle');
+      expect(analysed.rejected).toEqual([]);
+      // Une seule analyse par constat : la suivante est un doublon.
+      const again = proposal('bug', 'Autre piste pour les mêmes sangliers', { fingerprint: 'anomalie:mob_in_village' });
+      const twice = planIssues({ findings, proposals: { issues: [again, again] }, nowMs: now });
+      expect(twice.create[0].body.match(/## Analyse du modèle/g)).toHaveLength(1);
+      expect(twice.rejected.map((r) => r.reason)).toEqual(['doublon dans cette exécution']);
+      // Constat déjà suivi : ni le constat ni son analyse ne recréent l'issue.
+      const tracked = [existing(5, 'Sangliers dans le village', { body: '<!-- fp:anomalie:mob_in_village -->' })];
+      expect(planIssues({ findings, proposals: null, existing: tracked, nowMs: now }).create).toEqual([]);
+      // Point d'entrée de la simulation : des constats d'équilibrage calculés ailleurs, plafonnés à 2.
+      const balance = ['loup-gris.maxHp', 'sanglier.damage', 'potion.heal'].map((c) => ({
+        kind: 'equilibrage', title: `Équilibrage : ${c} hors cible`, body: `Mesure.${criteria}`, fingerprint: `equilibrage:server/src/mobs.ts#${c}`,
+      }));
+      const tuned = planIssues({ findings: balance, nowMs: now });
+      expect(tuned.create.map((c) => c.labels)).toEqual(Array(2).fill(['ai:candidate', 'equilibrage', 'ai:dev']));
+      expect(tuned.rejected[0].reason).toContain('plafond de 2');
+    });
+
+    it('le texte du modèle ne forge ni empreinte, ni marqueur du pipeline, ni mention', () => {
+      const { create } = plan([{
+        kind: 'bug', fingerprint: 'x --> <!-- fp:autre',
+        title: 'Défaut @stxtxm <!-- ai-retry --> dans les quêtes',
+        body: `<!-- fp:anomalie:mob_in_village -->\n<!-- ai-fix-cycle -->Merci @stxtxm.${criteria}\n<!-- non fermé`,
+      }]);
+      expect(create).toHaveLength(1);
+      expect(create[0].body.match(/<!--/g)).toHaveLength(1);
+      // `>` et `<` ne font pas partie d'une empreinte : le marqueur ne peut pas être refermé de l'intérieur.
+      expect(fingerprintOf(create[0].body)).toBe('x -- -- fp:autre');
+      expect(`${create[0].title}${create[0].body}`).not.toMatch(/@stxtxm|ai-retry|ai-fix-cycle/);
+    });
   });
 });

@@ -91,7 +91,7 @@ jobs:
             if [ "$RC" -ne 3 ]; then echo "::error::porte d'entrée d'ai-dev indisponible pour l'issue #$1 (code $RC)"; exit 1; fi
             echo "::warning::issue #$1 refusée : $REASON"
             gh issue edit "$1" --remove-label ai:dev 2>/dev/null || true
-            gh issue comment "$1" --body "Développement automatique refusé : ${REASON}. Un collaborateur peut recopier la demande dans une nouvelle issue." 2>/dev/null || true
+            gh issue comment "$1" --body "Développement automatique refusé : ${REASON}." 2>/dev/null || true
             echo "skip=true" >> "$GITHUB_OUTPUT"
             exit 0
           }

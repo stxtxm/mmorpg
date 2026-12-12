@@ -44,32 +44,59 @@ export function issueLine(issue) {
   return `- #${issue.number} [${labelNames(issue).join(',')}]: ${isTrusted(issue) ? issue.title : '(externe)'}`;
 }
 
-/** ai-dev ne développe que les issues du propriétaire, d'un collaborateur ou du bot (un collaborateur recopie celle qu'il veut). */
-export function devGate(issue) {
-  if (!isTrusted(issue)) return { ok: false, reason: `issue ouverte par un compte externe (${issue?.user?.login ?? '?'})` };
+/**
+ * Porte d'entrée d'ai-dev. Il ne développe que les issues du propriétaire, d'un collaborateur ou du bot,
+ * et une issue majeure (`ai:amelioration`) seulement sur le feu vert d'un humain : un `ai:dev` posé par
+ * un humain et pas retiré par un humain depuis. Les poses et retraits du bot (blocage, relance du
+ * watchdog) ne comptent pas. `events` = événements de l'issue, du plus ancien au plus récent.
+ */
+export function devGate(issue, events = []) {
+  if (!isTrusted(issue)) {
+    return { ok: false, reason: `issue ouverte par un compte externe (${issue?.user?.login ?? '?'}) ; un collaborateur peut recopier la demande dans une nouvelle issue` };
+  }
+  if (labelNames(issue).includes('ai:amelioration')) {
+    let approved = false;
+    for (const e of events) {
+      // Humain = acteur connu qui n'est pas une application (`github-actions[bot]` ou toute autre).
+      if (e.label?.name !== 'ai:dev' || !e.actor?.login || e.actor.login.endsWith('[bot]')) continue;
+      if (e.event === 'labeled') approved = true;
+      if (e.event === 'unlabeled') approved = false;
+    }
+    if (!approved) return { ok: false, reason: 'issue majeure (`ai:amelioration`) : elle n\'est développée qu\'après un label `ai:dev` posé par un humain' };
+  }
   return { ok: true, reason: '' };
 }
 
-// shortcut: une seule page de 100 éléments par appel (les 100 plus anciens commentaires) ; paginer si un fil dépasse 100.
-function api(path) {
+export function api(path) {
   return JSON.parse(execFileSync('gh', ['api', path], { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 }));
+}
+
+/** Toutes les pages d'une liste de l'API (100 éléments par page, 20 pages au plus). */
+export function apiAll(path) {
+  const all = [];
+  for (let page = 1; page <= 20; page++) {
+    const batch = api(`${path}${path.includes('?') ? '&' : '?'}per_page=100&page=${page}`);
+    all.push(...batch);
+    if (batch.length < 100) break;
+  }
+  return all;
 }
 
 if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href) {
   const [cmd, n = ''] = process.argv.slice(2);
   const repo = `repos/${process.env.GITHUB_REPOSITORY}`;
   if (cmd === 'open-issues') {
-    const open = api(`${repo}/issues?state=open&per_page=100`).filter((i) => !i.pull_request);
+    const open = apiAll(`${repo}/issues?state=open`).filter((i) => !i.pull_request);
     console.log(open.map(issueLine).join('\n'));
   } else if (!/^\d+$/.test(n)) {
     console.error('usage : trust.mjs issue|pr-feedback|dev-gate <numéro> · trust.mjs open-issues');
     process.exit(2);
   } else if (cmd === 'issue') {
-    console.log(issueContext(api(`${repo}/issues/${n}`), api(`${repo}/issues/${n}/comments?per_page=100`)));
+    console.log(issueContext(api(`${repo}/issues/${n}`), apiAll(`${repo}/issues/${n}/comments`)));
   } else if (cmd === 'pr-feedback') {
-    console.log(prFeedback(api(`${repo}/pulls/${n}/reviews?per_page=100`), api(`${repo}/issues/${n}/comments?per_page=100`)));
+    console.log(prFeedback(apiAll(`${repo}/pulls/${n}/reviews`), apiAll(`${repo}/issues/${n}/comments`)));
   } else if (cmd === 'dev-gate') {
-    const gate = devGate(api(`${repo}/issues/${n}`));
+    const gate = devGate(api(`${repo}/issues/${n}`), apiAll(`${repo}/issues/${n}/events`));
     if (!gate.ok) { console.log(gate.reason); process.exit(3); }
   } else {
     console.error(`commande inconnue : ${cmd}`);
