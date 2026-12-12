@@ -24,7 +24,7 @@ import {
   type Mob,
 } from './mobs.js';
 import { auditWorld, botName, botTick, buildBotsTelemetry, createBotMemory, type BotMemory } from './bots.js';
-import { makeExploreGrid, exploreBitsSize, discoverAt, unlockedZones, lockedAtFrom, encodeBits, decodeBits } from './zones.js';
+import { makeExploreGrid, exploreBitsSize, discoverAt, unlockedZones, lockedAtFrom, isReachableZone, encodeBits, decodeBits } from './zones.js';
 import { BOTS_SIM_MS, BOTS_TICK_HZ, HUMAN_TICK_HZ, STUCK_TELEPORT_MS, isDailyPingTime, isWorldLive, movementSubSteps, nextAlarmDelayMs, nextStuckMs } from './lifecycle.js';
 
 /** Grille d'exploration partagée ; le bitset (≈313 octets, base64) vit dans l'attachement. */
@@ -564,10 +564,14 @@ export class GameRoom extends DurableObject<Env> {
         available: canAcceptQuest(def, a.quests, a.level).ok,
       };
     });
-    const b = BOSS_ENABLED ? this.bossView() : null;
+    // Cibles réellement atteignables uniquement (zone courante, plaine ou
+    // déverrouillée) : sans ce filtre, le bot presse indéfiniment la frontière
+    // d'une zone verrouillée derrière laquelle se trouve sa cible la plus proche.
+    const bRaw = BOSS_ENABLED ? this.bossView() : null;
+    const b = bRaw && isReachableZone(ZONES, a.unlocked ?? [], a.x, a.z, bRaw.x, bRaw.z) ? bRaw : null;
     const { action, memory } = botTick({
       self: { id: a.id, x: a.x, z: a.z, hp: a.hp, maxHp: a.maxHp, level: a.level, dead: a.deadUntil > 0 },
-      mobs: this.mobs.filter((m) => m.state !== 'dead').map((m) => ({ id: m.id, x: m.x, z: m.z, hp: m.hp, state: m.state })),
+      mobs: this.mobs.filter((m) => m.state !== 'dead' && isReachableZone(ZONES, a.unlocked ?? [], a.x, a.z, m.x, m.z)).map((m) => ({ id: m.id, x: m.x, z: m.z, hp: m.hp, state: m.state })),
       npcs: NPCS.map((n) => ({ id: n.id, x: n.x, z: n.z })),
       quests: questViews,
       items: a.items,
