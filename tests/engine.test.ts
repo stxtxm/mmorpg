@@ -2,7 +2,7 @@ import { describe, it, expect } from 'vitest';
 import { GameEngine, type EngineHost, type PlayerProfile } from '../server/src/engine';
 import type { MobView, ServerPlayer, ServerToClient } from '../server/src/protocol';
 import { WORLD_RADIUS } from '../server/src/movement';
-import { RESPAWN_MS } from '../server/src/combat';
+import { MAX_LEVEL, RESPAWN_MS } from '../server/src/combat';
 import { encodeBits, zoneIdAt } from '../server/src/zones';
 import { ZONES } from '../server/src/gameplay';
 
@@ -334,7 +334,7 @@ describe('moteur : persistance des joueurs', () => {
   it('profil corrompu ou de version inconnue : joueur neuf, sans plantage', () => {
     const w = makeWorld();
     const corrupt: unknown[] = [
-      'texte', 42, [], { v: 2, ...profile() }, { ...profile(), level: 'haut' }, { ...profile(), level: 1e9 },
+      'texte', 42, [], { v: 2, ...profile() }, { ...profile(), level: 'haut' }, { ...profile(), level: 0 },
       { ...profile(), xp: -5 }, { ...profile(), gold: Number.NaN }, { ...profile(), items: null }, { ...profile(), quests: 'x' },
       { ...profile(), x: null },
     ];
@@ -359,9 +359,24 @@ describe('moteur : persistance des joueurs', () => {
       ],
     });
     const welcome = w.last(id, 'welcome');
-    // 950 XP au niveau 2 (seuil 200) : convertis en niveaux → niveau 5, 50 XP.
-    expect(welcome.players.find((p) => p.id === id)).toMatchObject({ level: 5, xp: 50, hp: 180, maxHp: 180, x: WORLD_RADIUS, z: -WORLD_RADIUS });
+    // 950 XP au niveau 2 (seuil 400) : convertis en niveaux → niveau 3, 550 XP.
+    expect(welcome.players.find((p) => p.id === id)).toMatchObject({ level: 3, xp: 550, hp: 140, maxHp: 140, x: WORLD_RADIUS, z: -WORLD_RADIUS });
     expect(welcome.me).toEqual({ gold: 12, items: { 'potion-soin': 2 }, quests: [{ id: 'q-sangliers', progress: [6], acceptedAt: 1 }], unlocked: ['lisiere'] });
+  });
+
+  it('profil au-dessus du niveau maximal : ramené au plafond, or, objets et quêtes gardés', () => {
+    const w = makeWorld();
+    const quests = [{ id: 'q-bienvenue', progress: [1], acceptedAt: 10, completedAt: 20 }];
+    const id = w.join('Ana', KEY, profile({ level: 85, xp: 4200, hp: 1780, gold: 83_000, items: { 'defense-sanglier': 4447 }, quests }));
+    const welcome = w.last(id, 'welcome');
+    expect(welcome.catalog?.maxLevel).toBe(MAX_LEVEL);
+    // xpToNext = 0 : le client sait que la barre d'XP n'a plus de suite.
+    expect(welcome.players.find((p) => p.id === id)).toMatchObject({ level: MAX_LEVEL, xp: 0, xpToNext: 0, hp: 400, maxHp: 400 });
+    expect(welcome.me).toMatchObject({ gold: 83_000, items: { 'defense-sanglier': 4447 }, quests });
+    // Au plafond, l'XP ne s'accumule plus : le profil rendu reste à 0.
+    w.run(0.05);
+    w.kill(id, w.boar(id).id);
+    expect(w.engine.leave(id, w.now())?.profile).toMatchObject({ level: MAX_LEVEL, xp: 0 });
   });
 
   it('sauvegardé mort : la reconnexion ne ressuscite pas avant le délai', () => {
@@ -490,7 +505,9 @@ describe('moteur : bots habitants et rapport', () => {
   }, 60_000);
 
   it('sauvegarde du monde absente ou corrompue : monde neuf', () => {
-    for (const bad of [undefined, null, 'x', 7, { v: 2 }, { v: 1, bots: 'x', anomalies: 3, tick: 'a', nextId: -4 }, { v: 1, bots: [null, { id: 'b1', profile: 'x' }] }]) {
+    // `v: 1` = monde d'avant la refonte du gameplay : ignoré, les bots repartent de zéro.
+    const old = { v: 1, tick: 500, bots: [{ id: 'b1', profile: profile({ level: 9 }) }] };
+    for (const bad of [undefined, null, 'x', 7, old, { v: 2, bots: 'x', anomalies: 3, tick: 'a', nextId: -4 }, { v: 2, bots: [null, { id: 'b1', profile: 'x' }] }]) {
       const w = makeWorld({ bots: 2, saved: bad });
       const report = w.engine.report(w.now());
       expect(report.bots.map((b) => b.level), JSON.stringify(bad)).toEqual([1, 1]);

@@ -66,7 +66,7 @@ describe('cycle de vie Durable Object', () => {
     expect(helloExpired(0, 1_700_000_000_000)).toBe(true);
   });
 
-  it('monde persisté par l’ancienne version : les bots gardent leur progression', () => {
+  it('monde persisté avant la refonte du gameplay : les bots repartent de zéro, sans plantage', () => {
     const oldBots = [
       {
         id: 'b1', name: 'Bot-Aria', x: 22, z: 3, rot: 0, dx: 0, dz: 0, ackSeq: 0, hp: 87, maxHp: 140, level: 3, xp: 55, gold: 31,
@@ -79,10 +79,12 @@ describe('cycle de vie Durable Object', () => {
     const save = legacyWorldSave(oldBots, 1_000_000, 2_000_000);
     const engine = new GameEngine({ send() {} }, { server: 'cloudflare', bots: 3, bossEnabled: false, rng: Math.random, now: 2_000_000 }, save);
     const report = engine.report(2_000_000);
-    expect(report.uptimeMs).toBe(1_000_000);
-    expect(report.bots[0]).toMatchObject({ name: 'Bot-Aria', level: 3, xp: 55, gold: 31, hp: 87, maxHp: 140, kills: 17, deaths: 2, questsDone: 1, potions: 3, skills: 0, distance: 1234, items: { 'potion-soin': 2 } });
-    expect(report.bots[0].quests).toEqual([{ id: 'q-bienvenue', done: true, progress: [1] }]);
-    expect(report.bots.slice(1).map((b) => b.level)).toEqual([1, 1]);
+    // `legacyWorldSave` rend un monde `v: 1` : le moteur (WorldSave v2) l'ignore. Des bots de
+    // niveau 85 avec 83 000 or fausseraient l'économie et la télémétrie des nouvelles règles.
+    expect(save).toMatchObject({ v: 1 });
+    expect(report.uptimeMs).toBe(0);
+    expect(report.bots[0]).toMatchObject({ name: 'Bot-Aria', level: 1, xp: 0, gold: 0, hp: 100, maxHp: 100, kills: 0, deaths: 0, items: {} });
+    expect(report.bots.map((b) => b.level)).toEqual([1, 1, 1]);
     // Rien à reprendre : monde neuf.
     expect(legacyWorldSave(undefined, undefined, 0)).toBeUndefined();
   });

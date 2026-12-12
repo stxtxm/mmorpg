@@ -13,8 +13,8 @@ import type {
 import { applyMove, clamp, clampWorld, facingRot, finite, SPEED, TICK_HZ, WORLD_RADIUS } from './movement.js';
 import { RateLimiter } from './ratelimit.js';
 import {
-  ABILITY, BOSS_WINDUP_MS, RESPAWN_MS, awardXp, canRespawn, canStartStrike, dist, hitsAtImpact,
-  leaderboard, makeBoss, maxHpForLevel, rollHit, xpReward, xpToNext,
+  ABILITY, BOSS_WINDUP_MS, MAX_LEVEL, RESPAWN_MS, awardXp, canRespawn, canStartStrike, dist, hitsAtImpact,
+  leaderboard, makeBoss, maxHpForLevel, rollHit, xpFactor, xpReward, xpToNext,
   type AbilityId, type Boss,
 } from './combat.js';
 import {
@@ -82,9 +82,13 @@ export interface BotStats {
 
 export interface Anomaly { at: string; type: string; detail: string; severity?: 'critical' | 'warn'; category?: string; }
 
-/** État durable du monde : bots et compteurs. Les mobs repartent d'une harde fraîche. */
+/**
+ * État durable du monde : bots et compteurs. Les mobs repartent d'une harde fraîche.
+ * `v: 2` = refonte du gameplay : une sauvegarde d'avant (bots de niveau 80, des milliers d'or)
+ * est ignorée, les bots repartent de zéro.
+ */
 export interface WorldSave {
-  v: 1;
+  v: 2;
   startedAt: number;
   nextId: number;
   tick: number;
@@ -141,7 +145,6 @@ const CHAT_MAX = 140;
 /** Au-delà, un message entrant est compté invalide sans être analysé. */
 const MAX_MSG_CHARS = 4096;
 const ANOMALY_MAX = 120;
-const MAX_LEVEL = 1000;
 /** Jeton de personnage : 128 bits au moins, base64url. Jamais diffusé ni journalisé. */
 const TOKEN_RE = /^[A-Za-z0-9_-]{16,64}$/;
 
@@ -168,6 +171,7 @@ const CATALOG: GameCatalog = {
   })),
   shops: SHOP_LIST,
   village: { x: VILLAGE_CENTER.x, z: VILLAGE_CENTER.z, safeRadius: VILLAGE_SAFE_RADIUS },
+  maxLevel: MAX_LEVEL,
 };
 
 interface Player {
@@ -222,9 +226,10 @@ function readProfile(raw: unknown): PlayerProfile | null {
   const r = raw as Record<string, unknown>;
   const isNum = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v);
   if (r.v !== 1 || !isNum(r.level) || !isNum(r.xp) || !isNum(r.hp) || !isNum(r.gold) || !isNum(r.x) || !isNum(r.z)) return null;
-  if (r.level < 1 || r.level > MAX_LEVEL || r.xp < 0 || r.xp > 1e9 || r.gold < 0) return null;
+  if (r.level < 1 || r.xp < 0 || r.xp > 1e9 || r.gold < 0) return null;
   if (!r.items || typeof r.items !== 'object' || !Array.isArray(r.quests)) return null;
-  // XP au-delà du seuil (barème modifié entre deux versions) : convertie en niveaux.
+  // XP au-delà du seuil (barème modifié entre deux versions) : convertie en niveaux. Un niveau
+  // au-dessus du plafond y est ramené (XP à 0) : or, objets et quêtes sont gardés.
   const { level, xp } = awardXp(r.level, r.xp, 0);
   const items: Record<string, number> = {};
   for (const [id, n] of Object.entries(r.items)) {
@@ -272,7 +277,7 @@ export class GameEngine {
 
   constructor(private readonly host: EngineHost, private readonly opts: EngineOptions, saved?: unknown) {
     this.mobs = spawnWorldMobs(opts.rng);
-    const save = saved && typeof saved === 'object' && (saved as { v?: unknown }).v === 1 ? (saved as Partial<WorldSave>) : null;
+    const save = saved && typeof saved === 'object' && (saved as { v?: unknown }).v === 2 ? (saved as Partial<WorldSave>) : null;
     this.startedAt = finite(save?.startedAt) || opts.now;
     this.nextId = Math.max(1, Math.floor(finite(save?.nextId)));
     this.tick = Math.max(0, Math.floor(finite(save?.tick)));
@@ -645,10 +650,11 @@ export class GameEngine {
     for (const [id] of contributors) {
       const p = this.players.get(id);
       if (!p) continue;
-      this.gainXp(p, def.xp);
+      const xp = Math.round(def.xp * xpFactor(p.level, mob.level));
+      this.gainXp(p, xp);
       const kill = recordKill(p.quests, mob.type);
       p.quests = kill.quests;
-      let text = `${def.name} vaincu · +${def.xp} XP`;
+      let text = `${def.name} vaincu · +${xp} XP`;
       if (id === topId) {
         p.gold += gold;
         for (const l of loot) p.items = addItem(p.items, l.item, l.count);
@@ -916,7 +922,7 @@ export class GameEngine {
   /** Bots et compteurs, pour reprendre après un redémarrage. */
   save(now: number): WorldSave {
     return {
-      v: 1, startedAt: this.startedAt, nextId: this.nextId, tick: this.tick,
+      v: 2, startedAt: this.startedAt, nextId: this.nextId, tick: this.tick,
       bots: this.bots.map((p) => ({ id: p.id, profile: this.profileOf(p, now), memory: p.brain!.memory, stats: { ...p.brain!.stats } })),
       anomalies: [...this.anomalies],
     };
@@ -1005,7 +1011,8 @@ export class GameEngine {
   private pub(p: Player, now: number): ServerPlayer {
     return {
       id: p.id, name: p.name, x: round2(p.x), z: round2(p.z), rot: p.rot, ackSeq: p.ackSeq,
-      hp: Math.round(p.hp), maxHp: p.maxHp, level: p.level, xp: p.xp, xpToNext: xpToNext(p.level),
+      hp: Math.round(p.hp), maxHp: p.maxHp, level: p.level, xp: p.xp,
+      xpToNext: p.level >= MAX_LEVEL ? 0 : xpToNext(p.level), // 0 = niveau maximal
       iframesUntil: p.iframesUntil, dead: p.deadUntil > 0, respawnIn: Math.max(0, p.deadUntil - now),
       bot: p.brain ? true : undefined,
       deaths: p.brain ? p.brain.stats.deaths : undefined, // décès du bot (humain : absent)

@@ -43,20 +43,32 @@ export function xpReward(tier: number): number {
   return Math.round(XP_PER_TIER * Math.max(1, Math.floor(tier)));
 }
 
-/** XP nécessaire pour passer du niveau `level` au suivant. */
+/** Niveau maximal : dernier palier du contenu (Crêtes de Givre, niveaux 13 à 16). */
+export const MAX_LEVEL = 16;
+
+/** XP nécessaire pour passer du niveau `level` au suivant : 100 × niveau². */
 export function xpToNext(level: number): number {
-  return Math.round(100 * Math.max(1, Math.floor(level)));
+  const l = Math.max(1, Math.floor(level));
+  return 100 * l * l;
 }
 
-/** Ajoute de l'XP et résout les montées de niveau (XP courante remise à 0 par palier). */
+/**
+ * Part de l'XP d'un monstre selon l'écart (joueur − monstre) : 100 % jusqu'à +2, puis −25 % par
+ * niveau, 0 à partir de +6 (monstre « gris »). Pas de bonus pour un monstre plus fort.
+ */
+export function xpFactor(playerLevel: number, mobLevel: number): number {
+  return Math.max(0, Math.min(1, 1 - 0.25 * (playerLevel - mobLevel - 2)));
+}
+
+/** Ajoute de l'XP et résout les montées de niveau, jusqu'à MAX_LEVEL (l'XP y reste à 0). */
 export function awardXp(level: number, xp: number, gain: number): { level: number; xp: number } {
-  let nextLevel = Math.max(1, Math.floor(level));
+  let nextLevel = Math.min(MAX_LEVEL, Math.max(1, Math.floor(level)));
   let nextXp = Math.max(0, Math.floor(xp)) + Math.max(0, Math.floor(gain));
-  while (nextXp >= xpToNext(nextLevel)) {
+  while (nextLevel < MAX_LEVEL && nextXp >= xpToNext(nextLevel)) {
     nextXp -= xpToNext(nextLevel);
     nextLevel += 1;
   }
-  return { level: nextLevel, xp: nextXp };
+  return { level: nextLevel, xp: nextLevel >= MAX_LEVEL ? 0 : nextXp };
 }
 
 // --- mort / réapparition (autorité serveur) --------------------------------

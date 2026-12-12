@@ -23,7 +23,7 @@ export type ServerPlayer = {
   ackSeq?: number;
   hp?: number; maxHp?: number; level?: number; iframesUntil?: number;
   xp?: number;         // XP accumulée dans le niveau courant
-  xpToNext?: number;   // XP nécessaire pour le niveau suivant
+  xpToNext?: number;   // XP nécessaire pour le niveau suivant (0 = niveau maximal)
   dead?: boolean;      // PV à 0 : en attente de réapparition
   respawnIn?: number;  // ms restantes avant réapparition (0 = vivant)
   bot?: boolean;       // joueur contrôlé par l'IA du serveur (visible en jeu)
@@ -104,6 +104,9 @@ export interface GameCatalog {
   zones: ZoneView[];
   shops: ShopView[];
   village: { x: number; z: number; safeRadius: number };
+  // --- Refonte du gameplay : ajouts facultatifs (absents d'un ancien serveur) ---
+  /** Niveau maximal. À ce niveau, `ServerPlayer.xpToNext` vaut 0. */
+  maxLevel?: number;
 }
 
 export type ToastKind = 'quest' | 'loot' | 'level' | 'info' | 'danger' | 'chat';
