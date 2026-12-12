@@ -3,14 +3,16 @@
 // et armes uniques, textures peintes et animations fluides (repos, course, attaque, compétence,
 // esquive, coup reçu, K.O.). Aucun asset externe.
 
-import {
-  Scene,
-  TransformNode,
-  MeshBuilder,
-  PBRMaterial,
-  Color3,
-  type Mesh,
-} from '@babylonjs/core';
+import type { Scene } from '@babylonjs/core/scene';
+import { PBRMaterial } from '@babylonjs/core/Materials/PBR/pbrMaterial';
+import { Color3 } from '@babylonjs/core/Maths/math.color';
+import type { Mesh } from '@babylonjs/core/Meshes/mesh';
+import { TransformNode } from '@babylonjs/core/Meshes/transformNode';
+import { CreateBox } from '@babylonjs/core/Meshes/Builders/boxBuilder';
+import { CreateCylinder } from '@babylonjs/core/Meshes/Builders/cylinderBuilder';
+import { CreatePolyhedron } from '@babylonjs/core/Meshes/Builders/polyhedronBuilder';
+import { CreateSphere } from '@babylonjs/core/Meshes/Builders/sphereBuilder';
+import { CreateTorus } from '@babylonjs/core/Meshes/Builders/torusBuilder';
 import {
   fabricWeaveTexture,
   leatherGrainTexture,
@@ -358,30 +360,30 @@ export function createCharacter(scene: Scene, rawDesign: CharacterDesign = DEFAU
   hips.position.y = hipY;
 
   // --- BASSIN / CEINTURE / TASSETTES ---
-  const pelvis = MeshBuilder.CreateCylinder(`pelvis_${id}`, { height: 0.19 * H, diameterTop: 0.36 * W, diameterBottom: 0.41 * W, tessellation: 10 }, scene);
+  const pelvis = CreateCylinder(`pelvis_${id}`, { height: 0.19 * H, diameterTop: 0.36 * W, diameterBottom: 0.41 * W, tessellation: 10 }, scene);
   pelvis.parent = body; pelvis.position.y = 0.02 * H; pelvis.scaling.z = 0.76 * P.chestDepth; pelvis.material = accent;
 
-  const belt = MeshBuilder.CreateCylinder(`belt_${id}`, { height: 0.08 * H, diameter: 0.43 * W, tessellation: 12 }, scene);
+  const belt = CreateCylinder(`belt_${id}`, { height: 0.08 * H, diameter: 0.43 * W, tessellation: 12 }, scene);
   belt.parent = body; belt.position.y = 0.11 * H; belt.scaling.z = 0.78 * P.chestDepth; belt.material = leather;
 
-  const buckle = MeshBuilder.CreateBox(`buckle_${id}`, { width: 0.11 * W, height: 0.08 * H, depth: 0.05 }, scene);
+  const buckle = CreateBox(`buckle_${id}`, { width: 0.11 * W, height: 0.08 * H, depth: 0.05 }, scene);
   buckle.parent = body; buckle.position.set(0, 0.11 * H, 0.17 * W * P.chestDepth); buckle.material = gold;
 
   // Sacoche de ceinture (détail artisanal)
-  const pouch = MeshBuilder.CreateBox(`pouch_${id}`, { width: 0.1 * W, height: 0.11 * H, depth: 0.08 * W }, scene);
+  const pouch = CreateBox(`pouch_${id}`, { width: 0.1 * W, height: 0.11 * H, depth: 0.08 * W }, scene);
   pouch.parent = body; pouch.position.set(-0.2 * W, 0.05 * H, 0.08 * W); pouch.rotation.z = 0.12; pouch.material = leather;
 
   // Pan de tunique / robe (mage a une longue robe fendue, guerrier/rôdeur des tassettes)
   if (arch === 'mage') {
-    const robeSkirt = MeshBuilder.CreateCylinder(`robe_${id}`, { height: 0.56 * H, diameterTop: 0.38 * W, diameterBottom: 0.58 * W, tessellation: 12 }, scene);
+    const robeSkirt = CreateCylinder(`robe_${id}`, { height: 0.56 * H, diameterTop: 0.38 * W, diameterBottom: 0.58 * W, tessellation: 12 }, scene);
     robeSkirt.parent = body; robeSkirt.position.y = -0.22 * H; robeSkirt.scaling.z = 0.84; robeSkirt.material = cloth;
-    const stole = MeshBuilder.CreateBox(`stole_${id}`, { width: 0.14 * W, height: 0.52 * H, depth: 0.04 }, scene);
+    const stole = CreateBox(`stole_${id}`, { width: 0.14 * W, height: 0.52 * H, depth: 0.04 }, scene);
     stole.parent = body; stole.position.set(0, -0.2 * H, 0.19 * W); stole.material = accent;
   } else {
-    const tabard = MeshBuilder.CreateBox(`tabard_${id}`, { width: 0.2 * W, height: 0.32 * H, depth: 0.03 }, scene);
+    const tabard = CreateBox(`tabard_${id}`, { width: 0.2 * W, height: 0.32 * H, depth: 0.03 }, scene);
     tabard.parent = body; tabard.position.set(0, -0.09 * H, 0.16 * W * P.chestDepth); tabard.material = cloth;
     for (const sx of [-1, 1]) {
-      const tasset = MeshBuilder.CreateBox(`tasset${sx}_${id}`, { width: 0.14 * W, height: 0.2 * H, depth: 0.18 * W }, scene);
+      const tasset = CreateBox(`tasset${sx}_${id}`, { width: 0.14 * W, height: 0.2 * H, depth: 0.18 * W }, scene);
       tasset.parent = body; tasset.position.set(sx * 0.19 * W, -0.04 * H, 0);
       tasset.rotation.z = sx * -0.14;
       tasset.material = arch === 'warrior' || arch === 'brawler' ? metal : leather;
@@ -390,7 +392,7 @@ export function createCharacter(scene: Scene, rawDesign: CharacterDesign = DEFAU
 
   // --- TORSE SCULPTÉ (taille fine -> épaules héroïques) ---
   const chestH = 0.5 * H;
-  const torso = MeshBuilder.CreateCylinder(`torso_${id}`, {
+  const torso = CreateCylinder(`torso_${id}`, {
     height: chestH,
     diameterTop: 0.44 * W * P.shoulder,
     diameterBottom: 0.33 * W,
@@ -400,33 +402,33 @@ export function createCharacter(scene: Scene, rawDesign: CharacterDesign = DEFAU
 
   // Plastron / harnais selon l'archétype
   if (arch === 'warrior' || arch === 'brawler') {
-    const plate = MeshBuilder.CreateCylinder(`plate_${id}`, {
+    const plate = CreateCylinder(`plate_${id}`, {
       height: 0.3 * H,
       diameterTop: 0.46 * W * P.shoulder,
       diameterBottom: 0.37 * W,
       tessellation: 10,
     }, scene);
     plate.parent = body; plate.position.y = 0.43 * H; plate.scaling.z = 0.76 * P.chestDepth; plate.material = metal;
-    const crest = MeshBuilder.CreateCylinder(`crest_${id}`, { height: 0.04, diameter: 0.14 * W, tessellation: 6 }, scene);
+    const crest = CreateCylinder(`crest_${id}`, { height: 0.04, diameter: 0.14 * W, tessellation: 6 }, scene);
     crest.parent = body; crest.rotation.x = Math.PI / 2; crest.position.set(0, 0.46 * H, 0.18 * W * P.chestDepth); crest.material = gold;
   } else if (arch === 'ranger' || arch === 'brute') {
-    const strap = MeshBuilder.CreateBox(`strap_${id}`, { width: 0.09 * W, height: 0.56 * H, depth: 0.32 * W * P.chestDepth }, scene);
+    const strap = CreateBox(`strap_${id}`, { width: 0.09 * W, height: 0.56 * H, depth: 0.32 * W * P.chestDepth }, scene);
     strap.parent = body; strap.position.set(0, 0.38 * H, 0); strap.rotation.z = 0.56; strap.material = leather;
-    const collar = MeshBuilder.CreateTorus(`collar_${id}`, { diameter: 0.34 * W * P.shoulder, thickness: 0.075 * H, tessellation: 14 }, scene);
+    const collar = CreateTorus(`collar_${id}`, { diameter: 0.34 * W * P.shoulder, thickness: 0.075 * H, tessellation: 14 }, scene);
     collar.parent = body; collar.position.y = 0.59 * H; collar.scaling.z = 0.8; collar.material = arch === 'brute' ? ivoryMat : leather;
   } else {
     // Mage : col haut arcanique doré
-    const collar = MeshBuilder.CreateCylinder(`mageCollar_${id}`, { height: 0.16 * H, diameterTop: 0.36 * W, diameterBottom: 0.28 * W, tessellation: 10, sideOrientation: 2 }, scene);
+    const collar = CreateCylinder(`mageCollar_${id}`, { height: 0.16 * H, diameterTop: 0.36 * W, diameterBottom: 0.28 * W, tessellation: 10, sideOrientation: 2 }, scene);
     collar.parent = body; collar.position.set(0, 0.62 * H, -0.02); collar.material = accent;
   }
 
   // Carquois dans le dos pour le rôdeur
   if (arch === 'ranger') {
-    const quiver = MeshBuilder.CreateCylinder(`quiver_${id}`, { height: 0.46 * H, diameterTop: 0.11, diameterBottom: 0.08, tessellation: 8 }, scene);
+    const quiver = CreateCylinder(`quiver_${id}`, { height: 0.46 * H, diameterTop: 0.11, diameterBottom: 0.08, tessellation: 8 }, scene);
     quiver.parent = body; quiver.position.set(-0.08 * W, 0.44 * H, -0.17 * W * P.chestDepth);
     quiver.rotation.z = -0.35; quiver.rotation.x = 0.15; quiver.material = leather;
     for (let f = 0; f < 3; f++) {
-      const fletch = MeshBuilder.CreateCylinder(`fletch${f}_${id}`, { height: 0.1, diameterTop: 0.04, diameterBottom: 0.01, tessellation: 4 }, scene);
+      const fletch = CreateCylinder(`fletch${f}_${id}`, { height: 0.1, diameterTop: 0.04, diameterBottom: 0.01, tessellation: 4 }, scene);
       fletch.parent = quiver; fletch.position.set((f - 1) * 0.024, 0.26 * H, 0); fletch.material = gold;
     }
   }
@@ -436,14 +438,14 @@ export function createCharacter(scene: Scene, rawDesign: CharacterDesign = DEFAU
   head.parent = body;
   head.position.y = 0.67 * H;
 
-  const neck = MeshBuilder.CreateCylinder(`neck_${id}`, { height: 0.12 * H, diameter: 0.13 * W * P.headScale, tessellation: 10 }, scene);
+  const neck = CreateCylinder(`neck_${id}`, { height: 0.12 * H, diameter: 0.13 * W * P.headScale, tessellation: 10 }, scene);
   neck.parent = head; neck.position.y = -0.05 * H; neck.material = skin;
 
   const hs = P.headScale;
-  const skull = MeshBuilder.CreateSphere(`headM_${id}`, { diameter: 0.34 * H * hs, segments: 16 }, scene);
+  const skull = CreateSphere(`headM_${id}`, { diameter: 0.34 * H * hs, segments: 16 }, scene);
   skull.parent = head; skull.position.y = 0.08 * H; skull.scaling.set(0.96, 1.08, 0.98); skull.material = skin;
 
-  const jaw = MeshBuilder.CreateCylinder(`jaw_${id}`, {
+  const jaw = CreateCylinder(`jaw_${id}`, {
     height: 0.12 * H,
     diameterTop: 0.28 * H * hs,
     diameterBottom: design.race === 'orc' || design.race === 'dwarf' ? 0.24 * H * hs : 0.17 * H * hs,
@@ -453,7 +455,7 @@ export function createCharacter(scene: Scene, rawDesign: CharacterDesign = DEFAU
 
   // Nez sculpté + arcade sourcilière
   const faceZ = 0.155 * H * hs;
-  const nose = MeshBuilder.CreateCylinder(`nose_${id}`, { height: 0.065 * H, diameterTop: 0.018 * H, diameterBottom: 0.042 * H, tessellation: 5 }, scene);
+  const nose = CreateCylinder(`nose_${id}`, { height: 0.065 * H, diameterTop: 0.018 * H, diameterBottom: 0.042 * H, tessellation: 5 }, scene);
   nose.parent = head; nose.position.set(0, 0.05 * H, faceZ + 0.014 * H); nose.rotation.x = -0.25; nose.material = skin;
 
   // Yeux expressifs (sclère + iris coloré + pupille + sourcils)
@@ -462,16 +464,16 @@ export function createCharacter(scene: Scene, rawDesign: CharacterDesign = DEFAU
     eyePivot.parent = head;
     eyePivot.position.set(sx * 0.056 * H * hs, 0.088 * H, faceZ * 0.92);
 
-    const sclera = MeshBuilder.CreateSphere(`sclera${sx}_${id}`, { diameter: 0.054 * H * hs, segments: 8 }, scene);
+    const sclera = CreateSphere(`sclera${sx}_${id}`, { diameter: 0.054 * H * hs, segments: 8 }, scene);
     sclera.parent = eyePivot; sclera.scaling.set(1.1, 0.86, 0.55); sclera.material = scleraMat;
 
-    const iris = MeshBuilder.CreateSphere(`iris${sx}_${id}`, { diameter: 0.036 * H * hs, segments: 8 }, scene);
+    const iris = CreateSphere(`iris${sx}_${id}`, { diameter: 0.036 * H * hs, segments: 8 }, scene);
     iris.parent = eyePivot; iris.position.z = 0.012 * H * hs; iris.scaling.set(1, 1, 0.45); iris.material = irisMat;
 
-    const pupil = MeshBuilder.CreateSphere(`pupil${sx}_${id}`, { diameter: 0.02 * H * hs, segments: 6 }, scene);
+    const pupil = CreateSphere(`pupil${sx}_${id}`, { diameter: 0.02 * H * hs, segments: 6 }, scene);
     pupil.parent = eyePivot; pupil.position.z = 0.018 * H * hs; pupil.scaling.set(1, 1, 0.45); pupil.material = pupilMat;
 
-    const brow = MeshBuilder.CreateBox(`brow${sx}_${id}`, { width: 0.066 * H * hs, height: 0.016 * H, depth: 0.026 * H }, scene);
+    const brow = CreateBox(`brow${sx}_${id}`, { width: 0.066 * H * hs, height: 0.016 * H, depth: 0.026 * H }, scene);
     brow.parent = head;
     brow.position.set(sx * 0.056 * H * hs, 0.122 * H, faceZ * 0.94);
     brow.rotation.z = design.race === 'orc' || arch === 'warrior' ? sx * -0.22 : sx * 0.06;
@@ -479,24 +481,24 @@ export function createCharacter(scene: Scene, rawDesign: CharacterDesign = DEFAU
   }
 
   // Bouche discrète
-  const mouth = MeshBuilder.CreateBox(`mouth_${id}`, { width: 0.055 * H * hs, height: 0.011 * H, depth: 0.016 * H }, scene);
+  const mouth = CreateBox(`mouth_${id}`, { width: 0.055 * H * hs, height: 0.011 * H, depth: 0.016 * H }, scene);
   mouth.parent = head; mouth.position.set(0, -0.005 * H, faceZ * 0.92); mouth.material = leather;
 
   // Oreilles (humaines rondes, elfes longues effilées, orcs pointues larges)
   const ears: Mesh[] = [];
   for (const sx of [-1, 1]) {
     if (design.race === 'elf') {
-      const ear = MeshBuilder.CreateCylinder(`ear${sx}_${id}`, { height: 0.18 * H * hs, diameterTop: 0, diameterBottom: 0.052 * H * hs, tessellation: 5 }, scene);
+      const ear = CreateCylinder(`ear${sx}_${id}`, { height: 0.18 * H * hs, diameterTop: 0, diameterBottom: 0.052 * H * hs, tessellation: 5 }, scene);
       ear.parent = head; ear.position.set(sx * 0.16 * H * hs, 0.09 * H, -0.02);
       ear.rotation.z = sx * -1.08; ear.rotation.y = sx * -0.35; ear.material = skin;
       ears.push(ear);
     } else if (design.race === 'orc') {
-      const ear = MeshBuilder.CreateCylinder(`ear${sx}_${id}`, { height: 0.11 * H * hs, diameterTop: 0, diameterBottom: 0.055 * H * hs, tessellation: 5 }, scene);
+      const ear = CreateCylinder(`ear${sx}_${id}`, { height: 0.11 * H * hs, diameterTop: 0, diameterBottom: 0.055 * H * hs, tessellation: 5 }, scene);
       ear.parent = head; ear.position.set(sx * 0.16 * H * hs, 0.08 * H, 0);
       ear.rotation.z = sx * -0.95; ear.material = skin;
       ears.push(ear);
     } else {
-      const ear = MeshBuilder.CreateSphere(`ear${sx}_${id}`, { diameter: 0.06 * H * hs, segments: 6 }, scene);
+      const ear = CreateSphere(`ear${sx}_${id}`, { diameter: 0.06 * H * hs, segments: 6 }, scene);
       ear.parent = head; ear.position.set(sx * 0.155 * H * hs, 0.07 * H, 0); ear.scaling.set(0.45, 0.9, 0.7); ear.material = skin;
       ears.push(ear);
     }
@@ -506,7 +508,7 @@ export function createCharacter(scene: Scene, rawDesign: CharacterDesign = DEFAU
   const tusks: Mesh[] = [];
   if (design.race === 'orc') {
     for (const sx of [-1, 1]) {
-      const tusk = MeshBuilder.CreateCylinder(`tusk${sx}_${id}`, { height: 0.075 * H, diameterTop: 0.004, diameterBottom: 0.024 * H, tessellation: 6 }, scene);
+      const tusk = CreateCylinder(`tusk${sx}_${id}`, { height: 0.075 * H, diameterTop: 0.004, diameterBottom: 0.024 * H, tessellation: 6 }, scene);
       tusk.parent = head; tusk.position.set(sx * 0.044 * H, 0.005 * H, faceZ * 0.98);
       tusk.rotation.x = 0.25; tusk.rotation.z = sx * -0.18; tusk.material = ivoryMat;
       tusks.push(tusk);
@@ -516,16 +518,16 @@ export function createCharacter(scene: Scene, rawDesign: CharacterDesign = DEFAU
   // Barbe tressée sculptée pour les nains (avec anneaux dorés)
   const beardParts: Mesh[] = [];
   if (design.race === 'dwarf') {
-    const mustache = MeshBuilder.CreateBox(`stache_${id}`, { width: 0.18 * H * hs, height: 0.04 * H, depth: 0.06 * H }, scene);
+    const mustache = CreateBox(`stache_${id}`, { width: 0.18 * H * hs, height: 0.04 * H, depth: 0.06 * H }, scene);
     mustache.parent = head; mustache.position.set(0, 0.015 * H, faceZ * 0.94); mustache.material = hair;
     beardParts.push(mustache);
     for (const bx of [-0.045, 0, 0.045]) {
-      const braid = MeshBuilder.CreateCylinder(`beard_${bx}_${id}`, { height: 0.22 * H, diameterTop: 0.075 * H, diameterBottom: 0.03 * H, tessellation: 6 }, scene);
+      const braid = CreateCylinder(`beard_${bx}_${id}`, { height: 0.22 * H, diameterTop: 0.075 * H, diameterBottom: 0.03 * H, tessellation: 6 }, scene);
       braid.parent = head; braid.position.set(bx * H * hs, -0.09 * H, faceZ * 0.72);
       braid.rotation.x = -0.16; braid.material = hair;
       beardParts.push(braid);
       if (bx !== 0) {
-        const ring = MeshBuilder.CreateTorus(`bring_${bx}_${id}`, { diameter: 0.06 * H, thickness: 0.014 * H, tessellation: 8 }, scene);
+        const ring = CreateTorus(`bring_${bx}_${id}`, { diameter: 0.06 * H, thickness: 0.014 * H, tessellation: 8 }, scene);
         ring.parent = braid; ring.position.y = -0.04 * H; ring.material = gold;
         beardParts.push(ring);
       }
@@ -549,44 +551,44 @@ export function createCharacter(scene: Scene, rawDesign: CharacterDesign = DEFAU
   for (const [pivot, elbow, sx] of [[armL, elbowL, -1], [armR, elbowR, 1]] as const) {
     // Épaulière sculptée selon l'archétype
     if (arch === 'warrior') {
-      const pad = MeshBuilder.CreateSphere(`pad${sx}_${id}`, { diameter: 0.22 * W * P.shoulder, segments: 10, slice: 0.58 }, scene);
+      const pad = CreateSphere(`pad${sx}_${id}`, { diameter: 0.22 * W * P.shoulder, segments: 10, slice: 0.58 }, scene);
       pad.parent = pivot; pad.position.set(sx * 0.02, 0.02 * H, 0); pad.rotation.z = sx * -0.35; pad.material = metal;
-      const rim = MeshBuilder.CreateTorus(`padRim${sx}_${id}`, { diameter: 0.2 * W * P.shoulder, thickness: 0.026, tessellation: 12 }, scene);
+      const rim = CreateTorus(`padRim${sx}_${id}`, { diameter: 0.2 * W * P.shoulder, thickness: 0.026, tessellation: 12 }, scene);
       rim.parent = pad; rim.position.y = -0.01; rim.material = gold;
     } else if (arch === 'brute') {
-      const pad = MeshBuilder.CreateSphere(`pad${sx}_${id}`, { diameter: 0.24 * W * P.shoulder, segments: 9, slice: 0.55 }, scene);
+      const pad = CreateSphere(`pad${sx}_${id}`, { diameter: 0.24 * W * P.shoulder, segments: 9, slice: 0.55 }, scene);
       pad.parent = pivot; pad.position.set(sx * 0.02, 0.02 * H, 0); pad.rotation.z = sx * -0.4; pad.material = sx < 0 ? metal : leather;
       if (sx < 0) {
         for (let k = 0; k < 3; k++) {
-          const spike = MeshBuilder.CreateCylinder(`pspike${k}_${id}`, { height: 0.14 * H, diameterTop: 0, diameterBottom: 0.045 * H, tessellation: 5 }, scene);
+          const spike = CreateCylinder(`pspike${k}_${id}`, { height: 0.14 * H, diameterTop: 0, diameterBottom: 0.045 * H, tessellation: 5 }, scene);
           spike.parent = pad; spike.position.set(-0.04 + k * 0.04, 0.08 * H, (k - 1) * 0.05); spike.rotation.z = 0.55; spike.material = ivoryMat;
         }
       }
     } else if (arch === 'brawler') {
-      const pad = MeshBuilder.CreateCylinder(`pad${sx}_${id}`, { height: 0.11 * H, diameterTop: 0.16 * W, diameterBottom: 0.24 * W, tessellation: 8 }, scene);
+      const pad = CreateCylinder(`pad${sx}_${id}`, { height: 0.11 * H, diameterTop: 0.16 * W, diameterBottom: 0.24 * W, tessellation: 8 }, scene);
       pad.parent = pivot; pad.position.set(sx * 0.02, 0.01 * H, 0); pad.rotation.z = sx * -0.3; pad.material = metal;
     } else if (arch === 'mage') {
-      const pad = MeshBuilder.CreateCylinder(`pad${sx}_${id}`, { height: 0.1 * H, diameterTop: 0.14 * W, diameterBottom: 0.24 * W, tessellation: 8 }, scene);
+      const pad = CreateCylinder(`pad${sx}_${id}`, { height: 0.1 * H, diameterTop: 0.14 * W, diameterBottom: 0.24 * W, tessellation: 8 }, scene);
       pad.parent = pivot; pad.position.set(sx * 0.02, 0.01 * H, 0); pad.rotation.z = sx * -0.42; pad.material = accent;
     } else {
-      const pad = MeshBuilder.CreateSphere(`pad${sx}_${id}`, { diameter: 0.18 * W * P.shoulder, segments: 8, slice: 0.55 }, scene);
+      const pad = CreateSphere(`pad${sx}_${id}`, { diameter: 0.18 * W * P.shoulder, segments: 8, slice: 0.55 }, scene);
       pad.parent = pivot; pad.position.y = 0.01 * H; pad.rotation.z = sx * -0.3; pad.material = accent;
     }
 
-    const upper = MeshBuilder.CreateCylinder(`upper${sx}_${id}`, { height: upperLen, diameterTop: 0.13 * W, diameterBottom: 0.11 * W, tessellation: 8 }, scene);
+    const upper = CreateCylinder(`upper${sx}_${id}`, { height: upperLen, diameterTop: 0.13 * W, diameterBottom: 0.11 * W, tessellation: 8 }, scene);
     upper.parent = pivot; upper.position.y = -upperLen / 2; upper.material = arch === 'brute' ? skin : cloth;
 
     elbow.parent = pivot;
     elbow.position.set(0, -upperLen, 0);
 
-    const fore = MeshBuilder.CreateCylinder(`fore${sx}_${id}`, { height: foreLen, diameterTop: 0.105 * W, diameterBottom: 0.092 * W, tessellation: 8 }, scene);
+    const fore = CreateCylinder(`fore${sx}_${id}`, { height: foreLen, diameterTop: 0.105 * W, diameterBottom: 0.092 * W, tessellation: 8 }, scene);
     fore.parent = elbow; fore.position.y = -foreLen / 2; fore.material = skin;
 
-    const bracer = MeshBuilder.CreateCylinder(`bracer${sx}_${id}`, { height: 0.14 * H, diameterTop: 0.125 * W, diameterBottom: 0.108 * W, tessellation: 8 }, scene);
+    const bracer = CreateCylinder(`bracer${sx}_${id}`, { height: 0.14 * H, diameterTop: 0.125 * W, diameterBottom: 0.108 * W, tessellation: 8 }, scene);
     bracer.parent = elbow; bracer.position.y = -foreLen * 0.68;
     bracer.material = arch === 'warrior' || arch === 'brawler' ? metal : leather;
 
-    const hand = MeshBuilder.CreateSphere(`hand${sx}_${id}`, { diameter: 0.105 * W, segments: 8 }, scene);
+    const hand = CreateSphere(`hand${sx}_${id}`, { diameter: 0.105 * W, segments: 8 }, scene);
     hand.parent = elbow; hand.position.y = -foreLen - 0.02 * H; hand.scaling.set(0.9, 1.05, 1.05); hand.material = skin;
   }
 
@@ -600,23 +602,23 @@ export function createCharacter(scene: Scene, rawDesign: CharacterDesign = DEFAU
   const shinLen = 0.36 * H * P.legScale;
 
   for (const [pivot, knee, sx] of [[legL, kneeL, -1], [legR, kneeR, 1]] as const) {
-    const thigh = MeshBuilder.CreateCylinder(`thigh${sx}_${id}`, { height: thighLen, diameterTop: 0.165 * W, diameterBottom: 0.132 * W, tessellation: 8 }, scene);
+    const thigh = CreateCylinder(`thigh${sx}_${id}`, { height: thighLen, diameterTop: 0.165 * W, diameterBottom: 0.132 * W, tessellation: 8 }, scene);
     thigh.parent = pivot; thigh.position.y = -thighLen / 2; thigh.material = accent;
 
     knee.parent = pivot;
     knee.position.set(0, -thighLen, 0);
 
-    const kneepad = MeshBuilder.CreateSphere(`kneepad${sx}_${id}`, { diameter: 0.12 * W, segments: 7 }, scene);
+    const kneepad = CreateSphere(`kneepad${sx}_${id}`, { diameter: 0.12 * W, segments: 7 }, scene);
     kneepad.parent = knee; kneepad.position.set(0, 0, 0.04 * W); kneepad.scaling.z = 0.65;
     kneepad.material = arch === 'warrior' || arch === 'brawler' ? metal : leather;
 
-    const shin = MeshBuilder.CreateCylinder(`shin${sx}_${id}`, { height: shinLen, diameterTop: 0.13 * W, diameterBottom: 0.105 * W, tessellation: 8 }, scene);
+    const shin = CreateCylinder(`shin${sx}_${id}`, { height: shinLen, diameterTop: 0.13 * W, diameterBottom: 0.105 * W, tessellation: 8 }, scene);
     shin.parent = knee; shin.position.y = -shinLen / 2; shin.material = cloth;
 
-    const bootCuff = MeshBuilder.CreateCylinder(`cuff${sx}_${id}`, { height: 0.14 * H, diameterTop: 0.145 * W, diameterBottom: 0.125 * W, tessellation: 8 }, scene);
+    const bootCuff = CreateCylinder(`cuff${sx}_${id}`, { height: 0.14 * H, diameterTop: 0.145 * W, diameterBottom: 0.125 * W, tessellation: 8 }, scene);
     bootCuff.parent = knee; bootCuff.position.y = -shinLen * 0.72; bootCuff.material = leather;
 
-    const boot = MeshBuilder.CreateBox(`boot${sx}_${id}`, { width: 0.13 * W, height: 0.095 * H, depth: 0.23 * W }, scene);
+    const boot = CreateBox(`boot${sx}_${id}`, { width: 0.13 * W, height: 0.095 * H, depth: 0.23 * W }, scene);
     boot.parent = knee; boot.position.set(0, -shinLen - 0.03 * H, 0.045 * W); boot.material = leather;
   }
 
@@ -624,13 +626,13 @@ export function createCharacter(scene: Scene, rawDesign: CharacterDesign = DEFAU
   const capePivot = new TransformNode(`capePivot_${id}`, scene);
   capePivot.parent = body;
   capePivot.position.set(0, 0.6 * H, -0.14 * W * P.chestDepth);
-  const capeClasp = MeshBuilder.CreateBox(`capeClasp_${id}`, { width: 0.34 * W, height: 0.05 * H, depth: 0.05 }, scene);
+  const capeClasp = CreateBox(`capeClasp_${id}`, { width: 0.34 * W, height: 0.05 * H, depth: 0.05 }, scene);
   capeClasp.parent = capePivot; capeClasp.material = gold;
-  const capeA = MeshBuilder.CreateBox(`capeA_${id}`, { width: 0.42 * W, height: 0.36 * H, depth: 0.028 }, scene);
+  const capeA = CreateBox(`capeA_${id}`, { width: 0.42 * W, height: 0.36 * H, depth: 0.028 }, scene);
   capeA.parent = capePivot; capeA.position.set(0, -0.18 * H, -0.02); capeA.material = accent;
   const capeTail = new TransformNode(`capeTail_${id}`, scene);
   capeTail.parent = capePivot; capeTail.position.set(0, -0.36 * H, -0.02);
-  const capeB = MeshBuilder.CreateCylinder(`capeB_${id}`, { height: 0.42 * H, diameterTop: 0.42 * W, diameterBottom: 0.56 * W, tessellation: 4 }, scene);
+  const capeB = CreateCylinder(`capeB_${id}`, { height: 0.42 * H, diameterTop: 0.42 * W, diameterBottom: 0.56 * W, tessellation: 4 }, scene);
   capeB.parent = capeTail; capeB.position.y = -0.2 * H; capeB.rotation.y = Math.PI / 4; capeB.scaling.z = 0.08; capeB.material = accent;
 
   const setCapeVisible = (v: boolean): void => {
@@ -908,34 +910,34 @@ function buildHeadgear(
   gold: PBRMaterial,
 ): void {
   if (style === 'wizard') {
-    const brim = MeshBuilder.CreateCylinder(`wizBrim_${id}`, { height: 0.03 * H, diameter: 0.62 * H * hs, tessellation: 14 }, scene);
+    const brim = CreateCylinder(`wizBrim_${id}`, { height: 0.03 * H, diameter: 0.62 * H * hs, tessellation: 14 }, scene);
     brim.parent = head; brim.position.set(0, 0.2 * H, -0.01); brim.rotation.x = -0.1; brim.material = cloth;
-    const band = MeshBuilder.CreateCylinder(`wizBand_${id}`, { height: 0.05 * H, diameterTop: 0.34 * H * hs, diameterBottom: 0.37 * H * hs, tessellation: 12 }, scene);
+    const band = CreateCylinder(`wizBand_${id}`, { height: 0.05 * H, diameterTop: 0.34 * H * hs, diameterBottom: 0.37 * H * hs, tessellation: 12 }, scene);
     band.parent = head; band.position.set(0, 0.23 * H, -0.01); band.rotation.x = -0.1; band.material = gold;
-    const cone = MeshBuilder.CreateCylinder(`wizCone_${id}`, { height: 0.38 * H, diameterTop: 0.02, diameterBottom: 0.34 * H * hs, tessellation: 10 }, scene);
+    const cone = CreateCylinder(`wizCone_${id}`, { height: 0.38 * H, diameterTop: 0.02, diameterBottom: 0.34 * H * hs, tessellation: 10 }, scene);
     cone.parent = head; cone.position.set(0, 0.41 * H, -0.05 * H); cone.rotation.x = -0.28; cone.material = cloth;
-    const locks = MeshBuilder.CreateBox(`wizHair_${id}`, { width: 0.28 * H * hs, height: 0.14 * H, depth: 0.08 * H }, scene);
+    const locks = CreateBox(`wizHair_${id}`, { width: 0.28 * H * hs, height: 0.14 * H, depth: 0.08 * H }, scene);
     locks.parent = head; locks.position.set(0, 0.03 * H, -0.13 * H * hs); locks.material = hair;
     return;
   }
 
   if (style === 'hood') {
-    const hood = MeshBuilder.CreateSphere(`hood_${id}`, { diameter: 0.4 * H * hs, segments: 14, slice: 0.72 }, scene);
+    const hood = CreateSphere(`hood_${id}`, { diameter: 0.4 * H * hs, segments: 14, slice: 0.72 }, scene);
     hood.parent = head; hood.position.set(0, 0.1 * H, -0.02 * H); hood.rotation.x = -0.35; hood.material = cloth;
-    const peak = MeshBuilder.CreateCylinder(`hoodPeak_${id}`, { height: 0.2 * H, diameterTop: 0.02, diameterBottom: 0.26 * H * hs, tessellation: 7 }, scene);
+    const peak = CreateCylinder(`hoodPeak_${id}`, { height: 0.2 * H, diameterTop: 0.02, diameterBottom: 0.26 * H * hs, tessellation: 7 }, scene);
     peak.parent = head; peak.position.set(0, 0.16 * H, -0.17 * H * hs); peak.rotation.x = -1.05; peak.material = cloth;
-    const bangs = MeshBuilder.CreateBox(`hoodBangs_${id}`, { width: 0.22 * H * hs, height: 0.05 * H, depth: 0.05 }, scene);
+    const bangs = CreateBox(`hoodBangs_${id}`, { width: 0.22 * H * hs, height: 0.05 * H, depth: 0.05 }, scene);
     bangs.parent = head; bangs.position.set(0, 0.16 * H, 0.12 * H * hs); bangs.material = hair;
     return;
   }
 
   // Calotte de cheveux de base (dégagée au-dessus du front pour voir les yeux et sourcils)
-  const hairCap = MeshBuilder.CreateSphere(`hairCap_${id}`, { diameter: 0.375 * H * hs, segments: 14, slice: 0.55 }, scene);
+  const hairCap = CreateSphere(`hairCap_${id}`, { diameter: 0.375 * H * hs, segments: 14, slice: 0.55 }, scene);
   hairCap.parent = head; hairCap.position.set(0, 0.145 * H, -0.01 * H); hairCap.rotation.x = -0.18; hairCap.material = hair;
 
   if (style === 'mohawk') {
     for (let k = 0; k < 4; k++) {
-      const tuft = MeshBuilder.CreateCylinder(`mohawk${k}_${id}`, { height: 0.14 * H, diameterTop: 0.015, diameterBottom: 0.075 * H, tessellation: 5 }, scene);
+      const tuft = CreateCylinder(`mohawk${k}_${id}`, { height: 0.14 * H, diameterTop: 0.015, diameterBottom: 0.075 * H, tessellation: 5 }, scene);
       tuft.parent = head;
       tuft.position.set(0, 0.26 * H - k * 0.02 * H, 0.08 * H - k * 0.065 * H);
       tuft.rotation.x = -0.35 * k;
@@ -945,19 +947,19 @@ function buildHeadgear(
   }
 
   if (style === 'braids') {
-    const band = MeshBuilder.CreateTorus(`headband_${id}`, { diameter: 0.36 * H * hs, thickness: 0.026 * H, tessellation: 14 }, scene);
+    const band = CreateTorus(`headband_${id}`, { diameter: 0.36 * H * hs, thickness: 0.026 * H, tessellation: 14 }, scene);
     band.parent = head; band.position.y = 0.16 * H; band.material = accent;
     for (const sx of [-1, 1]) {
-      const braid = MeshBuilder.CreateCylinder(`hbraid${sx}_${id}`, { height: 0.22 * H, diameterTop: 0.055 * H, diameterBottom: 0.032 * H, tessellation: 6 }, scene);
+      const braid = CreateCylinder(`hbraid${sx}_${id}`, { height: 0.22 * H, diameterTop: 0.055 * H, diameterBottom: 0.032 * H, tessellation: 6 }, scene);
       braid.parent = head; braid.position.set(sx * 0.16 * H * hs, 0.01 * H, 0.03 * H); braid.rotation.z = sx * -0.15; braid.material = hair;
     }
     return;
   }
 
   // 'hero' : mèche frontale dynamique + nuque étoffée
-  const hairBack = MeshBuilder.CreateCylinder(`hairBack_${id}`, { height: 0.18 * H, diameterTop: 0.28 * H * hs, diameterBottom: 0.22 * H * hs, tessellation: 8 }, scene);
+  const hairBack = CreateCylinder(`hairBack_${id}`, { height: 0.18 * H, diameterTop: 0.28 * H * hs, diameterBottom: 0.22 * H * hs, tessellation: 8 }, scene);
   hairBack.parent = head; hairBack.position.set(0, 0.05 * H, -0.09 * H * hs); hairBack.rotation.x = 0.15; hairBack.material = hair;
-  const swoop = MeshBuilder.CreateBox(`hairSwoop_${id}`, { width: 0.18 * H * hs, height: 0.055 * H, depth: 0.09 * H }, scene);
+  const swoop = CreateBox(`hairSwoop_${id}`, { width: 0.18 * H * hs, height: 0.055 * H, depth: 0.09 * H }, scene);
   swoop.parent = head; swoop.position.set(0.03 * H, 0.23 * H, 0.12 * H * hs); swoop.rotation.z = -0.22; swoop.material = hair;
 }
 
@@ -982,84 +984,84 @@ function buildEquipment(
   const pushW = (m: Mesh, p: TransformNode): Mesh => { m.parent = p; meshes.push(m); return m; };
 
   if (arch === 'mage') {
-    const shaft = pushW(MeshBuilder.CreateCylinder(`staff_${id}`, { height: 1.38 * H, diameterTop: 0.045 * H, diameterBottom: 0.032 * H, tessellation: 8 }, scene), weaponPivot);
+    const shaft = pushW(CreateCylinder(`staff_${id}`, { height: 1.38 * H, diameterTop: 0.045 * H, diameterBottom: 0.032 * H, tessellation: 8 }, scene), weaponPivot);
     shaft.position.y = 0.22 * H; shaft.material = mats.leather;
-    const crown = pushW(MeshBuilder.CreateTorus(`staffCrown_${id}`, { diameter: 0.16 * H, thickness: 0.022 * H, tessellation: 10 }, scene), weaponPivot);
+    const crown = pushW(CreateTorus(`staffCrown_${id}`, { diameter: 0.16 * H, thickness: 0.022 * H, tessellation: 10 }, scene), weaponPivot);
     crown.position.y = 0.94 * H; crown.material = mats.gold;
-    crystal = pushW(MeshBuilder.CreatePolyhedron(`staffCrystal_${id}`, { type: 1, size: 0.065 * H }, scene), weaponPivot);
+    crystal = pushW(CreatePolyhedron(`staffCrystal_${id}`, { type: 1, size: 0.065 * H }, scene), weaponPivot);
     crystal.position.y = 0.72 * H; crystal.material = mats.crystalMat;
 
     // Tome arcanique en main gauche
-    const tome = pushW(MeshBuilder.CreateBox(`tome_${id}`, { width: 0.2 * H, height: 0.26 * H, depth: 0.06 * H }, scene), offhandPivot);
+    const tome = pushW(CreateBox(`tome_${id}`, { width: 0.2 * H, height: 0.26 * H, depth: 0.06 * H }, scene), offhandPivot);
     tome.position.set(-0.04, 0, 0.06); tome.rotation.set(0.35, -0.4, 0.2); tome.material = mats.accent;
-    const tomeGem = pushW(MeshBuilder.CreateSphere(`tomeGem_${id}`, { diameter: 0.07 * H, segments: 6 }, scene), offhandPivot);
+    const tomeGem = pushW(CreateSphere(`tomeGem_${id}`, { diameter: 0.07 * H, segments: 6 }, scene), offhandPivot);
     tomeGem.position.set(-0.05, 0, 0.1); tomeGem.material = mats.crystalMat;
     return { meshes, crystal };
   }
 
   if (arch === 'ranger') {
     // Dague de chasse en main droite
-    const grip = pushW(MeshBuilder.CreateCylinder(`dirkGrip_${id}`, { height: 0.14 * H, diameter: 0.032 * H, tessellation: 7 }, scene), weaponPivot);
+    const grip = pushW(CreateCylinder(`dirkGrip_${id}`, { height: 0.14 * H, diameter: 0.032 * H, tessellation: 7 }, scene), weaponPivot);
     grip.material = mats.leather;
-    const blade = pushW(MeshBuilder.CreateCylinder(`dirkBlade_${id}`, { height: 0.36 * H, diameterTop: 0.006, diameterBottom: 0.048 * H, tessellation: 4 }, scene), weaponPivot);
+    const blade = pushW(CreateCylinder(`dirkBlade_${id}`, { height: 0.36 * H, diameterTop: 0.006, diameterBottom: 0.048 * H, tessellation: 4 }, scene), weaponPivot);
     blade.position.y = 0.24 * H; blade.scaling.z = 0.45; blade.material = mats.metal;
 
     // Arc recourbé en main gauche
-    const bowGrip = pushW(MeshBuilder.CreateCylinder(`bowGrip_${id}`, { height: 0.22 * H, diameter: 0.036 * H, tessellation: 6 }, scene), offhandPivot);
+    const bowGrip = pushW(CreateCylinder(`bowGrip_${id}`, { height: 0.22 * H, diameter: 0.036 * H, tessellation: 6 }, scene), offhandPivot);
     bowGrip.material = mats.leather;
     for (const sy of [-1, 1]) {
-      const limb = pushW(MeshBuilder.CreateCylinder(`bowLimb${sy}_${id}`, { height: 0.44 * H, diameterTop: sy > 0 ? 0.014 * H : 0.03 * H, diameterBottom: sy > 0 ? 0.03 * H : 0.014 * H, tessellation: 6 }, scene), offhandPivot);
+      const limb = pushW(CreateCylinder(`bowLimb${sy}_${id}`, { height: 0.44 * H, diameterTop: sy > 0 ? 0.014 * H : 0.03 * H, diameterBottom: sy > 0 ? 0.03 * H : 0.014 * H, tessellation: 6 }, scene), offhandPivot);
       limb.position.set(0, sy * 0.28 * H, -0.07 * H); limb.rotation.x = sy * -0.42; limb.material = mats.gold;
     }
-    const bowString = pushW(MeshBuilder.CreateCylinder(`bowStr_${id}`, { height: 0.88 * H, diameter: 0.008 * H, tessellation: 4 }, scene), offhandPivot);
+    const bowString = pushW(CreateCylinder(`bowStr_${id}`, { height: 0.88 * H, diameter: 0.008 * H, tessellation: 4 }, scene), offhandPivot);
     bowString.position.set(0, 0, -0.15 * H); bowString.material = mats.ivoryMat;
     return { meshes, crystal: null };
   }
 
   if (arch === 'brawler') {
     // Marteau de guerre nain à tête runique
-    const haft = pushW(MeshBuilder.CreateCylinder(`hamHaft_${id}`, { height: 0.86 * H, diameter: 0.042 * H, tessellation: 8 }, scene), weaponPivot);
+    const haft = pushW(CreateCylinder(`hamHaft_${id}`, { height: 0.86 * H, diameter: 0.042 * H, tessellation: 8 }, scene), weaponPivot);
     haft.position.y = 0.3 * H; haft.material = mats.leather;
-    const head = pushW(MeshBuilder.CreateBox(`hamHead_${id}`, { width: 0.18 * H, height: 0.16 * H, depth: 0.34 * H }, scene), weaponPivot);
+    const head = pushW(CreateBox(`hamHead_${id}`, { width: 0.18 * H, height: 0.16 * H, depth: 0.34 * H }, scene), weaponPivot);
     head.position.y = 0.68 * H; head.material = mats.metal;
-    const inlay = pushW(MeshBuilder.CreateBox(`hamInlay_${id}`, { width: 0.2 * H, height: 0.06 * H, depth: 0.14 * H }, scene), weaponPivot);
+    const inlay = pushW(CreateBox(`hamInlay_${id}`, { width: 0.2 * H, height: 0.06 * H, depth: 0.14 * H }, scene), weaponPivot);
     inlay.position.y = 0.68 * H; inlay.material = mats.gold;
     // Rondache de poing gauche
-    const buckler = pushW(MeshBuilder.CreateCylinder(`buckler_${id}`, { height: 0.05 * H, diameter: 0.34 * H, tessellation: 10 }, scene), offhandPivot);
+    const buckler = pushW(CreateCylinder(`buckler_${id}`, { height: 0.05 * H, diameter: 0.34 * H, tessellation: 10 }, scene), offhandPivot);
     buckler.rotation.z = Math.PI / 2; buckler.position.x = -0.06; buckler.material = mats.metal;
     return { meshes, crystal: null };
   }
 
   if (arch === 'brute') {
     // Grande hache crantée orc
-    const haft = pushW(MeshBuilder.CreateCylinder(`axeHaft_${id}`, { height: 1.05 * H, diameter: 0.046 * H, tessellation: 7 }, scene), weaponPivot);
+    const haft = pushW(CreateCylinder(`axeHaft_${id}`, { height: 1.05 * H, diameter: 0.046 * H, tessellation: 7 }, scene), weaponPivot);
     haft.position.y = 0.38 * H; haft.material = mats.leather;
-    const axeHead = pushW(MeshBuilder.CreateCylinder(`axeBlade_${id}`, { height: 0.34 * H, diameterTop: 0.38 * H, diameterBottom: 0.24 * H, tessellation: 5 }, scene), weaponPivot);
+    const axeHead = pushW(CreateCylinder(`axeBlade_${id}`, { height: 0.34 * H, diameterTop: 0.38 * H, diameterBottom: 0.24 * H, tessellation: 5 }, scene), weaponPivot);
     axeHead.position.set(0, 0.72 * H, 0.12 * H); axeHead.rotation.z = Math.PI / 2; axeHead.scaling.y = 0.16; axeHead.material = mats.metal;
-    const spike = pushW(MeshBuilder.CreateCylinder(`axeSpike_${id}`, { height: 0.18 * H, diameterTop: 0, diameterBottom: 0.05 * H, tessellation: 5 }, scene), weaponPivot);
+    const spike = pushW(CreateCylinder(`axeSpike_${id}`, { height: 0.18 * H, diameterTop: 0, diameterBottom: 0.05 * H, tessellation: 5 }, scene), weaponPivot);
     spike.position.y = 0.94 * H; spike.material = mats.ivoryMat;
     return { meshes, crystal: null };
   }
 
   // 'warrior' : Épée longue chevaleresque + bouclier écu
-  const grip = pushW(MeshBuilder.CreateCylinder(`grip_${id}`, { height: 0.18 * H, diameter: 0.034 * H, tessellation: 8 }, scene), weaponPivot);
+  const grip = pushW(CreateCylinder(`grip_${id}`, { height: 0.18 * H, diameter: 0.034 * H, tessellation: 8 }, scene), weaponPivot);
   grip.material = mats.leather;
-  const pommel = pushW(MeshBuilder.CreateSphere(`pommel_${id}`, { diameter: 0.06 * H, segments: 6 }, scene), weaponPivot);
+  const pommel = pushW(CreateSphere(`pommel_${id}`, { diameter: 0.06 * H, segments: 6 }, scene), weaponPivot);
   pommel.position.y = -0.1 * H; pommel.material = mats.gold;
-  const guard = pushW(MeshBuilder.CreateBox(`guard_${id}`, { width: 0.2 * H, height: 0.032 * H, depth: 0.05 * H }, scene), weaponPivot);
+  const guard = pushW(CreateBox(`guard_${id}`, { width: 0.2 * H, height: 0.032 * H, depth: 0.05 * H }, scene), weaponPivot);
   guard.position.y = 0.1 * H; guard.material = mats.gold;
-  const blade = pushW(MeshBuilder.CreateCylinder(`blade_${id}`, { height: 0.7 * H, diameterTop: 0.012 * H, diameterBottom: 0.068 * H, tessellation: 4 }, scene), weaponPivot);
+  const blade = pushW(CreateCylinder(`blade_${id}`, { height: 0.7 * H, diameterTop: 0.012 * H, diameterBottom: 0.068 * H, tessellation: 4 }, scene), weaponPivot);
   blade.position.y = 0.46 * H; blade.scaling.z = 0.36; blade.material = mats.metal;
 
   const shieldGroup = new TransformNode(`shieldGrp_${id}`, scene);
   shieldGroup.parent = offhandPivot;
   shieldGroup.position.set(-0.08 * H, 0.04 * H, 0.05 * H);
   shieldGroup.rotation.y = -0.35;
-  const shield = pushW(MeshBuilder.CreateBox(`shield_${id}`, { width: 0.045 * H, height: 0.52 * H, depth: 0.4 * H }, scene), shieldGroup);
+  const shield = pushW(CreateBox(`shield_${id}`, { width: 0.045 * H, height: 0.52 * H, depth: 0.4 * H }, scene), shieldGroup);
   shield.material = mats.accent;
-  const shieldRim = pushW(MeshBuilder.CreateBox(`shieldRim_${id}`, { width: 0.055 * H, height: 0.42 * H, depth: 0.3 * H }, scene), shieldGroup);
+  const shieldRim = pushW(CreateBox(`shieldRim_${id}`, { width: 0.055 * H, height: 0.42 * H, depth: 0.3 * H }, scene), shieldGroup);
   shieldRim.material = mats.metal;
-  const boss = pushW(MeshBuilder.CreateSphere(`shieldBoss_${id}`, { diameter: 0.12 * H, segments: 8 }, scene), shieldGroup);
+  const boss = pushW(CreateSphere(`shieldBoss_${id}`, { diameter: 0.12 * H, segments: 8 }, scene), shieldGroup);
   boss.position.set(-0.03 * H, 0.02 * H, 0); boss.scaling.x = 0.45; boss.material = mats.gold;
 
   return { meshes, crystal: null };

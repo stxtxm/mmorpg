@@ -18,6 +18,13 @@
 - `net/sync.ts` : sync pur testé. `protocol.ts`, `combatlog.ts`, `world.ts`, `character.ts`, `launch.ts`, `menu.ts`, `settings.ts`, `daynight.ts`, `perf.ts`.
 - PWA : `vite-plugin-pwa`, `client/public/icons` (`scripts/gen-icons.mjs`).
 
+### Imports Babylon.js (convention)
+- **Imports profonds uniquement** : chaque symbole vient de son module (`@babylonjs/core/Engines/engine`, `@babylonjs/core/scene`, `@babylonjs/core/Maths/math.vector`, `@babylonjs/core/Materials/PBR/pbrMaterial`…), avec `import type` quand seul le type sert. **Jamais le barrel** `@babylonjs/core` ni l'index d'un dossier (`@babylonjs/core/Meshes`) : un seul suffit à embarquer tout le moteur (chunk principal de 7,4 Mo au lieu de 1,8 Mo, mesures dans `docs/PERF_SYNC.md`).
+- **Meshes** : fonctions `CreateBox`, `CreateSphere`… des modules `@babylonjs/core/Meshes/Builders/*Builder`, plutôt que `MeshBuilder` qui embarque tous les builders (+93 ko).
+- **Effets de bord** : en imports profonds, une fonctionnalité portée par un autre module que celui de la classe n'existe que si ce module est importé pour son effet de bord. Un seul est nécessaire aujourd'hui : `import '@babylonjs/core/Meshes/instancedMesh'` (`world.ts`), sans lequel `mesh.createInstance()` lève « InstancedMesh needs to be imported ». Babylon 9.38 enregistre lui-même le reste de ce que le jeu utilise (ombres, `DynamicTexture`, pipeline de post-traitement) et charge les shaders à la demande (chunks dynamiques, précachés par le service worker).
+- **Avant d'utiliser une nouvelle fonctionnalité** (picking → `@babylonjs/core/Culling/ray`, `scene.beginAnimation` → `@babylonjs/core/Animations/animatable`, thin instances → `@babylonjs/core/Meshes/thinInstanceMesh`, particules, `GlowLayer`, audio, physique…) : ajouter l'import à effet de bord et **vérifier dans le navigateur**. Un effet de bord manquant est le plus souvent **silencieux** (la méthode ne fait rien) ; `SetMissingSideEffectWarningsEnabled(true)` (`@babylonjs/core/Misc/devTools`) le signale en console.
+- **Garde-fous** : `tests/bundle-imports.test.ts` échoue sur tout import du barrel ; le build échoue si un fichier dépasse la limite de precache (3 Mio, `client/vite.config.ts`).
+
 ## Moteur de jeu partagé (`engine.ts`)
 - `server/src/engine.ts` et sa copie **identique** `server/cloudflare/src/engine.ts` (parité testée) portent **toutes** les règles : joueurs, bots habitants, mobs, combat, quêtes, boutique, chat, exploration, audit, rapport.
 - Module **pur** : ni `Date.now()`, ni `Math.random()`, ni timer, ni entrée/sortie. L'horloge (`now` en ms), le hasard (`rng`) et le transport (`host.send/close/log`) viennent de l'adaptateur ; il se teste donc sans socket (`tests/engine.test.ts`).

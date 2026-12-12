@@ -2,26 +2,23 @@
 // LANCEMENT (écran + slots + design) -> monde procédural WoW -> sync + perf -> menu en jeu.
 // Vérifié tsc + build (pas de rendu visuel ici).
 
-import {
-  Engine,
-  Scene,
-  ScenePerformancePriority,
-  Vector3,
-  Color3,
-  Color4,
-  HemisphericLight,
-  DirectionalLight,
-  ShadowGenerator,
-  FreeCamera,
-  TransformNode,
-  MeshBuilder,
-  StandardMaterial,
-  DefaultRenderingPipeline,
-  ImageProcessingConfiguration,
-  Matrix,
-  DynamicTexture,
-  Mesh,
-} from '@babylonjs/core';
+// Imports PROFONDS uniquement (jamais le barrel '@babylonjs/core') : le tree-shaking en dépend.
+// Convention + test : docs/ARCHITECTURE.md, tests/bundle-imports.test.ts.
+import { Engine } from '@babylonjs/core/Engines/engine';
+import { Scene, ScenePerformancePriority } from '@babylonjs/core/scene';
+import { Vector3, Matrix } from '@babylonjs/core/Maths/math.vector';
+import { Color3, Color4 } from '@babylonjs/core/Maths/math.color';
+import { HemisphericLight } from '@babylonjs/core/Lights/hemisphericLight';
+import { DirectionalLight } from '@babylonjs/core/Lights/directionalLight';
+import { ShadowGenerator } from '@babylonjs/core/Lights/Shadows/shadowGenerator';
+import { FreeCamera } from '@babylonjs/core/Cameras/freeCamera';
+import type { TransformNode } from '@babylonjs/core/Meshes/transformNode';
+import { Mesh } from '@babylonjs/core/Meshes/mesh';
+import { CreatePlane } from '@babylonjs/core/Meshes/Builders/planeBuilder';
+import { StandardMaterial } from '@babylonjs/core/Materials/standardMaterial';
+import { ImageProcessingConfiguration } from '@babylonjs/core/Materials/imageProcessingConfiguration';
+import { DynamicTexture } from '@babylonjs/core/Materials/Textures/dynamicTexture';
+import { DefaultRenderingPipeline } from '@babylonjs/core/PostProcesses/RenderPipeline/Pipelines/defaultRenderingPipeline';
 
 import { InputManager } from './input';
 import { Hud, type JournalView, type MapData, type MapLive, type NpcDialogView, type QuestFullView, type TrackedQuest } from './hud';
@@ -1223,7 +1220,7 @@ function makeNameplate(root: TransformNode, text: string, color: string): void {
   mat.specularColor = Color3.Black();
   mat.disableLighting = true;
   mat.backFaceCulling = false;
-  const plane = MeshBuilder.CreatePlane(`nameplate_${text}`, { width: 1.9, height: 0.48 }, scene);
+  const plane = CreatePlane(`nameplate_${text}`, { width: 1.9, height: 0.48 }, scene);
   plane.parent = root;
   plane.position.y = 2.74;
   plane.billboardMode = Mesh.BILLBOARDMODE_ALL;

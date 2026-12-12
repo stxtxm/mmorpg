@@ -5,7 +5,15 @@
 // - partie PURE & testable : `generateLevelPlan`, `generatePalette`, `proceduralCanvasPixels`.
 // - partie Babylon : `applyLevelPlan`, `proceduralTexture`, `makeSimpleMaterial`, re-export `generateCharacter`.
 
-import { Scene, MeshBuilder, StandardMaterial, PBRMaterial, Color3, DynamicTexture, type AbstractMesh } from '@babylonjs/core';
+import type { Scene } from '@babylonjs/core/scene';
+import type { PBRMaterial } from '@babylonjs/core/Materials/PBR/pbrMaterial';
+import { StandardMaterial } from '@babylonjs/core/Materials/standardMaterial';
+import { DynamicTexture } from '@babylonjs/core/Materials/Textures/dynamicTexture';
+import { Color3 } from '@babylonjs/core/Maths/math.color';
+import type { AbstractMesh } from '@babylonjs/core/Meshes/abstractMesh';
+import { CreateBox } from '@babylonjs/core/Meshes/Builders/boxBuilder';
+import { CreateCylinder } from '@babylonjs/core/Meshes/Builders/cylinderBuilder';
+import { CreateSphere } from '@babylonjs/core/Meshes/Builders/sphereBuilder';
 import { createCharacter, type CharacterDesign, DEFAULT_DESIGN } from './character';
 import { terrainHeight } from './world';
 
@@ -99,17 +107,17 @@ export function applyLevelPlan(scene: Scene, plan: LevelPlan): AbstractMesh[] {
   for (const p of plan.props) {
     const y = terrainHeight(p.x, p.z, plan.seed, plan.radius);
     if (p.kind === 'house') {
-      const b = MeshBuilder.CreateBox('house', { width: 3, height: 2.4, depth: 3 }, scene); b.position.set(p.x, y + 1.2, p.z); b.rotation.y = p.rot; b.material = wall; out.push(b);
-      const roofm = MeshBuilder.CreateCylinder('roof', { height: 1.4, diameterBottom: 4.5, diameterTop: 0, tessellation: 4 }, scene); roofm.position.set(p.x, y + 2.9, p.z); roofm.rotation.y = p.rot + Math.PI / 4; roofm.material = roof; out.push(roofm);
+      const b = CreateBox('house', { width: 3, height: 2.4, depth: 3 }, scene); b.position.set(p.x, y + 1.2, p.z); b.rotation.y = p.rot; b.material = wall; out.push(b);
+      const roofm = CreateCylinder('roof', { height: 1.4, diameterBottom: 4.5, diameterTop: 0, tessellation: 4 }, scene); roofm.position.set(p.x, y + 2.9, p.z); roofm.rotation.y = p.rot + Math.PI / 4; roofm.material = roof; out.push(roofm);
     } else if (p.kind === 'tree') {
-      const t = MeshBuilder.CreateCylinder('trunk', { height: 1.6 * p.scale, diameter: 0.3 * p.scale, tessellation: 6 }, scene); t.position.set(p.x, y + 0.8 * p.scale, p.z); t.material = trunk; out.push(t);
-      const c = MeshBuilder.CreateSphere('canopy', { diameter: 2.2 * p.scale, segments: 8 }, scene); c.position.set(p.x, y + 1.8 * p.scale, p.z); c.material = leaf; out.push(c);
+      const t = CreateCylinder('trunk', { height: 1.6 * p.scale, diameter: 0.3 * p.scale, tessellation: 6 }, scene); t.position.set(p.x, y + 0.8 * p.scale, p.z); t.material = trunk; out.push(t);
+      const c = CreateSphere('canopy', { diameter: 2.2 * p.scale, segments: 8 }, scene); c.position.set(p.x, y + 1.8 * p.scale, p.z); c.material = leaf; out.push(c);
     } else if (p.kind === 'rock') {
-      const k = MeshBuilder.CreateSphere('rock', { diameter: p.scale, segments: 6 }, scene); k.position.set(p.x, y + 0.1, p.z); k.scaling.y = 0.7; k.material = rockM; out.push(k);
+      const k = CreateSphere('rock', { diameter: p.scale, segments: 6 }, scene); k.position.set(p.x, y + 0.1, p.z); k.scaling.y = 0.7; k.material = rockM; out.push(k);
     } else if (p.kind === 'well') {
-      const w = MeshBuilder.CreateCylinder('well', { height: 1, diameter: 1.4, tessellation: 12 }, scene); w.position.set(p.x, y + 0.5, p.z); w.material = wood; out.push(w);
+      const w = CreateCylinder('well', { height: 1, diameter: 1.4, tessellation: 12 }, scene); w.position.set(p.x, y + 0.5, p.z); w.material = wood; out.push(w);
     } else { // torch
-      const t = MeshBuilder.CreateCylinder('torch', { height: 1.4, diameter: 0.1, tessellation: 6 }, scene); t.position.set(p.x, y + 0.7, p.z); t.material = wood; out.push(t);
+      const t = CreateCylinder('torch', { height: 1.4, diameter: 0.1, tessellation: 6 }, scene); t.position.set(p.x, y + 0.7, p.z); t.material = wood; out.push(t);
     }
   }
   return out;

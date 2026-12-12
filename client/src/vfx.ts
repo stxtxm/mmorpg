@@ -1,13 +1,12 @@
 // Effets visuels stylisés légers (sans ParticleSystem lourd) : arcs d'attaque par archétype,
 // ondes de compétence AoE, traînées d'esquive, étincelles d'impact/critique et aura de niveau.
 
-import {
-  Scene,
-  MeshBuilder,
-  StandardMaterial,
-  Color3,
-  Mesh,
-} from '@babylonjs/core';
+import type { Scene } from '@babylonjs/core/scene';
+import { StandardMaterial } from '@babylonjs/core/Materials/standardMaterial';
+import { Color3 } from '@babylonjs/core/Maths/math.color';
+import type { Mesh } from '@babylonjs/core/Meshes/mesh';
+import { CreatePlane } from '@babylonjs/core/Meshes/Builders/planeBuilder';
+import { CreatePolyhedron } from '@babylonjs/core/Meshes/Builders/polyhedronBuilder';
 import type { CharacterArchetype } from './character';
 import { emissivePlaneMaterial, ringPulseTexture, slashArcTexture } from './textures';
 
@@ -85,7 +84,7 @@ export function createVfxSystem(scene: Scene): VfxSystem {
     spawnSlash(x, y, z, rotY, arch, skill = false) {
       const now = performance.now();
       const mat = cloneMat(slashMats.get(arch) ?? slashMats.get('warrior')!, 0.92);
-      const plane = MeshBuilder.CreatePlane('fxSlash', { size: skill ? 3.8 : 2.1 }, scene);
+      const plane = CreatePlane('fxSlash', { size: skill ? 3.8 : 2.1 }, scene);
       plane.rotation.x = Math.PI / 2;
       plane.rotation.y = rotY - 0.5;
       plane.position.set(x + Math.sin(rotY) * (skill ? 0.2 : 0.75), y + 1.0, z + Math.cos(rotY) * (skill ? 0.2 : 0.75));
@@ -101,7 +100,7 @@ export function createVfxSystem(scene: Scene): VfxSystem {
 
       if (skill) {
         const rMat = cloneMat(ringSkillMat, 0.85);
-        const ring = MeshBuilder.CreatePlane('fxSkillRing', { size: 1 }, scene);
+        const ring = CreatePlane('fxSkillRing', { size: 1 }, scene);
         ring.rotation.x = Math.PI / 2;
         ring.position.set(x, y + 0.14, z);
         ring.material = rMat;
@@ -118,7 +117,7 @@ export function createVfxSystem(scene: Scene): VfxSystem {
     spawnDodge(x, y, z) {
       const now = performance.now();
       const mat = cloneMat(ringDustMat, 0.72);
-      const ring = MeshBuilder.CreatePlane('fxDodge', { size: 1 }, scene);
+      const ring = CreatePlane('fxDodge', { size: 1 }, scene);
       ring.rotation.x = Math.PI / 2;
       ring.position.set(x, y + 0.12, z);
       ring.material = mat;
@@ -139,7 +138,7 @@ export function createVfxSystem(scene: Scene): VfxSystem {
         const a = (i / count) * Math.PI * 2 + Math.random() * 0.6;
         const speed = (crit ? 4.2 : 2.6) + Math.random() * 1.4;
         const spMat = cloneMat(base, 1);
-        const sp = MeshBuilder.CreatePolyhedron('fxSpark', { type: 1, size: crit ? 0.12 : 0.08 }, scene);
+        const sp = CreatePolyhedron('fxSpark', { type: 1, size: crit ? 0.12 : 0.08 }, scene);
         sp.position.set(x, y + 0.9, z);
         sp.material = spMat;
         sp.isPickable = false;
@@ -152,7 +151,7 @@ export function createVfxSystem(scene: Scene): VfxSystem {
       }
       if (crit) {
         const rMat = cloneMat(ringGoldMat, 0.92);
-        const ring = MeshBuilder.CreatePlane('fxCritRing', { size: 1 }, scene);
+        const ring = CreatePlane('fxCritRing', { size: 1 }, scene);
         ring.rotation.x = Math.PI / 2;
         ring.position.set(x, y + 0.25, z);
         ring.material = rMat;
@@ -170,7 +169,7 @@ export function createVfxSystem(scene: Scene): VfxSystem {
       const now = performance.now();
       for (let i = 0; i < 2; i++) {
         const rMat = cloneMat(ringGoldMat, 0.95);
-        const ring = MeshBuilder.CreatePlane('fxLevel', { size: 1 }, scene);
+        const ring = CreatePlane('fxLevel', { size: 1 }, scene);
         ring.rotation.x = Math.PI / 2;
         ring.position.set(x, y + 0.15 + i * 0.45, z);
         ring.material = rMat;

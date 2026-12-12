@@ -3,10 +3,16 @@
 // UI : desktop 2 colonnes (formulaire + aperçu 3D sticky), mobile empilé avec aperçu en premier
 // et bouton Jouer fixe en bas. Tous les contrôles ≥44px, safe-area, focus visible, ARIA.
 
-import {
-  Scene, Vector3, Color3, Color4, ArcRotateCamera, HemisphericLight, DirectionalLight, Engine,
-  MeshBuilder, PBRMaterial,
-} from '@babylonjs/core';
+import { Engine } from '@babylonjs/core/Engines/engine';
+import { Scene } from '@babylonjs/core/scene';
+import { Vector3 } from '@babylonjs/core/Maths/math.vector';
+import { Color3, Color4 } from '@babylonjs/core/Maths/math.color';
+import { ArcRotateCamera } from '@babylonjs/core/Cameras/arcRotateCamera';
+import { HemisphericLight } from '@babylonjs/core/Lights/hemisphericLight';
+import { DirectionalLight } from '@babylonjs/core/Lights/directionalLight';
+import { PBRMaterial } from '@babylonjs/core/Materials/PBR/pbrMaterial';
+import { CreateCylinder } from '@babylonjs/core/Meshes/Builders/cylinderBuilder';
+import { CreateTorus } from '@babylonjs/core/Meshes/Builders/torusBuilder';
 import {
   createCharacter, CHARACTER_PRESETS, DEFAULT_DESIGN, resolveArchetype, resolveHairStyle,
   type CharacterDesign, type Character, type RaceStyle, type BodyType, type CharacterArchetype, type HairStyle,
@@ -590,13 +596,13 @@ export class Launch {
     rimMat.roughness = 0.3;
     rimMat.freeze();
 
-    const baseRim = MeshBuilder.CreateCylinder('pv-base', { height: 0.16, diameterTop: 2.9, diameterBottom: 3.3, tessellation: 10 }, scene);
+    const baseRim = CreateCylinder('pv-base', { height: 0.16, diameterTop: 2.9, diameterBottom: 3.3, tessellation: 10 }, scene);
     baseRim.position.y = -0.09; baseRim.material = stoneMat; baseRim.isPickable = false;
 
-    const topDisc = MeshBuilder.CreateCylinder('pv-top', { height: 0.05, diameter: 2.55, tessellation: 10 }, scene);
+    const topDisc = CreateCylinder('pv-top', { height: 0.05, diameter: 2.55, tessellation: 10 }, scene);
     topDisc.position.y = -0.01; topDisc.material = cobbleMat; topDisc.isPickable = false;
 
-    const runeRing = MeshBuilder.CreateTorus('pv-rune', { diameter: 2.75, thickness: 0.05, tessellation: 24 }, scene);
+    const runeRing = CreateTorus('pv-rune', { diameter: 2.75, thickness: 0.05, tessellation: 24 }, scene);
     runeRing.position.y = 0.01; runeRing.material = rimMat; runeRing.isPickable = false;
 
     // Caméra orientée FACE 3/4 (+Z est devant le personnage)

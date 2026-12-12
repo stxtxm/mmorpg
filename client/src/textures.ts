@@ -1,7 +1,11 @@
 // Utilitaires de bruit déterministe et générateur de textures peintes stylisées (DynamicTexture).
 // Aucun asset externe ; les textures partagées sont mises en cache par Scene et libérées avec elle.
 
-import { Scene, DynamicTexture, StandardMaterial, Color3, Texture } from '@babylonjs/core';
+import type { Scene } from '@babylonjs/core/scene';
+import { StandardMaterial } from '@babylonjs/core/Materials/standardMaterial';
+import { DynamicTexture } from '@babylonjs/core/Materials/Textures/dynamicTexture';
+import { Texture } from '@babylonjs/core/Materials/Textures/texture';
+import { Color3 } from '@babylonjs/core/Maths/math.color';
 
 export function clamp01(v: number): number {
   return v < 0 ? 0 : v > 1 ? 1 : v;

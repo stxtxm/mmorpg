@@ -2,14 +2,16 @@
 // par ID : pelage peint, cornes/mousse/plaques, défenses asymétriques, anneau nasal, taille).
 // Squelette quadrupède complet avec animations de course, charge, fouille du sol, coup de boutoir et K.O.
 
-import {
-  Scene,
-  TransformNode,
-  MeshBuilder,
-  PBRMaterial,
-  Color3,
-  Mesh,
-} from '@babylonjs/core';
+import type { Scene } from '@babylonjs/core/scene';
+import { PBRMaterial } from '@babylonjs/core/Materials/PBR/pbrMaterial';
+import { Color3 } from '@babylonjs/core/Maths/math.color';
+import type { Mesh } from '@babylonjs/core/Meshes/mesh';
+import { TransformNode } from '@babylonjs/core/Meshes/transformNode';
+import { CreateBox } from '@babylonjs/core/Meshes/Builders/boxBuilder';
+import { CreateCylinder } from '@babylonjs/core/Meshes/Builders/cylinderBuilder';
+import { CreateIcoSphere } from '@babylonjs/core/Meshes/Builders/icoSphereBuilder';
+import { CreateSphere } from '@babylonjs/core/Meshes/Builders/sphereBuilder';
+import { CreateTorus } from '@babylonjs/core/Meshes/Builders/torusBuilder';
 import { furPeltTexture, type FurPattern } from './textures';
 
 export type MobArchetype = 'briar' | 'mossback' | 'irontusk' | 'razorback' | 'alpha';
@@ -245,20 +247,20 @@ export function buildUniqueMobModel(
   };
 
   // --- CORPS MUSCULAIRE (avant massif + croupe) ---
-  const chest = reg(MeshBuilder.CreateSphere(`mChest_${id}`, { diameter: 0.72, segments: 10 }, scene), peltMat);
+  const chest = reg(CreateSphere(`mChest_${id}`, { diameter: 0.72, segments: 10 }, scene), peltMat);
   chest.parent = bodyPivot; chest.position.set(0, 0.08, 0.12); chest.scaling.set(1.06, 1.04, 1.15);
 
-  const rump = reg(MeshBuilder.CreateSphere(`mRump_${id}`, { diameter: 0.62, segments: 9 }, scene), peltMat);
+  const rump = reg(CreateSphere(`mRump_${id}`, { diameter: 0.62, segments: 9 }, scene), peltMat);
   rump.parent = bodyPivot; rump.position.set(0, 0.04, -0.24); rump.scaling.set(0.95, 0.96, 1.16);
 
-  const hump = reg(MeshBuilder.CreateSphere(`mHump_${id}`, { diameter: 0.56, segments: 8 }, scene), crestMat);
+  const hump = reg(CreateSphere(`mHump_${id}`, { diameter: 0.56, segments: 8 }, scene), crestMat);
   hump.parent = bodyPivot; hump.position.set(0, 0.34, 0.16); hump.scaling.set(0.84, 0.72, 1.1);
 
   // Traits dorsaux uniques par archétype
   if (v.archetype === 'briar' || v.archetype === 'razorback' || v.archetype === 'alpha') {
     const spines = v.archetype === 'alpha' ? 6 : 4;
     for (let s = 0; s < spines; s++) {
-      const sp = reg(MeshBuilder.CreateCylinder(`mSpine${s}_${id}`, {
+      const sp = reg(CreateCylinder(`mSpine${s}_${id}`, {
         height: 0.24 - s * 0.015,
         diameterTop: 0.012,
         diameterBottom: 0.1,
@@ -272,14 +274,14 @@ export function buildUniqueMobModel(
 
   if (v.archetype === 'mossback') {
     for (const [mx, my, mz, r] of [[0, 0.38, 0.05, 0.24], [-0.22, 0.26, -0.1, 0.18], [0.22, 0.28, 0.02, 0.16]] as const) {
-      const mp = reg(MeshBuilder.CreateIcoSphere(`mMoss${mx}_${id}`, { radius: r, subdivisions: 1, flat: true }, scene), shared.mossMat);
+      const mp = reg(CreateIcoSphere(`mMoss${mx}_${id}`, { radius: r, subdivisions: 1, flat: true }, scene), shared.mossMat);
       mp.parent = bodyPivot; mp.position.set(mx, my, mz); mp.scaling.y = 0.55;
     }
   }
 
   if (v.archetype === 'irontusk') {
     for (const sx of [-1, 1]) {
-      const armor = reg(MeshBuilder.CreateBox(`mArm${sx}_${id}`, { width: 0.16, height: 0.36, depth: 0.44 }, scene), shared.ironMat);
+      const armor = reg(CreateBox(`mArm${sx}_${id}`, { width: 0.16, height: 0.36, depth: 0.44 }, scene), shared.ironMat);
       armor.parent = bodyPivot; armor.position.set(sx * 0.34, 0.12, 0.12); armor.rotation.z = sx * -0.25;
     }
   }
@@ -287,36 +289,36 @@ export function buildUniqueMobModel(
   // Queue articulée avec touffe de crins
   const tailPivot = new TransformNode(`mTailP_${id}`, scene);
   tailPivot.parent = bodyPivot; tailPivot.position.set(0, 0.16, -0.54);
-  const tail = reg(MeshBuilder.CreateCylinder(`mTail_${id}`, { height: 0.28, diameterTop: 0.055, diameterBottom: 0.024, tessellation: 6 }, scene), crestMat);
+  const tail = reg(CreateCylinder(`mTail_${id}`, { height: 0.28, diameterTop: 0.055, diameterBottom: 0.024, tessellation: 6 }, scene), crestMat);
   tail.parent = tailPivot; tail.position.set(0, -0.08, -0.08); tail.rotation.x = 0.65;
 
   // --- TÊTE SCULPTÉE (crâne anguleux, groin, yeux luisants, oreilles, défenses) ---
-  const skull = reg(MeshBuilder.CreateBox(`mSkull_${id}`, { width: 0.44, height: 0.38, depth: 0.48 }, scene), peltMat);
+  const skull = reg(CreateBox(`mSkull_${id}`, { width: 0.44, height: 0.38, depth: 0.48 }, scene), peltMat);
   skull.parent = headPivot; skull.position.set(0, 0.06, 0.18); skull.rotation.x = 0.22;
 
-  const brow = reg(MeshBuilder.CreateBox(`mBrow_${id}`, { width: 0.46, height: 0.1, depth: 0.22 }, scene), crestMat);
+  const brow = reg(CreateBox(`mBrow_${id}`, { width: 0.46, height: 0.1, depth: 0.22 }, scene), crestMat);
   brow.parent = headPivot; brow.position.set(0, 0.22, 0.24); brow.rotation.x = 0.18;
 
   if (v.archetype === 'alpha') {
-    const crownPlate = reg(MeshBuilder.CreateBox(`mCrown_${id}`, { width: 0.4, height: 0.12, depth: 0.34 }, scene), shared.hornMat);
+    const crownPlate = reg(CreateBox(`mCrown_${id}`, { width: 0.4, height: 0.12, depth: 0.34 }, scene), shared.hornMat);
     crownPlate.parent = headPivot; crownPlate.position.set(0, 0.28, 0.16);
   }
 
-  const snout = reg(MeshBuilder.CreateCylinder(`mSnout_${id}`, { height: 0.22, diameterTop: 0.2, diameterBottom: 0.25, tessellation: 8 }, scene), peltMat);
+  const snout = reg(CreateCylinder(`mSnout_${id}`, { height: 0.22, diameterTop: 0.2, diameterBottom: 0.25, tessellation: 8 }, scene), peltMat);
   snout.parent = headPivot; snout.position.set(0, -0.02, 0.46); snout.rotation.x = Math.PI / 2 + 0.1;
 
-  const snoutDisc = reg(MeshBuilder.CreateCylinder(`mNose_${id}`, { height: 0.04, diameter: 0.22, tessellation: 8 }, scene), crestMat);
+  const snoutDisc = reg(CreateCylinder(`mNose_${id}`, { height: 0.04, diameter: 0.22, tessellation: 8 }, scene), crestMat);
   snoutDisc.parent = headPivot; snoutDisc.position.set(0, -0.03, 0.56); snoutDisc.rotation.x = Math.PI / 2;
 
   if (v.hasNoseRing) {
-    const ring = reg(MeshBuilder.CreateTorus(`mRing_${id}`, { diameter: 0.11, thickness: 0.022, tessellation: 10 }, scene), shared.brassMat);
+    const ring = reg(CreateTorus(`mRing_${id}`, { diameter: 0.11, thickness: 0.022, tessellation: 10 }, scene), shared.brassMat);
     ring.parent = headPivot; ring.position.set(0, -0.1, 0.55); ring.rotation.x = 0.3;
   }
 
   // Yeux (changent vers rouge furieux en poursuite)
   const eyes: Mesh[] = [];
   for (const sx of [-1, 1]) {
-    const eye = MeshBuilder.CreateSphere(`mEye${sx}_${id}`, { diameter: 0.085, segments: 7 }, scene);
+    const eye = CreateSphere(`mEye${sx}_${id}`, { diameter: 0.085, segments: 7 }, scene);
     eye.parent = headPivot; eye.position.set(sx * 0.16, 0.13, 0.36); eye.material = eyeCalmMat; eye.isPickable = false;
     eyes.push(eye);
   }
@@ -327,7 +329,7 @@ export function buildUniqueMobModel(
     const earP = new TransformNode(`mEarP${sx}_${id}`, scene);
     earP.parent = headPivot; earP.position.set(sx * 0.18, 0.22, 0.08);
     const notched = (sx < 0 && v.earNotch === 'left') || (sx > 0 && v.earNotch === 'right');
-    const ear = reg(MeshBuilder.CreateCylinder(`mEar${sx}_${id}`, {
+    const ear = reg(CreateCylinder(`mEar${sx}_${id}`, {
       height: notched ? 0.16 : 0.23,
       diameterTop: notched ? 0.04 : 0.01,
       diameterBottom: 0.13,
@@ -337,7 +339,7 @@ export function buildUniqueMobModel(
     ears.push(earP);
 
     if (v.archetype === 'mossback') {
-      const antler = reg(MeshBuilder.CreateCylinder(`mAnt${sx}_${id}`, { height: 0.34, diameterTop: 0.015, diameterBottom: 0.06, tessellation: 5 }, scene), shared.hornMat);
+      const antler = reg(CreateCylinder(`mAnt${sx}_${id}`, { height: 0.34, diameterTop: 0.015, diameterBottom: 0.06, tessellation: 5 }, scene), shared.hornMat);
       antler.parent = headPivot; antler.position.set(sx * 0.17, 0.32, 0.02); antler.rotation.z = sx * -0.45; antler.rotation.x = -0.35;
     }
   }
@@ -347,7 +349,7 @@ export function buildUniqueMobModel(
     const broken = (sx < 0 && v.tuskMode === 'brokenLeft') || (sx > 0 && v.tuskMode === 'brokenRight');
     const massive = v.tuskMode === 'massive';
     const len = broken ? 0.12 : massive ? 0.36 : 0.26;
-    const tuskBase = reg(MeshBuilder.CreateCylinder(`mTusk${sx}_${id}`, {
+    const tuskBase = reg(CreateCylinder(`mTusk${sx}_${id}`, {
       height: len,
       diameterTop: broken ? 0.036 : 0.008,
       diameterBottom: massive ? 0.072 : 0.056,
@@ -359,7 +361,7 @@ export function buildUniqueMobModel(
     tuskBase.rotation.z = sx * -0.45;
 
     if (massive && !broken) {
-      const tip = reg(MeshBuilder.CreateCylinder(`mTuskTip${sx}_${id}`, { height: 0.16, diameterTop: 0.006, diameterBottom: 0.042, tessellation: 5 }, scene), shared.tuskMat);
+      const tip = reg(CreateCylinder(`mTuskTip${sx}_${id}`, { height: 0.16, diameterTop: 0.006, diameterBottom: 0.042, tessellation: 5 }, scene), shared.tuskMat);
       tip.parent = tuskBase; tip.position.set(sx * 0.02, 0.17, -0.02); tip.rotation.x = -0.7;
     }
   }
@@ -369,11 +371,11 @@ export function buildUniqueMobModel(
     const p = new TransformNode(`mLegP_${name}_${id}`, scene);
     p.parent = bodyPivot;
     p.position.set(x, -0.04, z);
-    const upper = reg(MeshBuilder.CreateCylinder(`mLegU_${name}_${id}`, { height: 0.28, diameterTop: 0.16, diameterBottom: 0.11, tessellation: 7 }, scene), peltMat);
+    const upper = reg(CreateCylinder(`mLegU_${name}_${id}`, { height: 0.28, diameterTop: 0.16, diameterBottom: 0.11, tessellation: 7 }, scene), peltMat);
     upper.parent = p; upper.position.y = -0.14;
-    const lower = reg(MeshBuilder.CreateCylinder(`mLegL_${name}_${id}`, { height: 0.22, diameterTop: 0.105, diameterBottom: 0.085, tessellation: 6 }, scene), crestMat);
+    const lower = reg(CreateCylinder(`mLegL_${name}_${id}`, { height: 0.22, diameterTop: 0.105, diameterBottom: 0.085, tessellation: 6 }, scene), crestMat);
     lower.parent = p; lower.position.y = -0.34;
-    const hoof = reg(MeshBuilder.CreateCylinder(`mHoof_${name}_${id}`, { height: 0.08, diameterTop: 0.095, diameterBottom: 0.11, tessellation: 6 }, scene), shared.hoofMat);
+    const hoof = reg(CreateCylinder(`mHoof_${name}_${id}`, { height: 0.08, diameterTop: 0.095, diameterBottom: 0.11, tessellation: 6 }, scene), shared.hoofMat);
     hoof.parent = p; hoof.position.y = -0.45;
     return p;
   };
