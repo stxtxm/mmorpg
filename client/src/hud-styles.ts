@@ -280,7 +280,7 @@ export const HUD_CSS = `
 /* ---------------- Bouton contextuel (parler) ---------------- */
 #hud .interact{
   pointer-events:auto;position:absolute;left:50%;transform:translateX(-50%);
-  bottom:max(104px,calc(env(safe-area-inset-bottom) + 96px));display:none;
+  bottom:max(122px,calc(env(safe-area-inset-bottom) + 114px));display:none; /* au-dessus des vitaux (100 px + 14), même quand une fenêtre étroite les rapproche */
   min-height:48px;padding:10px 20px;border-radius:999px;cursor:pointer;
   border:2px solid rgba(247,200,90,.85);color:#fff;font-size:14px;font-weight:800;
   background:linear-gradient(180deg,rgba(72,52,10,.94),rgba(30,22,4,.94));
@@ -557,11 +557,11 @@ export const HUD_CSS = `
   }
   /* Ouvert : le panneau prend les touchers (✕, fil défilable) et reste sous les vitaux (fil de 88 px) ;
      ce qui se peignait par-dessus (joystick, capacités, « Parler », journal de combat) est retiré
-     le temps de la saisie. Au pointeur fin les vitaux sont en bas à gauche : retirés aussi. */
+     le temps de la saisie. Sans écran tactile, les vitaux sont en bas à gauche : retirés aussi. */
   #hud .chat[data-open="true"]{display:flex;pointer-events:auto}
   #hud .chat[data-open="true"] .chat-feed{max-height:88px}
   #hud:has(.chat[data-open="true"]) :is(.touch,.abilities,.interact,.log){display:none}
-  @media (pointer:fine){#hud:has(.chat[data-open="true"]) .vitals{display:none}}
+  @media not all and (pointer:coarse){#hud:has(.chat[data-open="true"]) .vitals{display:none}} /* souris, clavier seul (pointer:none) */
   #hud .chat[data-open="true"] .chat-close{
     display:flex;align-items:center;justify-content:center;
     position:absolute;top:-52px;right:0;width:44px;height:44px;border-radius:50%; /* au-dessus du panneau : ne couvre aucun message */

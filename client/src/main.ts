@@ -992,9 +992,8 @@ function onServerMessage(raw: string): void {
       const ids = new Set(msg.players.map((p) => p.id));
       for (const [id, a] of remotes) if (!ids.has(id)) { a.char.dispose(); remotes.delete(id); }
       for (const id of pendingRemotes.keys()) if (!ids.has(id)) pendingRemotes.delete(id);
-      hud?.setStatus(COARSE_POINTER
-        ? `En ligne — ${msg.players.length} joueur(s)`
-        : `En ligne — ${msg.players.length} joueur(s). ZQSD / flèches pour bouger, Échap pour le menu.`, 'online');
+      hud?.setStatus(`En ligne — ${msg.players.length} joueur(s)`, 'online');
+      if (!COARSE_POINTER) hud?.toast('info', 'ZQSD / flèches pour bouger, Échap pour le menu.'); // la pastille ne dit que la connexion
       if (msg.boss) applyBoss(msg.boss);
       startPing();
       break;
