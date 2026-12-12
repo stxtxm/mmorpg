@@ -16,7 +16,7 @@ client/                 Babylon.js + Vite + PWA
   src/input.ts          clavier ZQSD AZERTY + flèches + tactile, remap (déplacement, capacités, parler/journal/chat)
   src/hud.ts            HUD accessible + joystick + journal/sac + dialogue PNJ + chat + notifications
   src/entities.ts       rendu des mobs (sangliers) et PNJ (marqueurs de quête)
-  src/net/sync.ts       sync PUR testé (applyMove/reconcile/interpolation)
+  src/net/sync.ts       sync PUR testé (applyMove/reconcile/interpolation ; v2 : intention quantifiée, rejeu de l'historique, horloge serveur)
   src/protocol.ts       protocole WS
 server/                 serveur Node + ws autoritaire (alternative/LAN/VM, pas lancé sur NAS)
   src/engine.ts         MOTEUR DE JEU pur, partagé à l'identique avec Cloudflare : joueurs, bots, mobs, combat, quêtes, chat, rapport, sauvegardes
@@ -31,7 +31,7 @@ server/cloudflare/      Cloudflare Worker + Durable Objects (socket déployé)
   src/index.ts          adaptateur Cloudflare : sockets hibernables, boucle 20 Hz en mémoire, alarmes, stockage
   src/lifecycle.ts      politique d'alarmes et budget du quota gratuit (pur, testé)
   src/engine.ts + modules purs   copies IDENTIQUES de server/src (parité testée)   wrangler.toml
-scripts/                gen-icons, test-server-ci, bots/ (session de playtest)
+scripts/                gen-icons, test-server-ci, loadtest (test de charge, hors CI), bots/ (session de playtest)
 tests/                  vitest (sync/parité/RPG/bots) + intégration WS
 .github/workflows/      CI + Pages + Cloudflare + pipeline AI (bots, triage, dev, review, watchdog)
 docs/                   ARCHITECTURE / GAMEPLAY / TESTING / DEPLOY / PERF_SYNC / AI_PIPELINE
@@ -45,6 +45,7 @@ npm run typecheck   # tsc client + serveur
 npm run build       # client (tsc+vite+PWA) + serveur (tsc)
 npm test            # vitest
 npm run test:server-ci
+npm run loadtest    # test de charge du serveur Node, protocole v1 ou v2 (hors CI ; docs/TESTING.md)
 npm run dev:client  # http://localhost:5173
 npm run dev:server  # :2567 (optionnel ; socket principal = Cloudflare)
 npm run gen:icons
@@ -53,13 +54,17 @@ Serveur CF : `cd server/cloudflare && npm ci && npx wrangler deploy` (auth CF ho
 
 ## Sync (ne pas casser le contrat) — voir docs/PERF_SYNC.md
 - **Toute règle de jeu se modifie dans `server/src/engine.ts`, puis se recopie telle quelle** dans `server/cloudflare/src/engine.ts` (`cp` ; la parité est testée). Les adaptateurs (`server.ts`, `cloudflare/src/index.ts`) ne contiennent aucune règle. Le moteur est pur : pas de `Date.now()`, `Math.random()`, timer ni E/S (tout passe par `now`, `rng` et l'hôte).
-- WS JSON. Client→serveur `hello{name,token?,v?}`,`input{dx,dz,seq}`,`attack{ability}`,`ping`. Serveur→client `welcome`,`join`,`leave`,`state`,`damage`,`bossDefeated`,`pong`.
-- **`welcome` est envoyé après `hello`** : une socket muette n'entre jamais dans le monde et est fermée au bout de 10 s. `token` = jeton secret du personnage (16 à 64 caractères base64url, tiré par le client, gardé en `localStorage`) : le serveur sauvegarde le profil sous son SHA-256. **Jamais de jeton dans les logs, le stockage ou les messages diffusés.** Sans jeton : jeu normal, sans sauvegarde. `v` est réservé au futur protocole compact.
+- WS JSON. Client→serveur `hello{name,token?,v?}`,`input{dx,dz,seq}`,`attack{ability}`,`ping`. Serveur→client `welcome`,`join`,`leave`,`state`,`damage`,`bossDefeated`,`pong` ; pour une session v2, `s` remplace `state`,`join`,`leave` et `damage`.
+- **`welcome` est envoyé après `hello`** : une socket muette n'entre jamais dans le monde et est fermée au bout de 10 s. `token` = jeton secret du personnage (16 à 64 caractères base64url, tiré par le client, gardé en `localStorage`) : le serveur sauvegarde le profil sous son SHA-256. **Jamais de jeton dans les logs, le stockage ou les messages diffusés.** Sans jeton : jeu normal, sans sauvegarde. `v: 2` demande le protocole v2 (ci-dessous).
 - **Une session par jeton** : la précédente est fermée avec le code `4001` (« Connecté ailleurs ») et le client ne se reconnecte pas seul. Autres codes : `1013` serveur plein, `1008` pas de `hello`, `1011` profil illisible.
 - `damage` = `{t:'damage',events:[{attacker,target,amount,crit,ability,x,z}]}` : dégâts décidés **serveur** (`rollHit`, critiques inclus) ; `target` = `'boss'` ou id joueur. Le client ne fait qu'afficher.
 - Serveur **autoritaire**, tick **20 Hz**, `SPEED=6`, `WORLD_RADIUS=100`, bornes, sanitisation (message ≤ 4096 caractères, 120 messages/s par connexion).
 - `state` : `{t:'state',players,tick,serverTime,boss}` ; joueur `{id,name,x,z,rot,ackSeq,hp,maxHp,level,dead,respawnIn}`.
 - **Mort/Réapparition** : serveur seul décide (`RESPAWN_MS = 5000`, `canRespawn`) ; un mort ne bouge pas, n'attaque pas, n'est plus ciblé ; il revient à PV max sur une nouvelle position.
+- **Deux protocoles, un moteur.** `hello.v = 2` → `welcome{v:2, players:[soi], online}` et session v2. Sans `v` → session v1, **comportement hérité inchangé** (`state` complet à 20 Hz, `join`/`leave`/`damage` globaux) : `tests/server-ws.mjs`, `scripts/bots/run.mjs` et les anciens clients en dépendent. Un client récent qui reçoit un `welcome` sans `v` (ancien serveur) reste sur son chemin v1 : ne pas supprimer le code marqué `// compat v1` de `client/src/main.ts` tant qu'un serveur v1 est déployé.
+- **v2, descendant** : `s` = `{t:'s',ts,me?,pn?,p?,pg?,mn?,m?,mg?,d?,boss?}`, par client, 10 Hz au plus, rien si rien n'a changé. Zone d'intérêt (disque de 45 u à l'entrée, 52 u à la sortie, centré 16 u devant le joueur), delta par version d'entité, tuple court `[id,x,z]` quand seule la position change, 48 joueurs et 40 monstres suivis au plus (les plus proches), `hp <= 0` = mort. Dégâts `d` : ceux du client (attaquant ou cible) au tick même, ceux des voisins avec le snapshot suivant. État d'un monstre et capacité d'un dégât = indices dans `MOB_STATES_V2` / `DAMAGE_ABILITIES_V2` (**n'ajouter qu'à la fin** : les indices sont sur le fil) ; `mn` = `[id, type, level, maxHp, flags]` (aucun drapeau défini, réservé : 1 = élite). Format : `SnapshotV2` dans `protocol.ts`, détail dans docs/PERF_SYNC.md.
+- **v2, montant** : `input` seulement quand l'intention quantifiée change (10 par seconde au plus, arrêt immédiat). Le serveur intègre le mouvement des humains **sur l'horloge** (jamais par message : en envoyer plus ne fait pas aller plus vite) et accuse `ackSeq` + `ackMs` ; le client rejoue son historique (`reconcileIntents`). `ping` **toutes les secondes**, même direction tenue : sur Cloudflare c'est ce qui recharge le budget CPU du Durable Object. Ne pas descendre sous 1 Hz.
+- **Un message de plus par tick et par client coûte cher** : un envoi WebSocket prend au serveur ~30 à 45 µs quel que soit son poids (mesuré en boucle locale) ; à 300 clients, les envois font la moitié du temps occupé du serveur (`docs/PERF_SYNC.md`, « Profil »). Regrouper dans le snapshot plutôt qu'ajouter un message.
 - **`applyMove` identique** client/serveur Node/CF (**test de parité**). Client prédit + réconcilie ; remote interpolée.
 - **Convergence vers le serveur**, pas parité bit-exacte ; voir limites honnêtes dans docs/PERF_SYNC.md.
 
@@ -82,4 +87,4 @@ Serveur CF : `cd server/cloudflare && npm ci && npx wrangler deploy` (auth CF ho
 - Pas de clé API pour les modèles : OpenCode utilise la chaîne Kilo gratuite de `scripts/ai/run-opencode.sh`. **Aucun jeton personnel** dans les workflows AI : ils n'utilisent que `GITHUB_TOKEN` (borné à ce dépôt, à la durée du job et au bloc `permissions:`). Un jeton personnel placerait tout le compte de son propriétaire entre les mains d'agents LLM qui lisent du texte public ; les relais existent sans lui (le watchdog lance `ai-dev`, `ai-review` lance la CI et les déploiements).
 
 ## Limites connues
-Voir README + docs/PERF_SYNC.md + docs/GAMEPLAY.md : pas de collision avec les bâtiments, pas de comptes (la sauvegarde d'un joueur tient au jeton gardé par son navigateur : ni récupération ni changement d'appareil), anti-triche, groupes/guilde, rooms multiples ; socket sans auth ; snapshot JSON complet pour tous (~107 Ko par `state` à 500 joueurs : protocole compact et zone d'intérêt à faire) ; côté CF, les messages entrants comptent dans le quota (jusqu'à 5 400 requêtes par heure et par joueur en mouvement) ; perf rendu non mesurée navigateur.
+Voir README + docs/PERF_SYNC.md + docs/GAMEPLAY.md : pas de collision avec les bâtiments, pas de comptes (la sauvegarde d'un joueur tient au jeton gardé par son navigateur : ni récupération ni changement d'appareil), anti-triche, groupes/guilde, rooms multiples ; socket sans auth ; protocole v2 en JSON compact (zone d'intérêt et delta, pas de binaire) et chemin v1 toujours servi aux anciens clients (snapshot complet pour tous) ; en foule, seuls les 48 joueurs et 40 monstres les plus proches sont affichés ; côté CF, chaque message entrant compte dans le quota (v2 : ~3 par seconde et par joueur, `ping` compris ; le ratio 20:1 n'est pas confirmé sur le plan gratuit) : Cloudflare gratuit reste un « petit comité », les centaines de joueurs passent par le serveur Node ; perf rendu non mesurée navigateur.
