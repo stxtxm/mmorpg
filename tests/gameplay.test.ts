@@ -78,6 +78,90 @@ describe('contenu RPG (village, objets, PNJ, quêtes)', () => {
     }
   });
 
+  it('géométrie : contours simples, zones disjointes, hors du village, dans le disque où vivent les monstres', () => {
+    type P = readonly [number, number];
+    const side = (p: P, q: P, r: P): number => Math.sign((q[0] - p[0]) * (r[1] - p[1]) - (q[1] - p[1]) * (r[0] - p[0]));
+    const cross = (a: P, b: P, c: P, d: P): boolean => side(a, b, c) !== side(a, b, d) && side(c, d, a) !== side(c, d, b);
+    for (const z of node.ZONES) {
+      const n = z.poly.length;
+      for (const [x, zz] of z.poly) expect(Math.hypot(x, zz), `${z.id} : sommet (${x}, ${zz})`).toBeLessThanOrEqual(mobs.MOB_WORLD_RADIUS);
+      for (let i = 0; i < n; i++) {
+        for (let j = i + 2; j < n; j++) {
+          if (i === 0 && j === n - 1) continue; // arêtes voisines
+          expect(cross(z.poly[i], z.poly[(i + 1) % n], z.poly[j], z.poly[(j + 1) % n]), `${z.id} : arêtes ${i} et ${j} croisées`).toBe(false);
+        }
+      }
+      // Aucune arête ne coupe celle d'une autre zone, aucun sommet n'est dans une autre zone.
+      for (const o of node.ZONES) {
+        if (o === z) continue;
+        for (const pt of z.poly) expect(pointInPolygon(pt[0], pt[1], o.poly), `${z.id} empiète sur ${o.id}`).toBe(false);
+        for (let i = 0; i < n; i++) {
+          for (let j = 0; j < o.poly.length; j++) {
+            expect(cross(z.poly[i], z.poly[(i + 1) % n], o.poly[j], o.poly[(j + 1) % o.poly.length]), `${z.id} croise ${o.id}`).toBe(false);
+          }
+        }
+      }
+    }
+    // Balayage au pas de 1 u : jamais deux zones au même point, jamais de zone dans le village.
+    let overlaps = 0;
+    let inVillage = 0;
+    for (let x = -WORLD_RADIUS; x <= WORLD_RADIUS; x++) {
+      for (let zz = -WORLD_RADIUS; zz <= WORLD_RADIUS; zz++) {
+        const inside = node.ZONES.filter((z) => pointInPolygon(x, zz, z.poly)).length;
+        if (inside > 1) overlaps += 1;
+        if (inside > 0 && Math.hypot(x, zz) < node.VILLAGE_SAFE_RADIUS) inVillage += 1;
+      }
+    }
+    expect({ overlaps, inVillage }).toEqual({ overlaps: 0, inVillage: 0 });
+  });
+
+  it('points cardinaux : +X est à l’ouest et +Z au sud ; aucune description de zone ne contredit la carte', () => {
+    for (const z of node.ZONES) {
+      const cx = z.poly.reduce((s, p) => s + p[0], 0) / z.poly.length;
+      const cz = z.poly.reduce((s, p) => s + p[1], 0) / z.poly.length;
+      const words = `${z.name} ${z.description}`.toLowerCase().split(/[^a-zàâéèêîôûç]+/);
+      if (words.includes('ouest') || words.includes('couchant')) expect(cx, `${z.id} : ouest`).toBeGreaterThan(0);
+      if (words.includes('est') || words.includes('levant')) expect(cx, `${z.id} : est`).toBeLessThan(0);
+      if (words.includes('nord')) expect(cz, `${z.id} : nord`).toBeLessThan(0);
+      if (words.includes('sud')) expect(cz, `${z.id} : sud`).toBeGreaterThan(0);
+    }
+    expect(node.zoneById('marais')!.name).toBe('Marais du Couchant');
+  });
+
+  it('PNJ espacés d’au moins 3 u ; toute boutique, tout butin désigne un objet connu', () => {
+    for (const a of node.NPCS) {
+      for (const b of node.NPCS) {
+        if (a.id < b.id) expect(Math.hypot(a.x - b.x, a.z - b.z), `${a.id} / ${b.id}`).toBeGreaterThanOrEqual(3);
+      }
+    }
+    for (const [npc, list] of Object.entries(node.SHOPS)) {
+      expect(node.npcById(npc), npc).toBeDefined();
+      for (const e of list) expect(node.ITEMS[e.item], e.item).toBeDefined();
+    }
+    for (const t of Object.values(mobs.MOB_TYPES)) {
+      for (const d of t.drops) expect(node.ITEMS[d.item], `${t.type} lâche ${d.item}`).toBeDefined();
+    }
+    // Un objet à remettre est fourni à l'acceptation ; un objet à récolter ne l'est jamais.
+    for (const q of node.QUESTS) {
+      for (const o of q.objectives) {
+        const given = (q.startItems ?? []).some((s) => s.id === o.target && s.count >= o.count);
+        if (o.kind === 'deliver') expect(given, `${q.id} : ${o.target} à remettre mais non fourni`).toBe(true);
+        if (o.kind === 'collect') expect(given, `${q.id} : ${o.target} fourni alors qu’il se récolte`).toBe(false);
+      }
+    }
+  });
+
+  it('chaînes de quêtes : prérequis sans cycle, niveau requis jamais décroissant', () => {
+    const depth = (id: string, seen: string[] = []): number => {
+      expect(seen, `cycle : ${[...seen, id].join(' → ')}`).not.toContain(id);
+      return 1 + Math.max(0, ...(node.questById(id)!.requires ?? []).map((r) => depth(r, [...seen, id])));
+    };
+    for (const q of node.QUESTS) {
+      expect(depth(q.id), q.id).toBeGreaterThan(0);
+      for (const r of q.requires ?? []) expect(node.questById(r)!.minLevel ?? 1, `${q.id} après ${r}`).toBeLessThanOrEqual(q.minLevel ?? 1);
+    }
+  });
+
   it('chaque zone a des mobs, un avant-poste et au moins une quête dédiée', () => {
     for (const z of node.ZONES) {
       expect(node.NPCS.some((n) => n.zone === z.id), z.id).toBe(true);

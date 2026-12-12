@@ -189,7 +189,7 @@ describe('moteur : mouvement autoritaire', () => {
     const locked = w.join('Ana');
     const explorer = w.join('Bob', KEY, profile({ explored: encodeBits(new Uint8Array(400).fill(255)) }));
     expect(w.last(locked, 'welcome').me?.unlocked).toEqual(['lisiere']);
-    // Plein ouest, droit sur les Landes de Brume (verrouillées tant que le bois n'est pas exploré).
+    // Plein est (−X), droit sur les Landes de Brume (verrouillées tant que le bois n'est pas exploré).
     for (const id of [locked, explorer]) w.say(id, { t: 'input', dx: -1, dz: 0, seq: 1 });
     w.run(12);
     const entered = (id: string): boolean => w.all(id, 'state')
@@ -348,7 +348,7 @@ describe('moteur : combat, quêtes, boutique', () => {
 
   it('équipement : refus sans or ou sans matériaux, plafond au dernier palier', () => {
     const w = makeWorld();
-    const a = w.join('Ana', KEY, profile({ level: 16, gold: 30, x: -5, z: -6, items: { 'defense-sanglier': 5 }, gear: { weapon: 3, armor: 0 } }));
+    const a = w.join('Ana', KEY, profile({ level: 16, gold: 30, x: -5, z: -6, items: { 'defense-sanglier': 5 }, gear: { weapon: 5, armor: 0 } }));
     w.say(a, { t: 'shop', action: 'upgrade', slot: 'weapon' });
     expect(w.toasts(a).at(-1)).toBe('Équipement au maximum.');
     w.say(a, { t: 'shop', action: 'upgrade', slot: 'armor' });
@@ -478,6 +478,43 @@ describe('moteur : combat, quêtes, boutique', () => {
     expect(w.all(b, 'damage').flatMap((m) => m.events).filter((e) => e.attacker === b)).toEqual([]);
   });
 
+  it('attaque à vue : seuls la vipère et le lynx engagent un joueur qui passe ; ni au repos, ni trop fort, ni les autres monstres', () => {
+    const w = makeWorld();
+    const viper = w.place('vipere-des-roseaux', 0, 40);
+    const turtle = w.place('tortue-des-vases', 0, 46);
+    const elite = w.place('vieille-ecaille', 6, 43);
+    const a = w.join('Ana', KEY, profile({ level: 11, hp: 300, x: 3, z: 40 }));
+    const state = (id: string): string | undefined => w.mobs(a).find((m) => m.id === id)?.state;
+    const step = (id: string): void => { // un pas de 0,3 s vers +Z, puis arrêt
+      w.say(id, { t: 'input', dx: 0, dz: 1, seq: 1 });
+      w.run(0.3);
+      w.say(id, { t: 'input', dx: 0, dz: 0, seq: 2 });
+    };
+    // Immobile à 3 u de la vipère : ignoré (repos, discussion, boutique).
+    w.run(1);
+    expect([state(viper), state(turtle), state(elite)]).toEqual(['idle', 'idle', 'idle']);
+    // Un pas : la vipère attaque ; la tortue et l'élite, passifs, ne bougent pas.
+    step(a);
+    w.run(2);
+    expect(state(viper)).toBe('chase');
+    expect([state(turtle), state(elite)]).toEqual(['idle', 'idle']);
+    expect(w.me(a)).toMatchObject({ maxHp: 300 });
+    expect(w.me(a).hp).toBeLessThan(300);
+    // Trois niveaux d'avance : la vipère (niveau 11) ignore un joueur de niveau 14.
+    const lone = w.place('vipere-des-roseaux', -20, 40);
+    const b = w.join('Bob', `${KEY}-b`, profile({ level: 14, hp: 360, x: -23, z: 40 }));
+    step(b);
+    w.run(1);
+    expect(state(lone)).toBe('idle');
+    expect(w.me(b)).toMatchObject({ hp: 360, maxHp: 360 });
+    // Le lynx des neiges, lui aussi, attaque à vue.
+    const lynx = w.place('lynx-des-neiges', -40, 80);
+    const c = w.join('Cléo', `${KEY}-c`, profile({ level: 14, x: -43, z: 80 }));
+    step(c);
+    w.run(1);
+    expect(state(lynx)).toBe('chase');
+  });
+
   it('meute : un loup frappé appelle les loups au repos à 3 u, pas les ours ni les loups éloignés', () => {
     const w = makeWorld();
     const wolf = w.place('loup-gris', 0, 40);
@@ -568,7 +605,7 @@ describe('moteur : persistance des joueurs', () => {
     const welcome = w.last(a, 'welcome');
     expect(welcome.players.find((p) => p.id === a)).toMatchObject({ level: 3, xp: 150, hp: 77, maxHp: 140, x: 24, z: 2 });
     expect(welcome.me).toMatchObject({ gold: 50, items: { 'potion-soin': 2 }, quests: saved.quests });
-    expect(welcome.me?.unlocked).toEqual(['lisiere', 'bois-sombres', 'landes', 'falaises']);
+    expect(welcome.me?.unlocked).toEqual(['lisiere', 'bois-sombres', 'landes', 'falaises', 'marais', 'cretes']);
 
     // La session joue : un sanglier de plus.
     w.run(0.05);
@@ -587,7 +624,7 @@ describe('moteur : persistance des joueurs', () => {
     expect(p.x).toBeCloseTo(left!.profile.x, 2);
     expect(p.z).toBeCloseTo(left!.profile.z, 2);
     expect(again.me).toMatchObject({ gold: left!.profile.gold, items: left!.profile.items, quests: left!.profile.quests });
-    expect(again.me?.unlocked).toEqual(['lisiere', 'bois-sombres', 'landes', 'falaises']);
+    expect(again.me?.unlocked).toEqual(['lisiere', 'bois-sombres', 'landes', 'falaises', 'marais', 'cretes']);
     expect(w.engine.leave(b, w.now())?.profile).toEqual({ ...left!.profile, at: w.now() });
   });
 
@@ -623,7 +660,7 @@ describe('moteur : persistance des joueurs', () => {
     expect(welcome.players.find((p) => p.id === id)).toMatchObject({ level: 3, xp: 550, hp: 140, maxHp: 140, x: WORLD_RADIUS, z: -WORLD_RADIUS });
     expect(welcome.me).toEqual({ gold: 12, items: { 'potion-soin': 2 }, quests: [{ id: 'q-sangliers', progress: [6], acceptedAt: 1 }], unlocked: ['lisiere'], gear: { weapon: 0, armor: 0 } });
     // Équipement d'un profil : absent, illisible ou hors bornes → ramené dans les paliers existants.
-    for (const [gear, want] of [[undefined, { weapon: 0, armor: 0 }], ['x', { weapon: 0, armor: 0 }], [{ weapon: 2.9, armor: -4 }, { weapon: 2, armor: 0 }], [{ weapon: 99, armor: 'x' }, { weapon: 3, armor: 0 }]] as const) {
+    for (const [gear, want] of [[undefined, { weapon: 0, armor: 0 }], ['x', { weapon: 0, armor: 0 }], [{ weapon: 2.9, armor: -4 }, { weapon: 2, armor: 0 }], [{ weapon: 99, armor: 'x' }, { weapon: 5, armor: 0 }]] as const) {
       const p = w.join('Bob', undefined, { ...profile(), gear });
       expect(w.last(p, 'welcome').me?.gear, JSON.stringify(gear)).toEqual(want);
     }

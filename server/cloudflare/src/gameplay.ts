@@ -45,28 +45,43 @@ export const ZONES: ZoneDef[] = [
     id: 'lisiere', name: 'Lisière de Clairière', description: 'Prairies et sous-bois proches du village. Sangliers paisibles.',
     levelMin: 1, levelMax: 3,
     poly: [[12.9, -27.7], [18, -23], [21.9, -17.8], [25.2, -12.3], [28, -6.5], [30, 0], [30.5, 7], [28.7, 14], [24.7, 20], [19, 24.3], [12.5, 26.7], [8, 17.2], [11.7, 15], [14.8, 12], [17.1, 8.3], [18.5, 4.3], [19, 0], [18.5, -4.3], [17.1, -8.3], [14.8, -12], [11.7, -15], [8, -17.2]],
-    spawns: [{ type: 'sanglier', count: 18 }],
+    spawns: [{ type: 'sanglier', count: 18 }, { type: 'vieux-solitaire', count: 1 }],
   },
   {
     id: 'bois-sombres', name: 'Bois des Ombres', description: 'Forêt dense et froide. Loups en meute et ours solitaires.',
     levelMin: 4, levelMax: 7,
     poly: [[-25.3, -50], [-28.1, -40.1], [-35.3, -33.3], [-43, -28.3], [-52, -28.2], [-60.8, -28.9], [-71.4, -30.6], [-76.2, -40], [-73.3, -50], [-72.4, -58.5], [-69.2, -67.2], [-61.4, -72.7], [-52, -76.2], [-42.4, -73.2], [-37.5, -64.5], [-31.8, -58.4]],
     from: 'lisiere',
-    spawns: [{ type: 'loup-gris', count: 12 }, { type: 'ours-brun', count: 8 }],
+    spawns: [{ type: 'loup-gris', count: 12 }, { type: 'ours-brun', count: 8 }, { type: 'croc-noir', count: 1 }],
   },
   {
     id: 'landes', name: 'Landes de Brume', description: 'Bruyères ouvertes et brouillard bas. Des loups de brume y rôdent, plus grands et plus rapides que ceux du bois.',
     levelMin: 6, levelMax: 9,
     poly: [[-42.8, -2], [-46.4, 9.4], [-55.5, 16.2], [-65.1, 19.5], [-75.1, 20.4], [-84.9, 16.7], [-91.5, 8.4], [-94.2, -2], [-93, -13.1], [-86.2, -22.4], [-75.3, -25.3], [-65.3, -22.6], [-56.8, -18.6], [-47.9, -12.6]],
     from: 'bois-sombres',
-    spawns: [{ type: 'loup-de-brume', count: 10 }, { type: 'ours-brun', count: 6 }],
+    spawns: [{ type: 'loup-de-brume', count: 10 }, { type: 'ours-brun', count: 6 }, { type: 'oeil-pale', count: 1 }],
   },
   {
     id: 'falaises', name: 'Falaises du Sud', description: 'Roches battues par le vent, survolées par les harfangs. Les vieux ours y ont leur repaire.',
     levelMin: 8, levelMax: 10,
     poly: [[-29, 44], [-30.9, 53.9], [-39.9, 58], [-48, 61], [-57.4, 60.3], [-62.9, 52.6], [-67, 44], [-65.1, 34.1], [-56.1, 30], [-48, 27], [-38.6, 27.7], [-33.1, 35.4]],
     from: 'landes',
-    spawns: [{ type: 'harfang', count: 8 }, { type: 'ours-des-falaises', count: 8 }],
+    spawns: [{ type: 'harfang', count: 8 }, { type: 'ours-des-falaises', count: 8 }, { type: 'patriarche', count: 1 }],
+  },
+  // Points cardinaux : +X est à l'OUEST et +Z au SUD (carte et vue 3D, cf. client/src/input.ts).
+  {
+    id: 'marais', name: 'Marais du Couchant', description: 'Tourbières noyées et roseaux hauts, au sud-ouest. Les vipères y chassent à vue ; les tortues des vases ne bougent que pour mordre.',
+    levelMin: 10, levelMax: 13,
+    poly: [[34, 34], [44, 30], [56, 31], [68, 35], [78, 42], [80, 50], [74, 58], [68, 66], [58, 73], [47, 79], [36, 82], [26, 80], [19, 72], [17, 62], [20, 52], [25, 42]],
+    from: 'falaises',
+    spawns: [{ type: 'vipere-des-roseaux', count: 14 }, { type: 'tortue-des-vases', count: 10 }, { type: 'vieille-ecaille', count: 1 }],
+  },
+  {
+    id: 'cretes', name: 'Crêtes de Givre', description: 'Hauts plateaux du nord-ouest battus par un vent glacé. Les lynx des neiges y guettent, les grands cerfs y règnent.',
+    levelMin: 13, levelMax: 16,
+    poly: [[30, -38], [40, -33], [52, -32], [64, -35], [75, -41], [82, -48], [76, -57], [70, -64], [60, -72], [49, -79], [38, -83], [27, -82], [18, -76], [14, -66], [15, -55], [21, -45]],
+    from: 'marais',
+    spawns: [{ type: 'lynx-des-neiges', count: 14 }, { type: 'cerf-de-givre', count: 10 }, { type: 'griffe-blanche', count: 1 }],
   },
 ];
 
@@ -116,6 +131,26 @@ export const ITEMS: Record<string, ItemDef> = {
   'griffe-d-ours': {
     id: 'griffe-d-ours', name: 'Griffe d\'ours des falaises', icon: '🐻',
     description: 'Une griffe épaisse, trophée des vieux ours qui hantent les rochers.',
+  },
+  'ecaille-de-vipere': {
+    id: 'ecaille-de-vipere', name: 'Écaille de vipère', icon: '🐍',
+    description: 'Une écaille souple et coupante, prélevée dans les roseaux du Marais du Couchant.',
+  },
+  'plaque-de-carapace': {
+    id: 'plaque-de-carapace', name: 'Plaque de carapace', icon: '🐢',
+    description: 'Un éclat de carapace de tortue des vases, plus dur que le fer du village.',
+  },
+  'fourrure-de-givre': {
+    id: 'fourrure-de-givre', name: 'Fourrure de givre', icon: '❄️',
+    description: 'Un pelage blanc de lynx des neiges, encore froid au toucher.',
+  },
+  'bois-de-cerf': {
+    id: 'bois-de-cerf', name: 'Bois de cerf givré', icon: '🦌',
+    description: 'Un andouiller couvert de givre qui ne fond pas, tombé des Crêtes.',
+  },
+  'rapport-du-veilleur': {
+    id: 'rapport-du-veilleur', name: 'Rapport du veilleur', icon: '🧾',
+    description: 'Le rapport de Halvard sur les Crêtes de Givre, pour le maire Aldric.',
   },
 };
 
@@ -170,6 +205,16 @@ export const NPCS: NpcDef[] = [
     id: 'npc-guetteur', name: 'Cael la guetteuse', role: 'Guetteuse', x: -48, z: 44,
     zone: 'falaises',
     greeting: 'Le vent porte des plumes et des cris, par ici. Les harfangs attaquent en piqué ; garde une arme prête et le dos au rocher.',
+  },
+  {
+    id: 'npc-passeuse', name: 'Maëlle la passeuse', role: 'Passeuse', x: 31, z: 45,
+    zone: 'marais',
+    greeting: 'Ici, la terre ferme ne l’est jamais longtemps. Suis mes piquets, et ne tends pas la main vers ce qui siffle.',
+  },
+  {
+    id: 'npc-veilleur', name: 'Halvard le veilleur', role: 'Veilleur', x: 26, z: -50,
+    zone: 'cretes',
+    greeting: 'Le givre ne pardonne pas les pas pressés. Les lynx te verront bien avant que tu ne les voies ; garde de quoi te soigner.',
   },
 ];
 
@@ -274,7 +319,7 @@ export const QUESTS: QuestDef[] = [
     objectives: [
       { kind: 'kill', target: 'loup-gris', count: 6, label: 'Vaincre des loups gris' },
     ],
-    rewards: { xp: 200, gold: 20 },
+    rewards: { xp: 290, gold: 20 },
   },
   {
     id: 'q-crocs',
@@ -287,7 +332,7 @@ export const QUESTS: QuestDef[] = [
     objectives: [
       { kind: 'collect', target: 'croc-de-loup', count: 5, label: 'Récupérer des crocs de loup' },
     ],
-    rewards: { xp: 170, gold: 22 },
+    rewards: { xp: 290, gold: 22 },
   },
   {
     id: 'q-ours',
@@ -301,7 +346,7 @@ export const QUESTS: QuestDef[] = [
     objectives: [
       { kind: 'kill', target: 'ours-brun', count: 4, label: 'Vaincre des ours bruns' },
     ],
-    rewards: { xp: 320, gold: 35, items: [{ id: 'potion-soin', count: 2 }] },
+    rewards: { xp: 650, gold: 35, items: [{ id: 'potion-soin', count: 2 }] },
   },
   {
     id: 'q-brume',
@@ -315,7 +360,7 @@ export const QUESTS: QuestDef[] = [
     objectives: [
       { kind: 'kill', target: 'loup-de-brume', count: 6, label: 'Vaincre des loups de brume' },
     ],
-    rewards: { xp: 380, gold: 40, items: [{ id: 'potion-soin', count: 1 }] },
+    rewards: { xp: 650, gold: 40, items: [{ id: 'potion-soin', count: 1 }] },
   },
   {
     id: 'q-essence',
@@ -324,12 +369,12 @@ export const QUESTS: QuestDef[] = [
     giver: 'npc-ermite',
     turnIn: 'npc-ermite',
     zone: 'landes',
-    minLevel: 6,
+    minLevel: 7,
     requires: ['q-brume'],
     objectives: [
       { kind: 'collect', target: 'essence-de-brume', count: 4, label: 'Récupérer des essences de brume' },
     ],
-    rewards: { xp: 300, gold: 32 },
+    rewards: { xp: 880, gold: 32 },
   },
   {
     id: 'q-harfangs',
@@ -343,7 +388,7 @@ export const QUESTS: QuestDef[] = [
     objectives: [
       { kind: 'kill', target: 'harfang', count: 5, label: 'Vaincre des harfangs' },
     ],
-    rewards: { xp: 460, gold: 45, items: [{ id: 'potion-soin', count: 1 }] },
+    rewards: { xp: 1150, gold: 45, items: [{ id: 'potion-soin', count: 1 }] },
   },
   {
     id: 'q-falaises',
@@ -357,7 +402,110 @@ export const QUESTS: QuestDef[] = [
     objectives: [
       { kind: 'kill', target: 'ours-des-falaises', count: 4, label: 'Vaincre des ours des falaises' },
     ],
-    rewards: { xp: 560, gold: 60, items: [{ id: 'potion-soin', count: 2 }] },
+    rewards: { xp: 1460, gold: 60, items: [{ id: 'potion-soin', count: 2 }] },
+  },
+  // --- Lisière (1-3) : Perrin l'éclaireur
+  {
+    id: 'q-eclaireur', title: 'Tenir la lisière', summary: 'Perrin l’éclaireur veut une lisière dégagée avant la nuit. Éclaircis encore la harde.',
+    giver: 'npc-eclaireur', turnIn: 'npc-eclaireur', zone: 'lisiere', minLevel: 2, requires: ['q-sangliers'],
+    objectives: [{ kind: 'kill', target: 'sanglier', count: 10, label: 'Vaincre des sangliers' }],
+    rewards: { xp: 150, gold: 15, items: [{ id: 'potion-soin', count: 1 }] },
+  },
+  {
+    id: 'q-solitaire', title: 'Le Vieux Solitaire', summary: 'Un vieux mâle balafré retourne la lisière chaque nuit. Perrin te prévient : celui-là ne tombe pas en trois coups.',
+    giver: 'npc-eclaireur', turnIn: 'npc-eclaireur', zone: 'lisiere', minLevel: 3, requires: ['q-eclaireur'],
+    objectives: [{ kind: 'kill', target: 'vieux-solitaire', count: 1, label: 'Vaincre le Vieux Solitaire' }],
+    rewards: { xp: 270, gold: 30, items: [{ id: 'potion-soin', count: 2 }] },
+  },
+  // --- Bois des Ombres (4-7)
+  {
+    id: 'q-sentiers', title: 'Sentiers sûrs', summary: 'Les bûcherons n’osent plus entrer dans le bois. Tomas veut des sentiers praticables : loups et ours doivent reculer.',
+    giver: 'npc-garde', turnIn: 'npc-garde', zone: 'bois-sombres', minLevel: 5, requires: ['q-loups'],
+    objectives: [{ kind: 'kill', target: 'loup-gris', count: 8, label: 'Vaincre des loups gris' }, { kind: 'kill', target: 'ours-brun', count: 3, label: 'Vaincre des ours bruns' }],
+    rewards: { xp: 450, gold: 30 },
+  },
+  {
+    id: 'q-alpha', title: 'Croc-Noir', summary: 'La meute obéit à un alpha au pelage noir. Tant qu’il vit, les loups reviendront. Tomas conseille de ne pas y aller seul.',
+    giver: 'npc-garde', turnIn: 'npc-garde', zone: 'bois-sombres', minLevel: 6, requires: ['q-sentiers'],
+    objectives: [{ kind: 'kill', target: 'croc-noir', count: 1, label: 'Vaincre Croc-Noir' }],
+    rewards: { xp: 1080, gold: 60, items: [{ id: 'potion-soin', count: 2 }] },
+  },
+  // --- Landes de Brume (6-9)
+  {
+    id: 'q-veillee', title: 'La veillée d’Ysolde', summary: 'Ysolde veut passer une nuit sans hurlement. Repousse les loups de brume et les ours qui rôdent autour de son feu.',
+    giver: 'npc-ermite', turnIn: 'npc-ermite', zone: 'landes', minLevel: 7, requires: ['q-brume'],
+    objectives: [{ kind: 'kill', target: 'loup-de-brume', count: 8, label: 'Vaincre des loups de brume' }, { kind: 'kill', target: 'ours-brun', count: 4, label: 'Vaincre des ours bruns' }],
+    rewards: { xp: 880, gold: 45, items: [{ id: 'potion-soin', count: 1 }] },
+  },
+  // --- Falaises du Sud (8-10)
+  {
+    id: 'q-plumes', title: 'Des plumes pour les flèches', summary: 'Cael empenne ses flèches avec des plumes de harfang. Elle en manque toujours.',
+    giver: 'npc-guetteur', turnIn: 'npc-guetteur', zone: 'falaises', minLevel: 8, requires: ['q-harfangs'],
+    objectives: [{ kind: 'collect', target: 'plume-de-harfang', count: 6, label: 'Récupérer des plumes de harfang' }],
+    rewards: { xp: 1150, gold: 45 },
+  },
+  {
+    id: 'q-patriarche', title: 'Le Patriarche', summary: 'Le plus vieux des ours des falaises tient le col. Cael veut le passage libre vers l’ouest avant l’hiver.',
+    giver: 'npc-guetteur', turnIn: 'npc-guetteur', zone: 'falaises', minLevel: 9, requires: ['q-falaises'],
+    objectives: [{ kind: 'kill', target: 'patriarche', count: 1, label: 'Vaincre le Patriarche des falaises' }],
+    rewards: { xp: 2430, gold: 100, items: [{ id: 'potion-majeure', count: 2 }] },
+  },
+  // --- Marais du Couchant (10-13) : chaîne de Maëlle
+  {
+    id: 'q-sifflantes', title: 'Les eaux qui sifflent', summary: 'Maëlle ne peut plus planter ses piquets : les vipères des roseaux attaquent tout ce qui bouge. Dégage le gué.',
+    giver: 'npc-passeuse', turnIn: 'npc-passeuse', zone: 'marais', minLevel: 10, requires: ['q-falaises'],
+    objectives: [{ kind: 'kill', target: 'vipere-des-roseaux', count: 8, label: 'Vaincre des vipères des roseaux' }],
+    rewards: { xp: 1800, gold: 70, items: [{ id: 'potion-majeure', count: 1 }] },
+  },
+  {
+    id: 'q-ecailles', title: 'Peaux de vipère', summary: 'Les écailles de vipère font des cordages qui ne pourrissent pas. Maëlle en veut pour son bac.',
+    giver: 'npc-passeuse', turnIn: 'npc-passeuse', zone: 'marais', minLevel: 10, requires: ['q-sifflantes'],
+    objectives: [{ kind: 'collect', target: 'ecaille-de-vipere', count: 6, label: 'Récupérer des écailles de vipère' }],
+    rewards: { xp: 1800, gold: 70 },
+  },
+  {
+    id: 'q-dos-de-pierre', title: 'Les dos de pierre', summary: 'Ce que tu prends pour des rochers, ce sont des tortues des vases. Elles ont coulé deux barques ce mois-ci.',
+    giver: 'npc-passeuse', turnIn: 'npc-passeuse', zone: 'marais', minLevel: 11, requires: ['q-sifflantes'],
+    objectives: [{ kind: 'kill', target: 'tortue-des-vases', count: 6, label: 'Vaincre des tortues des vases' }],
+    rewards: { xp: 2180, gold: 85, items: [{ id: 'potion-majeure', count: 1 }] },
+  },
+  {
+    id: 'q-vieille-ecaille', title: 'La Vieille Écaille', summary: 'Au cœur du marais dort une tortue plus vieille que le village. Maëlle veut traverser sans la réveiller ; il est trop tard pour ça.',
+    giver: 'npc-passeuse', turnIn: 'npc-passeuse', zone: 'marais', minLevel: 12, requires: ['q-dos-de-pierre'],
+    objectives: [{ kind: 'kill', target: 'vieille-ecaille', count: 1, label: 'Vaincre la Vieille Écaille' }],
+    rewards: { xp: 4320, gold: 150, items: [{ id: 'potion-majeure', count: 2 }] },
+  },
+  // --- Crêtes de Givre (13-16) : chaîne de Halvard
+  {
+    id: 'q-ombres-blanches', title: 'Ombres blanches', summary: 'Halvard a perdu trois chèvres et un éclaireur. Les lynx des neiges chassent jusque sous sa tour.',
+    giver: 'npc-veilleur', turnIn: 'npc-veilleur', zone: 'cretes', minLevel: 13, requires: ['q-vieille-ecaille'],
+    objectives: [{ kind: 'kill', target: 'lynx-des-neiges', count: 8, label: 'Vaincre des lynx des neiges' }],
+    rewards: { xp: 3040, gold: 100, items: [{ id: 'potion-majeure', count: 1 }] },
+  },
+  {
+    id: 'q-fourrures', title: 'Fourrures pour l’hiver', summary: 'La garnison grelotte. Rapporte des fourrures de givre : rien d’autre ne tient chaud là-haut.',
+    giver: 'npc-veilleur', turnIn: 'npc-veilleur', zone: 'cretes', minLevel: 13, requires: ['q-ombres-blanches'],
+    objectives: [{ kind: 'collect', target: 'fourrure-de-givre', count: 6, label: 'Récupérer des fourrures de givre' }],
+    rewards: { xp: 3040, gold: 100 },
+  },
+  {
+    id: 'q-seigneurs', title: 'Les seigneurs des crêtes', summary: 'Les cerfs de givre chargent quiconque approche du col. Halvard veut le passage ouvert.',
+    giver: 'npc-veilleur', turnIn: 'npc-veilleur', zone: 'cretes', minLevel: 14, requires: ['q-ombres-blanches'],
+    objectives: [{ kind: 'kill', target: 'cerf-de-givre', count: 6, label: 'Vaincre des cerfs de givre' }],
+    rewards: { xp: 3530, gold: 115, items: [{ id: 'potion-majeure', count: 1 }] },
+  },
+  {
+    id: 'q-griffe-blanche', title: 'Griffe-Blanche', summary: 'Une femelle lynx grande comme un poney règne sur la crête. Halvard ne dort plus. Va, et reviens.',
+    giver: 'npc-veilleur', turnIn: 'npc-veilleur', zone: 'cretes', minLevel: 15, requires: ['q-seigneurs'],
+    objectives: [{ kind: 'kill', target: 'griffe-blanche', count: 1, label: 'Vaincre Griffe-Blanche' }],
+    rewards: { xp: 6750, gold: 200, items: [{ id: 'potion-majeure', count: 3 }] },
+  },
+  {
+    id: 'q-rapport', title: 'Le rapport du veilleur', summary: 'Les crêtes sont tenues. Halvard te confie son rapport pour le maire Aldric.',
+    giver: 'npc-veilleur', turnIn: 'npc-maire', minLevel: 15, requires: ['q-griffe-blanche'],
+    startItems: [{ id: 'rapport-du-veilleur', count: 1 }],
+    objectives: [{ kind: 'deliver', target: 'rapport-du-veilleur', count: 1, label: 'Remettre le rapport au maire' }],
+    rewards: { xp: 2250, gold: 150 },
   },
 ];
 
@@ -703,6 +851,10 @@ export const SHOPS: Record<string, ShopEntry[]> = {
     { item: 'potion-soin', price: 12 },
     { item: 'potion-majeure', price: 40 },
   ],
+  'npc-passeuse': [
+    { item: 'potion-soin', price: 12 },
+    { item: 'potion-majeure', price: 40 },
+  ],
 };
 
 export function shopFor(npcId: string): ShopEntry[] { return Object.hasOwn(SHOPS, npcId) ? SHOPS[npcId] : []; }
@@ -725,6 +877,7 @@ export function buyItem(
  */
 export const SELL: Record<string, number> = {
   'defense-sanglier': 1, 'croc-de-loup': 1, 'essence-de-brume': 2, 'plume-de-harfang': 2, 'griffe-d-ours': 2,
+  'ecaille-de-vipere': 3, 'plaque-de-carapace': 3, 'fourrure-de-givre': 4, 'bois-de-cerf': 4,
   'potion-soin': 4, 'potion-majeure': 13,
 };
 
@@ -768,11 +921,15 @@ export const GEAR: Record<GearSlot, GearTier[]> = {
     { tier: 1, name: 'Épieu à défenses', minLevel: 2, gold: 40, mats: [{ id: 'defense-sanglier', count: 6 }] },
     { tier: 2, name: 'Lame à crocs', minLevel: 5, gold: 220, mats: [{ id: 'croc-de-loup', count: 20 }] },
     { tier: 3, name: 'Lame de brume', minLevel: 8, gold: 600, mats: [{ id: 'essence-de-brume', count: 15 }, { id: 'griffe-d-ours', count: 8 }] },
+    { tier: 4, name: 'Dard des tourbières', minLevel: 11, gold: 1500, mats: [{ id: 'ecaille-de-vipere', count: 30 }, { id: 'plaque-de-carapace', count: 12 }] },
+    { tier: 5, name: 'Ramure de givre', minLevel: 14, gold: 2600, mats: [{ id: 'bois-de-cerf', count: 30 }, { id: 'fourrure-de-givre', count: 15 }] },
   ].map((g) => ({ ...g, bonus: WEAPON_BONUS[g.tier] })),
   armor: [
     { tier: 1, name: 'Gilet de cuir de sanglier', minLevel: 2, gold: 40, mats: [{ id: 'defense-sanglier', count: 6 }] },
     { tier: 2, name: 'Brigandine de loup', minLevel: 5, gold: 220, mats: [{ id: 'croc-de-loup', count: 20 }] },
     { tier: 3, name: 'Manteau de plumes', minLevel: 8, gold: 600, mats: [{ id: 'plume-de-harfang', count: 15 }, { id: 'griffe-d-ours', count: 8 }] },
+    { tier: 4, name: 'Cuirasse d’écailles', minLevel: 11, gold: 1500, mats: [{ id: 'plaque-de-carapace', count: 30 }, { id: 'ecaille-de-vipere', count: 12 }] },
+    { tier: 5, name: 'Pelisse de givre', minLevel: 14, gold: 2600, mats: [{ id: 'fourrure-de-givre', count: 30 }, { id: 'bois-de-cerf', count: 15 }] },
   ].map((g) => ({ ...g, bonus: ARMOR_HP[g.tier] })),
 };
 

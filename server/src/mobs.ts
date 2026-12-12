@@ -1,8 +1,9 @@
 // Mobs du monde ouvert : contenu, apparition autour du village, IA (errance, riposte,
 // poursuite bornée, retour, respawn), choix de cible d'un coup, meute et butin. Module PUR et testable.
 // IMPORTANT : server/cloudflare/src/mobs.ts doit rester IDENTIQUE (test de parité).
-// Les monstres sont PASSIFS tant qu'on ne les attaque pas (exigence de gameplay) : `aggroRange: 0`.
-// Seule exception possible : un type dont `aggroRange` > 0 attaque à vue (aucun pour l'instant).
+// Les monstres sont PASSIFS tant qu'on ne les attaque pas (exigence de gameplay) : `aggroRange: 0`,
+// élites compris. Seules exceptions, les deux prédateurs des zones de fin, qui attaquent à vue :
+// la vipère des roseaux (Marais du Couchant) et le lynx des neiges (Crêtes de Givre).
 // La meute (`assistRange`) ne répond qu'à une attaque du joueur.
 
 import { NPCS, VILLAGE_SAFE_RADIUS, ZONES, type ZoneDef } from './gameplay.js';
@@ -27,16 +28,24 @@ export interface MobTypeDef {
   goldMax: number;
   respawnMs: number;
   wanderRadius: number;
+  /** Monstre rare, un par zone : au moins deux fois les PV du plus gros monstre ordinaire de sa zone, butin garanti, réapparition longue. */
+  elite?: true;
   drops: MobDrop[];
 }
 
-// Réglage (docs/GAMEPLAY.md) : un monstre de son niveau tombe en 4 à 10 s et coûte 15 à 35 % des PV.
-// Plus de potion en butin sur les monstres ordinaires : le soin se paie en repos ou en or.
+// Réglage (docs/GAMEPLAY.md) : un monstre de son niveau tombe en 4 à 10 s et coûte 15 à 35 % des PV ;
+// un élite, 10 à 25 s et 40 à 95 %. Potions en butin sur les élites seulement : le soin se paie
+// en repos ou en or. Dans l'ordre des zones.
 export const MOB_TYPES: Record<string, MobTypeDef> = {
   sanglier: {
     type: 'sanglier', name: 'Sanglier des bois', level: 2, maxHp: 120, damage: 7, speed: 3.1, aggroRange: 0,
     attackRange: 1.9, attackCooldownMs: 1300, leashRange: 14, xp: 20, goldMin: 1, goldMax: 3, respawnMs: 12000, wanderRadius: 5,
     drops: [{ item: 'defense-sanglier', chance: 0.65, count: 1 }],
+  },
+  'vieux-solitaire': {
+    type: 'vieux-solitaire', name: 'Vieux Solitaire', level: 3, maxHp: 330, damage: 11, speed: 3.0, aggroRange: 0,
+    attackRange: 2.1, attackCooldownMs: 1500, leashRange: 12, xp: 70, goldMin: 8, goldMax: 14, respawnMs: 90000, wanderRadius: 3, elite: true,
+    drops: [{ item: 'defense-sanglier', chance: 1, count: 3 }, { item: 'potion-soin', chance: 1, count: 1 }],
   },
   'loup-gris': {
     type: 'loup-gris', name: 'Loup gris', level: 4, maxHp: 170, damage: 9, speed: 4.2, aggroRange: 0, assistRange: 3,
@@ -48,10 +57,20 @@ export const MOB_TYPES: Record<string, MobTypeDef> = {
     attackRange: 2.3, attackCooldownMs: 1600, leashRange: 10, xp: 58, goldMin: 4, goldMax: 8, respawnMs: 22000, wanderRadius: 3,
     drops: [{ item: 'croc-de-loup', chance: 0.3, count: 1 }],
   },
+  'croc-noir': {
+    type: 'croc-noir', name: 'Croc-Noir, alpha de la meute', level: 7, maxHp: 520, damage: 14, speed: 4.4, aggroRange: 0, assistRange: 5,
+    attackRange: 2.1, attackCooldownMs: 1300, leashRange: 13, xp: 140, goldMin: 16, goldMax: 26, respawnMs: 120000, wanderRadius: 4, elite: true,
+    drops: [{ item: 'croc-de-loup', chance: 1, count: 4 }, { item: 'potion-soin', chance: 1, count: 2 }],
+  },
   'loup-de-brume': {
     type: 'loup-de-brume', name: 'Loup de brume', level: 7, maxHp: 230, damage: 11, speed: 6.2, aggroRange: 0, assistRange: 4,
     attackRange: 2.0, attackCooldownMs: 1150, leashRange: 12, xp: 46, goldMin: 3, goldMax: 6, respawnMs: 15000, wanderRadius: 5,
     drops: [{ item: 'essence-de-brume', chance: 0.55, count: 1 }, { item: 'croc-de-loup', chance: 0.25, count: 1 }],
+  },
+  'oeil-pale': {
+    type: 'oeil-pale', name: 'Œil-Pâle', level: 9, maxHp: 700, damage: 17, speed: 6.2, aggroRange: 0,
+    attackRange: 2.1, attackCooldownMs: 1200, leashRange: 12, xp: 170, goldMin: 20, goldMax: 32, respawnMs: 150000, wanderRadius: 5, elite: true,
+    drops: [{ item: 'essence-de-brume', chance: 1, count: 4 }, { item: 'potion-majeure', chance: 1, count: 1 }],
   },
   harfang: {
     type: 'harfang', name: 'Harfang des falaises', level: 8, maxHp: 250, damage: 12, speed: 6.2, aggroRange: 0,
@@ -62,6 +81,43 @@ export const MOB_TYPES: Record<string, MobTypeDef> = {
     type: 'ours-des-falaises', name: 'Ours des falaises', level: 9, maxHp: 350, damage: 17, speed: 3.0, aggroRange: 0,
     attackRange: 2.4, attackCooldownMs: 1700, leashRange: 11, xp: 76, goldMin: 5, goldMax: 9, respawnMs: 24000, wanderRadius: 3,
     drops: [{ item: 'griffe-d-ours', chance: 0.6, count: 1 }],
+  },
+  patriarche: {
+    type: 'patriarche', name: 'Patriarche des falaises', level: 10, maxHp: 900, damage: 22, speed: 3.1, aggroRange: 0,
+    attackRange: 2.5, attackCooldownMs: 1700, leashRange: 12, xp: 230, goldMin: 26, goldMax: 40, respawnMs: 150000, wanderRadius: 3, elite: true,
+    drops: [{ item: 'griffe-d-ours', chance: 1, count: 4 }, { item: 'potion-majeure', chance: 1, count: 1 }],
+  },
+  // --- Marais du Couchant (10-13)
+  'vipere-des-roseaux': {
+    type: 'vipere-des-roseaux', name: 'Vipère des roseaux', level: 11, maxHp: 330, damage: 14, speed: 6.2, aggroRange: 4.5,
+    attackRange: 2.0, attackCooldownMs: 1000, leashRange: 12, xp: 68, goldMin: 6, goldMax: 10, respawnMs: 16000, wanderRadius: 4,
+    drops: [{ item: 'ecaille-de-vipere', chance: 0.65, count: 1 }],
+  },
+  'tortue-des-vases': {
+    type: 'tortue-des-vases', name: 'Tortue des vases', level: 12, maxHp: 480, damage: 22, speed: 2.4, aggroRange: 0,
+    attackRange: 2.3, attackCooldownMs: 1800, leashRange: 9, xp: 96, goldMin: 8, goldMax: 13, respawnMs: 24000, wanderRadius: 2,
+    drops: [{ item: 'plaque-de-carapace', chance: 0.6, count: 1 }],
+  },
+  'vieille-ecaille': {
+    type: 'vieille-ecaille', name: 'La Vieille Écaille', level: 13, maxHp: 1200, damage: 28, speed: 2.6, aggroRange: 0,
+    attackRange: 2.5, attackCooldownMs: 1800, leashRange: 11, xp: 290, goldMin: 36, goldMax: 54, respawnMs: 180000, wanderRadius: 2, elite: true,
+    drops: [{ item: 'plaque-de-carapace', chance: 1, count: 4 }, { item: 'ecaille-de-vipere', chance: 1, count: 2 }, { item: 'potion-majeure', chance: 1, count: 2 }],
+  },
+  // --- Crêtes de Givre (13-16)
+  'lynx-des-neiges': {
+    type: 'lynx-des-neiges', name: 'Lynx des neiges', level: 14, maxHp: 420, damage: 17, speed: 6.4, aggroRange: 4.5, assistRange: 5,
+    attackRange: 2.0, attackCooldownMs: 1100, leashRange: 12, xp: 84, goldMin: 8, goldMax: 13, respawnMs: 16000, wanderRadius: 6,
+    drops: [{ item: 'fourrure-de-givre', chance: 0.65, count: 1 }],
+  },
+  'cerf-de-givre': {
+    type: 'cerf-de-givre', name: 'Cerf de givre', level: 15, maxHp: 540, damage: 25, speed: 5.0, aggroRange: 0,
+    attackRange: 2.4, attackCooldownMs: 1700, leashRange: 11, xp: 112, goldMin: 10, goldMax: 16, respawnMs: 24000, wanderRadius: 4,
+    drops: [{ item: 'bois-de-cerf', chance: 0.6, count: 1 }],
+  },
+  'griffe-blanche': {
+    type: 'griffe-blanche', name: 'Griffe-Blanche', level: 16, maxHp: 1300, damage: 26, speed: 6.4, aggroRange: 0,
+    attackRange: 2.2, attackCooldownMs: 1300, leashRange: 12, xp: 340, goldMin: 44, goldMax: 66, respawnMs: 180000, wanderRadius: 5, elite: true,
+    drops: [{ item: 'fourrure-de-givre', chance: 1, count: 4 }, { item: 'bois-de-cerf', chance: 1, count: 2 }, { item: 'potion-majeure', chance: 1, count: 2 }],
   },
 };
 

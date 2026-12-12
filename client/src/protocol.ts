@@ -81,7 +81,11 @@ export interface MobView {
 
 export interface NpcView { id: string; name: string; role: string; x: number; z: number; greeting: string; zone?: string; }
 
-export interface MobTypeView { type: string; name: string; level: number; maxHp: number; }
+export interface MobTypeView {
+  type: string; name: string; level: number; maxHp: number;
+  /** Monstre rare (un par zone) : nom à mettre en évidence. Absent = monstre ordinaire. */
+  elite?: true;
+}
 
 /** Zone de chasse : contour polygonal (x, z) autour du village, réservé à une fourchette de niveaux. */
 export interface ZoneView { id: string; name: string; description: string; levelMin: number; levelMax: number; poly: Array<[number, number]>; from?: string; mobs: Array<{ type: string; name: string; level: number }>; }

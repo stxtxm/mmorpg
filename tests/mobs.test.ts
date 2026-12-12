@@ -139,11 +139,29 @@ describe('IA des mobs', () => {
     expect(gold).toBeLessThanOrEqual(node.mobType('sanglier').goldMax);
   });
 
-  it('exigence du propriétaire : les six monstres d’origine restent passifs, aucun ne lâche de potion', () => {
-    for (const type of ['sanglier', 'loup-gris', 'ours-brun', 'loup-de-brume', 'harfang', 'ours-des-falaises']) {
-      expect(node.mobType(type).aggroRange, type).toBe(0);
-      expect(node.mobType(type).drops.some((d) => d.item.startsWith('potion')), type).toBe(false);
-      expect(node.aggroTarget(node.makeMob('m1', type, 20, 0), [{ id: 'p1', x: 20.5, z: 0, level: 1, dx: 1, dz: 0 }]), type).toBeNull();
+  it('exigence du propriétaire : tout monstre est passif, sauf la vipère des roseaux et le lynx des neiges', () => {
+    const atSight = Object.values(node.MOB_TYPES).filter((t) => t.aggroRange > 0).map((t) => t.type);
+    expect(atSight).toEqual(['vipere-des-roseaux', 'lynx-des-neiges']);
+    for (const t of Object.values(node.MOB_TYPES)) {
+      const prey = [{ id: 'p1', x: 60.5, z: 0, level: 1, dx: 1, dz: 0 }];
+      expect(node.aggroTarget(node.makeMob('m1', t.type, 60, 0), prey), t.type).toBe(t.aggroRange > 0 ? 'p1' : null);
+    }
+  });
+
+  it('élites : un par zone, passifs, endurants, lents à revenir ; les potions ne tombent que sur eux', () => {
+    for (const z of ZONES) {
+      const elites = z.spawns.filter((s) => node.MOB_TYPES[s.type].elite);
+      expect(elites.map((s) => s.count), z.id).toEqual([1]);
+      const elite = node.MOB_TYPES[elites[0].type];
+      const ordinary = z.spawns.map((s) => node.MOB_TYPES[s.type]).filter((t) => !t.elite);
+      expect(elite.aggroRange, elite.type).toBe(0);
+      expect(elite.maxHp, elite.type).toBeGreaterThanOrEqual(2 * Math.max(...ordinary.map((t) => t.maxHp)));
+      expect(elite.xp, elite.type).toBeGreaterThanOrEqual(2 * Math.max(...ordinary.map((t) => t.xp)));
+      expect(elite.respawnMs, elite.type).toBeGreaterThanOrEqual(90_000);
+      expect(elite.drops.every((d) => d.chance === 1), elite.type).toBe(true);
+    }
+    for (const t of Object.values(node.MOB_TYPES)) {
+      if (!t.elite) expect(t.drops.some((d) => d.item.startsWith('potion')), t.type).toBe(false);
     }
   });
 
@@ -186,26 +204,20 @@ describe('IA des mobs', () => {
   });
 
   it('attaque à vue : le plus proche qui bouge, sans 3 niveaux d’avance, hors du village', () => {
-    // Aucun des six monstres d'origine n'attaque à vue : on rend un sanglier agressif le temps du test.
-    const def = node.MOB_TYPES.sanglier;
-    def.aggroRange = 4.5;
-    try {
-      const m = mob(); // (20, 0), niveau 2
-      const p = (over: Partial<node.Prey> = {}): node.Prey => ({ id: 'p1', x: 23, z: 0, level: 2, dx: 1, dz: 0, ...over });
-      expect(node.aggroTarget(m, [p()])).toBe('p1');
-      expect(node.aggroTarget(m, [p({ dx: 0, dz: 0 })])).toBeNull();   // immobile (repos, chat) : ignoré
-      expect(node.aggroTarget(m, [p({ level: 5 })])).toBeNull();       // 3 niveaux d'avance : ignoré
-      expect(node.aggroTarget(m, [p({ level: 4 })])).toBe('p1');
-      expect(node.aggroTarget(m, [p({ x: 24.6 })])).toBeNull();        // hors du rayon
-      expect(node.aggroTarget(m, [p(), p({ id: 'p2', x: 21 })])).toBe('p2'); // le plus proche
-      expect(node.aggroTarget({ ...m, targetId: 'p9', state: 'chase' }, [p()])).toBeNull(); // déjà occupé
-      // Joueur dans le village : jamais attaqué, même à portée.
-      const edge = mob({ x: VILLAGE_SAFE_RADIUS + 1, z: 0 });
-      expect(node.aggroTarget(edge, [p({ x: VILLAGE_SAFE_RADIUS - 1 })])).toBeNull();
-      expect(cf.aggroTarget(m, [p()])).toBeNull(); // la copie Cloudflare a sa propre table, restée passive
-    } finally {
-      def.aggroRange = 0;
-    }
+    const m = node.makeMob('v1', 'vipere-des-roseaux', 40, 50); // niveau 11, vue 4,5 u
+    const p = (over: Partial<node.Prey> = {}): node.Prey => ({ id: 'p1', x: 43, z: 50, level: 11, dx: 1, dz: 0, ...over });
+    expect(node.aggroTarget(m, [p()])).toBe('p1');
+    expect(node.aggroTarget(m, [p({ dx: 0, dz: 0 })])).toBeNull();   // immobile (repos, chat) : ignoré
+    expect(node.aggroTarget(m, [p({ level: 14 })])).toBeNull();      // 3 niveaux d'avance : ignoré
+    expect(node.aggroTarget(m, [p({ level: 13 })])).toBe('p1');
+    expect(node.aggroTarget(m, [p({ x: 44.6 })])).toBeNull();        // hors du rayon
+    expect(node.aggroTarget(m, [p(), p({ id: 'p2', x: 41 })])).toBe('p2'); // le plus proche
+    expect(node.aggroTarget({ ...m, targetId: 'p9', state: 'chase' }, [p()])).toBeNull(); // déjà occupé
+    expect(node.aggroTarget({ ...m, state: 'return' }, [p()])).toBeNull();                // en train de rentrer
+    // Joueur dans le village : jamais attaqué, même à portée.
+    const edge = { ...m, x: VILLAGE_SAFE_RADIUS + 1, z: 0 };
+    expect(node.aggroTarget(edge, [p({ x: VILLAGE_SAFE_RADIUS - 1, z: 0 })])).toBeNull();
+    expect(cf.aggroTarget(m, [p()])).toBe('p1');
   });
 
   it('Node / Cloudflare : mêmes décisions à rng égal', () => {

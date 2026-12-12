@@ -95,7 +95,7 @@ const FLEE_HP_RATIO = 0.35;
 const DODGE_HP_RATIO = 0.72;
 const POTION_RESTOCK_THRESHOLD = 3;
 const CHAT_LINES = [
-  'Quelqu’un a vu la harde de sangliers à l’est ?',
+  'Quelqu’un a vu la harde de sangliers à l’ouest ?',
   'Je monte en niveau, encore un peu et je pourrai aider le forgeron.',
   'Le village est sûr, les sangliers ne rentrent jamais dans l’enceinte.',
   'Il reste des défenses sur les sangliers abattus ?',
