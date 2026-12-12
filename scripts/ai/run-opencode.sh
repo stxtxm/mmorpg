@@ -14,6 +14,9 @@
 #     le travail intermédiaire sur la branche bot AVANT de passer au modèle suivant,
 #     afin qu'un timeout ou un mur de quota ne perde jamais les edits déjà faits.
 #     (Pas de hook sur succès : l'agent est responsable de son commit final.)
+#   - une sortie attendue optionnelle (OPENCODE_EXPECT_FILE, et OPENCODE_EXPECT_RE qu'une de
+#     ses lignes doit vérifier) : un modèle qui termine sans l'avoir écrite n'a pas abouti,
+#     la chaîne passe au suivant (review : le verdict ; triage : les propositions).
 # Point d'entrée partagé de ai-triage / ai-dev / ai-review.
 set -uo pipefail
 
@@ -97,6 +100,11 @@ kill_tree() {
   kill -TERM -- "-$pid" 2>/dev/null || kill -TERM "$pid" 2>/dev/null || true
   sleep 1
   kill -KILL -- "-$pid" 2>/dev/null || kill -KILL "$pid" 2>/dev/null || true
+}
+
+expected_output_ok() {
+  [ -n "${OPENCODE_EXPECT_FILE:-}" ] || return 0
+  [ -s "$OPENCODE_EXPECT_FILE" ] && grep -qiE -- "${OPENCODE_EXPECT_RE:-.}" "$OPENCODE_EXPECT_FILE"
 }
 
 run_attempt_hook() {
@@ -196,6 +204,7 @@ for MODEL in "${MODELS[@]}"; do
     echo "::group::opencode run -m $MODEL (modèle $n/$ATTEMPTS, timeout ${EFFECTIVE_TIMEOUT_S}s, idle ${IDLE_S}s)"
     run_with_watchdog "$MODEL" "$EFFECTIVE_TIMEOUT_S"
     status=$?
+    if [ "$status" -eq 0 ] && ! expected_output_ok; then status=65; fi
     elapsed=$(( $(date +%s) - t0 ))
     tail -n 80 "$RUN_LOG"
     echo "::endgroup::"
@@ -238,6 +247,8 @@ for MODEL in "${MODELS[@]}"; do
     echo "::warning::opencode ($MODEL) timeout > ${EFFECTIVE_TIMEOUT_S}s"
   elif [ "$status" -eq 125 ]; then
     echo "::warning::opencode ($MODEL) figé sans sortie > ${IDLE_S}s — bascule rapide"
+  elif [ "$status" -eq 65 ]; then
+    echo "::warning::opencode ($MODEL) a terminé sans écrire la sortie attendue ($OPENCODE_EXPECT_FILE) — modèle suivant"
   else
     echo "::warning::opencode ($MODEL) a échoué (code $status, ${elapsed}s)"
   fi

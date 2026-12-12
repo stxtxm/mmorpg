@@ -2,7 +2,9 @@
 // du merge. `decideMerge` est pure ; ai-review lui donne des faits lus par l'API GitHub (jamais
 // la sortie de l'agent) et applique sa décision. Règles numérotées comme dans docs/AI_PIPELINE.md.
 import { execFileSync } from 'node:child_process';
+import { readFileSync, statSync, writeFileSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
+import { cleanText } from './trust.mjs';
 
 export const MAX_LINES = 200; // lignes modifiées hors tests/**, docs/** et *.md (règle 3)
 export const MAX_UNTESTED_LINES = 10; // lignes de code acceptées sans aucun test (règle 5)
@@ -91,6 +93,19 @@ export function decideMerge(pr) {
 }
 
 /**
+ * Verdict d'une review : la dernière ligne `VERDICT: …` du fichier écrit par le modèle. Jamais son journal :
+ * le diff relu, que le modèle y affiche, peut contenir la même ligne.
+ * @returns {'approve' | 'request_changes' | 'unavailable'}
+ */
+export function reviewVerdict(text) {
+  const last = String(text ?? '').split('\n')
+    .map((line) => /^[\s*_>#-]*verdict\s*:[\s*_]*(approve|request[ _]changes)/i.exec(line)?.[1])
+    .filter(Boolean).pop();
+  if (!last) return 'unavailable';
+  return /^approve$/i.test(last) ? 'approve' : 'request_changes';
+}
+
+/**
  * État du job de smoke sur un commit, d'après ses check runs (le plus récent fait foi).
  * @param {{ status: string, conclusion: string | null, started_at?: string }[]} runs
  * @returns {'absent' | 'pending' | 'failed' | 'ok'}
@@ -102,12 +117,26 @@ export function smokeState(runs) {
   return last.conclusion === 'failure' || last.conclusion === 'timed_out' ? 'failed' : 'ok';
 }
 
-// --- CLI : `merge-guard.mjs decide <PR> <verdict> <résultat des checks> <sha relu>` ---
-// Écrit `action=`, `rule=`, `reason=` (format de $GITHUB_OUTPUT). Toute erreur d'API fait échouer : pas de merge.
+// --- CLI ---
+// merge-guard.mjs verdict <fichier de review> [fichier du commentaire à publier]
+//   Écrit `verdict=` ; avec un verdict, prépare le commentaire (texte du modèle nettoyé et borné).
+// merge-guard.mjs decide <PR> <verdict> <résultat des checks> <sha relu>
+//   Écrit `action=`, `rule=`, `reason=` (format de $GITHUB_OUTPUT). Toute erreur d'API fait échouer : pas de merge.
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   const [cmd, number, verdict, checks, sha] = process.argv.slice(2);
+  if (cmd === 'verdict' && number) {
+    let text = '';
+    // Fichier absent ou démesuré : review indisponible.
+    try { if (statSync(number).size <= 64 * 1024) text = readFileSync(number, 'utf8'); } catch { /* absent */ }
+    const found = reviewVerdict(text);
+    if (found !== 'unavailable' && verdict) {
+      writeFileSync(verdict, `Review AI : **${found === 'approve' ? 'APPROVE' : 'REQUEST_CHANGES'}**\n\n${cleanText(text).trim().slice(0, 4000)}\n`);
+    }
+    console.log(`verdict=${found}`);
+    process.exit(0);
+  }
   if (cmd !== 'decide' || !/^\d+$/.test(number ?? '') || !/^[0-9a-f]{40}$/.test(sha ?? '')) {
-    console.error('usage : merge-guard.mjs decide <PR> <verdict> <success|failure|skipped> <sha>');
+    console.error('usage : merge-guard.mjs verdict <fichier> [commentaire] | decide <PR> <verdict> <success|failure|skipped> <sha>');
     process.exit(2);
   }
   const repo = process.env.GITHUB_REPOSITORY;

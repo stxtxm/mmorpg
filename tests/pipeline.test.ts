@@ -15,6 +15,9 @@ import {
   normalizeAnomalies,
 } from '../scripts/bots/triage-helper.mjs';
 
+// Workflows AI découpés en trois jobs (prepare en lecture seule → llm sans jeton → publish par code).
+const TOKENLESS = ['ai-review.yml'];
+
 describe('triage-helper bots & télémétrie', () => {
   it('regroupe les anomalies variables sous une même empreinte (fingerprint)', () => {
     const list = normalizeAnomalies([
@@ -215,6 +218,37 @@ describe('triage-helper bots & télémétrie', () => {
 
 describe('intégrité pipeline & scripts AI', () => {
   const root = resolve(import.meta.dirname, '..');
+  /** Bloc YAML d'un job (de sa clé à la clé du job suivant), sans bibliothèque YAML. */
+  const job = (yml: string, name: string) => {
+    const body = yml.slice(yml.indexOf('\njobs:\n'));
+    const start = body.indexOf(`\n  ${name}:\n`);
+    expect(start, `job ${name}`).toBeGreaterThan(-1);
+    const next = body.slice(start + 1).search(/\n {2}[a-z][\w-]*:\n/);
+    return next === -1 ? body.slice(start) : body.slice(start, start + 1 + next);
+  };
+
+  it('agents sans jeton : prepare en lecture seule, llm sans jeton ni secret, publish par code', () => {
+    for (const f of TOKENLESS) {
+      const yml = readFileSync(resolve(root, '.github/workflows', f), 'utf8');
+      // Par défaut, lecture seule : chaque job déclare ses droits.
+      expect(yml, f).toMatch(/\npermissions:\n {2}contents: read\n\n/);
+      const [prepare, llm, publish] = ['prepare', 'llm', 'publish'].map((name) => job(yml, name));
+      expect(prepare, f).not.toMatch(/: write/);
+      expect(prepare, f).toContain('persist-credentials: false');
+      // Le job du modèle : ni jeton, ni secret, ni identifiants git, lecture du dépôt seulement.
+      expect(llm, f).not.toMatch(/secrets\.|GH_TOKEN|GITHUB_TOKEN|github\.token/);
+      expect(llm, f).toMatch(/\n {4}permissions:\n {6}contents: read\n {4}[a-z]/);
+      expect(llm.match(/uses: actions\/checkout@v4\n {8}with:\n {10}persist-credentials: false/g), f).toHaveLength(llm.match(/uses: actions\/checkout@/g)?.length ?? 0);
+      expect(llm, f).toContain('needs: prepare');
+      // Seul publish écrit ; il tourne même quand le modèle a échoué, et sait ne rien écrire.
+      expect(publish, f).toContain('needs: [prepare, llm]');
+      expect(publish, f).toContain('if: always() && needs.prepare.result == \'success\'');
+      expect(publish, f).toContain("DRY_RUN: ${{ inputs.dry_run || 'false' }}");
+      expect(yml, f).toMatch(/\n {6}dry_run:\n(.*\n){1,3} {8}type: boolean\n {8}default: false\n/);
+      // opencode n'est installé que là où il n'y a pas de jeton.
+      for (const other of [prepare, publish]) expect(other, f).not.toContain('setup-opencode');
+    }
+  });
 
   it('conserve exactement les noms de checks requis par master dans ci.yml', () => {
     const ciYml = readFileSync(resolve(root, '.github/workflows/ci.yml'), 'utf8');
@@ -299,7 +333,7 @@ describe('intégrité pipeline & scripts AI', () => {
     for (const yml of [reviewYml, watchdog]) expect(yml).toContain('isDraft');
     // Texte d'auteurs de confiance uniquement dans les contextes des agents.
     for (const yml of [reviewYml, devYml]) {
-      expect(yml).toContain('trust.mjs issue');
+      expect(yml).toMatch(/trust\.mjs"? issue /);
       expect(yml).not.toMatch(/gh (issue|pr) view [^\n]*--comments/);
     }
     expect(devYml).toContain('trust.mjs dev-gate');
@@ -311,10 +345,13 @@ describe('intégrité pipeline & scripts AI', () => {
     const reviewYml = read('ai-review.yml');
     const devYml = read('ai-dev.yml');
     const watchdog = read('ai-watchdog.yml');
-    // Le garde est la copie de master (figée avant le checkout de la PR), jamais celle de la PR.
-    expect(reviewYml).toContain('scripts/ai/merge-guard.mjs /tmp/');
-    expect(reviewYml).toContain('node /tmp/merge-guard.mjs decide "$PR_NUMBER"');
-    expect(reviewYml).not.toContain('node scripts/ai/merge-guard.mjs');
+    // Le garde tourne dans le job publish, qui n'a que le code de master : jamais celui de la PR.
+    const publish = job(reviewYml, 'publish');
+    expect(publish).toContain('node scripts/ai/merge-guard.mjs decide "$PR_NUMBER"');
+    expect(publish).not.toMatch(/refs\/pull\/|pr checkout|git (fetch|checkout|merge)/);
+    // Le verdict vient du fichier écrit par le modèle, lu par code ; jamais du journal d'opencode.
+    expect(publish).toContain('node scripts/ai/merge-guard.mjs verdict');
+    expect(reviewYml).not.toContain('opencode-run.ok.log');
     // Un seul chemin mène au merge.
     expect(reviewYml.match(/gh pr merge /g)).toHaveLength(1);
     expect(reviewYml).toContain("if: steps.guard.outputs.action == 'merge'");
@@ -395,11 +432,10 @@ describe('intégrité pipeline & scripts AI', () => {
     // (ANSI-C quoting à l'intérieur de guillemets doubles = aucun effet, PR #130).
     expect(devYml).not.toContain("place.$'");
     expect(devYml).toContain("Closes #'");
-    // Review LLM indisponible ≠ REQUEST_CHANGES : pas de boucle ai-dev aveugle.
+    // Review LLM indisponible ≠ REQUEST_CHANGES : pas de boucle ai-dev aveugle. L'échec d'opencode
+    // ne tue pas le step (review PR #141 morte au lieu d'unavailable).
     expect(reviewYml).toContain('verdict=unavailable');
-    // GHA lance les steps en bash -e : sans set +e, l'échec opencode tuerait le
-    // step avant la capture du statut (review PR #141 morte au lieu d'unavailable).
-    expect(reviewYml).toContain('set +e');
+    expect(reviewYml).toContain('/tmp/run-opencode.sh /tmp/review.md || echo');
     // Sous pipefail, `| head` non gardé tue le producteur par SIGPIPE (exit 141)
     // dès que le diff dépasse la troncature — la review de la PR #129 est morte là-dessus.
     expect(reviewYml).toContain('| head -c 28000 || true');
@@ -465,6 +501,8 @@ describe('run-opencode.sh avec un faux opencode (stub PATH)', () => {
       'case "$MODEL" in',
       '  *quota-model*) echo "Error: Sign up for free to continue and explore 500 other models."; exit 1 ;;',
       '  *slow-model*) echo "thinking slowly"; sleep 30; exit 0 ;;',
+      '  *writer-model*) echo "VERDICT: APPROVE" > "$STUB_OUT"; echo "sortie écrite"; exit 0 ;;',
+      '  *chatty-model*) echo "VERDICT: APPROVE (dans le journal seulement)"; exit 0 ;;',
       '  *) echo "stub OK"; exit 0 ;;',
       'esac',
       '',
@@ -504,6 +542,24 @@ describe('run-opencode.sh avec un faux opencode (stub PATH)', () => {
     expect(invoked).toEqual(['kilo-free/quota-model:free', 'other/fast-model:free']);
     // Hook après l'échec quota uniquement (pas sur le succès : l'agent committe).
     expect(readFileSync(s.hookLog, 'utf8').trim().split('\n')).toHaveLength(1);
+  }, 60_000);
+
+  it('sortie attendue : un modèle qui termine sans l\'écrire n\'a pas abouti, la chaîne continue', () => {
+    const s = makeStub();
+    const out = join(s.dir, 'review-output.md');
+    const run = (models: string) => execFileSync('bash', [resolve(root, 'scripts/ai/run-opencode.sh'), s.prompt], {
+      cwd: s.dir,
+      env: envFor(s, { OPENCODE_MODELS: models, STUB_OUT: out, OPENCODE_EXPECT_FILE: out, OPENCODE_EXPECT_RE: '^VERDICT[[:space:]]*:' }),
+      encoding: 'utf8',
+      stdio: 'pipe',
+    });
+    // Le verdict affiché dans le journal ne compte pas : seul le fichier fait foi.
+    expect(run('a/chatty-model b/writer-model')).toContain('a terminé sans écrire la sortie attendue');
+    expect(readFileSync(s.stubLog, 'utf8').trim().split('\n')).toEqual(['a/chatty-model', 'b/writer-model']);
+    expect(JSON.parse(readFileSync(join(s.dir, 'opencode-meta.json'), 'utf8')).model).toBe('b/writer-model');
+    // Fichier présent mais sans la ligne attendue : pas mieux qu'absent.
+    writeFileSync(out, 'une review sans verdict\n');
+    expect(() => run('a/chatty-model')).toThrow();
   }, 60_000);
 
   it('budget global : la tentative en cours est tuée au budget, pas au timeout du job', () => {

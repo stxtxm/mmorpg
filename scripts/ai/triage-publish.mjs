@@ -12,7 +12,7 @@ import { existsSync, mkdtempSync, readFileSync, statSync, writeFileSync } from '
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { apiAll, isTrusted } from './trust.mjs';
+import { apiAll, cleanText, isTrusted } from './trust.mjs';
 
 export const CAPS = { bug: 4, equilibrage: 2, contenu: 1, innovation: 1 }; // par exécution
 export const INNOVATION_COOLDOWN_MS = 12 * 3_600_000;
@@ -44,9 +44,6 @@ export function similarTitles(a, b) {
   return min > 0 && [...x].filter((w) => y.has(w)).length / min >= 0.6;
 }
 
-// Texte venu du modèle ou d'un rapport (un détail d'anomalie peut citer un nom de joueur) : ni commentaire
-// HTML (marqueurs du pipeline, empreinte forgée), ni mention qui notifierait un compte.
-const cleanText = (text) => String(text).replace(/<!--[\s\S]*?(-->|$)/g, '').replace(/[\x00-\x08\x0b-\x1f\x7f]/g, ' ').replace(/@(?=[A-Za-z0-9])/g, '@\u200b');
 const inlineCode = (text, max) => `\`${cleanText(text).replace(/[`\s]+/g, ' ').trim().slice(0, max)}\``;
 
 /**

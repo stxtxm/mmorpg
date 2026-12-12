@@ -67,6 +67,13 @@ export function devGate(issue, events = []) {
   return { ok: true, reason: '' };
 }
 
+/**
+ * Sens inverse : texte venu d'un modèle ou d'un rapport (un détail d'anomalie peut citer un nom de joueur),
+ * avant publication sur GitHub. Ni commentaire HTML (marqueurs du pipeline, empreinte forgée), ni mention
+ * qui notifierait un compte.
+ */
+export const cleanText = (text) => String(text).replace(/<!--[\s\S]*?(-->|$)/g, '').replace(/[\x00-\x08\x0b-\x1f\x7f]/g, ' ').replace(/@(?=[A-Za-z0-9])/g, '@\u200b');
+
 export function api(path) {
   return JSON.parse(execFileSync('gh', ['api', path], { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 }));
 }

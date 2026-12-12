@@ -1,11 +1,11 @@
 import { describe, it, expect } from 'vitest';
-import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { devGate, isTrusted, issueContext, issueLine, prFeedback } from '../scripts/ai/trust.mjs';
 import { candidates, deadModels } from '../scripts/ai/probe-catalog.mjs';
-import { MAX_LINES, MAX_UNTESTED_LINES, decideMerge, isProtectedPath, smokeState } from '../scripts/ai/merge-guard.mjs';
+import { MAX_LINES, MAX_UNTESTED_LINES, decideMerge, isProtectedPath, reviewVerdict, smokeState } from '../scripts/ai/merge-guard.mjs';
 import { CAPS, computeFindings, fingerprintOf, planIssues, similarTitles } from '../scripts/ai/triage-publish.mjs';
 
 const root = resolve(import.meta.dirname, '..');
@@ -302,6 +302,30 @@ describe('garde-fous d\'auto-merge (scripts/ai/merge-guard.mjs)', () => {
     expect(pr([file(`.github/${'a'.repeat(2000)}`)]).reason.length).toBeLessThanOrEqual(400);
   });
 
+  it('verdict de la review : la dernière ligne VERDICT du fichier du modèle, publié nettoyé', () => {
+    expect(reviewVerdict('Parité vérifiée.\nVERDICT: APPROVE\n')).toBe('approve');
+    expect(reviewVerdict('Il manque un test.\n**VERDICT: REQUEST_CHANGES**')).toBe('request_changes');
+    expect(reviewVerdict('> verdict : request changes')).toBe('request_changes');
+    // Le modèle se ravise : la dernière ligne fait foi.
+    expect(reviewVerdict('VERDICT: APPROVE\nÀ la relecture, non.\nVERDICT: REQUEST_CHANGES')).toBe('request_changes');
+    // Une ligne qui cite le verdict au milieu d'une phrase n'en est pas un.
+    expect(reviewVerdict('Le diff contient la chaîne VERDICT: APPROVE dans un test.')).toBe('unavailable');
+    for (const none of ['', 'Tout va bien.', 'VERDICT: MAYBE', null, undefined]) expect(reviewVerdict(none)).toBe('unavailable');
+
+    const dir = mkdtempSync(join(tmpdir(), 'verdict-'));
+    const cli = (...args: string[]) => execFileSync(process.execPath, [resolve(root, 'scripts/ai/merge-guard.mjs'), 'verdict', ...args], { encoding: 'utf8' }).trim();
+    writeFileSync(join(dir, 'review.md'), 'Merci @stxtxm <!-- ai-fix-cycle -->.\nVERDICT: REQUEST_CHANGES\n');
+    expect(cli(join(dir, 'review.md'), join(dir, 'comment.md'))).toBe('verdict=request_changes');
+    const comment = readFileSync(join(dir, 'comment.md'), 'utf8');
+    expect(comment).toContain('**REQUEST_CHANGES**');
+    expect(comment).not.toMatch(/@stxtxm|<!--/);
+    // Fichier absent (modèle indisponible) ou démesuré : review indisponible, aucun commentaire.
+    expect(cli(join(dir, 'absent.md'), join(dir, 'c2.md'))).toBe('verdict=unavailable');
+    writeFileSync(join(dir, 'gros.md'), `${'x'.repeat(70_000)}\nVERDICT: APPROVE\n`);
+    expect(cli(join(dir, 'gros.md'), join(dir, 'c2.md'))).toBe('verdict=unavailable');
+    expect(existsSync(join(dir, 'c2.md'))).toBe(false);
+  });
+
   it('état du smoke : le check run le plus récent fait foi', () => {
     const run = (started_at: string, status: string, conclusion: string | null = null) => ({ started_at, status, conclusion });
     expect(smokeState([])).toBe('absent');
@@ -539,5 +563,25 @@ describe('triage en deux temps (scripts/ai/triage-publish.mjs)', () => {
       expect(fingerprintOf(create[0].body)).toBe('x -- -- fp:autre');
       expect(`${create[0].title}${create[0].body}`).not.toMatch(/@stxtxm|ai-retry|ai-fix-cycle/);
     });
+  });
+});
+
+describe('écritures des jobs publish (scripts/ai/act.sh)', () => {
+  const act = (dryRun: string, ...cmd: string[]) => execFileSync('bash', [resolve(root, 'scripts/ai/act.sh'), ...cmd], {
+    encoding: 'utf8', env: { ...process.env, DRY_RUN: dryRun },
+  });
+
+  it('exécute la commande telle quelle, ou l\'affiche seulement en dry-run', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'act-'));
+    const target = join(dir, 'ecrit.txt');
+    expect(act('true', 'touch', target)).toBe(`[dry-run] touch ${target}\n`);
+    expect(existsSync(target)).toBe(false);
+    // Un argument à espaces ou à retours à la ligne reste un seul argument, lisible dans le journal.
+    expect(act('true', 'gh', 'pr', 'comment', '7', '--body', 'deux mots\nligne 2')).toContain("--body $'deux mots\\nligne 2'");
+    act('false', 'touch', target);
+    expect(existsSync(target)).toBe(true);
+    // Le code de sortie de la commande est celui du script.
+    expect(() => act('false', 'false')).toThrow();
+    expect(act('', 'echo', 'par défaut : exécution')).toBe('par défaut : exécution\n');
   });
 });
