@@ -15,7 +15,7 @@ on:
 permissions:
   contents: read
   actions: write      # dispatch bots / ai-dev / ai-triage / ai-review
-  issues: write       # alerte CI master
+  issues: write       # alertes (CI master, cadence)
   pull-requests: write  # retirer ai:blocked d'une PR (§1b)
 
 concurrency:
@@ -51,14 +51,15 @@ jobs:
             fi
           fi
 
-          # ---------- 1) Issues `ai:dev` sans PR : jamais prises en charge, ou run terminé sans PR ----------
+          # ---------- 1) Issues `ai:dev` sans PR finie : jamais prises en charge, run terminé sans PR, ou PR en brouillon ----------
+          # Une PR en brouillon est un travail inachevé (run interrompu par timeout ou quota) : ai-dev doit le reprendre.
           # Ancien bug : « un run dédié existe après le label → on n'y touche plus »,
           # sans regarder sa conclusion. Un run tué par timeout/quota (qui ne laissait
           # ni PR ni ai:blocked) masquait donc l'issue pour toujours.
           DEV_RUNS_JSON=$(gh run list --workflow ai-dev.yml --limit 30 --json displayTitle,createdAt,updatedAt,status,conclusion)
           for ISSUE in $(gh issue list --state open --label ai:dev --json number -q '.[].number'); do
             BR="ai/issue-$ISSUE"
-            [ "$(gh pr list --state open --head "$BR" --json number -q 'length')" != "0" ] && continue
+            [ "$(gh pr list --state open --head "$BR" --json number,isDraft -q '[.[] | select(.isDraft | not)] | length')" != "0" ] && continue
 
             # Run actif pour CETTE issue (les autres issues n'ont plus de groupe de concurrence global).
             ISSUE_ACTIVE=$(jq -r --arg n "$ISSUE" '[.[] | select(((.displayTitle // "") | test("#" + $n + "(\\b|$)"))) | select(.status == "in_progress" or .status == "queued" or .status == "pending" or .status == "waiting")] | length' <<< "$DEV_RUNS_JSON")
@@ -83,16 +84,7 @@ jobs:
               fi
             fi
 
-            # Prise en charge signalée par commentaire il y a moins de 45 min sans run
-            # encore visible (course d'affichage) : laisser le temps au run d'apparaître.
-            CLAIMED_AT=$(gh api "repos/$REPO/issues/$ISSUE/comments?per_page=50" \
-              -q '[.[] | select(.body | contains("branche ai/issue-")) | .created_at] | max // ""' 2>/dev/null || true)
-            if [ -n "$CLAIMED_AT" ] && [ $(( NOW - $(date -u -d "$CLAIMED_AT" +%s) )) -lt 2700 ]; then
-              echo "issue #$ISSUE : prise en charge récente ($CLAIMED_AT) — ok."
-              continue
-            fi
-
-            echo "issue #$ISSUE : ai:dev sans PR ni run ai-dev exploitable récent → dispatch ai-dev"
+            echo "issue #$ISSUE : ai:dev sans PR finie ni run ai-dev exploitable récent → dispatch ai-dev"
             gh workflow run ai-dev.yml -f issue="$ISSUE"
             break # 1 issue relancée par passage pour éviter d'empiler la file
           done
@@ -124,16 +116,18 @@ jobs:
             # feedback d'ai-review la continueront d'exclure).
             PRNUM=$(gh pr list --state open --head "ai/issue-$ISSUE" --json number -q '.[0].number // empty' 2>/dev/null || true)
             [ -n "${PRNUM:-}" ] && gh pr edit "$PRNUM" --remove-label ai:blocked 2>/dev/null || true
-            # Pas de dispatch explicite ici : le label ai:dev déclenche ai-dev (PAT).
-            # Sans PAT, le §1 ci-dessus dépêchera au prochain passage (label sans run récent).
+            # Pas de dispatch explicite ici : un label posé par GITHUB_TOKEN ne déclenche rien,
+            # le §1 ci-dessus dispatchera au prochain passage (label sans run récent).
             break
           done
 
           # ---------- 2) PR ai/* ouverte sans review AI récente sur son head ----------
           REV_RUNS_JSON=$(gh run list --workflow ai-review.yml --limit 30 --json displayTitle,createdAt,status,conclusion)
           DEV_RUNS_ALL=$(gh run list --workflow ai-dev.yml --limit 20 --json displayTitle,status)
-          for PR in $(gh pr list --state open --base master --json number,headRefName,mergeStateStatus,labels \
-            -q '.[] | select(.headRefName | startswith("ai/issue-")) | select((.labels | map(.name) | index("ai:blocked")) | not) | select(.mergeStateStatus == "CLEAN" or .mergeStateStatus == "BEHIND" or .mergeStateStatus == "UNSTABLE") | .number'); do
+          # Jamais une PR de fork (son code n'est pas le nôtre), ni un brouillon (l'agent n'a pas fini),
+          # ni une PR qu'un garde-fou a confiée à un humain (`ai:revue-humaine`).
+          for PR in $(gh pr list --state open --base master --json number,headRefName,mergeStateStatus,labels,isCrossRepository,isDraft \
+            -q '.[] | select(.headRefName | startswith("ai/issue-")) | select(.isCrossRepository | not) | select(.isDraft | not) | select((.labels | map(.name) | index("ai:blocked")) | not) | select((.labels | map(.name) | index("ai:revue-humaine")) | not) | select(.mergeStateStatus == "CLEAN" or .mergeStateStatus == "BEHIND" or .mergeStateStatus == "UNSTABLE") | .number'); do
             PR_ACTIVE=$(jq -r --arg pr "$PR" '[.[] | select((.displayTitle // "") | test("PR #" + $pr + "(\\b|$)")) | select(.status == "in_progress" or .status == "queued" or .status == "pending")] | length' <<< "$REV_RUNS_JSON")
             [ "${PR_ACTIVE:-0}" -gt 0 ] && continue
 
@@ -175,13 +169,14 @@ jobs:
           if [ "${TRIAGE_ACTIVE:-0}" = "0" ]; then
             REPORT=$(gh api "repos/$REPO/contents/?ref=bot-reports" \
               -q '[.[] | select(.type=="dir")] | sort_by(.name) | last | .name // empty' 2>/dev/null || true)
-            case "$REPORT" in 2026-*) ;; *) REPORT="" ;; esac
+            case "$REPORT" in 20[0-9][0-9]-*) ;; *) REPORT="" ;; esac
             if [ -n "$REPORT" ]; then
               NEEDS_AI=$(gh api "repos/$REPO/contents/${REPORT}/summary.json?ref=bot-reports" \
                 -q '.content' 2>/dev/null | tr -d '\n' | base64 -d 2>/dev/null | jq -r '.needsAiTriage // ((.anomalyCount // 0) > 0)' || echo 'false')
               REPORT_AT=$(gh api "repos/$REPO/commits?path=${REPORT}&sha=bot-reports&per_page=1" -q '.[0].commit.committer.date // empty' 2>/dev/null || true)
-              LATEST_TRIAGE=$(gh run list --workflow ai-triage.yml --limit 10 --json createdAt,conclusion \
-                -q '[.[] | select(.conclusion == "success")] | map(.createdAt) | max // ""')
+              # Un triage en dry-run n'a rien publié : il ne compte pas.
+              LATEST_TRIAGE=$(gh run list --workflow ai-triage.yml --limit 10 --json createdAt,conclusion,displayTitle \
+                -q '[.[] | select(.conclusion == "success" and ((.displayTitle // "") | endswith("[dry-run]") | not))] | map(.createdAt) | max // ""')
               if [ "$NEEDS_AI" = "true" ] && [ -n "$REPORT_AT" ] && { [ -z "$LATEST_TRIAGE" ] || [ "$LATEST_TRIAGE" '<' "$REPORT_AT" ]; }; then
                 echo "rapport critique $REPORT non trié → dispatch ai-triage"
                 gh workflow run ai-triage.yml -f report="$REPORT"
@@ -202,5 +197,28 @@ jobs:
                 --body "La CI \`push\` sur master est rouge (run $RUN_ID). Vérifier et corriger en priorité. Alerte ouverte par ai-watchdog."
               echo 'alerte CI master créée.'
             fi
+          fi
+
+          # ---------- 5) Cadence : le pipeline doit proposer des issues tous les jours ----------
+          # Une lecture en échec (API) saute le contrôle : jamais d'alerte sur une panne de lecture.
+          if LAST_CANDIDATE=$(gh issue list --state all --label ai:candidate --limit 1 --json createdAt -q '.[0].createdAt // ""'); then
+            if [ -z "$LAST_CANDIDATE" ] || [ $(( NOW - $(date -u -d "$LAST_CANDIDATE" +%s) )) -gt 129600 ]; then
+              if [ "$(gh issue list --state open --search 'Pipeline AI muet in:title' --json number -q 'length')" = "0" ]; then
+                # Sans label `ai:candidate` : l'alerte ne doit pas remettre le compteur à zéro.
+                gh issue create --title "Pipeline AI muet : aucune issue proposée depuis 36 h" \
+                  --body "Dernière issue \`ai:candidate\` créée : ${LAST_CANDIDATE:-jamais}. Vérifier les runs « Bots playtest » et « AI triage » (sessions plantées, modèles indisponibles, crons abandonnés). Alerte ouverte par ai-watchdog ; la fermer une fois le pipeline reparti." || true
+                echo 'alerte de cadence créée.'
+              fi
+            else
+              echo "cadence OK (dernière issue ai:candidate : $LAST_CANDIDATE)."
+            fi
+          fi
+
+          # ---------- 6) Sonde des modèles gratuits : une fois par 24 h ----------
+          # Les crons GitHub sont abandonnés 19 fois sur 20 ici : c'est ce watchdog qui la lance.
+          LAST_PROBE=$(gh run list --workflow ai-models-probe.yml --limit 1 --json createdAt -q '.[0].createdAt // ""' 2>/dev/null || true)
+          if [ -z "$LAST_PROBE" ] || [ $(( NOW - $(date -u -d "$LAST_PROBE" +%s) )) -gt 86400 ]; then
+            echo "dernière sonde des modèles : ${LAST_PROBE:-jamais} (> 24 h) → dispatch ai-models-probe"
+            gh workflow run ai-models-probe.yml || true
           fi
           echo 'watchdog terminé.'

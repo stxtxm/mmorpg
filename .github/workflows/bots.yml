@@ -1,4 +1,7 @@
 name: Bots playtest
+# Le mode est dans le titre du run : la porte de la collecte y reconnaît les sessions de
+# playtest (`PLAYTEST_RUN_TITLE`, scripts/bots/triage-helper.mjs).
+run-name: "Bots (${{ inputs.mode || 'collect' }})"
 
 # Deux modes complémentaires :
 # - COLLECTE (défaut, ~12 s, sur push/cron/manuel) : lit /bots/report des bots
@@ -49,9 +52,10 @@ permissions:
   contents: write   # push sur la branche bot-reports
   actions: write    # gh workflow run ai-triage.yml
 
+# Une collecte récente remplace la précédente ; une session de playtest en cours n'est jamais annulée.
 concurrency:
   group: bots-${{ inputs.mode || 'collect' }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ inputs.mode != 'playtest' }}
 
 jobs:
   # ---------------------------------------------------------------------------
@@ -75,7 +79,7 @@ jobs:
           if git ls-remote --exit-code --heads origin bot-reports >/dev/null 2>&1; then
             git clone -q --depth 1 --branch bot-reports \
               "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" /tmp/prev-bot-reports || true
-            LAST_DIR=$(ls -1 /tmp/prev-bot-reports 2>/dev/null | grep -v '^\.' | sort | tail -1 || true)
+            LAST_DIR=$(find /tmp/prev-bot-reports -mindepth 1 -maxdepth 1 -type d ! -name '.*' -printf '%f\n' | sort | tail -1)
             if [ -n "$LAST_DIR" ] && [ -f "/tmp/prev-bot-reports/$LAST_DIR/summary.json" ]; then
               echo "PREV_REPORT_DIR=/tmp/prev-bot-reports/$LAST_DIR" >> "$GITHUB_ENV"
             fi
@@ -99,21 +103,27 @@ jobs:
           # Résumé illisible (collecte interrompue) : on trie par sécurité.
           SUMMARY=$(cat "$REPORT_DIR/summary.json" 2>/dev/null || echo '{"needsAiTriage":true,"triageReasons":["summary_missing"]}')
           RUNS=$(gh run list --workflow ai-triage.yml --branch master --limit 30 --json createdAt,status,conclusion,displayTitle)
-          SUMMARY="$SUMMARY" RUNS_JSON="$RUNS" node --input-type=module -e '
-            import { appendFileSync } from "node:fs";
-            import { decideCollectTrigger } from "./scripts/bots/triage-helper.mjs";
-            const summary = JSON.parse(process.env.SUMMARY);
-            const d = decideCollectTrigger({
-              force: process.env.FORCE_TRIAGE === "true",
-              needsAiTriage: summary.needsAiTriage === true,
-              reasons: summary.triageReasons ?? [],
-              runs: JSON.parse(process.env.RUNS_JSON),
-            });
-            appendFileSync(process.env.GITHUB_OUTPUT, `trigger=${d.trigger}\nforce=${d.force === true}\nreason=${d.reason}\n`);
-            console.log(`Décision : ${d.trigger} (${d.reason})`);
-          '
+          # Les sessions de playtest elles-mêmes : une session plantée (run rouge) n'est pas une session faite.
+          PLAYTESTS=$(gh run list --workflow bots.yml --event workflow_dispatch --limit 50 --json databaseId,createdAt,status,conclusion,displayTitle)
+          SUMMARY="$SUMMARY" RUNS_JSON="$RUNS" PLAYTESTS_JSON="$PLAYTESTS" node --input-type=module <<'JS'
+          import { appendFileSync } from "node:fs";
+          import { decideCollectTrigger } from "./scripts/bots/triage-helper.mjs";
+          const summary = JSON.parse(process.env.SUMMARY);
+          const d = decideCollectTrigger({
+            force: process.env.FORCE_TRIAGE === "true",
+            needsAiTriage: summary.needsAiTriage === true,
+            reasons: summary.triageReasons ?? [],
+            runs: JSON.parse(process.env.RUNS_JSON),
+            playtests: JSON.parse(process.env.PLAYTESTS_JSON),
+          });
+          appendFileSync(process.env.GITHUB_OUTPUT, `trigger=${d.trigger}\nforce=${d.force === true}\nreason=${d.reason}\n`);
+          console.log(`Décision : ${d.trigger} (${d.reason})`);
+          JS
       - name: résumé
         if: always() && env.REPORT_DIR != ''
+        env:
+          TRIGGER: ${{ steps.gate.outputs.trigger || 'non évalué' }}
+          REASON: ${{ steps.gate.outputs.reason || '-' }}
         run: |
           {
             echo "### Collecte $REPORT_NAME"
@@ -124,16 +134,19 @@ jobs:
             else
               echo 'Aucun rapport écrit.'
             fi
-            echo "- **Déclenchement** : ${{ steps.gate.outputs.trigger || 'non évalué' }} (${{ steps.gate.outputs.reason || '-' }})"
+            echo "- **Déclenchement** : $TRIGGER ($REASON)"
           } >> "$GITHUB_STEP_SUMMARY"
       - name: déclencher le triage AI ou la session quotidienne
         if: steps.push.outcome == 'success' && (steps.gate.outputs.trigger == 'triage' || steps.gate.outputs.trigger == 'playtest')
+        env:
+          TRIGGER: ${{ steps.gate.outputs.trigger }}
+          FORCE: ${{ steps.gate.outputs.force }}
         run: |
           set -euo pipefail
-          if [ "${{ steps.gate.outputs.trigger }}" = "playtest" ]; then
+          if [ "$TRIGGER" = "playtest" ]; then
             gh workflow run bots.yml -f mode=playtest
           else
-            gh workflow run ai-triage.yml -f report="$REPORT_NAME" -f force="${{ steps.gate.outputs.force }}"
+            gh workflow run ai-triage.yml -f report="$REPORT_NAME" -f force="$FORCE"
           fi
       - name: marquer le run rouge si la collecte a échoué (après publication)
         if: steps.collect.outcome == 'failure'
@@ -167,14 +180,25 @@ jobs:
       - name: faire jouer les bots
         id: playtest
         continue-on-error: true
-        run: BOT_DURATION_MS=$(( DURATION_MIN * 60000 )) node scripts/bots/run.mjs
+        # La sortie d'erreur est gardée : si le script meurt sans écrire son rapport, c'est elle qui dit pourquoi.
+        run: BOT_DURATION_MS=$(( DURATION_MIN * 60000 )) node scripts/bots/run.mjs 2> >(tee /tmp/playtest.err >&2)
       - name: compléter un rapport manquant (crash/timeout du runner)
         if: always() && env.REPORT_DIR != ''
         run: |
           set -euo pipefail
           mkdir -p "$REPORT_DIR"
           if [ ! -f "$REPORT_DIR/summary.json" ]; then
-            node -e 'const fs=require("fs");fs.writeFileSync(process.argv[1],JSON.stringify({startedAt:new Date().toISOString(),status:"killed",mode:"playtest",needsAiTriage:true,triageReasons:["session_killed"],fatal:`session interrompue avant la fin (timeout ou crash) : voir ${process.env.GITHUB_SERVER_URL}/${process.env.GITHUB_REPOSITORY}/actions/runs/${process.env.GITHUB_RUN_ID}`,anomalyCount:0,anomalies:[],bots:[]},null,2))' "$REPORT_DIR/summary.json"
+            node - "$REPORT_DIR/summary.json" <<'JS'
+          const fs = require("fs");
+          const run = `${process.env.GITHUB_SERVER_URL}/${process.env.GITHUB_REPOSITORY}/actions/runs/${process.env.GITHUB_RUN_ID}`;
+          let err = "";
+          try { err = fs.readFileSync("/tmp/playtest.err", "utf8").trim().split("\n").slice(-30).join("\n"); } catch { /* aucune sortie d'erreur gardée */ }
+          fs.writeFileSync(process.argv[2], JSON.stringify({
+            startedAt: new Date().toISOString(), status: "killed", mode: "playtest", needsAiTriage: true, triageReasons: ["session_killed"],
+            fatal: `session interrompue avant la fin (timeout ou crash) : voir ${run}${err ? `\n${err}` : ""}`,
+            anomalyCount: 0, anomalies: [], bots: [],
+          }, null, 2));
+          JS
             echo "Rapport synthétique créé (session interrompue)."
           fi
       - name: archiver le rapport (même si le push échoue)

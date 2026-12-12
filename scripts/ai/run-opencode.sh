@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Lance `opencode run` sur des modèles gratuits, avec :
-#   - une chaîne de modèles et routeurs Kilo gratuits sans clé API ;
+#   - une chaîne de modèles gratuits sans clé API, propre à chaque rôle (OPENCODE_ROLE) ;
 #   - un timeout par tentative (OPENCODE_TIMEOUT_MIN) ;
 #   - une détection rapide d'inactivité (OPENCODE_IDLE_S) : si le flux stdout/stderr
 #     reste muet > N s (modèle gratuit figé), on bascule aussitôt sur le modèle suivant
@@ -8,19 +8,22 @@
 #   - une détection instantanée de quota/rate-limit dans le log avant même la fin du timeout ;
 #   - un budget global (OPENCODE_BUDGET_S, 0 = illimité dans ce script — les workflows
 #     le fixent) : la chaîne ne peut pas dépasser le timeout du job GitHub, qui tuerait
-#     le runner en plein modèle sans laisser ni commit ni label ai:blocked ;
-#   - un hook optionnel (OPENCODE_ATTEMPT_HOOK, exécutable) lancé après chaque tentative
-#     abandonnée (timeout/idle/quota/erreur) : ai-dev l'utilise pour committer/pousser
-#     le travail intermédiaire sur la branche bot AVANT de passer au modèle suivant,
-#     afin qu'un timeout ou un mur de quota ne perde jamais les edits déjà faits.
-#     (Pas de hook sur succès : l'agent est responsable de son commit final.)
+#     le runner en plein modèle sans laisser publier le travail déjà fait ;
+#   - une sortie attendue optionnelle (OPENCODE_EXPECT_FILE, et OPENCODE_EXPECT_RE qu'une de
+#     ses lignes doit vérifier) : un modèle qui termine sans l'avoir écrite n'a pas abouti,
+#     la chaîne passe au suivant (review : le verdict ; triage : les propositions).
 # Point d'entrée partagé de ai-triage / ai-dev / ai-review.
 set -uo pipefail
 
-DEFAULT_CHAIN="kilo-free/kilo-auto/free kilo-free/nvidia/nemotron-3.5-lightning:free kilo-free/meta/muse-ember-1.1:free kilo-free/recursive/flint-v1.1:free kilo-free/openrouter/free"
-if [ "${OPENCODE_ROLE:-}" = "dev" ]; then
-  DEFAULT_CHAIN="kilo-free/nvidia/nemotron-3-ultra-550b-a55b:free kilo-free/nvidia/nemotron-3.5-super-vl:free $DEFAULT_CHAIN"
-fi
+# Chaînes par défaut, sans clé : deux fournisseurs indépendants, Zen (`opencode/*`, natif) et Kilo anonyme.
+# Zen est absent de la review : son palier gratuit refuse cette tâche dès la 2e requête
+# (0 run abouti sur 12 dans l'historique, 0 sur 4 à la sonde du 2026-12-12).
+KILO_FAST="kilo-free/nvidia/nemotron-3.5-lightning:free kilo-free/stealth/glyph-cluster"
+case "${OPENCODE_ROLE:-}" in
+  dev)    DEFAULT_CHAIN="opencode/deepseek-v4.1-flash-free opencode/big-pickle $KILO_FAST kilo-free/kilo-auto/free opencode/nemotron-3.5-lightning-free" ;;
+  triage) DEFAULT_CHAIN="opencode/deepseek-v4.1-flash-free $KILO_FAST kilo-free/kilo-auto/free opencode/big-pickle" ;;
+  *)      DEFAULT_CHAIN="$KILO_FAST kilo-free/reflection/beam-contributor kilo-free/kilo-auto/free" ;;
+esac
 
 if [ -n "${OPENCODE_MODELS:-}" ]; then
   CHAIN="$OPENCODE_MODELS"
@@ -36,6 +39,10 @@ if [ "${1:-}" = "--list-models" ]; then
   exit 0
 fi
 PROMPT_FILE="${1:?prompt file requis}"
+# Journaux dans /tmp (lus par les workflows). OPENCODE_LOG_DIR les isole : deux exécutions
+# simultanées sur une même machine liraient sinon le journal l'une de l'autre (faux mur de quota).
+LOG_DIR="${OPENCODE_LOG_DIR:-/tmp}"
+RUN_LOG="$LOG_DIR/opencode-run.log"
 MAX_ATTEMPTS=${OPENCODE_ATTEMPTS:-0}
 [ "$MAX_ATTEMPTS" -ge 1 ] 2>/dev/null || MAX_ATTEMPTS=${#MODELS[@]}
 ATTEMPTS=$(( MAX_ATTEMPTS < ${#MODELS[@]} ? MAX_ATTEMPTS : ${#MODELS[@]} ))
@@ -73,7 +80,7 @@ PROMPT=${PROMPT//'${CONTEXT_FILE}'/${CONTEXT_FILE:-}}
 LIMIT_RE='^(Error:|!?[[:space:]]*retrying([[:space:]]*\([^)]*\))?:).*(Free usage limit reached|Free tier rate limit|Free model capacity exhausted|usage limit (reached|exceeded)|rate limit(ed| (reached|exceeded))|too many requests|quota (exhausted|exceeded)|insufficient_quota|HTTP 429|Sign up for free to continue|create a free account|payment required|HTTP 402|insufficient (credits|balance|quota))'
 
 has_provider_limit() {
-  LC_ALL=C sed -E 's/\x1b\[[0-9;]*m//g' /tmp/opencode-run.log | grep -iE "$LIMIT_RE" >/dev/null
+  LC_ALL=C sed -E 's/\x1b\[[0-9;]*m//g' "$RUN_LOG" | grep -iE "$LIMIT_RE" >/dev/null
 }
 LIMIT_RETRIES=${OPENCODE_LIMIT_RETRIES:-1}
 LIMIT_WAIT=${OPENCODE_LIMIT_WAIT:-20}
@@ -90,22 +97,16 @@ kill_tree() {
   kill -KILL -- "-$pid" 2>/dev/null || kill -KILL "$pid" 2>/dev/null || true
 }
 
-run_attempt_hook() {
-  local model=$1
-  [ -n "${OPENCODE_ATTEMPT_HOOK:-}" ] || return 0
-  if [ -x "$OPENCODE_ATTEMPT_HOOK" ]; then
-    echo "::notice::hook de checkpoint après la tentative $model…"
-    "$OPENCODE_ATTEMPT_HOOK" || echo "::warning::le hook de checkpoint a échoué (tentative $model) — on continue"
-  else
-    echo "::warning::OPENCODE_ATTEMPT_HOOK=$OPENCODE_ATTEMPT_HOOK introuvable ou non exécutable : hook ignoré"
-  fi
+expected_output_ok() {
+  [ -n "${OPENCODE_EXPECT_FILE:-}" ] || return 0
+  [ -s "$OPENCODE_EXPECT_FILE" ] && grep -qiE -- "${OPENCODE_EXPECT_RE:-.}" "$OPENCODE_EXPECT_FILE"
 }
 
 run_with_watchdog() {
   local model=$1
   local timeout_s=${2:-$TIMEOUT_S}
-  rm -f /tmp/opencode-run.log
-  : > /tmp/opencode-run.log
+  rm -f "$RUN_LOG"
+  : > "$RUN_LOG"
 
   local start_ts last_growth_ts now last_size cur_size elapsed idle
   start_ts=$(date +%s)
@@ -113,9 +114,9 @@ run_with_watchdog() {
   last_size=0
 
   if command -v setsid >/dev/null 2>&1; then
-    setsid opencode run --auto -m "$model" "$PROMPT" > /tmp/opencode-run.log 2>&1 < /dev/null &
+    setsid opencode run --standalone --auto --title "ai-${OPENCODE_ROLE:-review}" -m "$model" "$PROMPT" > "$RUN_LOG" 2>&1 < /dev/null &
   else
-    opencode run --auto -m "$model" "$PROMPT" > /tmp/opencode-run.log 2>&1 < /dev/null &
+    opencode run --standalone --auto --title "ai-${OPENCODE_ROLE:-review}" -m "$model" "$PROMPT" > "$RUN_LOG" 2>&1 < /dev/null &
   fi
   local pid=$!
   local reason=""
@@ -124,7 +125,7 @@ run_with_watchdog() {
     sleep 2
     now=$(date +%s)
     elapsed=$((now - start_ts))
-    cur_size=$(wc -c < /tmp/opencode-run.log 2>/dev/null || echo 0)
+    cur_size=$(wc -c < "$RUN_LOG" 2>/dev/null || echo 0)
     if [ "$cur_size" -gt "$last_size" ]; then
       last_size=$cur_size
       last_growth_ts=$now
@@ -145,8 +146,8 @@ run_with_watchdog() {
     fi
     if [ "$idle" -ge "$IDLE_S" ]; then
       reason="idle"
-      echo "" >> /tmp/opencode-run.log
-      echo "[watchdog] aucune sortie depuis ${idle}s — abandon du modèle $model" >> /tmp/opencode-run.log
+      echo "" >> "$RUN_LOG"
+      echo "[watchdog] aucune sortie depuis ${idle}s — abandon du modèle $model" >> "$RUN_LOG"
       kill_tree "$pid"
       wait "$pid" 2>/dev/null || true
       return 125
@@ -171,12 +172,12 @@ for MODEL in "${MODELS[@]}"; do
     continue
   fi
   # Budget global : ne jamais laisser le timeout du job GitHub tuer le runner en
-  # pleine tentative (aucun checkpoint, aucun label ai:blocked possible ensuite).
+  # pleine tentative (le travail déjà fait ne serait plus publié).
   EFFECTIVE_TIMEOUT_S="$TIMEOUT_S"
   if [ "$BUDGET_S" -gt 0 ]; then
     REMAINING_S=$(( BUDGET_S - ($(date +%s) - CHAIN_START) ))
     if [ "$REMAINING_S" -lt 10 ]; then
-      echo "::error::budget global épuisé (${BUDGET_S}s) avant $MODEL — arrêt de la chaîne (le checkpoint de la tentative précédente a déjà sauvegardé le travail)"
+      echo "::error::budget global épuisé (${BUDGET_S}s) avant $MODEL — arrêt de la chaîne"
       break
     fi
     [ "$REMAINING_S" -lt "$TIMEOUT_S" ] && EFFECTIVE_TIMEOUT_S="$REMAINING_S"
@@ -187,8 +188,9 @@ for MODEL in "${MODELS[@]}"; do
     echo "::group::opencode run -m $MODEL (modèle $n/$ATTEMPTS, timeout ${EFFECTIVE_TIMEOUT_S}s, idle ${IDLE_S}s)"
     run_with_watchdog "$MODEL" "$EFFECTIVE_TIMEOUT_S"
     status=$?
+    if [ "$status" -eq 0 ] && ! expected_output_ok; then status=65; fi
     elapsed=$(( $(date +%s) - t0 ))
-    tail -n 80 /tmp/opencode-run.log
+    tail -n 80 "$RUN_LOG"
     echo "::endgroup::"
 
     if [ "$status" -eq 0 ]; then
@@ -211,16 +213,9 @@ for MODEL in "${MODELS[@]}"; do
     break
   done
 
-  # Sauvegarde intermédiaire AVANT la bascule : le modèle suivant (ou le prochain
-  # run) repartira d'un arbre committé, pas d'un worktree jetable. Sur succès, pas
-  # de hook : l'agent a committé/poussé lui-même (cf. prompt dev).
-  if [ "$status" -ne 0 ]; then
-    run_attempt_hook "$MODEL"
-  fi
-
   if [ "$status" -eq 0 ]; then
-    cp /tmp/opencode-run.log /tmp/opencode-run.ok.log
-    printf '{"model":"%s","elapsedSec":%d,"attempt":%d,"totalModels":%d}\n' "$MODEL" "$elapsed" "$n" "$ATTEMPTS" > /tmp/opencode-meta.json
+    cp "$RUN_LOG" "$LOG_DIR/opencode-run.ok.log"
+    printf '{"model":"%s","elapsedSec":%d,"attempt":%d,"totalModels":%d}\n' "$MODEL" "$elapsed" "$n" "$ATTEMPTS" > "$LOG_DIR/opencode-meta.json"
     echo "opencode ($MODEL) terminé en ${elapsed}s (modèle $n/$ATTEMPTS)"
     exit 0
   fi
@@ -229,6 +224,8 @@ for MODEL in "${MODELS[@]}"; do
     echo "::warning::opencode ($MODEL) timeout > ${EFFECTIVE_TIMEOUT_S}s"
   elif [ "$status" -eq 125 ]; then
     echo "::warning::opencode ($MODEL) figé sans sortie > ${IDLE_S}s — bascule rapide"
+  elif [ "$status" -eq 65 ]; then
+    echo "::warning::opencode ($MODEL) a terminé sans écrire la sortie attendue ($OPENCODE_EXPECT_FILE) — modèle suivant"
   else
     echo "::warning::opencode ($MODEL) a échoué (code $status, ${elapsed}s)"
   fi

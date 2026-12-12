@@ -69,6 +69,11 @@ function anomaly(type, detail, ctx = {}) {
   logEvent('system', 'anomaly', entry);
 }
 
+/** Un bug dans un gestionnaire de bot devient une anomalie avec sa pile : la session continue et le rapport est écrit. */
+function guard(bot, fn) {
+  try { fn(); } catch (e) { anomaly('bot_handler_crash', String(e?.stack ?? e).slice(0, 300), { bot }); }
+}
+
 // --- Suivi progression XP boss ---
 let bossDefeatedCount = 0;
 let anyBotLeveledFromBoss = false;
@@ -186,7 +191,7 @@ class Bot {
         this.connected = true;
         this.everConnected = true;
         ws.send(JSON.stringify({ t: 'hello', name: this.name }));
-        this.iv = setInterval(() => this.tick(), 50);
+        this.iv = setInterval(() => guard(this.name, () => this.tick()), 50);
         resolvePromise();
       });
       ws.on('error', (e) => {
@@ -194,7 +199,7 @@ class Bot {
         this.stats.wsErrors += 1;
         if (!this.connected) reject(e);
       });
-      ws.on('message', (d) => this.onMessage(d));
+      ws.on('message', (d) => guard(this.name, () => this.onMessage(d)));
       ws.on('close', () => {
         clearTimeout(timer);
         this.connected = false;
@@ -462,7 +467,7 @@ class Bot {
       if (bossDefeatedCount >= BOSS_XP_ANOMALY_THRESHOLD && !anyBotLeveledFromBoss) {
         anomaly(
           'no_boss_xp_progression',
-          `Après ${bossDefeatedCount} boss vaincus, aucun bot n'a gagné de niveau — vérification ${awardXp} / ${awardBossXp} peut être cassé`,
+          `Après ${bossDefeatedCount} boss vaincus, aucun bot n'a gagné de niveau — vérification awardXp / awardBossXp peut être cassé`,
           { bossKills: bossDefeatedCount, anyBotLeveledFromBoss }
         );
       }
@@ -528,6 +533,8 @@ const startedAt = Date.now();
 function killServer() { try { srv?.kill('SIGTERM'); } catch { /* noop */ } }
 process.on('exit', killServer);
 process.on('SIGINT', () => { killServer(); process.exit(130); });
+// Sans ce gestionnaire, le processus mourait avant le `finally` : aucun rapport, aucune pile.
+process.on('uncaughtException', (e) => { status = 'error'; fatal ??= String(e?.stack ?? e); process.exitCode = 1; });
 
 async function waitServer(timeoutMs = 20000) {
   const end = Date.now() + timeoutMs;
@@ -576,7 +583,7 @@ async function main() {
   }
 
   const endAt = Date.now() + DURATION_MS;
-  while (Date.now() < endAt && !srvExited) await delay(500);
+  while (Date.now() < endAt && !srvExited && !fatal) await delay(500);
 }
 
 try {
@@ -584,8 +591,8 @@ try {
 } catch (e) {
   status = 'error';
   fatal = String(e?.stack ?? e);
-  logEvent('system', 'session_error', { error: fatal });
 } finally {
+  if (fatal) logEvent('system', 'session_error', { error: fatal });
   sessionOver = true;
   const botStats = bots.map((b) => ({
     name: b.name,

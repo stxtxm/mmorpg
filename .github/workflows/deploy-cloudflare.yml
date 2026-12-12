@@ -13,6 +13,12 @@ on:
 permissions:
   contents: read
 
+# Deux déploiements de master ne se croisent pas (un `push` et le dispatch d'ai-review) :
+# sans file d'attente, le dernier arrivé gagnerait, même avec le commit le plus ancien.
+concurrency:
+  group: deploy-cloudflare
+  cancel-in-progress: false
+
 jobs:
   deploy:
     name: wrangler deploy
@@ -20,9 +26,6 @@ jobs:
     defaults:
       run:
         working-directory: server/cloudflare
-    # `secrets` n'est PAS un contexte valide dans `if`. On mappe le secret -> `env`, puis `if: env...`.
-    env:
-      CF_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -30,24 +33,26 @@ jobs:
           node-version: '22'
           cache: 'npm'
           cache-dependency-path: server/cloudflare/package-lock.json
-      # Sans secret, le déploiement est sauté : on le rend VISIBLE (sinon la CI reste verte
-      # alors que le socket déployé garde l'ancien code).
-      # Un déploiement sauté ne doit JAMAIS ressembler à un succès : le job échoue.
-      - name: Secret Cloudflare manquant
-        if: ${{ env.CF_TOKEN == '' }}
-        run: |
-          echo "::error title=Deploiement Cloudflare saute::CLOUDFLARE_API_TOKEN absent, le socket n'a PAS ete deploye."
-          echo "Remede : ajouter le secret CLOUDFLARE_API_TOKEN (Settings > Secrets and variables > Actions), ou lancer 'npx wrangler deploy' dans server/cloudflare."
-          exit 1
       - name: Installer les dependances du worker
-        if: ${{ env.CF_TOKEN != '' }}
         run: npm ci
       # On n'utilise plus cloudflare/wrangler-action : elle appelle `npx wrangler` sans
       # installer notre devDependency, et npx echoue (ERESOLVE + "no YES option").
       # `npx --no-install` utilise le wrangler verrouille par package-lock.json.
+      # Le secret n'est donné qu'à cette étape : `npm ci` (scripts d'installation) ne le voit pas.
+      # Sans secret, le déploiement ne doit JAMAIS ressembler à un succès : l'étape échoue.
       - name: wrangler deploy
-        if: ${{ env.CF_TOKEN != '' }}
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-        run: npx --no-install wrangler deploy
+        run: |
+          [ -n "$CLOUDFLARE_API_TOKEN" ] || { echo "::error title=Deploiement Cloudflare saute::CLOUDFLARE_API_TOKEN absent, le socket n'a PAS ete deploye (Settings > Secrets and variables > Actions, ou 'npx wrangler deploy' dans server/cloudflare)."; exit 1; }
+          npx --no-install wrangler deploy
+      # Lecture passive (aucun tick déclenché). Avertissement et non échec : un quota
+      # Durable Objects épuisé répond 503 alors que le déploiement est bon.
+      - name: Contrôle après déploiement
+        run: |
+          if curl -fsS --retry 3 --max-time 20 https://mmorpg-socket.sitizstorm.workers.dev/bots/report -o /tmp/report.json && grep -q '"server":"cloudflare"' /tmp/report.json; then
+            echo "Worker joignable : /bots/report répond."
+          else
+            echo "::warning title=Worker injoignable après déploiement::/bots/report ne répond pas comme attendu (quota Durable Objects épuisé ou déploiement défectueux) : vérifier le socket."
+          fi
