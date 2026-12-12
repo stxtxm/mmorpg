@@ -191,6 +191,17 @@ describe('intégrité pipeline & scripts AI', () => {
     expect(ciYml).toContain('smoke-browser:');
   });
 
+  it('aucun workflow qui déploie le Worker de production ne se déclenche sur une PR (code non relu)', () => {
+    const dir = resolve(root, '.github/workflows');
+    const deployers = readdirSync(dir).filter((f) => /wrangler deploy(?! --dry-run)/.test(readFileSync(join(dir, f), 'utf8').replace(/#.*$/gm, '')));
+    expect(deployers).toContain('deploy-cloudflare.yml');
+    for (const f of deployers) {
+      const triggers = readFileSync(join(dir, f), 'utf8').replace(/#.*$/gm, '').match(/^on:[\s\S]*?(?=^[a-z])/m)?.[0] ?? '';
+      expect(triggers, f).toMatch(/^on:/);
+      expect(triggers, f).not.toMatch(/pull_request/);
+    }
+  });
+
   it('scripts bash AI syntaxiquement valides (bash -n)', () => {
     execFileSync('bash', ['-n', 'scripts/ai/run-opencode.sh', 'scripts/ai/install-opencode.sh', 'scripts/ai/checkpoint.sh'], { cwd: root });
   });
