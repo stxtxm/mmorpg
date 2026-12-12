@@ -2,9 +2,10 @@ import { describe, it, expect } from 'vitest';
 import { GameEngine, type EngineHost, type PlayerProfile } from '../server/src/engine';
 import type { MobView, ServerPlayer, ServerToClient } from '../server/src/protocol';
 import { WORLD_RADIUS } from '../server/src/movement';
-import { MAX_LEVEL, RESPAWN_MS } from '../server/src/combat';
+import { MAX_LEVEL, RESPAWN_MS, maxHpForLevel } from '../server/src/combat';
 import { encodeBits, zoneIdAt } from '../server/src/zones';
-import { POTION_COOLDOWN_MS, ZONES } from '../server/src/gameplay';
+import { POTION_COOLDOWN_MS, QUESTS, ZONES } from '../server/src/gameplay';
+import { newBotBalance } from '../server/src/bots';
 import type { Mob } from '../server/src/mobs';
 
 // Moteur de jeu partagé (Node + Cloudflare) : testé sans socket, avec un hôte factice,
@@ -920,7 +921,7 @@ describe('moteur : entrées réseau hostiles', () => {
 });
 
 describe('moteur : bots habitants et rapport', () => {
-  const REPORT_KEYS = ['anomalies', 'at', 'bots', 'combat', 'coverage', 'economy', 'perf', 'server', 'signals', 'tick', 'uptimeMs', 'world'];
+  const REPORT_KEYS = ['anomalies', 'at', 'balance', 'bots', 'combat', 'coverage', 'economy', 'perf', 'server', 'signals', 'tick', 'uptimeMs', 'world'];
   const BOT_KEYS = [
     'damageDealt', 'damageTaken', 'dead', 'deaths', 'distance', 'dodges', 'gold', 'hp', 'items', 'kills', 'lastAction', 'level',
     'maxHp', 'name', 'potions', 'questsDone', 'quests', 'shopBuys', 'skills', 'bossHits', 'xp',
@@ -944,7 +945,51 @@ describe('moteur : bots habitants et rapport', () => {
     expect(report.combat.kills).toBeGreaterThan(10);
     expect(report.bots.reduce((n, b) => n + b.questsDone, 0)).toBeGreaterThan(0);
     expect(report.bots.every((b) => b.distance > 0)).toBe(true);
+    // Télémétrie d'équilibrage : 12 bots × 10 min de jeu vivant, relevés de densité toutes les 10 s.
+    expect(Object.keys(report.balance).sort()).toEqual([
+      'bots', 'capH', 'deathsPerHour', 'doneH', 'fightShare', 'gear', 'gold', 'hours', 'killsPerHour', 'level10H', 'levels', 'lives', 'maxStack',
+      'mobs', 'potionsBoughtPerHour', 'potionsLootedPerHour', 'potionsUsedPerHour', 'questXpShare', 'restShare', 'stuck', 'xpPerHour', 'zones',
+    ]);
+    expect(report.balance).toMatchObject({ bots: 12, stuck: 0, lives: 0 });
+    expect(report.balance.hours).toBeGreaterThan(1.9);
+    expect(report.balance.hours).toBeLessThanOrEqual(2);
+    expect(Object.keys(report.balance.zones)).toEqual(ZONES.map((z) => z.id));
+    expect(report.balance.zones.lisiere.hunters).toBeGreaterThan(1);
+    expect(report.balance.zones.lisiere.slots).toBeGreaterThanOrEqual(18);
+    expect(report.balance.mobs.sanglier.kills).toBeGreaterThan(10);
   }, 60_000);
+
+  it('bot au bout du contenu : il renaît au niveau 1, ses compteurs cumulés et la vie terminée restent', () => {
+    const done = QUESTS.filter((q) => !q.daily).map((q) => ({ id: q.id, progress: q.objectives.map((o) => o.count), acceptedAt: 1, completedAt: 2 }));
+    const veteran = profile({ level: MAX_LEVEL, hp: maxHpForLevel(MAX_LEVEL, 5), gold: 500, quests: done, gear: { weapon: 5, armor: 5 }, items: { 'bois-de-cerf': 7 } });
+    const balance = { ...newBotBalance(), ms: { life: 7_200_000, total: 7_200_000, fight: 0, rest: 0 }, levelAt: Array.from({ length: MAX_LEVEL + 1 }, (_, l) => l * 400_000) };
+    const bot = (over: object) => ({ v: 2, bots: [{ id: 'b1', profile: veteran, stats: { kills: 300 }, balance, ...over }] });
+    const w = makeWorld({ bots: 1, saved: bot({}) });
+    w.run(0.05);
+    const report = w.engine.report(w.now());
+    expect(report.bots[0]).toMatchObject({ level: 1, xp: 0, gold: 0, quests: [], maxHp: maxHpForLevel(1), kills: 300, lastAction: 'renaît au niveau 1' });
+    expect(report.bots[0].items).toEqual({});
+    // La vie terminée (2 h) nourrit les médianes ; l'or abandonné est compté, rien ne disparaît des comptes.
+    expect(report.balance).toMatchObject({ lives: 1, doneH: 2, capH: 1.78 });
+    expect(w.engine.balance().bots[0].balance).toMatchObject({ goldOut: { rebirth: 500 }, levelAt: [], ms: { life: 0, total: 7_200_000 } });
+    // Il rejoue comme un nouveau personnage : quêtes à refaire depuis la première.
+    w.run(60);
+    const again = w.engine.report(w.now()).bots[0];
+    expect(again.quests.length).toBeGreaterThan(0);
+    expect(again.level).toBeLessThan(4);
+
+    // Tant qu'il reste un niveau, un palier ou une quête, il ne renaît pas.
+    const unfinished = [
+      { ...veteran, level: MAX_LEVEL - 1, hp: maxHpForLevel(MAX_LEVEL - 1, 5) },
+      { ...veteran, gear: { weapon: 5, armor: 4 }, hp: maxHpForLevel(MAX_LEVEL, 4) },
+      { ...veteran, quests: done.slice(1) },
+    ];
+    for (const left of unfinished) {
+      const other = makeWorld({ bots: 1, saved: bot({ profile: left }) });
+      other.run(1);
+      expect(other.engine.report(other.now()).balance.lives).toBe(0);
+    }
+  });
 
   it('régime « bots seuls » (pas de 2 s) : les bots jouent encore, et la sauvegarde du monde les restaure', () => {
     const w = makeWorld({ bots: 3, seed: 5 });
@@ -961,6 +1006,9 @@ describe('moteur : bots habitants et rapport', () => {
     expect(again).toMatchObject({ server: 'cloudflare', tick: 900, uptimeMs: report.uptimeMs + 5000 });
     const progression = (r: typeof report) => r.bots.map((b) => ({ name: b.name, level: b.level, xp: b.xp, gold: b.gold, kills: b.kills, quests: b.quests, items: b.items }));
     expect(progression(again)).toEqual(progression(report));
+    // Les compteurs d'équilibrage suivent les bots (les relevés de densité, eux, repartent de zéro).
+    expect({ ...again.balance, zones: null }).toEqual({ ...report.balance, zones: null });
+    expect(report.balance.hours).toBeGreaterThan(1.3);
     for (let i = 0; i < 60; i += 1) restored.step(now + 5000 + i * 2000, 2);
     expect(restored.report(now + 125_000).anomalies.filter((a) => a.severity === 'critical')).toEqual([]);
   }, 60_000);
@@ -968,7 +1016,9 @@ describe('moteur : bots habitants et rapport', () => {
   it('sauvegarde du monde absente ou corrompue : monde neuf', () => {
     // `v: 1` = monde d'avant la refonte du gameplay : ignoré, les bots repartent de zéro.
     const old = { v: 1, tick: 500, bots: [{ id: 'b1', profile: profile({ level: 9 }) }] };
-    for (const bad of [undefined, null, 'x', 7, old, { v: 2, bots: 'x', anomalies: 3, tick: 'a', nextId: -4 }, { v: 2, bots: [null, { id: 'b1', profile: 'x' }] }]) {
+    // Compteurs d'équilibrage absents ou illisibles : le bot repart de zéro lui aussi (télémétrie cohérente).
+    const noCounters = { v: 2, bots: [{ id: 'b1', profile: profile({ level: 9 }) }, { id: 'b2', profile: profile({ level: 9 }), balance: { ms: 'x' } }] };
+    for (const bad of [undefined, null, 'x', 7, old, noCounters, { v: 2, bots: 'x', anomalies: 3, tick: 'a', nextId: -4 }, { v: 2, bots: [null, { id: 'b1', profile: 'x' }] }]) {
       const w = makeWorld({ bots: 2, saved: bad });
       const report = w.engine.report(w.now());
       expect(report.bots.map((b) => b.level), JSON.stringify(bad)).toEqual([1, 1]);

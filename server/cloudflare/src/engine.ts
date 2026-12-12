@@ -29,7 +29,10 @@ import {
   rollMobLoot, spawnWorldMobs, splashTargets, stepMob,
   type Mob,
 } from './mobs.js';
-import { auditWorld, botName, botTick, buildBotsTelemetry, createBotMemory, type BotMemory } from './bots.js';
+import {
+  auditWorld, botName, botTick, buildBalance, buildBotsTelemetry, createBotMemory, newBotBalance, readBotBalance,
+  type BalanceInput, type BotBalance, type BotMemory, type BotQuestView,
+} from './bots.js';
 import {
   decodeBits, discoverAt, encodeBits, exploreBitsSize, lockedAtFrom, makeExploreGrid, unlockedZones, zoneIdAt,
 } from './zones.js';
@@ -99,7 +102,7 @@ export interface WorldSave {
   startedAt: number;
   nextId: number;
   tick: number;
-  bots: Array<{ id: string; profile: PlayerProfile; memory: BotMemory; stats: BotStats }>;
+  bots: Array<{ id: string; profile: PlayerProfile; memory: BotMemory; stats: BotStats; balance: BotBalance }>;
   anomalies: Anomaly[];
 }
 
@@ -207,7 +210,14 @@ interface Player {
   dirty: boolean;
   /** Anti-blocage des bots : position au début du pas et durée passée à pousser sans bouger. */
   fromX: number; fromZ: number; stuckMs: number;
-  brain?: { memory: BotMemory; stats: BotStats };
+  brain?: {
+    memory: BotMemory; stats: BotStats; balance: BotBalance;
+    /** Non sauvegardés : instant de la dernière décision ; duel en cours (monstre engagé à pleine vie). */
+    at?: number;
+    duel?: { id: string; at: number; taken: number } | null;
+    /** Vue des quêtes et ce dont elle dépend : refaite seulement quand l'un d'eux change (tous remplacés, jamais modifiés en place). */
+    journal?: { quests: QuestState[]; items: Record<string, number>; level: number; unlocked: string[]; day: number; view: BotQuestView[] };
+  };
 }
 
 export function sanitizeName(name: unknown): string {
@@ -305,6 +315,8 @@ export class GameEngine {
   private densityAt = 0;
   private mobSeq: number;
   private respawnScale: Record<string, number> = {};
+  /** Télémétrie : sommes des relevés de la passe de densité, par zone. */
+  private readonly zoneSamples: BalanceInput['zones'] = {};
 
   constructor(private readonly host: EngineHost, private readonly opts: EngineOptions, saved?: unknown) {
     this.day = dayIndex(opts.now);
@@ -322,11 +334,13 @@ export class GameEngine {
     for (let i = 0; i < count; i += 1) {
       const id = `b${i + 1}`;
       const old = savedBots.find((b) => b && b.id === id);
-      const profile = readProfile(old?.profile);
+      // Compteurs d'équilibrage illisibles : le bot repart de zéro, sa télémétrie reste cohérente.
+      const balance = readBotBalance(old?.balance);
+      const profile = balance ? readProfile(old?.profile) : null;
       const p = this.makePlayer(id, botName(i), profile, opts.now);
       const memory = profile && old?.memory && typeof old.memory === 'object' ? old.memory : null;
       const stats = profile && old?.stats && typeof old.stats === 'object' ? old.stats : null;
-      p.brain = { memory: { ...createBotMemory(), ...memory }, stats: { ...newBotStats(), ...stats } };
+      p.brain = { memory: { ...createBotMemory(), ...memory }, stats: { ...newBotStats(), ...stats }, balance: (profile && balance) || newBotBalance() };
       if (!profile) {
         // Légère répartition autour du centre : les bots ne se superposent pas entre eux.
         const a = (i / count) * Math.PI * 2;
@@ -336,6 +350,14 @@ export class GameEngine {
       this.players.set(id, p);
       this.bots.push(p);
     }
+  }
+
+  /** Ajoute un bot habitant en cours de route (arrivée échelonnée de la simulation de foule). */
+  addBot(now: number): void {
+    const p = this.makePlayer(`b${this.bots.length + 1}`, botName(this.bots.length), null, now);
+    p.brain = { memory: createBotMemory(), stats: newBotStats(), balance: newBotBalance() };
+    this.players.set(p.id, p);
+    this.bots.push(p);
   }
 
   // -------------------------------------------------------------------------
@@ -482,6 +504,7 @@ export class GameEngine {
       p.dx = 0;
       p.dz = 0;
       p.stuckMs = 0;
+      p.brain.balance.stuck += 1;
       // Purge de la cible mémorisée : sinon le bot repart vers le mob inaccessible d'origine.
       p.brain.memory.targetId = null;
     }
@@ -577,17 +600,23 @@ export class GameEngine {
   // -------------------------------------------------------------------------
   private runBot(p: Player, now: number): void {
     const brain = p.brain!;
-    const offers = dailyOffers(p.level, p.day, p.unlocked, p.quests);
-    const quests = QUESTS.map((def) => {
-      const st = p.quests.find((q) => q.id === def.id);
-      return {
-        id: def.id, giver: def.giver, turnIn: def.turnIn, title: def.title,
-        accepted: st !== undefined && !isQuestCompleted(st),
-        completed: isQuestCompleted(st),
-        ready: st !== undefined && questReady(def, st, p.items),
-        available: canAcceptQuest(def, p.quests, p.level, offers).ok,
-      };
-    });
+    const { stats, balance } = brain;
+    const j = brain.journal;
+    if (!j || j.quests !== p.quests || j.items !== p.items || j.level !== p.level || j.unlocked !== p.unlocked || j.day !== p.day) {
+      const offers = dailyOffers(p.level, p.day, p.unlocked, p.quests);
+      const view = QUESTS.map((def) => {
+        const st = p.quests.find((q) => q.id === def.id);
+        return {
+          id: def.id, giver: def.giver, turnIn: def.turnIn, title: def.title,
+          accepted: st !== undefined && !isQuestCompleted(st),
+          completed: isQuestCompleted(st),
+          ready: st !== undefined && questReady(def, st, p.items),
+          available: canAcceptQuest(def, p.quests, p.level, offers).ok,
+          progress: st?.progress,
+        };
+      });
+      brain.journal = { quests: p.quests, items: p.items, level: p.level, unlocked: p.unlocked, day: p.day, view };
+    }
     // Cibles réellement atteignables uniquement (plaine, zone courante ou déverrouillée, comme
     // isReachableZone) : sans ce filtre, le bot presse indéfiniment la frontière d'une zone
     // verrouillée. Même filtre pour les PNJ : un donneur inaccessible le ferait marcher sans fin.
@@ -596,39 +625,88 @@ export class GameEngine {
     const mobZones = (this.mobZones ??= this.mobs.map((m) => zoneIdAt(ZONES, m.x, m.z)));
     const boss = this.opts.bossEnabled ? this.bossView(now) : null;
     const { action, memory } = botTick({
-      self: { id: p.id, x: p.x, z: p.z, hp: p.hp, maxHp: p.maxHp, level: p.level, dead: p.deadUntil > 0 },
+      self: { id: p.id, x: p.x, z: p.z, hp: p.hp, maxHp: p.maxHp, level: p.level, dead: p.deadUntil > 0, gear: p.gear, potionReadyAt: p.potionReadyAt },
       mobs: this.mobs.filter((m, i) => m.state !== 'dead' && reachable(mobZones[i])),
       npcs: NPC_SPOTS.filter((n) => reachable(n.zone)),
-      quests,
+      quests: brain.journal!.view,
       items: p.items,
       safeRadius: VILLAGE_SAFE_RADIUS,
       boss: boss && reachable(zoneIdAt(ZONES, boss.x, boss.z)) ? boss : null,
       gold: p.gold,
       shops: SHOP_LIST,
+      unlocked: p.unlocked,
+      explored: p.explored,
     }, brain.memory, now, this.opts.rng);
     brain.memory = memory;
     p.dx = action.move.dx;
     p.dz = action.move.dz;
+
+    // Télémétrie de rythme : temps vivant écoulé depuis la décision précédente (borné : le monde
+    // peut avoir été en pause), niveaux atteints depuis.
+    const ms = Math.min(2000, now - (brain.at ?? now));
+    brain.at = now;
+    balance.ms.life += ms;
+    balance.ms.total += ms;
+    if (action.doing) balance.ms[action.doing] += ms;
+    balance.zoneMs[here ?? 'plaine'] = (balance.zoneMs[here ?? 'plaine'] ?? 0) + ms;
+    for (let l = balance.levelAt.length; l <= p.level; l += 1) balance.levelAt[l] = balance.ms.life;
+
+    /** Applique une action par les règles des humains et rend l'or qu'elle a coûté (négatif : rapporté). */
+    const paid = (act: () => void): number => {
+      const gold = p.gold;
+      act();
+      return gold - p.gold;
+    };
     if (action.usePotion) {
-      const before = countItem(p.items, 'potion-soin');
-      this.use(p, 'potion-soin', now);
-      if (countItem(p.items, 'potion-soin') < before) brain.stats.potions += 1;
+      const before = countItem(p.items, action.usePotion);
+      this.use(p, action.usePotion, now);
+      if (countItem(p.items, action.usePotion) < before) stats.potions += 1;
+    }
+    for (const sale of action.sell?.items ?? []) {
+      balance.goldIn.sale -= paid(() => this.shop(p, { action: 'sell', npc: action.sell!.npc, item: sale.item, count: sale.count }));
+    }
+    for (const slot of action.upgrade ?? []) {
+      const tier = p.gear[slot];
+      balance.goldOut.gear += paid(() => this.shop(p, { action: 'upgrade', slot }));
+      if (p.gear[slot] > tier) balance.gearAt[`${slot}${p.gear[slot]}`] = balance.ms.life;
     }
     if (action.buy) {
-      const before = countItem(p.items, action.buy.item);
-      this.shop(p, action.buy);
-      if (countItem(p.items, action.buy.item) > before) brain.stats.shopBuys += 1;
+      const cost = paid(() => this.shop(p, action.buy!));
+      balance.goldOut.potion += cost;
+      if (cost > 0) stats.shopBuys += 1;
     }
     if (action.accept) this.quest(p, 'accept', action.accept, now);
     if (action.turnIn) {
       const done = (): boolean => isQuestCompleted(p.quests.find((q) => q.id === action.turnIn));
       const wasDone = done();
-      this.quest(p, 'turnin', action.turnIn, now);
-      if (!wasDone && done()) brain.stats.questsDone += 1;
+      balance.goldIn.quest -= paid(() => this.quest(p, 'turnin', action.turnIn!, now));
+      if (!wasDone && done()) {
+        stats.questsDone += 1;
+        balance.xp.quest += questById(action.turnIn)?.rewards.xp ?? 0;
+      }
     }
-    if (action.attack) this.attack(p, action.attack, undefined, now);
+    if (action.attack) this.attack(p, action.attack, action.target, now);
     if (action.chat) this.chat(p, action.chat, now);
-    brain.stats.lastAction = action.attack ? `attaque ${action.attack}` : action.buy ? `achète ${action.buy.item}` : action.accept ? 'accepte une quête' : action.turnIn ? 'rend une quête' : action.move.dx || action.move.dz ? 'se déplace' : 'observe';
+    stats.lastAction = action.attack ? `attaque ${action.attack}` : action.buy ? `achète ${action.buy.item}` : action.sell ? 'vend son butin'
+      : action.upgrade ? 'améliore son équipement' : action.accept ? 'accepte une quête' : action.turnIn ? 'rend une quête'
+        : action.doing === 'rest' ? 'se repose' : action.move.dx || action.move.dz ? 'se déplace' : 'observe';
+    if (action.rebirth) this.rebirth(p, now);
+  }
+
+  /**
+   * Contenu épuisé : le bot repart du niveau 1 au village, comme un nouveau personnage. Ses
+   * compteurs cumulés restent ; la vie terminée rejoint l'historique (20 dernières).
+   */
+  private rebirth(p: Player, now: number): void {
+    const { memory, balance } = p.brain!;
+    balance.lives = [...balance.lives.slice(-19), { ms: balance.ms.life, levelAt: balance.levelAt, gearAt: balance.gearAt }];
+    balance.ms.life = 0;
+    balance.levelAt = [];
+    balance.gearAt = {};
+    balance.goldOut.rebirth += p.gold;
+    Object.assign(p, this.makePlayer(p.id, p.name, null, now)); // `brain` n'y figure pas : il est gardé
+    p.brain!.memory = { ...createBotMemory(), distance: memory.distance };
+    p.brain!.stats.lastAction = 'renaît au niveau 1';
   }
 
   // -------------------------------------------------------------------------
@@ -660,6 +738,12 @@ export class GameEngine {
     // sur la grille spatiale du lot réseau si la mesure de foule (docs/GAMEPLAY.md) le demande.
     const index = pickTarget(this.mobs, p.x, p.z, ab.range + MOB_HIT_RADIUS, p.id, targetRaw);
     if (index >= 0) {
+      const first = this.mobs[index];
+      // Télémétrie : un duel commence sur un monstre à pleine vie et ne vaut que tant qu'il ne vise que le bot.
+      if (p.brain) {
+        if (first.hp === first.maxHp) p.brain.duel = { id: first.id, at: now, taken: p.brain.stats.damageTaken };
+        else if (p.brain.duel?.id !== first.id || first.targetId !== p.id) p.brain.duel = null;
+      }
       const hit = ability === 'skill' ? splashTargets(this.mobs, index, (ab.aoe ?? 0) + MOB_HIT_RADIUS) : [index];
       for (const i of hit) this.hitMob(p, i, ability, now);
       return;
@@ -675,7 +759,7 @@ export class GameEngine {
     const { mob: next, killed } = damageMob(mob, amount, p.id, now, this.respawnScale[zoneIdAt(ZONES, mob.homeX, mob.homeZ) ?? ''] ?? 1);
     this.mobs[index] = next;
     this.damage([damageEvent(p.id, next.id, amount, hit.crit, ability, next.x, next.z)]);
-    if (killed) this.onMobKilled(next);
+    if (killed) this.onMobKilled(next, now);
     // Meute : un monstre tiré du repos appelle ses congénères proches.
     else if (mob.targetId === null) for (const i of packAssist(this.mobs, next)) this.mobs[i] = engageMob(this.mobs[i], p.id);
   }
@@ -706,6 +790,13 @@ export class GameEngine {
     this.mobSeq = next.nextId;
     this.respawnScale = next.respawn;
     this.mobZones = null;
+    for (const [zone, seen] of Object.entries(next.census)) {
+      const sum = (this.zoneSamples[zone] ??= { hunters: 0, slots: 0, alive: 0, samples: 0 });
+      sum.hunters += seen.hunters;
+      sum.slots += seen.slots;
+      sum.alive += seen.alive;
+      sum.samples += 1;
+    }
   }
 
   /** Minuit UTC : contrats de la veille retirés (pli non remis compris), nouvelle offre envoyée. */
@@ -723,12 +814,13 @@ export class GameEngine {
   }
 
   /** Récompenses d'un monstre vaincu, partagées entre les contributeurs encore présents (règle : `killShares`). */
-  private onMobKilled(mob: Mob): void {
+  private onMobKilled(mob: Mob, now: number): void {
     const def = mobType(mob.type);
     const loot = rollMobLoot(mob.type, this.opts.rng);
     const gold = mobGold(mob.type, this.opts.rng);
     const present = Object.fromEntries(Object.entries(mob.contributors).filter(([id]) => this.players.has(id)));
-    for (const share of killShares(present, gold, this.opts.rng)) {
+    const shares = killShares(present, gold, this.opts.rng);
+    for (const share of shares) {
       const p = this.players.get(share.id)!;
       const xp = Math.round(def.xp * xpFactor(p.level, mob.level) * share.xp);
       this.gainXp(p, xp);
@@ -741,7 +833,7 @@ export class GameEngine {
         for (const l of loot) p.items = addItem(p.items, l.item, l.count);
         for (const l of loot) text += ` · ${ITEMS[l.item]?.name ?? l.item} ×${l.count}`;
       }
-      if (p.brain) p.brain.stats.kills += 1;
+      if (p.brain) this.botKill(p, mob, xp, share.gold, share.loot ? loot : [], shares.length === 1, now);
       this.toast(p, 'loot', text);
       for (const questId of kill.touched) {
         const q = questById(questId);
@@ -751,17 +843,56 @@ export class GameEngine {
     }
   }
 
+  /** Télémétrie d'un monstre vaincu par un bot (`solo` : il est le seul récompensé). */
+  private botKill(p: Player, mob: Mob, xp: number, gold: number, loot: ReadonlyArray<{ item: string; count: number }>, solo: boolean, now: number): void {
+    const brain = p.brain!;
+    const { stats, balance } = brain;
+    stats.kills += 1;
+    balance.killsBy[mob.type] = (balance.killsBy[mob.type] ?? 0) + 1;
+    balance.xp.mob += xp;
+    balance.goldIn.mob += gold;
+    for (const l of loot) {
+      if (POTIONS[l.item]) balance.potionsLooted += l.count;
+      balance.maxStack = Math.max(balance.maxStack, countItem(p.items, l.item));
+    }
+    if (brain.duel?.id !== mob.id) return;
+    if (solo) {
+      const d = (balance.duels[mob.type] ??= { n: 0, ms: 0, lost: 0 });
+      d.n += 1;
+      d.ms += now - brain.duel.at;
+      d.lost += (stats.damageTaken - brain.duel.taken) / p.maxHp;
+    }
+    brain.duel = null;
+  }
+
+  /** Télémétrie d'une mort de bot : zone, type du meurtrier, frais payés. */
+  private botDied(p: Player, attackerId: string, fee: number): void {
+    const brain = p.brain!;
+    const zone = zoneIdAt(ZONES, p.x, p.z) ?? 'plaine';
+    const by = this.mobs.find((m) => m.id === attackerId)?.type ?? attackerId;
+    brain.stats.deaths += 1;
+    brain.balance.deathsZone[zone] = (brain.balance.deathsZone[zone] ?? 0) + 1;
+    brain.balance.deathsBy[by] = (brain.balance.deathsBy[by] ?? 0) + 1;
+    brain.balance.goldOut.death += fee;
+    brain.at = undefined; // le temps mort ne compte pas
+    brain.duel = null;
+  }
+
   /** Coup reçu par un joueur : i-frames respectées, mort autoritaire, événement à diffuser. */
   private damagePlayer(target: Player, amount: number, attackerId: string, x: number, z: number, ability: DamageEvent['ability'], now: number): DamageEvent | null {
     if (target.deadUntil > 0 || target.iframesUntil > now) return null;
     const real = Math.min(target.hp, amount);
     target.hp = Math.max(0, target.hp - amount);
     target.lastDamagedAt = now;
-    if (target.brain) target.brain.stats.damageTaken += real;
+    if (target.brain) {
+      target.brain.stats.damageTaken += real;
+      // Un autre monstre que celui du duel a blessé le bot : ce n'est plus un duel.
+      if (target.brain.duel && target.brain.duel.id !== attackerId) target.brain.duel = null;
+    }
     if (target.hp === 0) {
       target.deadUntil = now + RESPAWN_MS;
-      if (target.brain) target.brain.stats.deaths += 1;
       const fee = deathFee(target.gold, target.level);
+      if (target.brain) this.botDied(target, attackerId, fee);
       if (fee > 0) {
         target.gold -= fee;
         this.toast(target, 'danger', `Tu es tombé. Frais de réapparition : ${fee} or.`);
@@ -1029,6 +1160,7 @@ export class GameEngine {
       world: { players: this.players.size, bots: bots.length, mobs: this.mobs.filter((m) => m.state !== 'dead').length, bossEnabled: this.opts.bossEnabled },
       bots,
       anomalies: this.anomalies,
+      balance: buildBalance([this.balance()]),
       ...buildBotsTelemetry(bots, uptimeMs, this.opts.bossEnabled, {
         tickAvgMs: perf.samples > 0 ? perf.sumMs / perf.samples : 0,
         tickMaxMs: perf.maxMs,
@@ -1040,6 +1172,16 @@ export class GameEngine {
     };
   }
 
+  /** Compteurs bruts d'équilibrage du monde (la simulation agrège ceux de plusieurs mondes : `buildBalance`). */
+  balance(): BalanceInput {
+    return {
+      bots: this.bots.map(({ brain }) => ({
+        kills: brain!.stats.kills, deaths: brain!.stats.deaths, potions: brain!.stats.potions, shopBuys: brain!.stats.shopBuys, balance: brain!.balance,
+      })),
+      zones: this.zoneSamples,
+    };
+  }
+
   // -------------------------------------------------------------------------
   // Persistance (le stockage appartient à l'adaptateur)
   // -------------------------------------------------------------------------
@@ -1047,7 +1189,11 @@ export class GameEngine {
   save(now: number): WorldSave {
     return {
       v: 2, startedAt: this.startedAt, nextId: this.nextId, tick: this.tick,
-      bots: this.bots.map((p) => ({ id: p.id, profile: this.profileOf(p, now), memory: p.brain!.memory, stats: { ...p.brain!.stats } })),
+      bots: this.bots.map((p) => ({
+        id: p.id, profile: this.profileOf(p, now), memory: p.brain!.memory, stats: { ...p.brain!.stats },
+        // Copie : les compteurs sont modifiés en place à chaque pas.
+        balance: JSON.parse(JSON.stringify(p.brain!.balance)) as BotBalance,
+      })),
       anomalies: [...this.anomalies],
     };
   }

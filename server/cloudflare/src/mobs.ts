@@ -264,17 +264,19 @@ export function respawnFactor(slots: number, hunters: number): number {
  * ordinaires (le type le plus en déficit par rapport à la harde de base, hors avant-poste), ou
  * retire au plus 4 monstres AJOUTÉS, au repos, à pleine vie, sans joueur à moins de 15 u. Jamais
  * d'élite ajouté ni de monstre de base retiré. Un monstre appartient à la zone de son point
- * d'attache. `hunters` = joueurs vivants. Rend aussi le facteur de réapparition de chaque zone.
+ * d'attache. `hunters` = joueurs vivants. Rend aussi, par zone, le facteur de réapparition et le
+ * relevé de la passe (chasseurs, monstres ordinaires, dont vivants) pour la télémétrie.
  */
 export function rebalanceMobs(
   mobs: readonly Mob[],
   hunters: ReadonlyArray<{ x: number; z: number }>,
   nextId: number,
   rng: () => number,
-): { mobs: Mob[]; nextId: number; respawn: Record<string, number> } {
+): { mobs: Mob[]; nextId: number; respawn: Record<string, number>; census: Record<string, { hunters: number; slots: number; alive: number }> } {
   const drop = new Set<string>();
   const added: Mob[] = [];
   const respawn: Record<string, number> = {};
+  const census: Record<string, { hunters: number; slots: number; alive: number }> = {};
   for (const zone of ZONES) {
     const types = zone.spawns.filter((s) => !mobType(s.type).elite);
     const base = types.reduce((n, s) => n + s.count, 0);
@@ -282,6 +284,7 @@ export function rebalanceMobs(
     const herd = mobs.filter((m) => !mobType(m.type).elite && pointInPolygon(m.homeX, m.homeZ, zone.poly));
     const want = zoneMobTarget(base, polygonArea(zone.poly), present);
     respawn[zone.id] = respawnFactor(herd.length, present);
+    census[zone.id] = { hunters: present, slots: herd.length, alive: herd.filter((m) => m.state !== 'dead').length };
     if (herd.length < want) {
       const avoid = NPCS.filter((n) => n.zone === zone.id).map((n) => ({ x: n.x, z: n.z, r: 7 }));
       const count = new Map(types.map((s) => [s.type, herd.filter((m) => m.type === s.type).length]));
@@ -302,7 +305,7 @@ export function rebalanceMobs(
       }
     }
   }
-  return { mobs: mobs.filter((m) => !drop.has(m.id)).concat(added), nextId, respawn };
+  return { mobs: mobs.filter((m) => !drop.has(m.id)).concat(added), nextId, respawn, census };
 }
 
 /**
