@@ -1,10 +1,11 @@
 # Deploy
 
 ## CI/CD (GitHub)
-- **CI** `.github/workflows/ci.yml` : PR + push `master` ; `npm ci`; typecheck; build; `vitest`; test WS ; **CF typecheck**. 
-- **Pages** `.github/workflows/pages.yml` : build `VITE_WS_URL` + **GitHub Pages** auto sur `master`. 
-- **Cloudflare** `.github/workflows/deploy-cloudflare.yml` : `wrangler deploy`, `if` secret présent, sur `push master` ou lancement manuel uniquement — **jamais depuis une PR** (ce Worker est la production ; test `tests/pipeline.test.ts`). 
-- **`master` protégé** : PR obligatoire, checks CI, pas de push direct, (conversation résolue). 
+- **CI** `.github/workflows/ci.yml` : PR + push `master`, jobs détaillés dans `docs/TESTING.md`. 
+- **Pages** `.github/workflows/pages.yml` : build `VITE_WS_URL` + **GitHub Pages**, sur un push `master` qui touche `client/**`, `package.json`, `package-lock.json`, `scripts/gen-icons.mjs` ou le workflow, ou lancement manuel. 
+- **Cloudflare** `.github/workflows/deploy-cloudflare.yml` : `wrangler deploy` sur un push `master` qui touche `server/cloudflare/**` ou le workflow, ou lancement manuel — **jamais depuis une PR** (ce Worker est la production ; test `tests/pipeline.test.ts`). Deux déploiements font la queue (groupe de concurrence) ; le secret n'est visible que de l'étape de déploiement, qui échoue s'il manque ; une lecture passive de `/bots/report` suit, en avertissement seulement (un quota Durable Objects épuisé répond 503 alors que le déploiement est bon). 
+- Après un merge du bot, c'est ai-review qui lance ces deux workflows (`docs/AI_PIPELINE.md`). 
+- **`master` protégé** : PR obligatoire, checks requis `typecheck + build + tests` et `typecheck Cloudflare worker`, pas de push direct, (conversation résolue). 
 
 ## Secrets/vars (hors repo)
 - `CLOUDFLARE_API_TOKEN`, `CLOUDFLARE_ACCOUNT_ID` (repo secrets). 

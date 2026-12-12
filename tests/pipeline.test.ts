@@ -443,7 +443,7 @@ describe('intégrité pipeline & scripts AI', () => {
     expect(publish.replace(/^\s*#.*$/gm, '')).not.toMatch(/\bnpm\b|\bnpx\b/);
     // Concurrence par issue/PR (plus de file globale qui annulait les runs pending).
     expect(devYml).toContain('ai-dev-${{');
-    // Le corps de PR créé depuis un checkpoint ne doit pas contenir de $'\n' littéral
+    // Le corps de la PR ouverte par ai-dev ne doit pas contenir de $'\n' littéral
     // (ANSI-C quoting à l'intérieur de guillemets doubles = aucun effet, PR #130).
     expect(devYml).not.toContain("place.$'");
     expect(devYml).toContain("Closes #'");
