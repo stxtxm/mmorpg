@@ -97,7 +97,7 @@ jobs:
           set -euo pipefail
           # Résumé illisible (collecte interrompue) : on trie par sécurité.
           SUMMARY=$(cat "$REPORT_DIR/summary.json" 2>/dev/null || echo '{"needsAiTriage":true,"triageReasons":["summary_missing"]}')
-          RUNS=$(gh run list --workflow ai-triage.yml --limit 30 --json createdAt,status,conclusion || echo '[]')
+          RUNS=$(gh run list --workflow ai-triage.yml --branch master --limit 30 --json createdAt,status,conclusion,displayTitle)
           SUMMARY="$SUMMARY" RUNS_JSON="$RUNS" node --input-type=module -e '
             import { appendFileSync } from "node:fs";
             import { decideCollectTrigger } from "./scripts/bots/triage-helper.mjs";

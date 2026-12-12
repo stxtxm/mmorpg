@@ -135,10 +135,11 @@ describe('triage-helper bots & télémétrie', () => {
 
   it('collecte : forçage ou anomalie → triage ; sinon une session quotidienne dès 20 h sans triage', () => {
     const now = Date.parse('2026-12-11T06:00:00Z');
-    const run = (hoursAgo: number, conclusion?: string) => ({
+    const run = (hoursAgo: number, conclusion?: string, report = '2026-12-11T03-00-00-12345') => ({
       createdAt: new Date(now - hoursAgo * 3_600_000).toISOString(),
       status: conclusion ? 'completed' : 'in_progress',
       conclusion,
+      displayTitle: `AI triage (${report})`,
     });
     // La collecte ne connaît le rapport qu'à travers la décision d'anomalie du helper.
     const gate = (summary: object, runs: object[], force = false) => decideCollectTrigger({
@@ -159,7 +160,11 @@ describe('triage-helper bots & télémétrie', () => {
     // Monde en pause : pas une anomalie, mais ça ne doit pas éteindre le pipeline.
     expect(gate(paused, [run(5, 'success')]).trigger).toBe('none');
     expect(gate(paused, [run(19, 'success')]).trigger).toBe('none');
-    expect(gate(paused, [run(21, 'success')])).toMatchObject({ trigger: 'playtest' });
+    expect(gate(paused, [
+      run(21, 'success'),
+      run(5, 'success', '2026-12-11T03-00-00-12345-collect'),
+      run(2, 'success', 'latest'),
+    ])).toMatchObject({ trigger: 'playtest' });
     expect(gate(paused, [])).toMatchObject({ trigger: 'playtest' });
 
     // Pas de tempête : un triage en cours ou qui vient d'échouer retient la prochaine tentative.

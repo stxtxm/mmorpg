@@ -8,14 +8,14 @@
 // Prérequis : `npm run build` (client + serveur) et Chrome/Chromium installé.
 // Usage : node scripts/smoke-browser.mjs   (env: SMOKE_TIMEOUT_MS, défaut 180000)
 import { spawn } from 'node:child_process';
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { WebSocket } from 'ws';
 
 const GAME_PORT = Number(process.env.PORT ?? 2567);
 const WEB_PORT = Number(process.env.WEB_PORT ?? 4173);
-const CDP_PORT = Number(process.env.CDP_PORT ?? 9222);
+const CDP_PORT = Number(process.env.CDP_PORT ?? 0);
 const CHROME = process.env.CHROME ?? 'google-chrome';
 // WEB_URL : teste un site DÉJÀ déployé (ex. GitHub Pages) au lieu du build local.
 const WEB_URL = process.env.WEB_URL ?? '';
@@ -112,10 +112,26 @@ const chrome = spawn(CHROME, [
 ], { stdio: ['ignore', 'ignore', 'pipe'], detached: true });
 children.push(chrome);
 chrome.on('error', (e) => abortSpawn(`chrome (${CHROME})`, e));
-chrome.stderr.on('data', () => {});
-await httpOk(`http://127.0.0.1:${CDP_PORT}/json/version`);
+let chromeStderr = '';
+chrome.stderr.on('data', (d) => { chromeStderr = (chromeStderr + d).slice(-4000); });
+let cdpPort = CDP_PORT;
+try {
+  if (cdpPort === 0) {
+    const portFile = join(profile, 'DevToolsActivePort');
+    const deadline = Date.now() + 20_000;
+    while (!cdpPort && chrome.exitCode === null && chrome.signalCode === null && Date.now() < deadline) {
+      if (existsSync(portFile)) cdpPort = Number(readFileSync(portFile, 'utf8').split('\n')[0]);
+      if (!cdpPort) await delay(100);
+    }
+    if (!cdpPort) throw new Error('Chrome n’a pas annoncé son port CDP');
+  }
+  await httpOk(`http://127.0.0.1:${cdpPort}/json/version`);
+} catch (e) {
+  const status = chrome.signalCode ?? chrome.exitCode ?? 'en cours';
+  throw new Error(`${e.message} (Chrome : ${status})${chromeStderr ? `\n${chromeStderr.trim()}` : ''}`, { cause: e });
+}
 
-const page = await (await fetch(`http://127.0.0.1:${CDP_PORT}/json/new?${encodeURIComponent(SITE_URL)}`, { method: 'PUT', signal: AbortSignal.timeout(CDP_TIMEOUT_MS) })).json();
+const page = await (await fetch(`http://127.0.0.1:${cdpPort}/json/new?${encodeURIComponent(SITE_URL)}`, { method: 'PUT', signal: AbortSignal.timeout(CDP_TIMEOUT_MS) })).json();
 const ws = new WebSocket(page.webSocketDebuggerUrl);
 await new Promise((res, rej) => {
   const t = setTimeout(() => rej(new Error(`connexion CDP WS > ${CDP_TIMEOUT_MS} ms`)), CDP_TIMEOUT_MS);
