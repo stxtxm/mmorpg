@@ -1,0 +1,13 @@
+{
+  "startedAt": "2026-12-12T14:56:50.584Z",
+  "status": "killed",
+  "mode": "playtest",
+  "needsAiTriage": true,
+  "triageReasons": [
+    "session_killed"
+  ],
+  "fatal": "session interrompue avant la fin (timeout ou crash) : voir https://github.com/stxtxm/mmorpg/actions/runs/48988276317",
+  "anomalyCount": 0,
+  "anomalies": [],
+  "bots": []
+}
