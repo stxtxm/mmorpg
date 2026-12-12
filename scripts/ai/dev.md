@@ -7,6 +7,7 @@ Tu es l'agent dev du repo mmorpg (MMORPG web Babylon.js + serveur Node/WS + work
 - Conventions strictes dans `AGENTS.md`, `README.md`, `docs/GAMEPLAY.md`, `docs/PERF_SYNC.md` : TypeScript strict, UI/docs en français, mobile ET desktop, contrat de sync/parité strict.
 - Modules dupliqués Node (`server/src/`) <-> Cloudflare (`server/cloudflare/src/`) : si tu modifies un fichier partagé (`bots.ts`, `combat.ts`, `gameplay.ts`, `mobs.ts`, `movement.ts`, `protocol.ts`), garde l'autre copie strictement IDENTIQUE et vérifie `cd server/cloudflare && npm run typecheck`.
 - Run **non interactif** : ne pose aucune question, exécute directement.
+- **Committe et pousse tôt, par tranche** : ton run peut être tué à tout moment (timeout ~12 min ou quota du modèle gratuit). Le workflow checkpoint automatiquement tes edits entre deux modèles, mais un commit/push explicite dès qu'une première tranche fonctionne vaut mieux qu'un arbre sale perdu si le runner disparaît. Ne laisse jamais « tout pour la fin ».
 - Si `DEV_RETRY` = 1 : termine le travail en cours (`git status`, tests, commit, push) jusqu'à ce que la PR soit créée ou mise à jour.
 
 ## Mission

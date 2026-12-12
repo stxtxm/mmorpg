@@ -51,39 +51,83 @@ jobs:
             fi
           fi
 
-          # ---------- 1) Issues `ai:dev` jamais prises en charge (par issue exacte) ----------
-          DEV_ACTIVE=$(gh run list --workflow ai-dev.yml --limit 5 --json status -q "$ACTIVE_JQ" | tr -d '[:space:]')
-          if [ "${DEV_ACTIVE:-0}" = "0" ]; then
-            DEV_RUNS_JSON=$(gh run list --workflow ai-dev.yml --limit 30 --json displayTitle,createdAt,conclusion)
-            for ISSUE in $(gh issue list --state open --label ai:dev --json number -q '.[].number'); do
-              BR="ai/issue-$ISSUE"
-              [ "$(gh pr list --state open --head "$BR" --json number -q 'length')" != "0" ] && continue
+          # ---------- 1) Issues `ai:dev` sans PR : jamais prises en charge, ou run terminé sans PR ----------
+          # Ancien bug : « un run dédié existe après le label → on n'y touche plus »,
+          # sans regarder sa conclusion. Un run tué par timeout/quota (qui ne laissait
+          # ni PR ni ai:blocked) masquait donc l'issue pour toujours.
+          DEV_RUNS_JSON=$(gh run list --workflow ai-dev.yml --limit 30 --json displayTitle,createdAt,updatedAt,status,conclusion)
+          for ISSUE in $(gh issue list --state open --label ai:dev --json number -q '.[].number'); do
+            BR="ai/issue-$ISSUE"
+            [ "$(gh pr list --state open --head "$BR" --json number -q 'length')" != "0" ] && continue
 
-              LABELED_AT=$(gh api "repos/$REPO/issues/$ISSUE/events?per_page=100" \
-                -q '[.[] | select(.event=="labeled" and .label.name=="ai:dev") | .created_at] | last // empty')
-              [ -z "$LABELED_AT" ] && continue
+            # Run actif pour CETTE issue (les autres issues n'ont plus de groupe de concurrence global).
+            ISSUE_ACTIVE=$(jq -r --arg n "$ISSUE" '[.[] | select(((.displayTitle // "") | test("#" + $n + "(\\b|$)"))) | select(.status == "in_progress" or .status == "queued" or .status == "pending" or .status == "waiting")] | length' <<< "$DEV_RUNS_JSON")
+            if [ "${ISSUE_ACTIVE:-0}" -gt 0 ]; then
+              echo "issue #$ISSUE : run ai-dev en cours — ok."
+              continue
+            fi
 
-              # Corrélation précise : run ai-dev nommé "AI dev #N" OU commentaire de prise en charge après le label.
-              ISSUE_RUN_AT=$(jq -r --arg n "$ISSUE" '[.[] | select(.conclusion != "cancelled" and ((.displayTitle // "") | test("#" + $n + "(\\b|$)")))] | map(.createdAt) | max // ""' <<< "$DEV_RUNS_JSON")
-              if [ -n "$ISSUE_RUN_AT" ] && [ "$ISSUE_RUN_AT" '>' "$LABELED_AT" ]; then
-                echo "issue #$ISSUE : run dédié déjà lancé ($ISSUE_RUN_AT) — ok."
+            # Dernier run réel (les runs « skipped » des autres labels ne comptent pas).
+            LAST_RUN_JSON=$(jq -c --arg n "$ISSUE" '[.[] | select(((.displayTitle // "") | test("#" + $n + "(\\b|$)"))) | select(.conclusion != "cancelled" and .conclusion != "skipped")] | sort_by(.createdAt) | last // empty' <<< "$DEV_RUNS_JSON")
+            if [ -n "$LAST_RUN_JSON" ] && [ "$LAST_RUN_JSON" != "null" ]; then
+              LAST_RUN_AT=$(jq -r '.createdAt' <<< "$LAST_RUN_JSON")
+              LAST_CONCL=$(jq -r '.conclusion // ""' <<< "$LAST_RUN_JSON")
+              AGE=$(( NOW - $(date -u -d "$LAST_RUN_AT" +%s) ))
+              if [ "$AGE" -lt 2700 ]; then
+                echo "issue #$ISSUE : run ai-dev récent ($LAST_RUN_AT, $LAST_CONCL) — grâce de 45 min."
                 continue
               fi
-              CLAIMED_AT=$(gh api "repos/$REPO/issues/$ISSUE/comments?per_page=50" \
-                -q '[.[] | select(.body | contains("branche ai/issue-")) | .created_at] | max // ""' 2>/dev/null || true)
-              if [ -n "$CLAIMED_AT" ] && [ "$CLAIMED_AT" '>' "$LABELED_AT" ]; then
-                # Prise en charge mais potentiellement interrompue si > 45 min sans PR.
-                if [ $(( NOW - $(date -u -d "$CLAIMED_AT" +%s) )) -lt 2700 ]; then
-                  echo "issue #$ISSUE : prise en charge récente ($CLAIMED_AT) — ok."
-                  continue
-                fi
+              if [ "$LAST_CONCL" = "failure" ] && [ "$AGE" -lt 14400 ]; then
+                echo "issue #$ISSUE : run ai-dev en échec il y a $((AGE / 60)) min — cooldown quota de 4 h."
+                continue
               fi
+            fi
 
-              echo "issue #$ISSUE : ai:dev posé à $LABELED_AT sans PR ni run dédié → dispatch ai-dev"
-              gh workflow run ai-dev.yml -f issue="$ISSUE"
-              break # 1 issue relancée par passage pour éviter d'empiler la file
-            done
-          fi
+            # Prise en charge signalée par commentaire il y a moins de 45 min sans run
+            # encore visible (course d'affichage) : laisser le temps au run d'apparaître.
+            CLAIMED_AT=$(gh api "repos/$REPO/issues/$ISSUE/comments?per_page=50" \
+              -q '[.[] | select(.body | contains("branche ai/issue-")) | .created_at] | max // ""' 2>/dev/null || true)
+            if [ -n "$CLAIMED_AT" ] && [ $(( NOW - $(date -u -d "$CLAIMED_AT" +%s) )) -lt 2700 ]; then
+              echo "issue #$ISSUE : prise en charge récente ($CLAIMED_AT) — ok."
+              continue
+            fi
+
+            echo "issue #$ISSUE : ai:dev sans PR ni run ai-dev exploitable récent → dispatch ai-dev"
+            gh workflow run ai-dev.yml -f issue="$ISSUE"
+            break # 1 issue relancée par passage pour éviter d'empiler la file
+          done
+
+          # ---------- 1b) Issues `ai:blocked` : retry différé si le blocage peut être transitoire ----------
+          # ai-dev pose ai:blocked (et retire ai:dev) quand toute la chaîne LLM échoue
+          # — le plus souvent un mur de quota Kilo qui se résorbe en quelques heures.
+          # Sans ce retry, seule une intervention humaine relançait l'issue (#128).
+          for ISSUE in $(gh issue list --state open --label ai:blocked --json number -q '.[].number'); do
+            BLOCKED_AT=$(gh api "repos/$REPO/issues/$ISSUE/events?per_page=100" \
+              -q '[.[] | select(.event=="labeled" and .label.name=="ai:blocked") | .created_at] | last // empty')
+            [ -z "$BLOCKED_AT" ] && continue
+            [ $(( NOW - $(date -u -d "$BLOCKED_AT" +%s) )) -lt 43200 ] && continue
+            RETRIES=$(gh api "repos/$REPO/issues/$ISSUE/comments?per_page=100" \
+              -q '[.[] | select(.body | contains("<!-- ai-retry -->"))] | length' 2>/dev/null || echo 0)
+            if [ "${RETRIES:-0}" -ge 3 ]; then
+              echo "issue #$ISSUE : ai:blocked déjà retentée $RETRIES fois — intervention humaine requise."
+              continue
+            fi
+            LAST_RUN_AT=$(jq -r --arg n "$ISSUE" '[.[] | select(((.displayTitle // "") | test("#" + $n + "(\\b|$)"))) | select(.conclusion != "cancelled" and .conclusion != "skipped")] | map(.createdAt) | max // ""' <<< "${DEV_RUNS_JSON:-[]}" 2>/dev/null || true)
+            if [ -n "$LAST_RUN_AT" ] && [ $(( NOW - $(date -u -d "$LAST_RUN_AT" +%s) )) -lt 43200 ]; then
+              echo "issue #$ISSUE : ai-dev déjà retenté récemment ($LAST_RUN_AT) — pas d'empilement."
+              continue
+            fi
+            echo "issue #$ISSUE : ai:blocked depuis $BLOCKED_AT (> 12 h) → retry différé (tentative suivante)"
+            gh issue comment "$ISSUE" --body "<!-- ai-retry --> Nouvelle tentative automatique après cooldown (le blocage datait de $BLOCKED_AT ; quota transitoire présumé). Pour arrêter définitivement, fermer l'issue ou retirer le label \`ai:dev\` ajouté ci-dessous." || true
+            gh issue edit "$ISSUE" --remove-label ai:blocked --add-label ai:dev || true
+            # Débloquer aussi la PR ai/issue-N éventuelle (sinon §2 et la boucle de
+            # feedback d'ai-review la continueront d'exclure).
+            PRNUM=$(gh pr list --state open --head "ai/issue-$ISSUE" --json number -q '.[0].number // empty' 2>/dev/null || true)
+            [ -n "${PRNUM:-}" ] && gh pr edit "$PRNUM" --remove-label ai:blocked 2>/dev/null || true
+            # Pas de dispatch explicite ici : le label ai:dev déclenche ai-dev (PAT).
+            # Sans PAT, le §1 ci-dessus dépêchera au prochain passage (label sans run récent).
+            break
+          done
 
           # ---------- 2) PR ai/* ouverte sans review AI récente sur son head ----------
           REV_RUNS_JSON=$(gh run list --workflow ai-review.yml --limit 30 --json displayTitle,createdAt,status,conclusion)
@@ -103,6 +147,15 @@ jobs:
             FIX_REQ_AT=$(gh pr view "$PR" --json comments -q '[.comments[] | select(.body | contains("<!-- ai-fix-cycle -->")) | .createdAt] | max // ""')
             if [ -n "$FIX_REQ_AT" ] && [ "$FIX_REQ_AT" '>' "$COMMIT_AT" ] && [ $(( NOW - $(date -u -d "$FIX_REQ_AT" +%s) )) -lt 2700 ]; then
               echo "PR #$PR : attente de correction par ai-dev ($FIX_REQ_AT) — ok."
+              continue
+            fi
+
+            # Cooldown anti-boucle : une review vient de tourner (même en échec LLM)
+            # il y a moins de 30 min → attendre plutôt que de relancer le même LLM
+            # en boucle à chaque passage du watchdog.
+            LAST_REV_AT=$(jq -r --arg pr "$PR" '[.[] | select((.displayTitle // "") | test("PR #" + $pr + "(\\b|$)"))] | map(.createdAt) | max // ""' <<< "$REV_RUNS_JSON")
+            if [ -n "$LAST_REV_AT" ] && [ $(( NOW - $(date -u -d "$LAST_REV_AT" +%s) )) -lt 1800 ]; then
+              echo "PR #$PR : review récente ($LAST_REV_AT) — cooldown de 30 min."
               continue
             fi
 
