@@ -183,12 +183,12 @@ describe('audit du monde (QA des bots)', () => {
     expect(cf.auditWorld(players, mobs, 50, 16)).toEqual(node.auditWorld(players, mobs, 50, 16));
   });
 
-  it('détecte doublons, mort bloquée, boss invalide et accepte les quêtes journalières', () => {
+  it('détecte doublons, mort bloquée, boss invalide et accepte les contrats du jour', () => {
     const types = node.auditWorld(
       [
         cleanPlayer,
         { ...cleanPlayer },
-        { ...cleanPlayer, id: 'p2', dead: true, hp: 0, respawnIn: 0, xp: -5, gold: -2, quests: [{ id: 'daily-kill-3-sanglier', progress: [1] }] },
+        { ...cleanPlayer, id: 'p2', dead: true, hp: 0, respawnIn: 0, xp: -5, gold: -2, quests: [{ id: 'daily-chasse-lisiere', progress: [1] }] },
       ],
       [cleanMob, { ...cleanMob }],
       50,

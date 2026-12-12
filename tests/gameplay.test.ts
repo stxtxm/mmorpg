@@ -268,6 +268,85 @@ describe('cycle des quêtes', () => {
   });
 });
 
+describe('contrats du jour', () => {
+  const ALL = node.ZONES.map((z) => z.id);
+  const DAY = node.dayIndex(Date.UTC(2027, 0, 4, 12));
+  const at = (h: number): number => Date.UTC(2027, 0, 4, h);
+
+  it('réserve : trois genres par zone, dans QUESTS, donnés par Edda, récompenses croissantes', () => {
+    expect(node.DAILY_QUESTS.length).toBe(3 * node.ZONES.length);
+    for (const q of node.DAILY_QUESTS) {
+      expect(node.questById(q.id), q.id).toBe(q);
+      expect(q).toMatchObject({ daily: true, giver: 'npc-crieuse' });
+      expect(q.objectives.length, q.id).toBe(1);
+      expect(q.maxLevel!, q.id).toBeGreaterThanOrEqual(q.minLevel!);
+      expect(q.rewards.xp % 5, q.id).toBe(0);
+    }
+    for (const z of node.ZONES) {
+      expect(node.DAILY_QUESTS.filter((q) => q.zone === z.id).map((q) => q.objectives[0].kind), z.id).toEqual(['kill', 'collect', 'deliver']);
+    }
+    const hunts = node.DAILY_QUESTS.filter((q) => q.objectives[0].kind === 'kill').map((q) => q.rewards);
+    expect(hunts.map((r) => r.xp)).toEqual([30, 200, 390, 650, 970, 1570]);
+    expect(hunts.map((r) => r.gold)).toEqual([22, 40, 52, 64, 76, 94]);
+    expect(cf.DAILY_QUESTS).toEqual(node.DAILY_QUESTS);
+  });
+
+  it('trois offres à tout niveau de 1 à 16, une par genre, toujours dans la tranche et dans une zone ouverte', () => {
+    for (let level = 1; level <= 16; level += 1) {
+      for (let d = DAY; d < DAY + 7; d += 1) {
+        const offers = node.dailyOffers(level, d, ALL, []);
+        expect(offers.map((q) => q.objectives[0].kind), `niveau ${level}`).toEqual(['kill', 'collect', 'deliver']);
+        for (const q of offers) expect(q.minLevel! <= level && level <= q.maxLevel!, `${q.id} au niveau ${level}`).toBe(true);
+        expect(cf.dailyOffers(level, d, ALL, []).map((q) => q.id)).toEqual(offers.map((q) => q.id));
+      }
+    }
+    // Zone de la tranche pas encore déverrouillée : jamais proposée (contrat infaisable).
+    expect(node.dailyOffers(5, DAY, ['lisiere'], [])).toEqual([]);
+    expect(node.dailyOffers(4, DAY, ['lisiere'], []).map((q) => q.zone)).toEqual(['lisiere', 'lisiere', 'lisiere']);
+    // La rotation change l'offre d'un jour à l'autre quand la tranche couvre deux zones.
+    expect(node.dailyOffers(4, DAY, ALL, []).map((q) => q.id)).not.toEqual(node.dailyOffers(4, DAY + 1, ALL, []).map((q) => q.id));
+  });
+
+  it('un genre par jour : pris ou terminé aujourd’hui, il n’est plus proposé, même après un changement de tranche', () => {
+    const taken: node.QuestState[] = [{ id: 'daily-chasse-lisiere', progress: [3], acceptedAt: at(10) }];
+    expect(node.dailyOffers(2, DAY, ['lisiere'], taken).map((q) => q.id)).toEqual(['daily-recolte-lisiere', 'daily-pli-lisiere']);
+    expect(node.dailyOffers(5, DAY, ALL, taken).map((q) => q.objectives[0].kind)).toEqual(['collect', 'deliver']);
+    const done = [{ ...taken[0], completedAt: at(11) }];
+    expect(node.dailyOffers(2, DAY, ['lisiere'], done).map((q) => q.id)).toEqual(['daily-recolte-lisiere', 'daily-pli-lisiere']);
+    // Le lendemain, le contrat de la veille ne bloque plus rien.
+    expect(node.dailyOffers(2, DAY + 1, ['lisiere'], taken).length).toBe(3);
+    // canAcceptQuest : un contrat ne s'accepte que s'il figure dans l'offre fournie.
+    const def = node.questById('daily-chasse-lisiere')!;
+    expect(node.canAcceptQuest(def, [], 2)).toEqual({ ok: false, reason: 'Ce contrat n’est pas proposé aujourd’hui.' });
+    expect(node.canAcceptQuest(def, [], 2, node.dailyOffers(2, DAY, ['lisiere'], []))).toEqual({ ok: true });
+    expect(node.canAcceptQuest(def, done, 2, node.dailyOffers(2, DAY, ['lisiere'], done)).reason).toBe('Quête déjà terminée.');
+    expect(node.questOffers('npc-crieuse', [], 2)).toEqual([]);
+  });
+
+  it('bascule à minuit UTC, en millisecondes', () => {
+    expect(node.dayIndex(Date.UTC(2027, 0, 4, 23, 59, 59, 999)) + 1).toBe(node.dayIndex(Date.UTC(2027, 0, 5, 0, 0, 0)));
+    expect(node.dayIndex(at(0))).toBe(node.dayIndex(at(23)));
+    expect(node.DAY_MS).toBe(24 * 3600 * 1000);
+  });
+
+  it('purge : même jour, rien ne change ; lendemain, contrats et pli retirés, quêtes ordinaires intactes', () => {
+    const quests: node.QuestState[] = [
+      { id: 'daily-chasse-lisiere', progress: [3], acceptedAt: at(10) },
+      { id: 'daily-pli-lisiere', progress: [0], acceptedAt: at(10) },
+      { id: 'q-sangliers', progress: [1], acceptedAt: at(10) },
+    ];
+    const items = { 'pli-scelle': 1, 'croc-de-loup': 2 };
+    expect(node.purgeDailies(quests, items, DAY)).toEqual({ quests, items });
+    expect(node.purgeDailies(quests, items, DAY + 1)).toEqual({ quests: [quests[2]], items: { 'croc-de-loup': 2 } });
+    // Pli déjà remis : le contrat terminé part, rien d'autre n'est retiré du sac.
+    const delivered = [{ ...quests[1], completedAt: at(11) }];
+    expect(node.purgeDailies(delivered, { 'croc-de-loup': 2 }, DAY + 1)).toEqual({ quests: [], items: { 'croc-de-loup': 2 } });
+    expect(quests.length).toBe(3); // entrées non modifiées
+    expect(items).toEqual({ 'pli-scelle': 1, 'croc-de-loup': 2 });
+    expect(cf.purgeDailies(quests, items, DAY + 1)).toEqual(node.purgeDailies(quests, items, DAY + 1));
+  });
+});
+
 describe('boutique & potions', () => {
   it('achat : or, objet, refus si pauvre ou objet inconnu', () => {
     const ok = node.buyItem('npc-marchande', 'potion-soin', 20, {});

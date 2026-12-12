@@ -4,7 +4,7 @@
 // esquivent en combat et publient des signaux télémétriques riches pour le triage.
 // IMPORTANT : server/cloudflare/src/bots.ts doit rester IDENTIQUE (test de parité).
 
-import { DAILY_QUESTS, questById } from './gameplay.js';
+import { questById } from './gameplay.js';
 
 export const BOT_NAMES = ['Aria', 'Borin', 'Selene', 'Kael', 'Nyx', 'Orin', 'Talia', 'Darok'];
 
@@ -124,10 +124,6 @@ export interface AuditFinding {
 
 function finiteNum(v: unknown): boolean { return typeof v === 'number' && Number.isFinite(v); }
 
-function knownQuestById(id: string) {
-  return questById(id) ?? DAILY_QUESTS.find((q) => q.id === id);
-}
-
 /**
  * Invariants du monde observés par les bots : positions finies et bornées, PV valides,
  * états mort/vivant cohérents, quêtes connues et progression dans les bornes, doublons,
@@ -179,7 +175,7 @@ export function auditWorld(
       out.push({ type: 'player_gold_invalid', detail: `${p.id} gold=${p.gold}`, severity: 'warn', category: 'economy' });
     }
     for (const q of p.quests ?? []) {
-      const def = knownQuestById(q.id);
+      const def = questById(q.id);
       if (!def) {
         out.push({ type: 'quest_unknown', detail: `${p.id} quête ${q.id}`, severity: 'warn', category: 'quest' });
         continue;

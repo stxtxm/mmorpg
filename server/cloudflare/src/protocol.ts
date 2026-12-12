@@ -66,6 +66,10 @@ export interface PlayerProgress {
   potionReadyAt?: number;
   /** Paliers d'équipement possédés (0 = rien) : index + 1 dans `GameCatalog.gear.weapon` / `.armor`. */
   gear?: { weapon: number; armor: number };
+  /** Contrats du jour encore acceptables (ids de `GameCatalog.dailies`) : au plus un par genre d'objectif. */
+  dailies?: string[];
+  /** Heure serveur (ms) du prochain minuit UTC : les contrats du jour sont alors retirés et renouvelés. */
+  dailyResetAt?: number;
 }
 
 export interface MobView {
@@ -114,6 +118,8 @@ export interface QuestView {
   requires?: string[];
   minLevel?: number;
   zone?: string;
+  /** Contrat du jour : niveau au-delà duquel il n'est plus proposé. */
+  maxLevel?: number;
 }
 
 export interface ShopView { npc: string; items: Array<{ item: string; price: number }>; }
@@ -134,6 +140,11 @@ export interface GameCatalog {
   potionCooldownMs?: number;
   /** Équipement : PNJ qui améliore, paliers par emplacement (dans l'ordre). */
   gear?: { npc: string; weapon: GearTierView[]; armor: GearTierView[] };
+  /**
+   * Réserve des contrats du jour, hors de `quests` : un client d'avant les contrats ne les propose
+   * pas. Seuls ceux de `PlayerProgress.dailies` sont acceptables ; `maxLevel` borne leur tranche.
+   */
+  dailies?: QuestView[];
 }
 
 export type ToastKind = 'quest' | 'loot' | 'level' | 'info' | 'danger' | 'chat';

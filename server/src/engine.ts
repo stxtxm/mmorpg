@@ -7,7 +7,7 @@
 // Fichier IDENTIQUE dans server/src et server/cloudflare/src (test de parité).
 
 import type {
-  BossReward, ClientToServer, DamageEvent, GameCatalog, MobView, PlayerProgress, ServerBoss,
+  BossReward, ClientToServer, DamageEvent, GameCatalog, MobView, PlayerProgress, QuestView, ServerBoss,
   ServerPlayer, ServerToClient, ToastKind,
 } from './protocol.js';
 import { applyMove, clamp, clampWorld, facingRot, finite, SPEED, TICK_HZ, WORLD_RADIUS } from './movement.js';
@@ -18,11 +18,11 @@ import {
   type AbilityId, type Boss,
 } from './combat.js';
 import {
-  GEAR, GEAR_NPC, ITEMS, NPCS, NPC_TALK_RANGE, POTIONS, POTION_COOLDOWN_MS, QUESTS, SELL, SHOPS, VILLAGE_CENTER,
-  VILLAGE_SAFE_RADIUS, ZONES,
-  acceptQuest, addItem, applyQuestRewards, buyItem, canAcceptQuest, countItem, isQuestCompleted,
-  questById, questReady, recordKill, removeItem, sellItem, shopFor, turnInQuest, upgradeGear, usePotion,
-  type Gear, type QuestState,
+  DAILY_QUESTS, DAY_MS, GEAR, GEAR_NPC, ITEMS, NPCS, NPC_TALK_RANGE, POTIONS, POTION_COOLDOWN_MS, QUESTS, SELL, SHOPS,
+  VILLAGE_CENTER, VILLAGE_SAFE_RADIUS, ZONES,
+  acceptQuest, addItem, applyQuestRewards, buyItem, canAcceptQuest, countItem, dailyOffers, dayIndex, isQuestCompleted,
+  purgeDailies, questById, questReady, recordKill, removeItem, sellItem, shopFor, turnInQuest, upgradeGear, usePotion,
+  type Gear, type QuestDef, type QuestState,
 } from './gameplay.js';
 import {
   MOB_HIT_RADIUS, MOB_TYPES, aggroTarget, damageMob, engageMob, mobGold, mobType, packAssist, pickTarget, rollMobLoot,
@@ -162,13 +162,17 @@ const SHOP_LIST = Object.entries(SHOPS).map(([npc, items]) => ({ npc, items }));
 /** PNJ avec leur zone (statique) : filtre d'atteignabilité des bots. */
 const NPC_SPOTS = NPCS.map((n) => ({ id: n.id, x: n.x, z: n.z, zone: zoneIdAt(ZONES, n.x, n.z) }));
 
+const questView = (q: QuestDef): QuestView => ({
+  id: q.id, title: q.title, summary: q.summary, giver: q.giver, turnIn: q.turnIn,
+  objectives: q.objectives.map((o) => ({ kind: o.kind, target: o.target, count: o.count, label: o.label })),
+  rewards: { xp: q.rewards.xp, gold: q.rewards.gold, items: q.rewards.items },
+  requires: q.requires, minLevel: q.minLevel, zone: q.zone, maxLevel: q.maxLevel,
+});
+
 const CATALOG: GameCatalog = {
-  quests: QUESTS.map((q) => ({
-    id: q.id, title: q.title, summary: q.summary, giver: q.giver, turnIn: q.turnIn,
-    objectives: q.objectives.map((o) => ({ kind: o.kind, target: o.target, count: o.count, label: o.label })),
-    rewards: { xp: q.rewards.xp, gold: q.rewards.gold, items: q.rewards.items },
-    requires: q.requires, minLevel: q.minLevel, zone: q.zone,
-  })),
+  // Les contrats du jour sont à part : un client qui ne les connaît pas ne les propose pas.
+  quests: QUESTS.filter((q) => !q.daily).map(questView),
+  dailies: DAILY_QUESTS.map(questView),
   items: Object.values(ITEMS).map((i) => ({ id: i.id, name: i.name, icon: i.icon, description: i.description, heal: POTIONS[i.id], sell: SELL[i.id] })),
   npcs: NPCS.map((n) => ({ id: n.id, name: n.name, role: n.role, x: n.x, z: n.z, greeting: n.greeting, zone: n.zone })),
   mobs: Object.values(MOB_TYPES).map((m) => ({ type: m.type, name: m.name, level: m.level, maxHp: m.maxHp, elite: m.elite })),
@@ -193,6 +197,8 @@ interface Player {
   /** Dernier instant où un monstre le poursuivait (pas de régénération) ; fin du délai des potions. */
   lastThreatAt: number; potionReadyAt: number;
   gold: number; items: Record<string, number>; quests: QuestState[]; gear: Gear;
+  /** Jour UTC connu du joueur : ses contrats d'un autre jour ont été purgés. */
+  day: number;
   explored: Uint8Array; unlocked: string[];
   lastChatAt: number; lastWarnAt: number;
   /** Clé de sauvegarde (dérivée du jeton par l'adaptateur). Absente : client hérité ou bot. */
@@ -293,8 +299,11 @@ export class GameEngine {
   private readonly perf = { sumMs: 0, samples: 0, maxMs: 0, slow: 0, peakPlayers: 0, invalid: 0, rateLimited: 0 };
   /** Dernière passe d'aggro (ms). */
   private aggroAt = 0;
+  /** Jour UTC du dernier pas : à son changement, les contrats du jour sont purgés. */
+  private day: number;
 
   constructor(private readonly host: EngineHost, private readonly opts: EngineOptions, saved?: unknown) {
+    this.day = dayIndex(opts.now);
     this.mobs = spawnWorldMobs(opts.rng);
     const save = saved && typeof saved === 'object' && (saved as { v?: unknown }).v === 2 ? (saved as Partial<WorldSave>) : null;
     this.startedAt = finite(save?.startedAt) || opts.now;
@@ -472,6 +481,7 @@ export class GameEngine {
       p.brain.memory.targetId = null;
     }
 
+    this.dailyPass(now);
     this.aggroPass(now);
     // IA des mobs : riposte s'ils sont attaqués (meute, prédateurs : cf. mobs.ts), jamais dans le village.
     const hits: DamageEvent[] = [];
@@ -561,6 +571,7 @@ export class GameEngine {
   // -------------------------------------------------------------------------
   private runBot(p: Player, now: number): void {
     const brain = p.brain!;
+    const offers = dailyOffers(p.level, p.day, p.unlocked, p.quests);
     const quests = QUESTS.map((def) => {
       const st = p.quests.find((q) => q.id === def.id);
       return {
@@ -568,7 +579,7 @@ export class GameEngine {
         accepted: st !== undefined && !isQuestCompleted(st),
         completed: isQuestCompleted(st),
         ready: st !== undefined && questReady(def, st, p.items),
-        available: canAcceptQuest(def, p.quests, p.level).ok,
+        available: canAcceptQuest(def, p.quests, p.level, offers).ok,
       };
     });
     // Cibles réellement atteignables uniquement (plaine, zone courante ou déverrouillée, comme
@@ -679,6 +690,20 @@ export class GameEngine {
     }
   }
 
+  /** Minuit UTC : contrats de la veille retirés (pli non remis compris), nouvelle offre envoyée. */
+  private dailyPass(now: number): void {
+    const day = dayIndex(now);
+    if (day === this.day) return;
+    this.day = day;
+    for (const p of this.players.values()) {
+      const kept = purgeDailies(p.quests, p.items, day);
+      p.day = day;
+      p.quests = kept.quests;
+      p.items = kept.items;
+      this.progress(p);
+    }
+  }
+
   private onMobKilled(mob: Mob): void {
     const def = mobType(mob.type);
     const contributors = Object.entries(mob.contributors).filter(([, d]) => d > 0).sort((a, b) => b[1] - a[1]);
@@ -761,7 +786,7 @@ export class GameEngine {
 
     if (action === 'accept') {
       if (!this.nearNpc(p, def.giver)) { this.toast(p, 'danger', 'Approche-toi du donneur de quête.'); return; }
-      const check = canAcceptQuest(def, p.quests, p.level);
+      const check = canAcceptQuest(def, p.quests, p.level, dailyOffers(p.level, dayIndex(now), p.unlocked, p.quests));
       if (!check.ok) { this.toast(p, 'danger', check.reason ?? 'Quête indisponible.'); return; }
       const next = acceptQuest(p.quests, def, p.items, now);
       p.quests = next.quests;
@@ -1034,6 +1059,8 @@ export class GameEngine {
     const gear = profile?.gear ?? { weapon: 0, armor: 0 };
     const maxHp = maxHpForLevel(level, gear.armor);
     const hp = profile?.hp ?? maxHp;
+    const day = dayIndex(now);
+    const { quests, items } = purgeDailies(profile?.quests ?? [], profile?.items ?? {}, day);
     const explored = decodeBits(profile?.explored, GRID_BYTES);
     const x = profile?.x ?? VILLAGE_CENTER.x;
     const z = profile?.z ?? VILLAGE_CENTER.z;
@@ -1046,7 +1073,7 @@ export class GameEngine {
       lastDamagedAt: 0, lastThreatAt: 0,
       // Borné : une valeur corrompue ne prive pas de potions pour toujours.
       potionReadyAt: Math.min(profile?.potionReadyAt ?? 0, now + POTION_COOLDOWN_MS),
-      gold: profile?.gold ?? 0, items: profile?.items ?? {}, quests: profile?.quests ?? [], gear,
+      gold: profile?.gold ?? 0, items, quests, gear, day,
       explored, unlocked: unlockedZones(GRID, explored), lastChatAt: 0, lastWarnAt: 0,
       dirty: false, fromX: x, fromZ: z, stuckMs: 0,
     };
@@ -1090,6 +1117,7 @@ export class GameEngine {
     return {
       gold: p.gold, items: { ...p.items }, quests: p.quests.map((q) => ({ id: q.id, progress: [...q.progress], acceptedAt: q.acceptedAt, completedAt: q.completedAt })), unlocked: p.unlocked,
       potionReadyAt: p.potionReadyAt || undefined, gear: p.gear,
+      dailies: dailyOffers(p.level, p.day, p.unlocked, p.quests).map((q) => q.id), dailyResetAt: (p.day + 1) * DAY_MS,
     };
   }
 

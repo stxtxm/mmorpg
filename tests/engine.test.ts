@@ -18,8 +18,15 @@ function seeded(seed: number): () => number {
 }
 
 const KEY = 'cle-de-profil-de-test';
+/** Début des mondes de test : 14 novembre 2023, 22 h 13 UTC. */
+const T0 = 1_700_000_000_000;
+/** Progression d'un joueur neuf ce jour-là : rien en poche, les trois contrats de la Lisière proposés. */
+const FRESH = {
+  gold: 0, items: {}, quests: [], unlocked: ['lisiere'], gear: { weapon: 0, armor: 0 },
+  dailies: ['daily-chasse-lisiere', 'daily-recolte-lisiere', 'daily-pli-lisiere'], dailyResetAt: Date.UTC(2023, 10, 15),
+};
 
-function makeWorld(opts: { bots?: number; seed?: number; saved?: unknown } = {}) {
+function makeWorld(opts: { bots?: number; seed?: number; saved?: unknown; now?: number } = {}) {
   const inbox = new Map<string, ServerToClient[]>();
   const closed: Array<{ id: string; code: number; reason: string }> = [];
   const host: EngineHost = {
@@ -30,7 +37,7 @@ function makeWorld(opts: { bots?: number; seed?: number; saved?: unknown } = {})
     },
     close(id, code, reason) { closed.push({ id, code, reason }); },
   };
-  let now = 1_700_000_000_000;
+  let now = opts.now ?? T0;
   let seq = 0;
   const placed = new Set<string>();
   const engine = new GameEngine(host, { server: 'node', bots: opts.bots ?? 0, bossEnabled: false, rng: seeded(opts.seed ?? 7), now }, opts.saved);
@@ -142,7 +149,7 @@ describe('moteur : connexion', () => {
     expect(welcome.players.map((p) => p.id)).toEqual(['b1', 'b2', a, b]);
     const self = welcome.players.find((p) => p.id === b)!;
     expect(self).toMatchObject({ name: 'Bob le très très très lo', x: 0, z: 0, hp: 100, maxHp: 100, level: 1, xp: 0, dead: false });
-    expect(welcome.me).toEqual({ gold: 0, items: {}, quests: [], unlocked: ['lisiere'], gear: { weapon: 0, armor: 0 } });
+    expect(welcome.me).toEqual(FRESH);
     expect(welcome.catalog?.quests.length).toBeGreaterThan(3);
     expect(welcome.mobs?.length).toBeGreaterThan(50);
     expect(w.all(a, 'join').map((m) => m.player.id)).toEqual([b]);
@@ -382,6 +389,96 @@ describe('moteur : combat, quêtes, boutique', () => {
     w.say(dead, { t: 'shop', item: 'potion-soin', npc: 'npc-marchande' });
     w.say(dead, { t: 'shop', action: 'sell', item: 'croc-de-loup', npc: 'npc-marchande' });
     expect(w.all(dead, 'progress')).toEqual([]);
+  });
+
+  it('contrats du jour : pris chez Edda, un par genre et par jour, hors du catalogue des quêtes', () => {
+    const w = makeWorld();
+    // Niveau 4, Lisière et Bois ouverts : deux zones dans la tranche, un seul contrat proposé par genre.
+    const a = w.join('Ana', KEY, profile({ level: 4, hp: 160, gold: 0, items: { 'croc-de-loup': 5, 'defense-sanglier': 5 }, explored: encodeBits(new Uint8Array(400).fill(255)) }));
+    const welcome = w.last(a, 'welcome');
+    expect(welcome.catalog?.quests.some((q) => q.id.startsWith('daily-'))).toBe(false);
+    expect(welcome.catalog?.dailies?.length).toBe(18);
+    const offered = welcome.me!.dailies!;
+    expect(offered.length).toBe(3);
+    expect(welcome.me!.dailyResetAt).toBe(Date.UTC(2023, 10, 15));
+    const dailies = welcome.catalog!.dailies!;
+    const kindOf = (id: string): string => dailies.find((q) => q.id === id)!.objectives[0].kind;
+    expect(offered.map(kindOf)).toEqual(['kill', 'collect', 'deliver']);
+    const collect = offered[1];
+    const otherCollect = dailies.find((q) => kindOf(q.id) === 'collect' && q.id !== collect && ['lisiere', 'bois-sombres'].includes(q.zone!))!.id;
+    // Loin d'Edda : refusé, quel que soit le PNJ annoncé.
+    w.say(a, { t: 'quest', action: 'accept', id: collect, npc: 'npc-crieuse' });
+    expect(w.toasts(a).at(-1)).toBe('Approche-toi du donneur de quête.');
+    w.walk(a, 5.5, -6, 2);
+    // Hors de l'offre du jour (autre zone de la tranche, autre tranche, id inventé) : refusé.
+    for (const id of [otherCollect, 'daily-chasse-cretes', 'daily-chasse-inconnue']) {
+      w.say(a, { t: 'quest', action: 'accept', id });
+      expect(w.toasts(a).at(-1), id).toBe(id === 'daily-chasse-inconnue' ? 'Quête inconnue.' : 'Ce contrat n’est pas proposé aujourd’hui.');
+    }
+    expect(w.all(a, 'progress')).toEqual([]);
+    // Pris, rendu sur place (les butins sont déjà dans le sac) : récompense une seule fois.
+    w.say(a, { t: 'quest', action: 'accept', id: collect });
+    expect(w.last(a, 'progress').progress.dailies).toEqual([offered[0], offered[2]]);
+    w.say(a, { t: 'quest', action: 'turnin', id: collect });
+    const reward = dailies.find((q) => q.id === collect)!.rewards;
+    const paid = w.last(a, 'progress').progress;
+    expect(paid.gold).toBe(reward.gold);
+    expect(Object.values(paid.items)).toEqual([5]); // les cinq butins du contrat sont partis, pas les autres
+    expect(paid.dailies).toEqual([offered[0], offered[2]]); // ce genre est pris pour aujourd'hui
+    // Suites hostiles : rendre deux fois, reprendre, abandonner puis reprendre, prendre l'autre zone.
+    w.say(a, { t: 'quest', action: 'turnin', id: collect });
+    expect(w.toasts(a).at(-1)).toBe('Quête non active.');
+    w.say(a, { t: 'quest', action: 'accept', id: collect });
+    expect(w.toasts(a).at(-1)).toBe('Quête déjà terminée.');
+    w.say(a, { t: 'quest', action: 'abandon', id: collect });
+    expect(w.toasts(a).at(-1)).toBe('Quête non active.');
+    w.say(a, { t: 'quest', action: 'accept', id: otherCollect });
+    expect(w.toasts(a).at(-1)).toBe('Ce contrat n’est pas proposé aujourd’hui.');
+    expect(w.last(a, 'progress').progress).toEqual(paid);
+    // Le pli : un seul exemplaire, repris à l'abandon ; abandonner puis reprendre ne crée rien.
+    const pli = offered[2];
+    for (let i = 0; i < 3; i += 1) {
+      w.say(a, { t: 'quest', action: 'accept', id: pli });
+      expect(w.last(a, 'progress').progress.items['pli-scelle']).toBe(1);
+      w.say(a, { t: 'quest', action: 'abandon', id: pli });
+      expect(w.last(a, 'progress').progress.items['pli-scelle']).toBeUndefined();
+    }
+    w.say(a, { t: 'shop', action: 'sell', item: 'pli-scelle', npc: 'npc-marchande' });
+    expect(w.last(a, 'progress').progress.gold).toBe(reward.gold);
+  });
+
+  it('contrats du jour : à minuit UTC, ceux de la veille disparaissent avec le pli non remis ; l’offre revient', () => {
+    const w = makeWorld({ now: Date.UTC(2027, 0, 4, 23, 59, 50) });
+    const a = w.join('Ana', KEY, profile({ level: 2, hp: 120, x: 5.5, z: -6, items: { 'defense-sanglier': 5 } }));
+    expect(w.last(a, 'welcome').me).toMatchObject({ dailies: FRESH.dailies, dailyResetAt: Date.UTC(2027, 0, 5) });
+    for (const id of FRESH.dailies) w.say(a, { t: 'quest', action: 'accept', id });
+    w.say(a, { t: 'quest', action: 'turnin', id: 'daily-recolte-lisiere' });
+    w.walk(a, 0, -4.5, 2);
+    w.say(a, { t: 'quest', action: 'accept', id: 'q-bienvenue' });
+    const eve = w.last(a, 'progress').progress;
+    expect(eve.quests.map((q) => q.id)).toEqual(['daily-chasse-lisiere', 'daily-recolte-lisiere', 'daily-pli-lisiere', 'q-bienvenue']);
+    expect(eve).toMatchObject({ gold: 22, items: { 'pli-scelle': 1, 'lettre-du-maire': 1 }, dailies: [] });
+    w.run(12); // minuit passe
+    const morning = w.last(a, 'progress').progress;
+    expect(morning.quests.map((q) => q.id)).toEqual(['q-bienvenue']);
+    expect(morning).toMatchObject({ gold: 22, items: { 'lettre-du-maire': 1 }, dailies: FRESH.dailies, dailyResetAt: Date.UTC(2027, 0, 6) });
+    expect(morning.items['pli-scelle']).toBeUndefined();
+    // Le contrat de la veille ne se rend plus ; celui du jour se reprend.
+    w.walk(a, 5.5, -6, 2);
+    w.say(a, { t: 'quest', action: 'turnin', id: 'daily-chasse-lisiere' });
+    expect(w.toasts(a).at(-1)).toBe('Quête non active.');
+    w.say(a, { t: 'quest', action: 'accept', id: 'daily-recolte-lisiere' });
+    expect(w.last(a, 'progress').progress.quests.map((q) => q.id)).toEqual(['q-bienvenue', 'daily-recolte-lisiere']);
+    // Reconnexion un autre jour : le profil sauvegardé est purgé au chargement.
+    w.say(a, { t: 'quest', action: 'accept', id: 'daily-pli-lisiere' });
+    const left = w.engine.leave(a, w.now())!;
+    expect(left.profile.items['pli-scelle']).toBe(1);
+    const later = makeWorld({ now: Date.UTC(2027, 0, 9, 12) });
+    const b = later.join('Ana', KEY, JSON.parse(JSON.stringify(left.profile)));
+    const back = later.last(b, 'welcome').me!;
+    expect(back.quests.map((q) => q.id)).toEqual(['q-bienvenue']);
+    expect(back.items).toEqual({ 'lettre-du-maire': 1 });
+    expect(back.dailies).toEqual(FRESH.dailies);
   });
 
   it('achat en boutique : or débité, objet reçu, refus loin de la marchande ou sans or', () => {
@@ -638,7 +735,7 @@ describe('moteur : persistance des joueurs', () => {
     for (const bad of corrupt) {
       const id = w.join('Ana', undefined, bad);
       expect(w.last(id, 'welcome').players.find((p) => p.id === id), JSON.stringify(bad)).toMatchObject({ level: 1, xp: 0, hp: 100, x: 0, z: 0 });
-      expect(w.last(id, 'welcome').me).toEqual({ gold: 0, items: {}, quests: [], unlocked: ['lisiere'], gear: { weapon: 0, armor: 0 } });
+      expect(w.last(id, 'welcome').me).toEqual(FRESH);
     }
   });
 
@@ -658,7 +755,7 @@ describe('moteur : persistance des joueurs', () => {
     const welcome = w.last(id, 'welcome');
     // 950 XP au niveau 2 (seuil 400) : convertis en niveaux → niveau 3, 550 XP.
     expect(welcome.players.find((p) => p.id === id)).toMatchObject({ level: 3, xp: 550, hp: 140, maxHp: 140, x: WORLD_RADIUS, z: -WORLD_RADIUS });
-    expect(welcome.me).toEqual({ gold: 12, items: { 'potion-soin': 2 }, quests: [{ id: 'q-sangliers', progress: [6], acceptedAt: 1 }], unlocked: ['lisiere'], gear: { weapon: 0, armor: 0 } });
+    expect(welcome.me).toEqual({ ...FRESH, gold: 12, items: { 'potion-soin': 2 }, quests: [{ id: 'q-sangliers', progress: [6], acceptedAt: 1 }] });
     // Équipement d'un profil : absent, illisible ou hors bornes → ramené dans les paliers existants.
     for (const [gear, want] of [[undefined, { weapon: 0, armor: 0 }], ['x', { weapon: 0, armor: 0 }], [{ weapon: 2.9, armor: -4 }, { weapon: 2, armor: 0 }], [{ weapon: 99, armor: 'x' }, { weapon: 5, armor: 0 }]] as const) {
       const p = w.join('Bob', undefined, { ...profile(), gear });

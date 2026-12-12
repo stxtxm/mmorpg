@@ -2,7 +2,7 @@
 // Module PUR (aucune dépendance DOM/Babylon) : testé par vitest.
 // IMPORTANT : server/cloudflare/src/gameplay.ts doit rester IDENTIQUE (test de parité).
 
-import { ARMOR_HP, WEAPON_BONUS, awardXp } from './combat.js';
+import { ARMOR_HP, WEAPON_BONUS, awardXp, xpToNext } from './combat.js';
 
 /** Centre du village : point d'apparition (et de réapparition) de tous les joueurs. */
 export const VILLAGE_CENTER = { x: 0, z: 0 } as const;
@@ -148,6 +148,10 @@ export const ITEMS: Record<string, ItemDef> = {
     id: 'bois-de-cerf', name: 'Bois de cerf givré', icon: '🦌',
     description: 'Un andouiller couvert de givre qui ne fond pas, tombé des Crêtes.',
   },
+  'pli-scelle': {
+    id: 'pli-scelle', name: 'Pli scellé', icon: '✉️',
+    description: 'Un pli cacheté par Edda la crieuse, à remettre en main propre aujourd’hui.',
+  },
   'rapport-du-veilleur': {
     id: 'rapport-du-veilleur', name: 'Rapport du veilleur', icon: '🧾',
     description: 'Le rapport de Halvard sur les Crêtes de Givre, pour le maire Aldric.',
@@ -185,6 +189,10 @@ export const NPCS: NpcDef[] = [
   {
     id: 'npc-forgeron', name: 'Bruni la forgeronne', role: 'Forgeronne', x: -5, z: -6,
     greeting: 'Apporte-moi des défenses de sanglier et je te forgerai de belles lames.',
+  },
+  {
+    id: 'npc-crieuse', name: 'Edda la crieuse', role: 'Crieuse publique', x: 5.5, z: -6,
+    greeting: 'Oyez ! Trois contrats par jour, payés rubis sur l’ongle. Reviens demain : il y en aura d’autres.',
   },
   {
     id: 'npc-eclaireur', name: 'Perrin l’éclaireur', role: 'Éclaireur', x: 19, z: 0,
@@ -249,6 +257,10 @@ export interface QuestDef {
   requires?: string[]; // quêtes à avoir TERMINÉES
   minLevel?: number;
   zone?: string;      // zone de chasse (obligatoire si la quête tue des mobs)
+  /** Contrat du jour : proposé par `dailyOffers`, purgé au changement de jour UTC. */
+  daily?: true;
+  /** Contrat du jour : niveau au-delà duquel il n'est plus proposé. */
+  maxLevel?: number;
 }
 
 export interface QuestState {
@@ -257,6 +269,45 @@ export interface QuestState {
   acceptedAt: number;
   completedAt?: number;
 }
+
+// --- Contrats du jour -------------------------------------------------------
+// Des quêtes ordinaires marquées `daily` : mêmes règles, même état, même journal. Trois genres
+// (chasse, récolte, pli à porter) = les trois genres d'objectif ; un contrat par genre et par jour.
+export const DAY_MS = 86_400_000;
+/** Jour UTC d'un instant en millisecondes. Un contrat appartient au jour de son `acceptedAt`. */
+export function dayIndex(nowMs: number): number { return Math.floor(nowMs / DAY_MS); }
+
+const r5 = (v: number): number => Math.round(v / 5) * 5;
+
+/** Réserve des contrats : trois par zone, récompenses indexées sur le niveau `lvl` de la zone. */
+export const DAILY_QUESTS: QuestDef[] = [
+  { zone: 'lisiere', min: 1, max: 4, lvl: 2, mob: 'sanglier', mobs: 'sangliers', drop: 'defense-sanglier', drops: 'défenses de sanglier', npc: 'npc-eclaireur', who: 'Perrin' },
+  { zone: 'bois-sombres', min: 4, max: 7, lvl: 5, mob: 'loup-gris', mobs: 'loups gris', drop: 'croc-de-loup', drops: 'crocs de loup', npc: 'npc-garde', who: 'Tomas' },
+  { zone: 'landes', min: 6, max: 9, lvl: 7, mob: 'loup-de-brume', mobs: 'loups de brume', drop: 'essence-de-brume', drops: 'essences de brume', npc: 'npc-ermite', who: 'Ysolde' },
+  { zone: 'falaises', min: 8, max: 11, lvl: 9, mob: 'harfang', mobs: 'harfangs', drop: 'plume-de-harfang', drops: 'plumes de harfang', npc: 'npc-guetteur', who: 'Cael' },
+  { zone: 'marais', min: 10, max: 13, lvl: 11, mob: 'vipere-des-roseaux', mobs: 'vipères des roseaux', drop: 'plaque-de-carapace', drops: 'plaques de carapace', npc: 'npc-passeuse', who: 'Maëlle' },
+  { zone: 'cretes', min: 13, max: 16, lvl: 14, mob: 'lynx-des-neiges', mobs: 'lynx des neiges', drop: 'bois-de-cerf', drops: 'bois de cerf givré', npc: 'npc-veilleur', who: 'Halvard' },
+].flatMap((z): QuestDef[] => {
+  const xp = r5(0.08 * xpToNext(z.lvl));
+  const gold = 10 + 6 * z.lvl;
+  const base = { daily: true as const, giver: 'npc-crieuse', zone: z.zone, minLevel: z.min, maxLevel: z.max };
+  return [
+    {
+      ...base, id: `daily-chasse-${z.zone}`, title: `Contrat : ${z.mobs}`, summary: `Edda paie pour 8 ${z.mobs} abattus aujourd’hui.`, turnIn: 'npc-crieuse',
+      objectives: [{ kind: 'kill', target: z.mob, count: 8, label: `Vaincre des ${z.mobs}` }], rewards: { xp, gold },
+    },
+    {
+      ...base, id: `daily-recolte-${z.zone}`, title: `Contrat : ${z.drops}`, summary: `Le village manque de ${z.drops}. Edda en prend 5 au prix fort.`, turnIn: 'npc-crieuse',
+      objectives: [{ kind: 'collect', target: z.drop, count: 5, label: `Récupérer des ${z.drops}` }], rewards: { xp, gold },
+    },
+    {
+      ...base, id: `daily-pli-${z.zone}`, title: `Pli pour ${z.who}`, summary: `Edda a un pli scellé pour ${z.who}. À remettre en main propre, aujourd’hui.`, turnIn: z.npc,
+      startItems: [{ id: 'pli-scelle', count: 1 }],
+      objectives: [{ kind: 'deliver', target: 'pli-scelle', count: 1, label: `Remettre le pli à ${z.who}` }],
+      rewards: { xp: r5(xp / 2), gold, items: [{ id: z.lvl >= 9 ? 'potion-majeure' : 'potion-soin', count: 1 }] },
+    },
+  ];
+});
 
 export const QUESTS: QuestDef[] = [
   {
@@ -507,84 +558,7 @@ export const QUESTS: QuestDef[] = [
     objectives: [{ kind: 'deliver', target: 'rapport-du-veilleur', count: 1, label: 'Remettre le rapport au maire' }],
     rewards: { xp: 2250, gold: 150 },
   },
-];
-
-// --- Quêtes quotidiennes --------------------------------------------------------
-/** Quêtes quotidiennes disponibles (3 propositions, objectives simples, récompenses fixes). */
-export const DAILY_QUESTS: QuestDef[] = [
-  {
-    id: 'daily-kill-3-sanglier',
-    title: 'Tuer 3 sangliers',
-    summary: 'Vanquissez 3 sangliers des bois pour le compte du village.',
-    giver: 'npc-chasseur',
-    turnIn: 'npc-chasseur',
-    zone: 'lisiere',
-    objectives: [
-      { kind: 'kill', target: 'sanglier', count: 3, label: 'Vaincre 3 sangliers' },
-    ],
-    rewards: { xp: 60, gold: 12 },
-  },
-  {
-    id: 'daily-kill-3-loup',
-    title: 'Chasser 3 loups gris',
-    summary: 'Tomas veut qu’on éclaircisse la meute des Bois des Ombres.',
-    giver: 'npc-garde',
-    turnIn: 'npc-garde',
-    zone: 'bois-sombres',
-    minLevel: 4,
-    objectives: [
-      { kind: 'kill', target: 'loup-gris', count: 3, label: 'Vaincre 3 loups gris' },
-    ],
-    rewards: { xp: 110, gold: 18 },
-  },
-  {
-    id: 'daily-kill-3-loup-brume',
-    title: 'Chasser 3 loups de brume',
-    summary: 'Ysolde signale des loups de brume de plus en plus hardis.',
-    giver: 'npc-ermite',
-    turnIn: 'npc-ermite',
-    zone: 'landes',
-    minLevel: 6,
-    objectives: [
-      { kind: 'kill', target: 'loup-de-brume', count: 3, label: 'Vaincre 3 loups de brume' },
-    ],
-    rewards: { xp: 150, gold: 22 },
-  },
-  {
-    id: 'daily-kill-2-harfang',
-    title: 'Écarter 2 harfangs',
-    summary: 'Cael veut sécuriser la crête avant la prochaine tempête.',
-    giver: 'npc-guetteur',
-    turnIn: 'npc-guetteur',
-    zone: 'falaises',
-    minLevel: 8,
-    objectives: [
-      { kind: 'kill', target: 'harfang', count: 2, label: 'Vaincre 2 harfangs' },
-    ],
-    rewards: { xp: 190, gold: 28 },
-  },
-  {
-    id: 'daily-collect-1-defense',
-    title: 'Récupérer une défense',
-    summary: 'Apportez une défense de sanglier à Bruni la forgeronne.',
-    giver: 'npc-forgeron',
-    turnIn: 'npc-forgeron',
-    objectives: [
-      { kind: 'collect', target: 'defense-sanglier', count: 1, label: 'Récupérer une défense de sanglier' },
-    ],
-    rewards: { xp: 50, gold: 10, items: [{ id: 'potion-soin', count: 1 }] },
-  },
-  {
-    id: 'daily-deliver-letter',
-    title: 'Remettre un message',
-    summary: 'Remettez un message au maire Aldric.',
-    giver: 'npc-maire',
-    turnIn: 'npc-maire',
-    objectives: [
-      { kind: 'deliver', target: 'lettre-du-maire', count: 1, label: 'Remettre la lettre au maire' },
-    ],
-    rewards: { xp: 70, gold: 15 },
-  },
+  ...DAILY_QUESTS,
 ];
 
 export function questById(id: string): QuestDef | undefined { return QUESTS.find((q) => q.id === id); }
@@ -632,16 +606,59 @@ export function questReady(def: QuestDef, state: QuestState | undefined, items: 
   return def.objectives.every((o, i) => progress[i] >= o.count);
 }
 
-/** Peut-on accepter cette quête ? Raison lisible sinon (affichée dans l'UI). */
+/**
+ * Les contrats proposés ce jour-là : au plus UN par genre d'objectif, donc trois par jour. Rotation
+ * quotidienne parmi les zones de la tranche de niveau du joueur ET déjà déverrouillées (jamais de
+ * contrat infaisable). Un genre déjà pris aujourd'hui (en cours ou terminé) n'est plus proposé,
+ * même si le joueur change de tranche de niveau dans la journée. Déterministe : aucun état serveur.
+ */
+export function dailyOffers(level: number, day: number, unlocked: readonly string[], quests: readonly QuestState[]): QuestDef[] {
+  const taken = new Set<string>();
+  for (const q of quests) {
+    const def = questById(q.id);
+    if (def?.daily && dayIndex(q.acceptedAt) === day) taken.add(def.objectives[0].kind);
+  }
+  return (['kill', 'collect', 'deliver'] as const).flatMap((kind, k) => {
+    if (taken.has(kind)) return [];
+    const pool = DAILY_QUESTS.filter((q) => q.objectives[0].kind === kind && q.minLevel! <= level && level <= q.maxLevel! && unlocked.includes(q.zone!));
+    return pool.length > 0 ? [pool[Math.abs(day + k) % pool.length]] : [];
+  });
+}
+
+/**
+ * Changement de jour : retire les contrats d'un autre jour, terminés ou non, et le pli non remis.
+ * Les quêtes ordinaires ne sont pas touchées.
+ */
+export function purgeDailies(
+  quests: readonly QuestState[],
+  items: Readonly<Record<string, number>>,
+  day: number,
+): { quests: QuestState[]; items: Record<string, number> } {
+  let nextItems = { ...items };
+  const kept = quests.filter((q) => {
+    const def = questById(q.id);
+    if (!def?.daily || dayIndex(q.acceptedAt) === day) return true;
+    if (!isQuestCompleted(q)) for (const it of def.startItems ?? []) nextItems = removeItem(nextItems, it.id, it.count);
+    return false;
+  });
+  return { quests: kept, items: nextItems };
+}
+
+/**
+ * Peut-on accepter cette quête ? Raison lisible sinon (affichée dans l'UI). Un contrat du jour
+ * doit en plus figurer dans `offers` (le résultat de `dailyOffers` pour ce joueur, aujourd'hui).
+ */
 export function canAcceptQuest(
   def: QuestDef,
   quests: readonly QuestState[],
   level: number,
+  offers: readonly QuestDef[] = [],
 ): { ok: boolean; reason?: string } {
   const existing = activeQuest(quests, def.id);
   if (existing) {
     return { ok: false, reason: isQuestCompleted(existing) ? 'Quête déjà terminée.' : 'Quête déjà en cours.' };
   }
+  if (def.daily && !offers.includes(def)) return { ok: false, reason: 'Ce contrat n’est pas proposé aujourd’hui.' };
   if ((def.minLevel ?? 1) > level) return { ok: false, reason: `Niveau ${def.minLevel} requis.` };
   for (const req of def.requires ?? []) {
     if (!hasCompleted(quests, req)) {
@@ -742,104 +759,6 @@ export function questTurnIns(
 export function questsInProgressAt(npcId: string, quests: readonly QuestState[]): QuestDef[] {
   return QUESTS.filter((q) => (q.giver === npcId || q.turnIn === npcId)
     && (() => { const s = activeQuest(quests, q.id); return s !== undefined && !isQuestCompleted(s); })());
-}
-
-// --- Quêtes quotidiennes ------------------------------------------------------
-/** Obtient les quêtes quotidiennes accessibles au joueur de given level.
- *  Si une nouvelle journée commence (minuit UTC depuis le dernier reset),
- *  retourne de nouvelles quêtes. Sinon, retourne les quêtes déjà assignées
- *  (non terminées) pour la journée en cours.
- */
-export function getDailyQuests(
-  level: number,
-  now: number,
-  quests: readonly QuestState[],
-): QuestDef[] {
-  // Déterminer la date du dernier reset (basée sur la date UTC du now)
-  const today = new Date(now * 1000).toISOString().split('T')[0]; // AAAA-MM-JJ au format UTC
-
-  // Trouver les quêtes quotidiennes déjà acceptées par ce joueur
-  const dailyAccepted = quests.filter((q) => q.id.startsWith('daily-'));
-
-  // Si aucune quête quotidienne n'a été acceptée, on considère qu'on doit en proposer de nouvelles
-  if (dailyAccepted.length === 0) {
-    return DAILY_QUESTS.filter((q) => (q.minLevel ?? 1) <= level);
-  }
-
-  // Trouver la date du dernier reset (la plus vieille acceptedAt parmi les daily quests)
-  let lastResetDate = today;
-  for (const q of dailyAccepted) {
-    const acceptedDate = new Date(q.acceptedAt * 1000).toISOString().split('T')[0];
-    if (acceptedDate < lastResetDate) {
-      lastResetDate = acceptedDate;
-    }
-  }
-
-  // Si on est passé minuit UTC depuis le reset, proposer de nouvelles quêtes
-  if (lastResetDate < today) {
-    return DAILY_QUESTS.filter((q) => (q.minLevel ?? 1) <= level);
-  }
-
-  // Sinon, retourner les quêtes quotidiennes déjà assignées mais non terminées
-  return DAILY_QUESTS.filter((q) => {
-    const accepted = dailyAccepted.find((s) => s.id === q.id);
-    if (!accepted) return true; // pas encore acceptée (cas défensif)
-    const acceptedDate = new Date(accepted.acceptedAt * 1000).toISOString().split('T')[0];
-    return acceptedDate === today; // même jour, pas terminée
-  });
-}
-
-/** Vérifie si le joueur peut accepter une quête quotidienne.
- *  Vérifie qu'il n'en a pas déjà une active et que le niveau est suffisant.
- */
-export function canAcceptDailyQuest(
-  def: QuestDef,
-  quests: readonly QuestState[],
-  level: number,
-): { ok: boolean; reason?: string } {
-  const existing = activeQuest(quests, def.id);
-  if (existing) {
-    return { ok: false, reason: isQuestCompleted(existing) ? 'Quête déjà terminée.' : 'Quête déjà en cours.' };
-  }
-  if ((def.minLevel ?? 1) > level) return { ok: false, reason: `Niveau ${def.minLevel} requis.` };
-  const active = quests.filter((q) => !isQuestCompleted(q) && q.id.startsWith('daily-')).length;
-  // Limite : max 1 quête quotidienne active à la fois par joueur
-  if (active >= 1) return { ok: false, reason: 'Vous avez déjà une quête quotidienne active.' };
-  return { ok: true };
-}
-
-/** Accepte une quête quotidienne : ajoute l'état + tracking du reset. */
-export function acceptDailyQuest(
-  quests: readonly QuestState[],
-  def: QuestDef,
-  items: Readonly<Record<string, number>>,
-  now: number,
-): { quests: QuestState[]; items: Record<string, number> } {
-  let nextItems = { ...items };
-  for (const it of def.startItems ?? []) nextItems = addItem(nextItems, it.id, it.count);
-  const state: QuestState = { id: def.id, progress: def.objectives.map(() => 0), acceptedAt: now };
-  return {
-    quests: [...quests.filter((q) => q.id !== def.id || isQuestCompleted(q)), state],
-    items: nextItems,
-  };
-}
-
-/** Incrémente les objectifs « kill » des quêtes quotidiennes actives. */
-export function recordDailyKill(
-  quests: readonly QuestState[],
-  mobType: string,
-): { quests: QuestState[]; touched: string[] } {
-  return recordKill(quests, mobType);
-}
-
-/** Valide une quête quotidienne : consomme les objets des objectifs collect/deliver et la marque terminée. */
-export function turnInDailyQuest(
-  quests: readonly QuestState[],
-  def: QuestDef,
-  items: Readonly<Record<string, number>>,
-  now: number,
-): { quests: QuestState[]; items: Record<string, number> } {
-  return turnInQuest(quests, def, items, now);
 }
 
 // --- Boutique & consommables ----------------------------------------------
