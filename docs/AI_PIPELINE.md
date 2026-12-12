@@ -6,7 +6,7 @@ Chaîne automatisée optimisée pour limiter les coûts/latences, éviter la sat
 
 ```
 bots.yml (collect ~12 s ou playtest)
-   ├─ bots.ts / index.ts (Node & Cloudflare DO) -> métriques combat, perf, économie, couverture, signaux
+   ├─ bots.ts / engine.ts (Node & Cloudflare DO) -> métriques combat, perf, économie, couverture, signaux
    ├─ scripts/bots/collect.mjs / run.mjs + triage-helper.mjs -> summary.json + delta + triage-digest.md
    └─► push `bot-reports` ─► `ai-triage.yml` si anomalie / gel / playtest / forçage,
          sinon session PLAYTEST (triage forcé) dès 12 h sans triage de playtest réussi, même monde en pause

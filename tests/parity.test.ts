@@ -55,6 +55,10 @@ describe('parité zones polygonales client / Node / Cloudflare', () => {
       expect(readFileSync(resolve(ROOT, 'client/src', f), 'utf8'), f).toBe(ref);
       expect(readFileSync(resolve(ROOT, 'server/cloudflare/src', f), 'utf8'), f).toBe(ref);
     }
+    // Modules purs du serveur, sans copie côté client : moteur de jeu et rate-limit.
+    for (const f of ['engine.ts', 'ratelimit.ts']) {
+      expect(readFileSync(resolve(ROOT, 'server/cloudflare/src', f), 'utf8'), f).toBe(readFileSync(resolve(ROOT, 'server/src', f), 'utf8'));
+    }
   });
 
   it('géométrie, exploration et déverrouillage identiques', () => {

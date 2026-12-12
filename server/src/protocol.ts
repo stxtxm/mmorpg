@@ -4,7 +4,8 @@
 export type AbilityId = 'basic' | 'skill' | 'dodge';
 
 export type ClientToServer =
-  | { t: 'hello'; name: string }
+  // `token` : jeton secret du personnage (persistance ; jamais rediffusé). `v` : réservé au protocole compact, ignoré.
+  | { t: 'hello'; name: string; token?: string; v?: number }
   | { t: 'input'; dx: number; dz: number; seq: number }
   | { t: 'attack'; ability: AbilityId }
   | { t: 'quest'; action: 'accept' | 'turnin' | 'abandon'; id: string; npc?: string }
