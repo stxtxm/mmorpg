@@ -52,6 +52,22 @@ export function movementSubSteps(dt: number): number {
   return Math.min(40, Math.max(1, Math.ceil(dt / 0.05)));
 }
 
+/**
+ * Anti-blocage des bots : au-delà de cette durée de simulation à vouloir
+ * bouger sans aucun déplacement réel (frontière de zone verrouillée, cible
+ * inatteignable derrière un polygone…), le bot est téléporté au village et
+ * repart de là — sa progression de découverte redevient effective au lieu de
+ * presser indéfiniment la frontière. Les humains ne sont jamais téléportés.
+ */
+export const STUCK_TELEPORT_MS = 15_000;
+
+/** Compteur de blocage : accumule `dtMs` si mouvement intenté sans déplacement, sinon 0. */
+export function nextStuckMs(prevMs: number, intended: boolean, moved: boolean, dtMs: number): number {
+  if (!intended || moved) return 0;
+  const prev = Number.isFinite(prevMs) && prevMs > 0 ? prevMs : 0;
+  return prev + Math.max(0, dtMs);
+}
+
 /** Délai avant la prochaine alarme. Toujours non-null : la boucle ne s'arrête jamais. */
 export function nextAlarmDelayMs({ humanSockets }: AlarmState): number {
   if (humanSockets > 0) return 1000 / HUMAN_TICK_HZ;
