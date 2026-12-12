@@ -6,7 +6,7 @@ MMORPG navigateur **3D**, style **WoW mais plus simple & accessible** (moins de 
 
 ## Stack
 
-- **Client** : TypeScript + **Babylon.js** (`@babylonjs/core`, rendu PBR, WebGL2/WebGPU, perf, LOD/instancing ready) + **Vite**.
+- **Client** : TypeScript + **Babylon.js** (`@babylonjs/core` en **imports profonds** tree-shakés, rendu PBR, WebGL2/WebGPU, perf, LOD/instancing ready) + **Vite**.
 - **PWA** : `vite-plugin-pwa` (manifest, service worker, precache, `fullscreen`, icônes, mises à jour auto, hors-ligne shell).
 - **Réseau** : **WebSocket** JSON, **serveur autoritaire** (tick 20 Hz, intégration déplacement, bornes monde, sanitisation) : un **moteur de jeu partagé** (`engine.ts`) derrière deux adaptateurs, **Cloudflare Worker + Durable Object** (production) et **Node.js** + `ws` (local/VM). **Reconnexion automatique** (backoff 1→8 s) ; repli **solo temporaire** explicite si le serveur est injoignable, le client continue de retenter.
 - **Monorepo** : npm workspaces (`client/`, `server/`).
@@ -91,7 +91,7 @@ scripts/gen-icons.mjs générateur PNG (zlib natif)
 Serveur→client : `welcome{id,players,worldRadius,speed,serverTime,catalog,me,mobs}`, `join`, `leave`, `state{players,tick,serverTime,mobs}`, `damage{events}`, `progress{progress}`, `toast{kind,text}`, `chat{from,name,text,at}`, `pong`. État joueur : `{id,name,x,z,rot,hp,maxHp,level,xp,xpToNext,dead,respawnIn,bot?}`.
 Déplacement : `dx,dz` normalisés, `SPEED=6`, `WORLD_RADIUS=100`, tick 20 Hz (mobs diffusés à 10 Hz). Contenu et autorité côté serveur : voir [`docs/GAMEPLAY.md`](docs/GAMEPLAY.md).
 
-**Perf 3D.** `ScenePerformancePriority.Intermediate`, shadows 1024 (désactivées si reduced-motion), fog, `powerPreference:high-performance`, `adaptToDeviceRatio`, resize. *Piste* : code-splitting, imports profonds Babylon pour réduire le bundle (~7 Mo actuellement), KTX2/Basis, instancing, LOD, `engine.setHardwareScalingLevel` adaptatif.
+**Perf 3D.** `ScenePerformancePriority.Intermediate`, shadows 1024 (désactivées si reduced-motion), fog, `powerPreference:high-performance`, `adaptToDeviceRatio`, resize. **Imports profonds Babylon** (jamais le barrel `@babylonjs/core`, garde-fou `tests/bundle-imports.test.ts`, convention dans [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md)) : chunk principal 7,4 Mo → 1,8 Mo (1,65 Mo → 0,45 Mo gzip), precache PWA 7 445 Kio → 2 601 Kio. *Piste* : code-splitting, KTX2/Basis, instancing, LOD, `engine.setHardwareScalingLevel` adaptatif.
 
 ## Roadmap (pour un vrai MMORPG)
 
