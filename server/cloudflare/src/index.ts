@@ -43,8 +43,8 @@ export interface Env {
 const MAX_NAME = 24;
 const BOT_COUNT = 3;
 const CHAT_MAX = 140;
-/** Boss désactivé : quêtes/mobs d'abord. Repasser à true (et redéployer) pour le réactiver. */
-const BOSS_ENABLED = false;
+/** Boss activé : code testé, prêt à être joué. */
+const BOSS_ENABLED = true;
 /** Dépôt du pipeline AI : `bots.yml` y décide lui-même ce qu'il faut relancer. */
 const GITHUB_PIPELINE_REPO = 'stxtxm/mmorpg';
 

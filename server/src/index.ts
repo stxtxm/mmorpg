@@ -36,8 +36,8 @@ const SHOPS_LIST = [{ npc: 'npc-marchande', items: [{ item: 'potion-soin', price
 const PORT = Number(process.env.PORT ?? 2567);
 const MAX_NAME = 24;
 const BOT_COUNT = Math.max(0, Math.min(6, Number(process.env.BOTS_IN_GAME ?? 2)));
-/** Boss désactivé : quêtes/mobs d'abord. Repasser à true (et redéployer) pour le réactiver. */
-const BOSS_ENABLED = false;
+/** Boss activé : code testé, prêt à être joué. */
+const BOSS_ENABLED = true;
 const CHAT_MAX = 140;
 
 interface Input { dx: number; dz: number; }
