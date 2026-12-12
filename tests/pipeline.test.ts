@@ -212,6 +212,10 @@ describe('intégrité pipeline & scripts AI', () => {
     expect(devYml).toContain('ai-dev-${{');
     // Review LLM indisponible ≠ REQUEST_CHANGES : pas de boucle ai-dev aveugle.
     expect(reviewYml).toContain('verdict=unavailable');
+    // Sous pipefail, `| head` non gardé tue le producteur par SIGPIPE (exit 141)
+    // dès que le diff dépasse la troncature — la review de la PR #129 est morte là-dessus.
+    expect(reviewYml).toContain('| head -c 28000 || true');
+    expect(reviewYml).toContain('echo "$DIFF_LINES" | head -n 40 || true');
     // Watchdog : retry différé des ai:blocked (quota transitoire) borné à 3 tentatives.
     expect(watchdog).toContain('<!-- ai-retry -->');
     expect(watchdog).toContain('cooldown');

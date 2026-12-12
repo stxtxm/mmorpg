@@ -181,7 +181,7 @@ jobs:
                 if [ -n "$DIFF_LINES" ]; then
                   PARITY_OK=false
                   echo "⚠️ ÉCART détecté sur $F (modifié par cette PR) :"
-                  echo "$DIFF_LINES" | head -n 40
+                  echo "$DIFF_LINES" | head -n 40 || true
                 fi
               fi
             done
@@ -192,7 +192,10 @@ jobs:
             fi
             echo ""
             echo "## Diff complet (${BASE_REF}..HEAD, max 28 Ko)"
-            git diff "$BASE_REF"...HEAD -- ':!*.png' ':!package-lock.json' | head -c 28000
+            # `|| true` indispensable : sous pipefail, head qui ferme le pipe tôt
+            # tue git diff par SIGPIPE (exit 141) et le step entier avec lui dès
+            # que le diff dépasse 28 Ko (constaté sur la PR #129 elle-même).
+            git diff "$BASE_REF"...HEAD -- ':!*.png' ':!package-lock.json' | head -c 28000 || true
           } > "$CONTEXT_FILE"
       - name: review par opencode (en parallèle de la CI)
         id: review
