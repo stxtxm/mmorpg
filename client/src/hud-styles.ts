@@ -199,9 +199,11 @@ export const HUD_CSS = `
 #hud .log{
   position:absolute;right:max(14px,env(safe-area-inset-right));
   bottom:max(96px,calc(env(safe-area-inset-bottom) + 88px));
-  width:min(340px,54vw);display:flex;flex-direction:column;gap:3px;align-items:flex-end;
+  width:min(340px,30vw);display:flex;flex-direction:column;gap:3px;align-items:flex-end; /* 30vw : libre des vitaux dès 600 px */
   font-size:12px;line-height:1.35;text-align:right;pointer-events:none;
 }
+/* « Parler » (bas centre) s'affiche au village, loin des combats : le journal s'efface (historique dans le menu). */
+#hud:has(.interact[data-on="true"]) .log{display:none}
 #hud .log .line{
   max-width:100%;padding:2px 8px;border-radius:7px;background:rgba(8,12,24,.62);
   border-right:3px solid transparent;overflow-wrap:anywhere; /* une ligne longue passe à la ligne, jamais coupée */
@@ -562,7 +564,7 @@ export const HUD_CSS = `
   @media (pointer:fine){#hud:has(.chat[data-open="true"]) .vitals{display:none}}
   #hud .chat[data-open="true"] .chat-close{
     display:flex;align-items:center;justify-content:center;
-    position:absolute;top:-14px;right:-4px;width:44px;height:44px;border-radius:50%;
+    position:absolute;top:-52px;right:0;width:44px;height:44px;border-radius:50%; /* au-dessus du panneau : ne couvre aucun message */
     border:1px solid rgba(255,255,255,.25);background:#1b2440;color:#fff;font-size:16px;cursor:pointer;
     box-shadow:0 6px 16px rgba(0,0,0,.5);
   }
