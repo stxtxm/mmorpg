@@ -24,7 +24,7 @@ import {
   type Mob,
 } from './mobs.js';
 import { auditWorld, botName, botTick, buildBotsTelemetry, createBotMemory, type BotMemory } from './bots.js';
-import { makeExploreGrid, exploreBitsSize, discoverAt, unlockedZones, lockedAt, encodeBits, decodeBits } from './zones.js';
+import { makeExploreGrid, exploreBitsSize, discoverAt, unlockedZones, lockedAtFrom, encodeBits, decodeBits } from './zones.js';
 import { BOTS_SIM_MS, BOTS_TICK_HZ, HUMAN_TICK_HZ, isDailyPingTime, isWorldLive, movementSubSteps, nextAlarmDelayMs } from './lifecycle.js';
 
 /** Grille d'exploration partagée ; le bitset (≈313 octets, base64) vit dans l'attachement. */
@@ -422,7 +422,7 @@ export class GameRoom extends DurableObject<Env> {
       for (const e of movers) {
         const a = e.a;
         const before = { x: a.x, z: a.z };
-        const after = applyMove(before, a.dx, a.dz, subDt, SPEED, WORLD_RADIUS, lockedAt(ZONES, a.unlocked ?? []));
+        const after = applyMove(before, a.dx, a.dz, subDt, SPEED, WORLD_RADIUS, lockedAtFrom(ZONES, a.unlocked ?? [], before.x, before.z));
         if (after.x !== before.x || after.z !== before.z) {
           const r = facingRot(a.dx, a.dz);
           if (!Number.isNaN(r)) a.rot = r;

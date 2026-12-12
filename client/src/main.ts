@@ -44,7 +44,7 @@ import type { ClientToServer, GameCatalog, MobView, PlayerProgress, QuestStateVi
 import {
   applyMove, reconcile, pushSnapshot, sampleSnapshot, interpRenderTime, type PendingInput, type Snapshot,
 } from './net/sync';
-import { lockedAt } from './zones';
+import { lockedAtFrom } from './zones';
 import { registerSW } from 'virtual:pwa-register';
 
 // PWA : enregistrement via virtual:pwa-register (injectRegister désactivé dans vite.config).
@@ -581,7 +581,7 @@ function onFrame(): void {
       lastSend = now;
       seq += 1;
       if (moving) {
-        predicted = applyMove(predicted, move.x, move.z, sendDt, SPEED_DEFAULT, worldRadius, isLockedAt);
+        predicted = applyMove(predicted, move.x, move.z, sendDt, SPEED_DEFAULT, worldRadius, (x, z) => isLockedAtFrom(predicted.x, predicted.z, x, z));
         pending.push({ seq, dx: move.x, dz: move.z, dt: sendDt });
         if (pending.length > MAX_PENDING) pending = pending.slice(-MAX_PENDING);
       }
@@ -590,7 +590,7 @@ function onFrame(): void {
     }
   } else if (moving) {
     // mode solo local (la reconnexion continue en tâche de fond)
-    predicted = applyMove(predicted, move.x, move.z, dt, SPEED_DEFAULT, worldRadius, isLockedAt);
+    predicted = applyMove(predicted, move.x, move.z, dt, SPEED_DEFAULT, worldRadius, (x, z) => isLockedAtFrom(predicted.x, predicted.z, x, z));
   }
 
   if (moving) {
@@ -1006,7 +1006,7 @@ function onServerMessage(raw: string): void {
       const me = msg.players.find((p) => p.id === selfId);
       if (me) {
         if (selfAck >= 0) {
-          const r = reconcile({ x: me.x, z: me.z }, selfAck, pending, SPEED_DEFAULT, worldRadius, isLockedAt);
+          const r = reconcile({ x: me.x, z: me.z }, selfAck, pending, SPEED_DEFAULT, worldRadius, (x, z) => isLockedAtFrom(me.x, me.z, x, z));
           predicted = r.pos;
           pending = r.pending;
         }
@@ -1414,8 +1414,9 @@ function updateQuestUi(): void {
 
 /** Zones accessibles (exploration) : reçues du serveur, bloquent la prédiction comme le serveur. */
 let unlockedZoneIds: string[] | null = null;
-const isLockedAt = (x: number, z: number): boolean =>
-  unlockedZoneIds && catalog ? lockedAt(catalog.zones, unlockedZoneIds)(x, z) : false;
+/** Blocage de zone orienté départ : jamais bloqué dans sa zone courante (cf. zones.ts). */
+const isLockedAtFrom = (fromX: number, fromZ: number, x: number, z: number): boolean =>
+  unlockedZoneIds && catalog ? lockedAtFrom(catalog.zones, unlockedZoneIds, fromX, fromZ)(x, z) : false;
 
 function applyProgress(progress: PlayerProgress): void {
   if (progress.unlocked) unlockedZoneIds = progress.unlocked;
