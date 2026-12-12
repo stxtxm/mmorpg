@@ -6,7 +6,9 @@
 // un smoke qui pend ne doit jamais retenir le job CI — cf. run #179 bloqué > 2 h.
 //
 // Prérequis : `npm run build` (client + serveur) et Chrome/Chromium installé.
-// Usage : node scripts/smoke-browser.mjs   (env: SMOKE_TIMEOUT_MS, défaut 180000)
+// Usage : node scripts/smoke-browser.mjs   (env: SMOKE_TIMEOUT_MS, défaut 180000 ;
+//   SMOKE_WAIT_SCALE, défaut 1 : multiplie chaque attente sur une machine lente ou chargée ;
+//   CDP_PORT : port de débogage imposé à Chrome, défaut 0 = port libre choisi par Chrome)
 import { spawn } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -28,6 +30,7 @@ const LANDSCAPE = process.env.MOBILE === 'landscape';
 const [VW, VH] = (process.env.VIEWPORT ?? '').split('x').map(Number);
 const SHOTS_DIR = process.env.SHOTS_DIR ?? '';
 const SMOKE_TIMEOUT_MS = Number(process.env.SMOKE_TIMEOUT_MS ?? 180_000);
+const WAIT_SCALE = Number(process.env.SMOKE_WAIT_SCALE ?? 1);
 const CDP_TIMEOUT_MS = 15_000;
 const delay = (ms) => new Promise((r) => setTimeout(r, ms));
 const children = [];
@@ -109,20 +112,24 @@ const SITE_URL = WEB_URL || `http://localhost:${WEB_PORT}/`;
 // 45 s par tentative, et une relance complète (profil frais) avant d'échouer —
 // le tout reste borné par le watchdog global (SMOKE_TIMEOUT_MS).
 step('lancement de Chrome headless (WebGL logiciel)');
-let cdpPort = CDP_PORT;
+let cdpPort = 0;
 let chromeStderr = '';
 for (let attempt = 1; attempt <= 2 && !cdpPort; attempt++) {
   profile = mkdtempSync(join(tmpdir(), 'mmorpg-chrome-'));
   const chrome = spawn(CHROME, [
     '--headless=new', '--no-sandbox', '--disable-dev-shm-usage',
     '--enable-unsafe-swiftshader', '--use-angle=swiftshader',
+    // Sans lui, sur une machine à trousseau système, Chrome attend ~25 s avant sa première requête.
+    '--password-store=basic',
     `--remote-debugging-port=${CDP_PORT}`, `--user-data-dir=${profile}`, 'about:blank',
   ], { stdio: ['ignore', 'ignore', 'pipe'], detached: true });
   children.push(chrome);
   chrome.on('error', (e) => abortSpawn(`chrome (${CHROME})`, e));
   chrome.stderr.on('data', (d) => { chromeStderr = (chromeStderr + d).slice(-4000); });
 
-  if (!cdpPort && CDP_PORT === 0) {
+  // Port imposé (CDP_PORT) : rien à lire, on attend seulement que Chrome réponde.
+  cdpPort = CDP_PORT;
+  if (!cdpPort) {
     const portFile = join(profile, 'DevToolsActivePort');
     const deadline = Date.now() + 45_000;
     while (!cdpPort && chrome.exitCode === null && chrome.signalCode === null && Date.now() < deadline) {
@@ -134,7 +141,7 @@ for (let attempt = 1; attempt <= 2 && !cdpPort; attempt++) {
   }
   if (cdpPort) {
     try {
-      await httpOk(`http://127.0.0.1:${cdpPort}/json/version`, 10_000);
+      await httpOk(`http://127.0.0.1:${cdpPort}/json/version`, CDP_PORT ? 45_000 : 10_000);
       break; // Chrome répond : on garde ce lancement.
     } catch { cdpPort = 0; }
   }
@@ -222,7 +229,7 @@ async function evalJs(expression) {
   return r.result?.value;
 }
 async function waitFor(expression, timeoutMs, label) {
-  const end = Date.now() + timeoutMs;
+  const end = Date.now() + timeoutMs * WAIT_SCALE;
   while (Date.now() < end) {
     try { if (await evalJs(expression)) return; } catch { /* document pas prêt */ }
     await delay(200);
@@ -290,7 +297,8 @@ await evalJs(`document.querySelector('#play').click(), true`);
 
 step('entrée dans le monde + connexion');
 await waitFor(`!!document.querySelector('#hud') && !!document.querySelector('#hud-status')`, 30000, 'HUD');
-await waitFor(`/En ligne/.test(document.querySelector('#hud-status')?.textContent ?? '')`, 30000, 'connexion WS');
+// L'état, pas le texte : un message passager (qualité graphique…) peut remplacer « En ligne » avant la lecture.
+await waitFor(`document.querySelector('#hud-status')?.dataset.state === 'online'`, 30000, 'connexion WS');
 await delay(1200);
 // Régression #82 : le canvas restait en display:none -> écran gris sans jeu.
 {
