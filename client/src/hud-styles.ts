@@ -188,12 +188,12 @@ export const HUD_CSS = `
 #hud .log{
   position:absolute;right:max(14px,env(safe-area-inset-right));
   bottom:max(96px,calc(env(safe-area-inset-bottom) + 88px));
-  width:min(270px,54vw);display:flex;flex-direction:column;gap:3px;align-items:flex-end;
+  width:min(340px,54vw);display:flex;flex-direction:column;gap:3px;align-items:flex-end;
   font-size:12px;line-height:1.35;text-align:right;pointer-events:none;
 }
 #hud .log .line{
   max-width:100%;padding:2px 8px;border-radius:7px;background:rgba(8,12,24,.62);
-  border-right:3px solid transparent;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;
+  border-right:3px solid transparent;overflow-wrap:anywhere; /* une ligne longue passe à la ligne, jamais coupée */
 }
 #hud .log .line[data-kind="out"]{border-right-color:#ffd24d}
 #hud .log .line[data-kind="in"]{border-right-color:var(--red);color:#ffd9d2}

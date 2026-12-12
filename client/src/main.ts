@@ -1075,8 +1075,9 @@ function onServerMessage(raw: string): void {
           crit: e.crit,
           ability: e.ability,
         };
-        combatLog = addEntry(combatLog, entry);
-        hud?.pushCombatLine(formatEntry(entry), e.target === selfId ? 'in' : e.crit ? 'crit' : 'out');
+        const mine = e.attacker === selfId || e.target === selfId; // seuls les coups du joueur, pas ceux de tout le serveur
+        if (mine) combatLog = addEntry(combatLog, entry);
+        if (mine) hud?.pushCombatLine(formatEntry(entry), e.target === selfId ? 'in' : e.crit ? 'crit' : 'out');
 
         if (e.attacker === 'mob' || e.ability === 'mob') {
           mobSystem?.triggerAttack(e.attacker);

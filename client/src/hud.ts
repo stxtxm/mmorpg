@@ -219,7 +219,7 @@ export class Hud {
         </div>
 
         <div class="floats" id="hud-floats" aria-hidden="true"></div>
-        <div class="log" id="hud-log" role="log" aria-live="polite" aria-label="Journal de combat" aria-relevant="additions"></div>
+        <div class="log" id="hud-log" role="log" aria-live="off" aria-label="Journal de combat"></div>
         <div class="hurt" id="hud-hurt" aria-hidden="true"></div>
         <div class="modal" id="hud-modal" hidden></div>
         <div class="hint">Z Q S D / flèches · <b>Espace</b> attaque · <b>E</b> compétence · <b>F</b> esquive · <b>T</b> parler · <b>J</b> journal · <b>M</b> carte · <b>Échap</b> menu</div>
@@ -579,7 +579,7 @@ export class Hud {
   /** Le HUD derrière une feuille ouverte sort de l'ordre de tabulation ; statut et notifications restent annoncés. */
   private setInert(on: boolean): void {
     for (const el of this.hudEl.children) {
-      if (el !== this.modalEl && !el.hasAttribute('aria-live')) (el as HTMLElement).inert = on;
+      if (el !== this.modalEl && el !== this.statusEl && el !== this.toastsEl) (el as HTMLElement).inert = on;
     }
   }
 
