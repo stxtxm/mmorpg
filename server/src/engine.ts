@@ -211,7 +211,8 @@ interface Rep {
   x: number; z: number;
   /** 4e et 5e champs du tuple rapide : rotation et PV (joueur), PV et index d'état (monstre). */
   u: number; v: number;
-  level: number; maxHp: number;
+  /** Champs lents : `w` = 5e champ (joueur : bot 0|1 ; monstre : drapeaux). */
+  level: number; maxHp: number; w: number;
   /** Version (incrémentée quand un champ répliqué change) et JSON du tuple rapide (`p`/`m`). */
   ver: number; fast: string;
   /** Tuple court `[id, x, z]`, et version à laquelle `u` ou `v` ont changé pour la dernière fois. */
@@ -1202,13 +1203,14 @@ export class GameEngine {
     for (const p of this.players.values()) {
       // PV entiers : 0 = mort, un vivant en montre toujours au moins 1.
       const hp = p.deadUntil > 0 ? 0 : Math.max(1, Math.round(p.hp));
-      this.touch(this.playerReps, this.playerCells, p.id, p.name, p.brain ? ',1' : ',0', round2(p.x), round2(p.z), round2(p.rot), hp, p.level, p.maxHp, false);
+      this.touch(this.playerReps, this.playerCells, p.id, p.name, p.brain ? 1 : 0, round2(p.x), round2(p.z), round2(p.rot), hp, p.level, p.maxHp, false);
     }
     for (const m of this.mobs) {
       const dead = m.state === 'dead';
-      // État = index dans la table du protocole (un état inconnu de la table est montré « idle »).
+      // État = index dans la table du protocole (un état inconnu de la table est montré « idle ») ;
+      // drapeaux (`mn`) à 0 : aucun n'est encore défini (réservé : 1 = élite).
       const state = Math.max(0, (MOB_STATES_V2 as readonly string[]).indexOf(m.state));
-      this.touch(this.mobReps, this.mobCells, m.id, m.type, '', round2(m.x), round2(m.z), dead ? 0 : Math.max(1, Math.round(m.hp)), state, m.level, m.maxHp, dead);
+      this.touch(this.mobReps, this.mobCells, m.id, m.type, 0, round2(m.x), round2(m.z), dead ? 0 : Math.max(1, Math.round(m.hp)), state, m.level, m.maxHp, dead);
     }
     // Entités disparues (joueur parti, monstre retiré) : les clients qui les suivent les retirent.
     for (const reps of [this.playerReps, this.mobReps]) {
@@ -1217,16 +1219,16 @@ export class GameEngine {
     }
   }
 
-  /** Rafraîchit une entité : tuple rapide `[id, x, z, u, v]` (court : `[id, x, z]`), champs lents `[id, label, level, maxHp<tail>]`. */
-  private touch(reps: Map<string, Rep>, cells: Rep[][], id: string, label: string, tail: string, x: number, z: number, u: number, v: number, level: number, maxHp: number, gone: boolean): void {
+  /** Rafraîchit une entité : tuple rapide `[id, x, z, u, v]` (court : `[id, x, z]`), champs lents `[id, label, level, maxHp, w]`. */
+  private touch(reps: Map<string, Rep>, cells: Rep[][], id: string, label: string, w: number, x: number, z: number, u: number, v: number, level: number, maxHp: number, gone: boolean): void {
     let r = reps.get(id);
     if (!r) {
-      r = { idJson: JSON.stringify(id), x: NaN, z: NaN, u: NaN, v: NaN, level: -1, maxHp: 0, ver: 0, fast: '', short: '', uvVer: 0, slow: '', slowVer: 0, gone, stamp: 0, d2: 0, tracked: false };
+      r = { idJson: JSON.stringify(id), x: NaN, z: NaN, u: NaN, v: NaN, level: -1, maxHp: 0, w: 0, ver: 0, fast: '', short: '', uvVer: 0, slow: '', slowVer: 0, gone, stamp: 0, d2: 0, tracked: false };
       reps.set(id, r);
     }
     r.stamp = this.snap;
     r.gone = gone;
-    const slow = r.level !== level || r.maxHp !== maxHp;
+    const slow = r.level !== level || r.maxHp !== maxHp || r.w !== w;
     const uv = r.u !== u || r.v !== v;
     if (slow || uv || r.x !== x || r.z !== z) {
       r.x = x; r.z = z; r.u = u; r.v = v;
@@ -1236,9 +1238,9 @@ export class GameEngine {
       r.fast = `[${r.idJson},${x},${z},${u},${v}]`;
     }
     if (slow) {
-      r.level = level; r.maxHp = maxHp;
+      r.level = level; r.maxHp = maxHp; r.w = w;
       r.slowVer = r.ver;
-      r.slow = `[${r.idJson},${JSON.stringify(label)},${level},${maxHp}${tail}]`;
+      r.slow = `[${r.idJson},${JSON.stringify(label)},${level},${maxHp},${w}]`;
     }
     if (!gone) cells[cellOf(z) * CELLS + cellOf(x)].push(r);
   }

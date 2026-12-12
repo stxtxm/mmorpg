@@ -57,7 +57,7 @@ function makeWorld(opts: { bots?: number; seed?: number; saved?: unknown; boss?:
      */
     seen(id: string) {
       const players = new Map<string, { name: string; level: number; maxHp: number; bot: number; x: number; z: number; rot: number; hp: number }>();
-      const mobs = new Map<string, { type: string; level: number; maxHp: number; x: number; z: number; hp: number; state: number }>();
+      const mobs = new Map<string, { type: string; level: number; maxHp: number; flags: number; x: number; z: number; hp: number; state: number }>();
       const known = <T>(map: Map<string, T>, key: string, what: string): T => {
         const e = map.get(key);
         if (!e) throw new Error(`${what} ${key} jamais annoncé à ${id}`);
@@ -69,7 +69,7 @@ function makeWorld(opts: { bots?: number; seed?: number; saved?: unknown; boss?:
         // Tuple court [id, x, z] : seule la position a changé.
         for (const [pid, x, z, rot, hp] of m.p ?? []) Object.assign(known(players, pid, 'joueur'), rot === undefined ? { x, z } : { x, z, rot, hp });
         for (const pid of m.pg ?? []) { known(players, pid, 'joueur'); players.delete(pid); }
-        for (const [mid, type, level, maxHp] of m.mn ?? []) mobs.set(mid, { x: NaN, z: NaN, hp: 0, state: 0, ...mobs.get(mid), type, level, maxHp });
+        for (const [mid, type, level, maxHp, flags] of m.mn ?? []) mobs.set(mid, { x: NaN, z: NaN, hp: 0, state: 0, ...mobs.get(mid), type, level, maxHp, flags });
         for (const [mid, x, z, hp, state] of m.m ?? []) Object.assign(known(mobs, mid, 'monstre'), hp === undefined ? { x, z } : { x, z, hp, state });
         for (const mid of m.mg ?? []) { known(mobs, mid, 'monstre'); mobs.delete(mid); }
         if (m.me) me = m.me;
@@ -297,6 +297,8 @@ describe('moteur : protocole v2 (zone d’intérêt, delta, 10 Hz)', () => {
     expect(seen.players.get(old)).toMatchObject({ name: 'Vieux', level: 1, bot: 0, x: 0, z: 0, hp: 100 });
     expect(seen.mobs.size).toBeGreaterThan(0);
     expect(seen.mobs.size).toBeLessThanOrEqual(40);
+    // Champ de drapeaux des monstres présent (aucun défini : 0), pour l'élite du lot gameplay.
+    expect([...seen.mobs.values()].every((m) => m.flags === 0)).toBe(true);
     // Un `hello.v` inconnu ou absent reste en v1 ; plus grand que 2, le serveur répond 2.
     expect(w.last(w.join('Futur', undefined, null, 3), 'welcome').v).toBe(2);
     expect(w.last(w.join('Passé', undefined, null, 1), 'welcome').v).toBeUndefined();

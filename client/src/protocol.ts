@@ -136,8 +136,8 @@ export type PlayerV2 = [string, number, number, number?, number?];
 export type PlayerInfoV2 = [string, string, number, number, number];
 /** Monstre proche : [id, x, z, hp, état] (état : index dans MOB_STATES_V2), ou [id, x, z] si seule la position a changé. */
 export type MobV2 = [string, number, number, number?, number?];
-/** Champs lents d'un monstre : [id, type, level, maxHp]. */
-export type MobInfoV2 = [string, string, number, number];
+/** Champs lents d'un monstre : [id, type, level, maxHp, flags]. `flags` : champ de bits, 0 aujourd'hui (réservé : 1 = élite). */
+export type MobInfoV2 = [string, string, number, number, number];
 /** Dégât : [attacker, target, amount, crit(0|1), ability, x, z] — ability : index dans DAMAGE_ABILITIES_V2. */
 export type DamageV2 = [string, string, number, number, number, number, number];
 
