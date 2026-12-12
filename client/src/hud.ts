@@ -431,6 +431,7 @@ export class Hud {
   /**
    * Écran K.O. : `remainingMs` = temps avant réapparition, `null` quand le joueur est vivant.
    * Non interactif (`pointer-events:none`) : le menu et le plein écran restent utilisables.
+   * Sous le HUD (z-index 9 < 10) : une feuille ouverte, même à terre, reste lisible par-dessus le voile.
    */
   setDead(remainingMs: number | null): void {
     let el = document.getElementById('hud-ko');
@@ -444,7 +445,7 @@ export class Hud {
       el.id = 'hud-ko';
       el.setAttribute('role', 'status');
       el.setAttribute('aria-live', 'assertive');
-      el.style.cssText = 'position:fixed;inset:0;z-index:25;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:6px;background:rgba(30,4,6,.55);color:#fff;font-family:system-ui,sans-serif;text-align:center;pointer-events:none';
+      el.style.cssText = 'position:fixed;inset:0;z-index:9;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:6px;background:rgba(30,4,6,.55);color:#fff;font-family:system-ui,sans-serif;text-align:center;pointer-events:none';
       document.body.appendChild(el);
       this.lastKoSec = -1;
     }
