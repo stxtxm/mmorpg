@@ -2,10 +2,14 @@
 // avec modèles sur-mesure et marqueurs de quête 3D (! disponible, ? à rendre).
 // Les positions viennent du serveur (autoritaire) ; on interpole et anime à l'affichage.
 
-import {
-  Scene, MeshBuilder, StandardMaterial, Color3,
-  TransformNode, Mesh, ShadowGenerator, type Vector3,
-} from '@babylonjs/core';
+import type { Scene } from '@babylonjs/core/scene';
+import type { ShadowGenerator } from '@babylonjs/core/Lights/Shadows/shadowGenerator';
+import { StandardMaterial } from '@babylonjs/core/Materials/standardMaterial';
+import { Color3 } from '@babylonjs/core/Maths/math.color';
+import type { Vector3 } from '@babylonjs/core/Maths/math.vector';
+import { Mesh } from '@babylonjs/core/Meshes/mesh';
+import type { TransformNode } from '@babylonjs/core/Meshes/transformNode';
+import { CreatePlane } from '@babylonjs/core/Meshes/Builders/planeBuilder';
 import type { MobView, NpcView } from './protocol';
 import { buildUniqueMobModel, createMobSharedAssets, type UniqueMobModel } from './mob-models';
 import { buildQuestMarkers3D, createUniqueNpcModel, type UniqueNpcModel } from './npc-models';
@@ -60,7 +64,7 @@ export function createMobSystem(scene: Scene, groundY: GroundY, shadows?: Shadow
   hpFillMat.freeze();
 
   const makeBar = (name: string, mat: StandardMaterial, width: number, height: number): Mesh => {
-    const m = MeshBuilder.CreatePlane(name, { width, height }, scene);
+    const m = CreatePlane(name, { width, height }, scene);
     m.material = mat;
     m.isPickable = false;
     m.billboardMode = Mesh.BILLBOARDMODE_ALL;

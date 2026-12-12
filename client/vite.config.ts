@@ -11,7 +11,9 @@ export default defineConfig({
     target: 'es2022',
     sourcemap: true,
     cssCodeSplit: true,
-    chunkSizeWarningLimit: 900
+    // Chunk principal ≈ 1,8 Mo depuis les imports profonds Babylon (7,4 Mo avec le barrel) :
+    // l'avertissement ne revient que si le bundle regrossit nettement.
+    chunkSizeWarningLimit: 2000
   },
   plugins: [
     VitePWA({
@@ -50,8 +52,9 @@ export default defineConfig({
         navigateFallback: 'index.html',
         cleanupOutdatedCaches: true,
         globPatterns: ['**/*.{js,css,html,ico,png,svg,webp,json,woff2}'],
-        // Babylon.js est volumineux ; on autorise le precache du shell. (Piste perf : code-splitting + imports profonds.)
-        maximumFileSizeToCacheInBytes: 16 * 1024 * 1024,
+        // Plus gros fichier précaché ≈ 1,8 Mo (chunk principal, imports profonds Babylon). Au-delà de la
+        // limite, vite-plugin-pwa fait échouer le build : filet contre un retour du barrel (7,4 Mo).
+        maximumFileSizeToCacheInBytes: 3 * 1024 * 1024,
       },
       devOptions: { enabled: false },
     }),
