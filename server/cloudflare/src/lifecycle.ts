@@ -36,6 +36,22 @@ export interface AlarmState {
   now: number;
 }
 
+/**
+ * Nombre de sous-pas pour le MOUVEMENT dans un tick bots-only (dt=2 s).
+ * À dt=2, un pas unique fait sauter le joueur/bot de 12 unités : la destination
+ * tombe au cœur des zones verrouillées, les deux axes sont bloqués et la
+ * découverte de zones ne se déclenche jamais — les bots restent figés à la
+ * frontière pendant que les mobs les tapent (constaté en télémétrie le
+ * 2026-12-12 après le passage en continu). Découper en pas de 0,05 s (comme
+ * le tick humain) avec découverte entre sous-pas restaure le comportement
+ * normal, pour un coût CPU négligeable (applyMove est quasi gratuit).
+ * L'IA/combat restent à un pas par alarme : cadence de décision inchangée.
+ */
+export function movementSubSteps(dt: number): number {
+  if (!Number.isFinite(dt) || dt <= 0) return 1;
+  return Math.min(40, Math.max(1, Math.ceil(dt / 0.05)));
+}
+
 /** Délai avant la prochaine alarme. Toujours non-null : la boucle ne s'arrête jamais. */
 export function nextAlarmDelayMs({ humanSockets }: AlarmState): number {
   if (humanSockets > 0) return 1000 / HUMAN_TICK_HZ;
