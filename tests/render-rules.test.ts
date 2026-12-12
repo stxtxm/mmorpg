@@ -33,6 +33,12 @@ describe('règles de rendu du client', () => {
     for (const file of sources) expect(read(file), file).not.toMatch(/performancePriority\s*=/);
   });
 
+  // material.clone() duplique aussi les textures dynamiques, qui ressortent vides : arcs invisibles
+  // et ~90 matériaux de plus par seconde en combat. Les effets recyclent une réserve fixe.
+  it('les effets de combat ne clonent ni matériau ni texture', () => {
+    expect(read('vfx.ts')).not.toMatch(/\.clone\(/);
+  });
+
   // Chaque morceau d'entité inscrit dans la carte d'ombres est un draw call de plus par image
   // (3 015 casters mesurés) pour une ombre invisible : les entités ont une ombre de contact.
   it('seuls le décor et le joueur local projettent une ombre', () => {

@@ -641,7 +641,7 @@ function onFrame(): void {
   // apparitions et la compilation des shaders, elle concluait « basse » sur toute machine.
   if (autoMeasureIn > 0 && lastMobs.length > 0 && !mobSystem?.spawning() && pendingRemotes.size === 0 && --autoMeasureIn === 0) measurePerformance();
   npcSystem?.update(dt, now, self.root.position.x, self.root.position.z);
-  vfxSystem?.update(now, settings.reducedMotion);
+  vfxSystem?.update(now, settings.reducedMotion, self.root.position);
 
   // Bouton contextuel « Parler à X » (PNJ le plus proche), throttlé.
   if (now - lastPromptAt > 150) {
