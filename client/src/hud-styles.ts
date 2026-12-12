@@ -385,6 +385,7 @@ export const HUD_CSS = `
 }
 #hud .map-tag{transform:translate(-50%,-50%);max-width:76px}
 #hud .map-tag b{display:block;font-size:12px;font-weight:800;text-wrap:balance}
+#hud .map-tag .lv{white-space:nowrap} /* « niv. 6–9 » jamais coupé après le tiret */
 #hud .map-north{top:8px;right:10px;display:grid;justify-items:center;font-size:12px;font-weight:800}
 #hud .map-north::before{content:"▲";font-size:9px}
 #hud .map-npc{fill:#f0c85a;stroke:#2a1e04;stroke-width:.35}

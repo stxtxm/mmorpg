@@ -689,7 +689,7 @@ export class Hud {
     const tag = (x: number, y: number, html: string): string =>
       `<span class="map-tag" style="left:${(((x - view.x) / view.size) * 100).toFixed(2)}%;top:${(((y - view.y) / view.size) * 100).toFixed(2)}%">${html}</span>`;
     const tags = zones.map((z, i) =>
-      tag(labels[i].x, labels[i].y, `<b>${escapeText(z.name)}</b>${unlocked.has(z.id) ? '' : '🔒 '}niv. ${z.levelMin}–${z.levelMax}`)).join('')
+      tag(labels[i].x, labels[i].y, `<b>${escapeText(z.name)}</b>${unlocked.has(z.id) ? '' : '🔒 '}<span class="lv">niv. ${z.levelMin}–${z.levelMax}</span>`)).join('')
       + tag(0, -d.safeRadius - 4, 'Village');
     const npcs = d.npcs.map((n) => {
       const [x, y] = mapPos(n.x, n.z);
