@@ -6,6 +6,7 @@ import { resolve } from 'node:path';
 // source suffit à empêcher le retour de défauts mesurés dans le navigateur.
 const srcDir = resolve(import.meta.dirname, '../client/src');
 const read = (file: string): string => readFileSync(resolve(srcDir, file), 'utf8');
+const sources = readdirSync(srcDir, { recursive: true, encoding: 'utf8' }).filter((f) => f.endsWith('.ts'));
 
 describe('règles de rendu du client', () => {
   // Chaque écriture fait relire tous les meshes à tous les matériaux : écrites à chaque image,
@@ -13,9 +14,7 @@ describe('règles de rendu du client', () => {
   it('n’écrit exposure et contrast qu’à l’initialisation, jamais dans la boucle de rendu', () => {
     const write = /\.(exposure|contrast)\s*[-+*/]?=(?!=)/g;
     const writes: string[] = [];
-    for (const file of readdirSync(srcDir, { recursive: true, encoding: 'utf8' })) {
-      if (file.endsWith('.ts')) for (const m of read(file).matchAll(write)) writes.push(`${file}:${m[1]}`);
-    }
+    for (const file of sources) for (const m of read(file).matchAll(write)) writes.push(`${file}:${m[1]}`);
     expect(writes.sort()).toEqual(['main.ts:contrast', 'main.ts:exposure']);
 
     const main = read('main.ts');
@@ -26,5 +25,11 @@ describe('règles de rendu du client', () => {
       expect(m.index).toBeGreaterThan(start);
       expect(m.index).toBeLessThan(end);
     }
+  });
+
+  // Intermediate pose alwaysSelectAsActiveMesh sur chaque mesh créé : plus aucun frustum culling
+  // (4 800 draw calls au centre du village) ; Aggressive fige en plus les boîtes englobantes.
+  it('ne règle jamais scene.performancePriority', () => {
+    for (const file of sources) expect(read(file), file).not.toMatch(/performancePriority\s*=/);
   });
 });

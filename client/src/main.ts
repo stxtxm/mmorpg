@@ -5,7 +5,7 @@
 // Imports PROFONDS uniquement (jamais le barrel '@babylonjs/core') : le tree-shaking en dépend.
 // Convention + test : docs/ARCHITECTURE.md, tests/bundle-imports.test.ts.
 import { Engine } from '@babylonjs/core/Engines/engine';
-import { Scene, ScenePerformancePriority } from '@babylonjs/core/scene';
+import { Scene } from '@babylonjs/core/scene';
 import { Vector3, Matrix } from '@babylonjs/core/Maths/math.vector';
 import { Color3, Color4 } from '@babylonjs/core/Maths/math.color';
 import { HemisphericLight } from '@babylonjs/core/Lights/hemisphericLight';
@@ -266,8 +266,13 @@ async function enterWorld(design: CharacterDesign, name: string, token: string):
 
   scene = new Scene(engine);
   scene.clearColor = new Color4(0.05, 0.08, 0.16, 1);
-  scene.performancePriority = ScenePerformancePriority.Intermediate;
+  // Pas de ScenePerformancePriority.Intermediate : il pose alwaysSelectAsActiveMesh sur chaque
+  // mesh créé, donc plus aucun frustum culling. On n'en garde que les effets utiles, plus les
+  // deux autres pickings (le client n'en fait aucun).
+  scene.autoClear = false;
   scene.skipPointerMovePicking = true;
+  scene.skipPointerDownPicking = true;
+  scene.skipPointerUpPicking = true;
   scene.fogMode = Scene.FOGMODE_EXP2;
   scene.fogDensity = settings.reducedMotion ? 0.0035 : 0.0055;
   scene.fogColor = new Color3(0.55, 0.68, 0.82);

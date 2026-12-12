@@ -175,7 +175,12 @@ export function createBossRenderer(scene: Scene): BossRenderer {
   let telegraphUntil = 0;
   let telegraphRadius = 4;
 
+  // Light.setEnabled resynchronise tous les meshes de la scène même sans changement : rappelé à
+  // chaque `state` serveur (20 Hz), il coûtait 15 % du fil principal avec le boss désactivé.
+  let shown = true;
   const setEnabled = (v: boolean): void => {
+    if (v === shown) return;
+    shown = v;
     root.setEnabled(v);
     ring.setEnabled(v);
     light.setEnabled(v);

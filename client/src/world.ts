@@ -290,6 +290,7 @@ export function buildWoWWorld(scene: Scene, opts: WorldOptions = {}): World {
   skyMat.freeze();
   sky.material = skyMat;
   sky.infiniteDistance = true;
+  sky.alwaysSelectAsActiveMesh = true; // englobe toujours la caméra : inutile de le tester
   sky.isPickable = false;
   sky.applyFog = false;
   sky.freezeWorldMatrix();
@@ -308,6 +309,7 @@ export function buildWoWWorld(scene: Scene, opts: WorldOptions = {}): World {
   const stars = CreateSphere('stars', { diameter: radius * 8.6, segments: 16, sideOrientation: 1 }, scene);
   stars.material = starMat;
   stars.infiniteDistance = true;
+  stars.alwaysSelectAsActiveMesh = true;
   stars.isPickable = false;
   stars.applyFog = false;
   stars.setEnabled(false);
