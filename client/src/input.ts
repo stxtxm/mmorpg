@@ -54,6 +54,29 @@ export function keyLabel(keys: string[]): string {
   return [...new Set(names)].join(' / ');
 }
 
+// --- Geste « retour » (Android, bouton Précédent) -----------------------------------------
+// Une surcouche ouverte (feuille, menu, chat) empile une entrée d'historique : le retour système
+// la referme au lieu de quitter le jeu. Fermée autrement (✕, Échap), elle retire son entrée.
+const backClosers: Array<() => void> = [];
+let backOwn = 0; // retours que nous avons nous-mêmes demandés : à ne pas prendre pour un geste
+
+export function backOpen(close: () => void): void {
+  backClosers.push(close);
+  history.pushState(null, '');
+}
+export function backClose(close: () => void): void {
+  const i = backClosers.lastIndexOf(close);
+  if (i < 0) return; // déjà refermée par le retour système
+  backClosers.splice(i, 1);
+  backOwn += 1;
+  history.back();
+}
+/** Écouteur `popstate` (posé par InputManager). */
+export function backPop(): void {
+  if (backOwn > 0) backOwn -= 1;
+  else backClosers.pop()?.();
+}
+
 const KEYMAP_KEY = 'mmorpg.keymap.v1';
 
 /** Charge le keymap persistant (remap), en gardant des valeurs sûres. */
@@ -95,12 +118,14 @@ export class InputManager {
     target.addEventListener('keydown', this.onKeyDown, { passive: false });
     target.addEventListener('keyup', this.onKeyUp);
     target.addEventListener('blur', this.clear);
+    target.addEventListener('popstate', backPop);
   }
 
   dispose(target: Window = window): void {
     target.removeEventListener('keydown', this.onKeyDown);
     target.removeEventListener('keyup', this.onKeyUp);
     target.removeEventListener('blur', this.clear);
+    target.removeEventListener('popstate', backPop);
   }
 
   // --- Clavier -------------------------------------------------------------

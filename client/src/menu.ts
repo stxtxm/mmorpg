@@ -4,7 +4,7 @@
 import type { GameSettings, Quality } from './settings';
 import { clampCam } from './settings';
 import type { KeyAction, Keymap } from './input';
-import { keyLabel } from './input';
+import { backClose, backOpen, keyLabel } from './input';
 
 export interface MenuStats {
   fps: number;
@@ -159,6 +159,7 @@ export class Menu {
   private capturing: KeyAction | null = null;
   private keyCaptureHandler: ((e: KeyboardEvent) => void) | null = null;
   private wasFocused: HTMLElement | null = null;
+  private onBack = (): void => this.close();
 
   constructor(mount: HTMLElement, private opts: MenuOptions) {
     if (!document.getElementById(STYLE_ID)) {
@@ -180,6 +181,7 @@ export class Menu {
     if (!this.root.hidden) return;
     this.wasFocused = document.activeElement as HTMLElement | null;
     this.root.hidden = false;
+    backOpen(this.onBack);
     document.getElementById('hud')?.toggleAttribute('inert', true); // Tab ne sort plus du menu vers le HUD
     this.render();
     this.root.querySelector<HTMLButtonElement>('.tabs button')?.focus();
@@ -190,6 +192,7 @@ export class Menu {
     this.stopCapture();
     this.root.hidden = true;
     this.root.innerHTML = '';
+    backClose(this.onBack);
     document.getElementById('hud')?.toggleAttribute('inert', false);
     this.wasFocused?.focus?.();
   }

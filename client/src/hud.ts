@@ -3,6 +3,7 @@
 // Zoom navigateur NON bloqué ; seul le canvas a touch-action:none.
 
 import type { InputManager } from './input';
+import { backClose, backOpen } from './input';
 import { ABILITIES, type AbilityId } from './combat';
 import { HUD_LOG_LINES } from './combatlog';
 import { HUD_CSS } from './hud-styles';
@@ -95,6 +96,10 @@ const mapWhere = (d: MapData, live: MapLive): string => {
     : 'Vous êtes hors des zones de chasse.';
 };
 
+/** Sélecteur stable d'un contrôle de feuille (ses attributs data-*) : lui rendre le focus après un re-rendu. */
+const focusKey = (el: Element): string =>
+  [...el.attributes].filter((a) => a.name.startsWith('data-')).map((a) => `[${a.name}="${CSS.escape(a.value)}"]`).join('');
+
 const SIGILS: Record<AbilityId, string> = { basic: '⚔', skill: '✦', dodge: '⇢' };
 const DEFAULT_KEYS: Record<AbilityId, string> = { basic: 'Espace', skill: 'E', dodge: 'F' };
 
@@ -146,6 +151,10 @@ export class Hud {
   private chatBadgeEl: HTMLElement;
   private chatCloseEl: HTMLElement;
   private unread = 0;
+  private hudEl: HTMLElement;
+  private modalReturn: HTMLElement | null = null; // élément à qui rendre le focus à la fermeture
+  private backModal = (): void => this.closeModal();
+  private backChat = (): void => this.closeChat();
   private lastInteractLabel: string | null = null;
 
   constructor(mount: HTMLElement, input: InputManager, opts?: HudOptions) {
@@ -215,6 +224,7 @@ export class Hud {
         <div class="hint">Z Q S D / flèches · <b>Espace</b> attaque · <b>E</b> compétence · <b>F</b> esquive · <b>T</b> parler · <b>J</b> journal · <b>M</b> carte · <b>Échap</b> menu</div>
       </div>`;
 
+    this.hudEl = mount.querySelector('#hud')!;
     this.statusEl = mount.querySelector('#hud-status')!;
     this.statusTextEl = mount.querySelector('#hud-status-text')!;
     this.retryEl = mount.querySelector('#hud-retry')!;
@@ -250,6 +260,7 @@ export class Hud {
     this.chatBtn.addEventListener('click', () => this.toggleChat());
     this.chatCloseEl.addEventListener('click', () => this.closeChat());
     this.interactEl.addEventListener('click', () => this.interactHandler?.());
+    this.modalEl.addEventListener('click', (e) => this.onModalClick(e)); // un seul écouteur pour toutes les feuilles
     this.chatForm.addEventListener('submit', (e) => {
       e.preventDefault();
       const value = this.chatInput.value.trim();
@@ -490,12 +501,14 @@ export class Hud {
   bindChat(send: (text: string) => void): void { this.chatSend = send; }
 
   openChat(): void {
+    if (!this.isChatOpen) backOpen(this.backChat);
     this.chatEl.dataset.open = 'true';
     this.setUnread(0);
     this.chatFeedEl.scrollTop = this.chatFeedEl.scrollHeight;
     this.chatInput.focus();
   }
   closeChat(): void {
+    backClose(this.backChat);
     this.chatEl.dataset.open = 'false';
     this.chatInput.blur();
   }
@@ -519,7 +532,7 @@ export class Hud {
 
   refreshJournal(view: JournalView): void {
     this.lastJournal = view;
-    if (this.modalMode === 'journal') this.renderModal();
+    if (this.modalMode === 'journal') this.renderModal(true);
   }
 
   openNpcDialog(view: NpcDialogView, handlers: NpcHandlers): void {
@@ -531,7 +544,7 @@ export class Hud {
 
   refreshNpcDialog(view: NpcDialogView): void {
     this.lastNpc = view;
-    if (this.modalMode === 'npc') this.renderModal();
+    if (this.modalMode === 'npc') this.renderModal(true);
   }
 
   openMap(data: MapData, live: MapLive): void {
@@ -555,10 +568,34 @@ export class Hud {
     this.mapLive = null;
     this.modalEl.hidden = true;
     this.modalEl.innerHTML = '';
+    backClose(this.backModal);
+    this.setInert(false);
+    this.modalReturn?.focus({ preventScroll: true });
+    this.modalReturn = null;
   }
 
-  private renderModal(): void {
+  /** Le HUD derrière une feuille ouverte sort de l'ordre de tabulation ; statut et notifications restent annoncés. */
+  private setInert(on: boolean): void {
+    for (const el of this.hudEl.children) {
+      if (el !== this.modalEl && !el.hasAttribute('aria-live')) (el as HTMLElement).inert = on;
+    }
+  }
+
+  /**
+   * `keep` : rafraîchissement d'une feuille déjà ouverte (un `progress` arrive à chaque monstre tué
+   * ou pièce gagnée) : le défilement est conservé. Le focus revient sur le même contrôle s'il existe
+   * encore, sinon sur ✕ ; à l'ouverture il part sur ✕ et sera rendu à la fermeture.
+   */
+  private renderModal(keep = false): void {
     if (!this.modalMode) { this.modalEl.hidden = true; this.modalEl.innerHTML = ''; return; }
+    const active = document.activeElement;
+    const top = keep ? this.modalEl.querySelector('.body')?.scrollTop ?? 0 : 0;
+    const key = active && this.modalEl.contains(active) ? focusKey(active) : '';
+    if (this.modalEl.hidden) {
+      this.modalReturn = active instanceof HTMLElement ? active : null;
+      this.setInert(true);
+      backOpen(this.backModal);
+    }
     this.modalEl.hidden = false;
     if (this.modalMode === 'journal' && this.lastJournal) this.modalEl.innerHTML = this.journalHtml(this.lastJournal);
     else if (this.modalMode === 'npc' && this.lastNpc) this.modalEl.innerHTML = this.npcHtml(this.lastNpc);
@@ -566,7 +603,9 @@ export class Hud {
       this.modalEl.innerHTML = this.mapHtml(this.mapData);
       this.applyMapLive();
     }
-    this.wireModal();
+    const body = this.modalEl.querySelector<HTMLElement>('.body');
+    if (body) body.scrollTop = top;
+    ((key && this.modalEl.querySelector<HTMLElement>(key)) || this.modalEl.querySelector<HTMLElement>('.close'))?.focus({ preventScroll: true });
   }
 
   private applyMapLive(): void {
@@ -729,32 +768,18 @@ export class Hud {
       </div>`;
   }
 
-  private wireModal(): void {
-    this.modalEl.querySelector<HTMLButtonElement>('.close')?.addEventListener('click', () => this.closeModal());
-    this.modalEl.addEventListener('click', (e) => {
-      if (e.target === this.modalEl) this.closeModal(); // clic sur le fond
-    });
-    this.modalEl.querySelectorAll<HTMLButtonElement>('[data-jtab]').forEach((b) => {
-      b.addEventListener('click', () => {
-        this.journalTab = b.dataset.jtab === 'bag' ? 'bag' : 'quests';
-        this.renderModal();
-      });
-    });
-    this.modalEl.querySelectorAll<HTMLButtonElement>('[data-abandon]').forEach((b) => {
-      b.addEventListener('click', () => this.journalHandlers?.onAbandon(b.dataset.abandon!));
-    });
-    this.modalEl.querySelectorAll<HTMLButtonElement>('[data-use]').forEach((b) => {
-      b.addEventListener('click', () => this.journalHandlers?.onUse(b.dataset.use!));
-    });
-    this.modalEl.querySelectorAll<HTMLButtonElement>('[data-accept]').forEach((b) => {
-      b.addEventListener('click', () => this.npcHandlers?.onAccept(b.dataset.accept!));
-    });
-    this.modalEl.querySelectorAll<HTMLButtonElement>('[data-turnin]').forEach((b) => {
-      b.addEventListener('click', () => this.npcHandlers?.onTurnIn(b.dataset.turnin!));
-    });
-    this.modalEl.querySelectorAll<HTMLButtonElement>('[data-buy]').forEach((b) => {
-      b.addEventListener('click', () => this.npcHandlers?.onBuy(b.dataset.buy!));
-    });
+  /** Clics d'une feuille, délégués : fond et ✕ ferment, les boutons data-* agissent. */
+  private onModalClick(e: MouseEvent): void {
+    const t = e.target as HTMLElement;
+    if (t === this.modalEl || t.closest('.close')) { this.closeModal(); return; }
+    const d = t.closest<HTMLButtonElement>('button')?.dataset;
+    if (!d) return;
+    if (d.jtab) { this.journalTab = d.jtab === 'bag' ? 'bag' : 'quests'; this.renderModal(); }
+    else if (d.abandon) this.journalHandlers?.onAbandon(d.abandon);
+    else if (d.use) this.journalHandlers?.onUse(d.use);
+    else if (d.accept) this.npcHandlers?.onAccept(d.accept);
+    else if (d.turnin) this.npcHandlers?.onTurnIn(d.turnin);
+    else if (d.buy) this.npcHandlers?.onBuy(d.buy);
   }
 
   dispose(): void {
