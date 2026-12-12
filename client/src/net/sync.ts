@@ -157,3 +157,115 @@ export function sampleSnapshot(buf: Snapshot[], renderTime: number, maxExtrapola
 export function interpRenderTime(nowMs: number, delayMs = INTERP_DELAY_MS): number {
   return nowMs - delayMs;
 }
+
+// ===========================================================================
+// Protocole v2 : entrées envoyées au changement, mouvement intégré sur l'horloge des deux
+// côtés, snapshots à 10 Hz horodatés par le serveur (cf. docs/PERF_SYNC.md).
+// ===========================================================================
+export const MOVE_STEP_MS = 50; // pas d'intégration du mouvement (miroir serveur)
+export const INTENT_MIN_GAP_MS = 100; // au plus 10 `input` par seconde
+export const SNAPSHOT_INTERVAL_MS = 100; // snapshots v2 à 10 Hz
+export const INTERP_DELAY_V2_MS = 150; // un intervalle + 50 ms de marge de gigue
+export const CLOCK_WINDOW_MS = 5000;
+/** Au-delà de cet écart entre la position recalculée et la position prédite (réapparition), on recale d'un coup. */
+export const SNAP_DISTANCE = 2;
+/** Une entrée jamais accusée n'est rejouée que ce temps-là : si le serveur ne l'a pas reçue, la prédiction ne s'emballe pas. */
+export const MAX_UNACKED_MS = 1000;
+
+/**
+ * Intention de déplacement quantifiée : angle sur 32 secteurs, magnitude sur 4 niveaux
+ * (< 0,25 : arrêt ; 0,5 ; 0,75 ; 1). Client et serveur intègrent exactement ces valeurs, et une
+ * direction tenue ne change pas : aucun message tant que l'intention quantifiée reste la même.
+ */
+export function quantizeIntent(dx: number, dz: number): Vec2 {
+  const len = Math.hypot(dx, dz);
+  if (!(len >= 0.25)) return { x: 0, z: 0 };
+  const mag = len >= 0.875 ? 1 : len >= 0.625 ? 0.75 : 0.5;
+  const step = Math.PI / 16;
+  const a = Math.round(Math.atan2(dz, dx) / step) * step;
+  // `|| 0` : pas de zéro négatif (il se comparerait bien, mais autant envoyer et rejouer la même valeur).
+  return { x: Math.round(Math.cos(a) * mag * 1000) / 1000 || 0, z: Math.round(Math.sin(a) * mag * 1000) / 1000 || 0 };
+}
+
+/**
+ * Faut-il envoyer l'intention `want` maintenant ? Seulement si elle diffère de la dernière
+ * envoyée ; un arrêt part tout de suite ; sinon au plus un envoi par `minGapMs` (appelée à
+ * chaque image, l'intention en attente part donc au créneau suivant).
+ */
+export function shouldSendIntent(sent: Vec2, want: Vec2, now: number, lastSentAt: number, minGapMs = INTENT_MIN_GAP_MS): boolean {
+  if (want.x === sent.x && want.z === sent.z) return false;
+  if (want.x === 0 && want.z === 0) return true;
+  return now - lastSentAt >= minGapMs;
+}
+
+/** Zone verrouillée vue depuis une position de départ (même règle que le serveur, réévaluée à chaque pas). */
+export type BlockedFrom = (fromX: number, fromZ: number, x: number, z: number) => boolean;
+
+/** Intègre une direction pendant `ms`, par pas de 50 ms au plus (glissement aux frontières comme le serveur). */
+export function integrateMove(pos: Vec2, dx: number, dz: number, ms: number, speed = SPEED, radius = WORLD_RADIUS, blockedFrom?: BlockedFrom): Vec2 {
+  let p = pos;
+  for (let left = ms; left > 0; left -= MOVE_STEP_MS) {
+    const from = p;
+    p = applyMove(from, dx, dz, Math.min(left, MOVE_STEP_MS) / 1000, speed, radius, blockedFrom ? (x, z) => blockedFrom(from.x, from.z, x, z) : undefined);
+  }
+  return p;
+}
+
+/** Intention envoyée au serveur : `t0` = instant d'envoi (horloge client, ms). */
+export interface IntentEntry { seq: number; dx: number; dz: number; t0: number }
+
+/**
+ * Réconciliation v2 : repart de la position autoritaire `serverPos`, pour laquelle le serveur a
+ * déjà appliqué l'entrée `ackSeq` pendant `ackMs`, et rejoue le reste de l'historique jusqu'à
+ * `now`. Exacte sous latence constante ; la gigue donne une erreur bornée (gigue × vitesse).
+ * Rend aussi l'historique élagué : l'entrée accusée et les suivantes (la dernière est toujours
+ * gardée : elle est encore tenue).
+ */
+export function reconcileIntents(
+  serverPos: Vec2,
+  ackSeq: number,
+  ackMs: number,
+  history: IntentEntry[],
+  now: number,
+  speed = SPEED,
+  radius = WORLD_RADIUS,
+  blockedFrom?: BlockedFrom,
+): { pos: Vec2; history: IntentEntry[] } {
+  const rest = history.filter((e, i) => e.seq >= ackSeq || i === history.length - 1);
+  let pos: Vec2 = { x: serverPos.x, z: serverPos.z };
+  for (let i = 0; i < rest.length; i += 1) {
+    const e = rest[i];
+    const held = (i + 1 < rest.length ? rest[i + 1].t0 : now) - e.t0;
+    // Accusée : le serveur en a déjà appliqué `ackMs`. Pas encore accusée : rejouée en entier, mais bornée.
+    const ms = e.seq <= ackSeq ? held - ackMs : Math.min(held, MAX_UNACKED_MS);
+    pos = integrateMove(pos, e.dx, e.dz, ms, speed, radius, blockedFrom);
+  }
+  return { pos, history: rest };
+}
+
+/** Échantillon du décalage d'horloge : `d` = horloge client − horodatage serveur, observé à `at`. */
+export interface ClockSample { at: number; d: number }
+
+/**
+ * Décalage d'horloge client − serveur : minimum glissant (~5 s) de `now − ts`, soit le trajet
+ * le plus rapide observé (la gigue ne fait que retarder). `samples` est une file tenue triée.
+ */
+export function clockOffset(samples: ClockSample[], now: number, ts: number, windowMs = CLOCK_WINDOW_MS): number {
+  const d = now - ts;
+  while (samples.length > 0 && samples[samples.length - 1].d >= d) samples.pop();
+  samples.push({ at: now, d });
+  while (samples[0].at < now - windowMs) samples.shift();
+  return samples[0].d;
+}
+
+/**
+ * Ajoute un échantillon horodaté par le serveur. « Maintien » : une entité absente d'un
+ * snapshot n'a pas bougé ; si son dernier échantillon date de plus de 1,5 intervalle, on en
+ * insère d'abord une copie un intervalle avant le nouveau (sinon elle glisserait lentement
+ * depuis son ancienne position).
+ */
+export function pushSample(buf: Snapshot[], snap: Snapshot, intervalMs = SNAPSHOT_INTERVAL_MS): Snapshot[] {
+  const last = buf[buf.length - 1];
+  if (last && snap.time - last.time > 1.5 * intervalMs) pushSnapshot(buf, { ...last, time: snap.time - intervalMs });
+  return pushSnapshot(buf, snap);
+}
