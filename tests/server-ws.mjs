@@ -3,7 +3,10 @@
 //   apparition au CENTRE du village, catalogue serveur, quête acceptée, mob tué,
 //   progression de quête kill, quête fedex rendue (or gagné), chat, boss absent
 //   (désactivé volontairement — décision propriétaire du 2026-12-12).
+// Ce premier scénario joue un client HÉRITÉ (hello sans jeton). Il est suivi du scénario
+// « jeton » : reconnexion avec le même jeton → progression restaurée, une session par jeton.
 // Usage : node server/dist/index.js & ; node tests/server-ws.mjs   (ou npm run test:server)
+import { randomBytes } from 'node:crypto';
 import { WebSocket } from 'ws';
 
 const URL = process.env.WS_URL ?? 'ws://127.0.0.1:2567';
@@ -81,10 +84,69 @@ function fail(msg) {
 }
 
 function succeed() {
-  clearTimeout(timeout);
   try { clearInterval(ws._iv); ws.close(); } catch { /* noop */ }
   console.log(`OK serveur WS ; id=${id} ackSeq=${lastAck} ; ${detail}`);
-  process.exit(0);
+  tokenScenario().then(() => { clearTimeout(timeout); process.exit(0); }, (e) => fail(`scénario jeton : ${e?.message ?? e}`));
+}
+
+// Scénario jeton : le serveur rattache la progression au jeton envoyé dans `hello` ; elle revient
+// à la reconnexion, et une seule session par jeton reste ouverte (l'ancienne : code 4001).
+async function tokenScenario() {
+  phase = 'jeton';
+  const token = randomBytes(16).toString('base64url');
+  const session = () => new Promise((resolve) => {
+    const s = new WebSocket(URL);
+    const api = { s, onMessage: () => {}, closed: new Promise((r) => s.on('close', (code) => r(code))) };
+    s.on('error', (e) => fail(`ERR jeton ${e.message}`));
+    s.on('open', () => s.send(JSON.stringify({ t: 'hello', name: 'Jeton', token })));
+    s.on('message', (d) => {
+      const raw = d.toString();
+      if (raw.includes(token)) fail('le jeton ne doit jamais être rediffusé');
+      const m = JSON.parse(raw);
+      if (m.t !== 'welcome') { api.onMessage(m); return; }
+      api.welcome = m;
+      api.self = m.players.find((p) => p.id === m.id);
+      resolve(api);
+    });
+  });
+
+  // 1re session : personnage neuf, qui va accepter la quête du maire puis se déconnecte.
+  const a = await session();
+  if (Math.hypot(a.self.x - village.x, a.self.z - village.z) > 0.6) fail('nouveau jeton : apparition attendue au centre du village');
+  if (a.welcome.me.quests.length !== 0) fail('nouveau jeton : aucune quête attendue');
+  const last = await new Promise((resolve) => {
+    let asked = false;
+    let accepted = false;
+    const len = Math.hypot(fedexNpc.x - a.self.x, fedexNpc.z - a.self.z) || 1;
+    a.s.send(JSON.stringify({ t: 'input', dx: (fedexNpc.x - a.self.x) / len, dz: (fedexNpc.z - a.self.z) / len, seq: 1 }));
+    a.onMessage = (m) => {
+      if (m.t === 'progress' && m.progress.quests.some((q) => q.id === fedexId)) accepted = true;
+      if (m.t !== 'state') return;
+      const p = m.players.find((x) => x.id === a.welcome.id);
+      if (accepted) { resolve(p); return; }
+      if (asked || Math.hypot(fedexNpc.x - p.x, fedexNpc.z - p.z) >= 3) return;
+      asked = true;
+      a.s.send(JSON.stringify({ t: 'input', dx: 0, dz: 0, seq: 2 }));
+      a.s.send(JSON.stringify({ t: 'quest', action: 'accept', id: fedexId, npc: fedexNpc.id }));
+    };
+  });
+  a.s.close();
+  await a.closed;
+
+  // 2e session, même jeton : quête en cours, objet de départ et position sont restaurés.
+  const b = await session();
+  const quest = b.welcome.me.quests.find((q) => q.id === fedexId);
+  if (!quest || quest.completedAt) fail(`reconnexion : quête ${fedexId} non restaurée`);
+  if (Object.keys(b.welcome.me.items).length === 0) fail('reconnexion : objets non restaurés');
+  if (Math.hypot(b.self.x - last.x, b.self.z - last.z) > 0.3) fail(`reconnexion : position (${b.self.x}, ${b.self.z}) au lieu de (${last.x}, ${last.z})`);
+
+  // 3e connexion alors que la 2e est ouverte : l'ancienne session est fermée, la nouvelle reprend tout.
+  const c = await session();
+  const code = await b.closed;
+  if (code !== 4001) fail(`ancienne session : code de fermeture ${code}, 4001 attendu`);
+  if (!c.welcome.me.quests.some((q) => q.id === fedexId)) fail('session reprise : progression perdue');
+  c.s.close();
+  console.log(`OK jeton ; quête ${fedexId} et position (${last.x}, ${last.z}) restaurées à la reconnexion ; ancienne session fermée (4001)`);
 }
 
 function questState(idQ) {

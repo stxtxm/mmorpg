@@ -17,12 +17,20 @@ export interface LaunchResult {
   slot: number;
   design: CharacterDesign;
   name: string;
+  /** Jeton secret du personnage : le serveur y rattache sa progression. */
+  token: string;
 }
 
 const SLOTS_KEY = 'mmorpg.slots';
 const SLOT_COUNT = 4;
 
-interface StoredSlot { design: CharacterDesign; name: string; }
+interface StoredSlot { design: CharacterDesign; name: string; token?: string; }
+
+/** Jeton aléatoire de 128 bits (base64url), propre à un emplacement de personnage. */
+function newToken(): string {
+  const bytes = crypto.getRandomValues(new Uint8Array(16));
+  return btoa(String.fromCharCode(...bytes)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+}
 
 function loadSlots(): (StoredSlot | null)[] {
   try {
@@ -666,10 +674,12 @@ export class Launch {
     const name = (nameEl?.value ?? '').trim().slice(0, 24) || `Joueur ${this.selected + 1}`;
     const design: CharacterDesign = { ...this.working, presetId: this.workingPresetId, name };
     const slots = [...this.slots];
-    slots[this.selected] = { design, name };
+    // Le jeton suit l'emplacement : supprimer le personnage l'oublie, le suivant repart de zéro.
+    const token = slots[this.selected]?.token ?? newToken();
+    slots[this.selected] = { design, name, token };
     this.slots = slots;
     saveSlots(slots);
-    this.onPlay({ slot: this.selected, design, name });
+    this.onPlay({ slot: this.selected, design, name, token });
   }
 }
 

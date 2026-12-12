@@ -30,7 +30,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 25
     env:
-      GH_TOKEN: ${{ secrets.AI_BOT_PAT || secrets.GITHUB_TOKEN }}
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
       GITHUB_TOKEN_FALLBACK: ${{ secrets.GITHUB_TOKEN }}
       OPENCODE_MODELS: ${{ vars.OPENCODE_REVIEW_MODELS || vars.OPENCODE_MODELS }}
       GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
