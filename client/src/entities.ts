@@ -53,6 +53,8 @@ export function addContactShadow(scene: Scene, root: TransformNode, size: number
 export interface MobSystem {
   sync(mobs: MobView[]): void;
   update(dt: number, nowMs: number): void;
+  /** Des monstres attendent encore d'apparaître (deux par image). */
+  spawning(): boolean;
   nearest(x: number, z: number, maxDist?: number): { id: string; x: number; z: number; dist: number } | null;
   positionOf(id: string): Vector3 | null;
   flash(id: string): void;
@@ -251,6 +253,7 @@ export function createMobSystem(scene: Scene, groundY: GroundY): MobSystem {
   return {
     sync,
     update,
+    spawning: () => pendingSpawns.size > 0,
     nearest,
     positionOf: (id) => { const a = actors.get(id); return a && !a.dead ? a.root.position.clone() : null; },
     flash: (id) => { const a = actors.get(id); if (a) a.flashUntil = performance.now() + 140; },

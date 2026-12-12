@@ -2,7 +2,7 @@
 // remap clavier, infos live (FPS, ping, joueurs, position, boss). Overlay DOM accessible (ARIA, focus).
 
 import type { GameSettings, Quality } from './settings';
-import { clampCam } from './settings';
+import { QUALITY_PRESETS, clampCam } from './settings';
 import type { KeyAction, Keymap } from './input';
 
 export interface MenuStats {
@@ -372,7 +372,8 @@ export class Menu {
 
     q<HTMLSelectElement>('#m-quality')?.addEventListener('change', (e) => {
       const value = (e.target as HTMLSelectElement).value as Quality;
-      this.emit({ ...this.opts.settings, quality: value });
+      // Un preset remet ombres et halos à ses valeurs (« Haute » sans ombres n'était pas la haute).
+      this.emit({ ...this.opts.settings, quality: value, shadows: value !== 'low', halos: QUALITY_PRESETS[value].halo > 0 });
     });
     q<HTMLInputElement>('#m-shadows')?.addEventListener('change', (e) => this.emit({ ...this.opts.settings, shadows: (e.target as HTMLInputElement).checked }));
     q<HTMLInputElement>('#m-bloom')?.addEventListener('change', (e) => this.emit({ ...this.opts.settings, halos: (e.target as HTMLInputElement).checked }));

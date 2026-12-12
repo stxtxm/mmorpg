@@ -34,7 +34,7 @@ import {
 } from './character';
 import { createBossRenderer, type BossRenderer } from './boss';
 import { createVfxSystem, type VfxSystem } from './vfx';
-import { QUALITY_PRESETS, hardwareScaling, loadSettings, saveSettings, sanitizeSettings, type GameSettings, loadPlayerProgress, savePlayerProgress } from './settings';
+import { QUALITY_PRESETS, hardwareScaling, hasSavedSettings, loadSettings, saveSettings, sanitizeSettings, type GameSettings, loadPlayerProgress, savePlayerProgress } from './settings';
 import { ABILITIES, type AbilityId } from './combat';
 import { skyStateAt, DAY_CYCLE_SECONDS } from './daynight';
 import type { ClientToServer, GameCatalog, MobView, PlayerProgress, QuestStateView, ServerBoss, ServerPlayer, ServerToClient } from './protocol';
@@ -385,19 +385,17 @@ async function enterWorld(design: CharacterDesign, name: string, token: string):
     () => document.removeEventListener('visibilitychange', onVisibility),
     () => window.removeEventListener('keydown', onEscape),
     () => window.clearTimeout(resizeTimer),
-    () => window.clearTimeout(autoMeasureTimer),
   );
 
+  // Le preset par défaut n'est qu'une estimation (cœurs / pixels) : on la confirme par une mesure
+  // réelle, sauf si une qualité a déjà été choisie (menu ou mesure d'une session précédente).
+  // Lue avant applySettings, qui enregistre. Le bouton du menu refait la mesure à la demande.
+  autoMeasureIn = hasSavedSettings() ? 0 : 30;
   applySettings(settings, false);
   renderPixels = engine.getRenderWidth() * engine.getRenderHeight();
   lastQualityChangeAt = performance.now(); // laisse le monde se stabiliser avant d'adapter
   adaptCheckAt = 0;
   adaptText = '—';
-  // Le preset par défaut n'est qu'une estimation (cœurs / pixels) : on la confirme
-  // par une mesure réelle une fois le monde affiché. Le bouton du menu refait la
-  // même mesure à la demande.
-  window.clearTimeout(autoMeasureTimer);
-  autoMeasureTimer = window.setTimeout(() => { autoMeasureTimer = 0; measurePerformance(); }, 2500);
   hud.setVitals(myHp, myMaxHp, myLevel, myXp, myXpToNext);
   updateAbilityKeys();
   hud.setStatus('Connexion au serveur…', 'connecting');
@@ -499,7 +497,7 @@ function applySettings(next: GameSettings, rebuild = true): void {
 
 function leaveWorld(): void {
   inWorld = false;
-  window.clearTimeout(autoMeasureTimer);
+  autoMeasureIn = 0;
   window.clearTimeout(resizeTimer);
   measuring = false;
   disconnect();
@@ -639,6 +637,9 @@ function onFrame(): void {
   // ambiance
   world?.update(dt, now);
   mobSystem?.update(dt, now);
+  // Mesure automatique 30 images après l'apparition des monstres et des joueurs : pendant les
+  // apparitions et la compilation des shaders, elle concluait « basse » sur toute machine.
+  if (autoMeasureIn > 0 && lastMobs.length > 0 && !mobSystem?.spawning() && pendingRemotes.size === 0 && --autoMeasureIn === 0) measurePerformance();
   npcSystem?.update(dt, now, self.root.position.x, self.root.position.z);
   vfxSystem?.update(now, settings.reducedMotion);
 
@@ -682,7 +683,7 @@ let terrainSampler = createTerrainSampler(1337, terrainSamplerRadius);
 // ---------------------------------------------------------------------------
 let measuring = false;
 let lastMeasureText = '';
-let autoMeasureTimer = 0;
+let autoMeasureIn = 0;         // images restantes avant la mesure automatique (0 : aucune prévue)
 let resizeTimer = 0;
 let lastQualityChangeAt = 0;   // dernier changement de palier (manuel, mesure ou adaptatif)
 let adaptCheckAt = 0;          // throttle des contrôles adaptatifs
@@ -727,7 +728,7 @@ function measurePerformance(): void {
 
     // La première frame inclut l'attente après le clic : on l'écarte.
     const sample = summarizeFrames(frameMs.slice(1));
-    const rec = recommendQuality(sample);
+    const rec = recommendQuality(sample, settings.quality);
     const detail = describeSample(sample);
     // Un changement de preset change la résolution de rendu : la nouvelle base
     // de comparaison doit être relue après application (sinon on re-mesure en boucle).
