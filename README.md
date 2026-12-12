@@ -50,7 +50,7 @@ npm run start -w server   # node server/dist/index.js  (PORT=2567)
 - Déplacer : **Z Q S D** (AZERTY, France) ou **flèches**. (WASD retiré.) Matching `event.key` (AZERTY-safe), remappable.
 - Compétence : **Espace** / **Entrée** (attaque de base) · **E** (compétence) · **F** (esquive).
 - Vie du village : **T** parler au PNJ le plus proche · **J** journal de quêtes / sac · **C** chat.
-- Focus clavier visible ; zoom navigateur **non** bloqué.
+- Focus clavier visible ; avec le focus sur un bouton (Tab), **Espace** et **Entrée** l'activent au lieu d'attaquer ; zoom navigateur **non** bloqué.
 
 **Mobile tactile** (PWA, `touch-action:none` sur le canvas seul) :
 
@@ -110,7 +110,7 @@ Déplacement : `dx,dz` normalisés, `SPEED=6`, `WORLD_RADIUS=100`, tick 20 Hz (m
 - Serveur WS démarré + client test : `welcome`, `state`, déplacement & orientation ✓.
 - **Reconnexion auto** (handshake 10 s, backoff 1→8 s, `hello` rejoué) ; repli solo **explicite et temporaire** si le socket est injoignable.
 - **Menu en jeu** (Échap / ☰) : retour à la sélection de personnages, qualité/ombres/halos/vignette, distance caméra, animations réduites, **cycle jour/nuit**, remap clavier, infos live (FPS, ping, joueurs, position, boss, moment de la journée). Réglages persistés en `localStorage`.
-- **Combat** : `Espace` attaque · `E` compétence · `F` esquive (boutons tactiles + cooldowns dans le HUD) ; PV du joueur, dégâts flottants et **journal de combat** (5 derniers coups dans le HUD, historique complet dans le menu → Infos : auteur, cible, montant, capacité, critiques). Serveur autoritaire.
+- **Combat** : `Espace` attaque · `E` compétence · `F` esquive (boutons tactiles + cooldowns dans le HUD) ; PV du joueur, dégâts flottants et **journal de combat** (les 5 derniers coups portés ou subis par le joueur dans le HUD sur bureau, leur historique dans le menu → Infos : auteur, cible, montant, capacité, critiques). Serveur autoritaire.
 - **Boss** : attaques **télégraphiées** — zone au sol annoncée 0,75 s avant l'impact, résolue par le serveur (être dans la zone et pas en esquive au moment fatal). On évite au timing avec `F` ou en sortant de la zone, au lieu de seulement fuir. **Désactivé pour l'instant** (`BOSS_ENABLED=false`, Node et Cloudflare, décision du propriétaire) : le code reste dans le moteur, testé, prêt à être réactivé.
 - **Village & RPG** : apparition **au centre du village**, 4 PNJ avec marqueurs de quête, journal de quêtes (fedex + chasse + collecte), dialogue PNJ, sac, or, boutique de potions, chat, montée de niveau avec PV max accrus et régénération hors combat.
 - **Mobs** : harde de sangliers autour du village, **passifs tant qu'on ne les attaque pas**, riposte bornée (leash), jamais dans le village, butin + respawn. Serveur autoritaire, partagé entre joueurs.
