@@ -269,7 +269,7 @@ jobs:
               if [ "${AHEAD:-0}" -gt 0 ] 2>/dev/null; then
                 TITLE=$(gh issue view "$ISSUE_NUMBER" --json title -q .title)
                 PR_URL=$(gh pr create --head "$BRANCH" --base master --title "$TITLE" \
-                  --body "Implémentation automatique de #${ISSUE_NUMBER} : l'agent AI a poussé son travail sur \`$BRANCH\` (checkpoint) sans ouvrir la PR (run $GITHUB_RUN_ID interrompu avant la fin) — le workflow l'ouvre à sa place.$'\n\nCloses #${ISSUE_NUMBER}\n\nVérifications : CI + review AI ci-dessous.'")
+                  --body "Implémentation automatique de #${ISSUE_NUMBER} : l'agent AI a poussé son travail sur \`$BRANCH\` (checkpoint) sans ouvrir la PR (run $GITHUB_RUN_ID interrompu avant la fin) — le workflow l'ouvre à sa place."$'\n\nCloses #'"${ISSUE_NUMBER}"$'\n\nVérifications : CI + review AI ci-dessous.')
                 PR=$(basename "$PR_URL")
                 gh pr edit "$PR" --add-label ai 2>/dev/null || true
                 echo "PR #$PR créée depuis la branche checkpoint $BRANCH ($AHEAD commit(s) en avance)."
