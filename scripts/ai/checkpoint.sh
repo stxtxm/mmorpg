@@ -51,8 +51,6 @@ elif [ "$CURRENT" != "$BRANCH" ]; then
   git checkout -q "$BRANCH" || { echo "::warning::checkpoint : bascule vers $BRANCH impossible (arbre sale en conflit ?)" >&2; exit 1; }
 fi
 
-# git add -A respecte le `git update-index --assume-unchanged opencode.json` posé
-# par ai-dev.yml : le opencode.json restauré du workflow ne sera pas committé.
 git add -A
 if git diff --cached --quiet; then
   echo "checkpoint : arbre propre sur $BRANCH, rien à pousser."

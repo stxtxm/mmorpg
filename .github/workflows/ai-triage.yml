@@ -36,10 +36,11 @@ jobs:
     env:
       GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
       OPENCODE_MODELS: ${{ vars.OPENCODE_TRIAGE_MODELS || vars.OPENCODE_MODELS }}
-      GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
-      GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
-      OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
+      OPENCODE_ROLE: triage
       OPENCODE_MODEL: ${{ vars.OPENCODE_MODEL }}
+      # Configuration d'opencode figée dans /tmp, rien du dossier de travail (cf. ai-review.yml).
+      OPENCODE_CONFIG: /tmp/opencode.json
+      OPENCODE_DISABLE_PROJECT_CONFIG: '1'
       OPENCODE_TIMEOUT_MIN: '8'
       OPENCODE_IDLE_S: '90'
       # La chaîne (5 modèles × 8 min) ne doit pas dépasser le job (20 min).
@@ -60,21 +61,20 @@ jobs:
           rm -rf bot-reports
           git clone -q --depth 1 --branch bot-reports \
             "https://github.com/${GITHUB_REPOSITORY}.git" bot-reports
+          LATEST=$(find bot-reports -mindepth 1 -maxdepth 1 -type d ! -name '.*' -printf '%f\n' | sort | tail -1)
+          if [ -z "$LATEST" ]; then
+            echo "::notice::aucun rapport sur bot-reports : triage ignoré."
+            exit 0
+          fi
           if [ -z "${REPORT_NAME:-}" ]; then
-            REPORT_NAME=$(ls -1 bot-reports | grep -v '^\.' | sort | tail -1)
+            REPORT_NAME="$LATEST"
           fi
           if [ ! -d "bot-reports/$REPORT_NAME" ]; then
             # Rapport nommé absent (course de publication, branche bot-reports
             # recréée…) : plutôt que d'échouer sec sans triage, replier sur le
             # rapport le plus récent réellement présent.
-            FALLBACK=$(ls -1 bot-reports | grep -v '^\.' | sort | tail -1 || true)
-            if [ -z "$FALLBACK" ]; then
-              echo "::error::rapport '$REPORT_NAME' introuvable et aucun rapport sur bot-reports/"
-              ls -1 bot-reports
-              exit 1
-            fi
-            echo "::warning::rapport '$REPORT_NAME' introuvable dans bot-reports/ — repli sur le plus récent : $FALLBACK"
-            REPORT_NAME="$FALLBACK"
+            echo "::warning::rapport '$REPORT_NAME' introuvable dans bot-reports/ — repli sur le plus récent : $LATEST"
+            REPORT_NAME="$LATEST"
           fi
           echo "Tri de $REPORT_NAME"
           echo "REPORT_NAME=$REPORT_NAME" >> "$GITHUB_ENV"
@@ -121,7 +121,8 @@ jobs:
               echo ""
             fi
             echo "## Issues actuellement ouvertes (à dédoublonner strictement)"
-            jq -r '.[] | "- #\(.number) [\(.labels | map(.name) | join(","))]: \(.title)"' /tmp/open-issues.json
+            # Le titre d'une issue ouverte par un compte externe est masqué : « #N (externe) ».
+            node scripts/ai/trust.mjs open-issues
           } > "$BUNDLE"
 
           echo "skip_llm=$SKIP_LLM" >> "$GITHUB_OUTPUT"
@@ -139,16 +140,22 @@ jobs:
       - name: triage par opencode
         id: llm
         if: steps.reports.outputs.found == 'true' && steps.prep.outputs.skip_llm != 'true'
-        run: scripts/ai/run-opencode.sh scripts/ai/triage.md
+        run: |
+          # AGENTS.md est joint au prompt : opencode ne le lit plus lui-même (configuration du projet désactivée).
+          cp opencode.json /tmp/opencode.json
+          { cat scripts/ai/triage.md; printf '\n\n---\n# AGENTS.md (règles du projet)\n\n'; cat AGENTS.md; } > /tmp/triage.md
+          scripts/ai/run-opencode.sh /tmp/triage.md
       - name: résumé
         if: always() && steps.reports.outputs.found == 'true'
+        env:
+          SKIP_LLM: ${{ steps.prep.outputs.skip_llm }}
         run: |
           {
             echo "### Triage \`$REPORT_NAME\`"
             if [ -f "bot-reports/$REPORT_NAME/triage-digest.md" ]; then
               cat "bot-reports/$REPORT_NAME/triage-digest.md"
             fi
-            if [ "${{ steps.prep.outputs.skip_llm }}" = "true" ]; then
+            if [ "$SKIP_LLM" = "true" ]; then
               echo "- **Court-circuit rapide** : rapport sain, aucune anomalie et une proposition déjà faite il y a moins de 12 h (LLM économisé)."
             elif [ -f /tmp/opencode-meta.json ]; then
               jq -r '"- **Modèle** : `\(.model)` en `\(.elapsedSec)s` (tentative \(.attempt)/\(.totalModels))"' /tmp/opencode-meta.json || true

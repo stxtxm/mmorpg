@@ -10,7 +10,7 @@ import { randomBytes } from 'node:crypto';
 import { WebSocket } from 'ws';
 
 const URL = process.env.WS_URL ?? 'ws://127.0.0.1:2567';
-const ws = new WebSocket(URL);
+const ws = /** @type {WebSocket & { _iv?: NodeJS.Timeout }} */ (new WebSocket(URL));
 const timeout = setTimeout(() => {
   console.error(`TIMEOUT (phase=${phase})`);
   process.exit(2);
@@ -96,7 +96,7 @@ async function tokenScenario() {
   const token = randomBytes(16).toString('base64url');
   const session = () => new Promise((resolve) => {
     const s = new WebSocket(URL);
-    const api = { s, onMessage: () => {}, closed: new Promise((r) => s.on('close', (code) => r(code))) };
+    const api = { s, onMessage: (_m) => {}, closed: new Promise((r) => s.on('close', (code) => r(code))) };
     s.on('error', (e) => fail(`ERR jeton ${e.message}`));
     s.on('open', () => s.send(JSON.stringify({ t: 'hello', name: 'Jeton', token })));
     s.on('message', (d) => {

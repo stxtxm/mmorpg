@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import {
   DAILY_SESSION_MS,
+  PLAYTEST_RUN_TITLE,
   TRIAGE_RETRY_MS,
   anomalyFingerprint,
   buildTriageDigest,
@@ -179,6 +180,37 @@ describe('triage-helper bots & télémétrie', () => {
     expect(gate(paused, [run(30, 'success'), run(TRIAGE_RETRY_MS / 3_600_000, 'failure')]).trigger).toBe('playtest');
     expect(gate(paused, [run(30, 'success'), run(1, 'cancelled')]).trigger).toBe('playtest');
   });
+
+  it('collecte : une session plantée n\'est pas une session faite, une session en cours n\'est pas doublée', () => {
+    const now = Date.parse('2026-12-11T06:00:00Z');
+    const at = (hoursAgo: number) => new Date(now - hoursAgo * 3_600_000).toISOString();
+    const triage = (hoursAgo: number, runId: number) => ({
+      createdAt: at(hoursAgo), status: 'completed', conclusion: 'success', displayTitle: `AI triage (2026-12-11T03-00-00-${runId})`,
+    });
+    const session = (hoursAgo: number, databaseId: number, conclusion?: string) => ({
+      databaseId, createdAt: at(hoursAgo), status: conclusion ? 'completed' : 'in_progress', conclusion, displayTitle: PLAYTEST_RUN_TITLE,
+    });
+    const gate = (runs: object[], playtests: object[]) => decideCollectTrigger({ force: false, needsAiTriage: false, runs, playtests, nowMs: now }).trigger;
+
+    // Le triage du rapport synthétique d'une session plantée réussit (run 48988401204) : la session, rouge, ne compte pas.
+    expect(gate([triage(5, 777)], [session(5, 777, 'failure')])).toBe('playtest');
+    // ... mais elle n'est retentée qu'après 4 h (pas de tempête de sessions).
+    expect(gate([triage(2, 777)], [session(2, 777, 'failure')])).toBe('none');
+    // Session saine : comptée pendant 12 h.
+    expect(gate([triage(5, 778)], [session(5, 778, 'success')])).toBe('none');
+    // Session en cours : jamais doublée, même sans triage récent.
+    expect(gate([triage(30, 1)], [session(0.1, 779)])).toBe('none');
+    // Session finie il y a moins de 4 h dont le triage n'a pas encore tourné.
+    expect(gate([triage(30, 1)], [session(1, 780, 'success')])).toBe('none');
+    // Les collectes de bots.yml portent un autre titre : elles ne comptent pas.
+    expect(gate([triage(30, 1)], [{ ...session(1, 781, 'success'), displayTitle: 'Bots (collect)' }])).toBe('playtest');
+
+    // Le titre des runs de playtest vient du `run-name` de bots.yml, et une session en cours n'y est jamais annulée.
+    const botsYml = readFileSync(resolve(import.meta.dirname, '../.github/workflows/bots.yml'), 'utf8');
+    expect(botsYml).toContain(`run-name: "Bots (\${{ inputs.mode || 'collect' }})"`);
+    expect(PLAYTEST_RUN_TITLE).toBe('Bots (playtest)');
+    expect(botsYml).toContain("cancel-in-progress: ${{ inputs.mode != 'playtest' }}");
+  });
 });
 
 describe('intégrité pipeline & scripts AI', () => {
@@ -210,7 +242,93 @@ describe('intégrité pipeline & scripts AI', () => {
   });
 
   it('scripts bash AI syntaxiquement valides (bash -n)', () => {
-    execFileSync('bash', ['-n', 'scripts/ai/run-opencode.sh', 'scripts/ai/install-opencode.sh', 'scripts/ai/checkpoint.sh'], { cwd: root });
+    execFileSync('bash', ['-n', 'scripts/ai/run-opencode.sh', 'scripts/ai/install-opencode.sh', 'scripts/ai/checkpoint.sh', 'scripts/ai/parity-check.sh'], { cwd: root });
+  });
+
+  it('chaînes par défaut : modèles Kilo déclarés dans opencode.json, aucun modèle Zen en review', () => {
+    const declared = Object.keys(JSON.parse(readFileSync(resolve(root, 'opencode.json'), 'utf8')).provider['kilo-free'].models);
+    for (const role of ['dev', 'triage', 'review']) {
+      const chain = execFileSync('bash', ['scripts/ai/run-opencode.sh', '--list-models'], {
+        cwd: root, encoding: 'utf8', env: { ...process.env, OPENCODE_ROLE: role, OPENCODE_MODELS: '', OPENCODE_MODEL: '' },
+      }).trim().split('\n');
+      expect(chain.length, role).toBeGreaterThanOrEqual(4);
+      for (const id of chain.filter((m) => m.startsWith('kilo-free/'))) expect(declared).toContain(id.slice('kilo-free/'.length));
+      if (role === 'review') expect(chain.some((m) => m.startsWith('opencode/'))).toBe(false);
+    }
+  });
+
+  it('aucune clé de fournisseur de modèles, et opencode ne lit que la configuration figée de master', () => {
+    const dir = resolve(root, '.github/workflows');
+    for (const f of readdirSync(dir)) {
+      expect(readFileSync(join(dir, f), 'utf8'), f).not.toMatch(/[A-Z]+_API_KEY/);
+    }
+    expect(readFileSync(resolve(root, 'opencode.json'), 'utf8')).not.toContain('{env:');
+    // Sans ces deux variables, une PR remplace le prompt système ou fait exécuter son code (.opencode/).
+    for (const f of ['ai-triage.yml', 'ai-dev.yml', 'ai-review.yml']) {
+      const yml = readFileSync(join(dir, f), 'utf8');
+      expect(yml, f).toContain('OPENCODE_CONFIG: /tmp/opencode.json');
+      expect(yml, f).toContain("OPENCODE_DISABLE_PROJECT_CONFIG: '1'");
+    }
+  });
+
+  it('aucune expression ${{ }} développée dans un script (injection par nom de branche ou titre)', () => {
+    const files = [
+      ...readdirSync(resolve(root, '.github/workflows')).map((f) => `.github/workflows/${f}`),
+      ...readdirSync(resolve(root, '.github/actions')).map((d) => `.github/actions/${d}/action.yml`),
+    ];
+    expect(files.length).toBeGreaterThan(8);
+    for (const f of files) {
+      for (const line of readFileSync(resolve(root, f), 'utf8').split('\n')) {
+        if (!line.includes('${{') || /^\s*#/.test(line)) continue;
+        // Une expression n'est permise que comme valeur d'une clé YAML (env, with, if, name…), jamais dans `run:`.
+        expect(line, f).toMatch(/^\s*(- )?(?!run:)[A-Za-z_][\w-]*:\s/);
+      }
+    }
+  });
+
+  it('review : merge du commit relu, ni auto-approbation ni PR de fork ou brouillon', () => {
+    const reviewYml = readFileSync(resolve(root, '.github/workflows/ai-review.yml'), 'utf8');
+    const devYml = readFileSync(resolve(root, '.github/workflows/ai-dev.yml'), 'utf8');
+    const watchdog = readFileSync(resolve(root, '.github/workflows/ai-watchdog.yml'), 'utf8');
+    // Le SHA mergé est celui qui a été relu, jamais le head relu à l'instant du merge (run 48961528162).
+    expect(reviewYml).toContain('--match-head-commit "$EXPECTED"');
+    expect(reviewYml).not.toContain('--match-head-commit "$HEAD_SHA"');
+    expect(reviewYml).not.toContain('--approve');
+    expect(reviewYml).not.toMatch(/actions\/runs\/[^\s"]+\/approve/);
+    for (const yml of [reviewYml, devYml, watchdog]) expect(yml).toContain('isCrossRepository');
+    for (const yml of [reviewYml, watchdog]) expect(yml).toContain('isDraft');
+    // Texte d'auteurs de confiance uniquement dans les contextes des agents.
+    for (const yml of [reviewYml, devYml]) {
+      expect(yml).toContain('trust.mjs issue');
+      expect(yml).not.toMatch(/gh (issue|pr) view [^\n]*--comments/);
+    }
+    expect(devYml).toContain('trust.mjs dev-gate');
+    expect(readFileSync(resolve(root, '.github/workflows/ai-triage.yml'), 'utf8')).toContain('trust.mjs open-issues');
+  });
+
+  it('CI, Pages, Cloudflare et watchdog : réglages verrouillés', () => {
+    const read = (f: string) => readFileSync(resolve(root, '.github', f), 'utf8');
+    const ciYml = read('workflows/ci.yml');
+    expect(ciYml).toContain('rhysd/actionlint:1.7.12');
+    expect(ciYml).not.toContain('pyyaml');
+    expect(ciYml).toContain('name: workflows YAML valides');
+    expect(ciYml).toContain('npx tsc -p tsconfig.scripts.json');
+    expect(ciYml).toContain('wrangler deploy --dry-run');
+    expect(ciYml).toContain("MOBILE: '1'");
+    expect(JSON.parse(readFileSync(resolve(root, 'package.json'), 'utf8')).scripts.typecheck).toContain('tsconfig.scripts.json');
+    const pagesYml = read('workflows/pages.yml');
+    expect(pagesYml).toContain("paths: ['client/**'");
+    expect(pagesYml).not.toContain('gh-pages');
+    const cfYml = read('workflows/deploy-cloudflare.yml');
+    expect(cfYml).toContain('group: deploy-cloudflare');
+    // Le secret n'est visible que de l'étape de déploiement (pas de `npm ci`).
+    expect(cfYml.match(/secrets\.CLOUDFLARE_API_TOKEN/g)).toHaveLength(1);
+    const watchdog = read('workflows/ai-watchdog.yml');
+    expect(watchdog).toContain('20[0-9][0-9]-*)');
+    expect(watchdog).not.toContain('2026-*)');
+    expect(watchdog).toContain('Pipeline AI muet');
+    expect(watchdog).toContain('gh workflow run ai-models-probe.yml');
+    expect(read('actions/publish-bot-report/action.yml')).toContain('head -n -200');
   });
 
   it('ai-dev : checkpoint entre modèles, retry après échec LLM, reprise de branche, concurrence par issue', () => {
@@ -245,7 +363,7 @@ describe('intégrité pipeline & scripts AI', () => {
     // Sous pipefail, `| head` non gardé tue le producteur par SIGPIPE (exit 141)
     // dès que le diff dépasse la troncature — la review de la PR #129 est morte là-dessus.
     expect(reviewYml).toContain('| head -c 28000 || true');
-    expect(reviewYml).toContain('echo "$DIFF_LINES" | head -n 40 || true');
+    expect(readFileSync(resolve(root, 'scripts/ai/parity-check.sh'), 'utf8')).toContain('echo "$DIFF_LINES" | head -n 40 || true');
     // Watchdog : retry différé des ai:blocked (quota transitoire) borné à 3 tentatives.
     expect(watchdog).toContain('<!-- ai-retry -->');
     expect(watchdog).toContain('cooldown');
@@ -324,6 +442,8 @@ describe('run-opencode.sh avec un faux opencode (stub PATH)', () => {
     ...process.env,
     PATH: `${s.dir}:${process.env.PATH ?? ''}`,
     STUB_LOG: s.stubLog,
+    // Journaux privés : deux suites lancées en même temps sur la machine se lisaient l'une l'autre dans /tmp.
+    OPENCODE_LOG_DIR: s.dir,
     OPENCODE_ATTEMPT_HOOK: s.hook,
     OPENCODE_IDLE_S: '60',
     ...extra,

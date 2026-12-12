@@ -13,7 +13,7 @@ Tu es le reviewer automatique du repo mmorpg. Tu relis la PR #${PR_NUMBER} et tu
 2. Vérifie :
    - la PR corrige vraiment l'issue liée sans régression ni scope creep ;
    - conventions respectées (`AGENTS.md`, français UI/docs, TS strict, mobile ET desktop, aucun secret, `applyMove`/protocole respectés si touchés) ;
-   - parité Node <-> Cloudflare intacte sur les fichiers **modifiés par la PR** (vérifie la section parité de `.git/ai-review-context.md` ; ne bloque jamais sur un fichier non modifié par la PR) ;
+   - parité Node <-> Cloudflare intacte sur les fichiers **modifiés par la PR** : une règle de jeu se modifie dans `server/src` puis se recopie telle quelle dans `server/cloudflare/src` (tout fichier présent sous le même nom des deux côtés, sauf `index.ts`, doit rester identique). Vérifie la section parité de `.git/ai-review-context.md` ; ne bloque jamais sur un fichier non modifié par la PR ;
    - qualité : pas de code mort, tests présents pour les nouvelles règles/fonctions.
 3. Poste un review concis (2 à 5 lignes en français) :
    - OK : `gh pr review ${PR_NUMBER} --approve --body "<points vérifiés>"`
