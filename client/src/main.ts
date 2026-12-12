@@ -27,7 +27,7 @@ import { Menu } from './menu';
 import { summarizeFrames, recommendQuality, describeSample, qualityLabel, shouldRemeasure, adaptiveDowngrade, MEASURE_MS } from './perf';
 import { addEntry, formatEntry, recentEntries, type CombatLogEntry } from './combatlog';
 import { buildWoWWorld, createTerrainSampler, type World } from './world';
-import { createMobSystem, createNpcSystem, type MobSystem, type NpcSystem, type MarkerState } from './entities';
+import { addContactShadow, createMobSystem, createNpcSystem, type MobSystem, type NpcSystem, type MarkerState } from './entities';
 import {
   createCharacter, parseDesign, designForAdventurer, resolveArchetype,
   type Character, type CharacterDesign, type CharacterAction,
@@ -336,6 +336,7 @@ async function enterWorld(design: CharacterDesign, name: string, token: string):
   // personnage + systèmes VFX/boss
   const char = createCharacter(scene, design, name);
   self = { root: char.root, char, targetPos: new Vector3(0, 0, 0), targetRot: 0, name };
+  addContactShadow(scene, char.root, 1.3);
   predicted = { x: 0, z: 0 };
   vfxSystem = createVfxSystem(scene);
   bossRenderer = createBossRenderer(scene);
@@ -434,6 +435,9 @@ function buildWorld(): void {
     shadows.blurKernel = 14;
     shadows.bias = 0.0012;
     shadows.normalBias = 0.02;
+    // Bornes Z serrées sur les casters : sans elles, la précision de profondeur de l'ESM noircissait
+    // les murs (essai G de l'audit visuel).
+    sun.autoCalcShadowZBounds = true;
   }
 
   world = buildWoWWorld(scene, {
@@ -444,13 +448,11 @@ function buildWorld(): void {
     quality: settings.quality,
   });
 
-  if (shadows) {
-    self?.root.getChildMeshes().forEach((m) => shadows?.addShadowCaster(m));
-    for (const a of remotes.values()) a.root.getChildMeshes().forEach((m) => shadows?.addShadowCaster(m));
-    bossRenderer?.addShadowCaster(shadows);
-  }
+  // Ombres portées : décor (world.ts) et joueur local seulement ; les autres entités ont une ombre
+  // de contact (addContactShadow).
+  if (shadows) self?.root.getChildMeshes().forEach((m) => shadows?.addShadowCaster(m));
 
-  // Entités RPG (recréées avec le monde : elles dépendent des ombres/du terrain).
+  // Entités RPG (recréées avec le monde : elles dépendent du terrain).
   ensureRpgSystems();
   if (catalog) {
     updateQuestUi();
@@ -1177,7 +1179,7 @@ function spawnPendingRemote(): void {
   const rawDesign = (p as { design?: string }).design;
   const design = rawDesign ? parseDesign(rawDesign) : designForAdventurer(p.name || p.id);
   const ch = createCharacter(scene, design, p.id);
-  if (shadows) ch.root.getChildMeshes().forEach((m) => shadows?.addShadowCaster(m));
+  addContactShadow(scene, ch.root, 1.3);
   ch.root.position.set(p.x, groundY(p.x, p.z), p.z);
   makeNameplate(ch.root, p.bot ? `🤖 ${p.name}` : p.name, p.bot ? '#7ad0ff' : '#ffd24d');
   const actor: Actor = {
@@ -1298,8 +1300,8 @@ function groundY(x: number, z: number): number {
 
 function ensureRpgSystems(): void {
   if (!scene) return;
-  if (!mobSystem) mobSystem = createMobSystem(scene, groundY, shadows);
-  if (!npcSystem && catalog) npcSystem = createNpcSystem(scene, catalog.npcs, groundY, shadows);
+  if (!mobSystem) mobSystem = createMobSystem(scene, groundY);
+  if (!npcSystem && catalog) npcSystem = createNpcSystem(scene, catalog.npcs, groundY);
 }
 
 function resetRpgSystems(): void {
@@ -1547,7 +1549,6 @@ function applyBoss(b: ServerBoss | null): void {
     windupRadius: b.windupRadius ?? 0,
     windupX: typeof b.windupX === 'number' ? b.windupX : b.x,
     windupZ: typeof b.windupZ === 'number' ? b.windupZ : b.z,
-    shadows,
   });
   hud?.setBoss({ ...bossInfo, windupIn: windupMs, windup: windupMs > 0 });
 }

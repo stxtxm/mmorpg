@@ -3,18 +3,49 @@
 // Les positions viennent du serveur (autoritaire) ; on interpole et anime à l'affichage.
 
 import type { Scene } from '@babylonjs/core/scene';
-import type { ShadowGenerator } from '@babylonjs/core/Lights/Shadows/shadowGenerator';
 import { StandardMaterial } from '@babylonjs/core/Materials/standardMaterial';
 import { Color3 } from '@babylonjs/core/Maths/math.color';
 import type { Vector3 } from '@babylonjs/core/Maths/math.vector';
 import { Mesh } from '@babylonjs/core/Meshes/mesh';
+import type { InstancedMesh } from '@babylonjs/core/Meshes/instancedMesh';
 import type { TransformNode } from '@babylonjs/core/Meshes/transformNode';
+import { CreateGround } from '@babylonjs/core/Meshes/Builders/groundBuilder';
 import { CreatePlane } from '@babylonjs/core/Meshes/Builders/planeBuilder';
+// Effet de bord requis par createInstance (docs/ARCHITECTURE.md, « Imports Babylon.js »).
+import '@babylonjs/core/Meshes/instancedMesh';
 import type { MobView, NpcView } from './protocol';
 import { buildUniqueMobModel, createMobSharedAssets, type UniqueMobModel } from './mob-models';
 import { buildQuestMarkers3D, createUniqueNpcModel, type UniqueNpcModel } from './npc-models';
+import { radialTexture } from './textures';
 
 export type GroundY = (x: number, z: number) => number;
+
+/**
+ * Ombre de contact : disque sombre au sol sous `root` (joueurs, PNJ, monstres). Toutes sont des
+ * instances d'un seul mesh, donc un seul draw call : les entités ne sont plus inscrites dans la
+ * carte d'ombres (un draw call par morceau et par image, pour une ombre qu'on ne voyait pas).
+ */
+export function addContactShadow(scene: Scene, root: TransformNode, size: number): InstancedMesh {
+  let src = scene.getMeshByName('contactShadow') as Mesh | null;
+  if (!src) {
+    const mat = new StandardMaterial('contactShadowMat', scene);
+    mat.opacityTexture = radialTexture(scene, 'contactShadowTex', [0, 0, 0], [0, 0, 0, 0]);
+    mat.diffuseColor = Color3.Black();
+    mat.specularColor = Color3.Black();
+    mat.disableLighting = true;
+    // Pas de freeze() : gelé, ce matériau d'instances ne s'affichait plus (vérifié dans Chrome).
+    src = CreateGround('contactShadow', { width: 1, height: 1 }, scene);
+    src.material = mat;
+    src.isPickable = false;
+    src.isVisible = false; // seules les instances se dessinent
+  }
+  const shadow = src.createInstance(`${root.name}_shadow`);
+  shadow.parent = root;
+  shadow.position.y = 0.03;
+  shadow.scaling.setAll(size);
+  shadow.isPickable = false;
+  return shadow;
+}
 
 // ---------------------------------------------------------------------------
 // MOBS
@@ -34,6 +65,7 @@ interface MobActor {
   model: UniqueMobModel;
   hpBg: Mesh;
   hpFill: Mesh;
+  shadow: InstancedMesh;
   targetX: number;
   targetZ: number;
   targetHp: number;
@@ -46,7 +78,7 @@ interface MobActor {
   prevZ: number;
 }
 
-export function createMobSystem(scene: Scene, groundY: GroundY, shadows?: ShadowGenerator | null): MobSystem {
+export function createMobSystem(scene: Scene, groundY: GroundY): MobSystem {
   const actors = new Map<string, MobActor>();
   const pendingSpawns = new Map<string, MobView>();
   const shared = createMobSharedAssets(scene);
@@ -74,9 +106,6 @@ export function createMobSystem(scene: Scene, groundY: GroundY, shadows?: Shadow
   const spawn = (m: MobView): MobActor => {
     const model = buildUniqueMobModel(scene, m.id, m.type, shared);
     const root = model.root;
-    if (shadows) {
-      for (const part of model.bodyParts) shadows.addShadowCaster(part);
-    }
 
     const barY = 1.48 * model.variant.scale;
     const hpBg = makeBar(`mobHpBg_${m.id}`, hpBgMat, 1.04, 0.14);
@@ -94,6 +123,7 @@ export function createMobSystem(scene: Scene, groundY: GroundY, shadows?: Shadow
       model,
       hpBg,
       hpFill,
+      shadow: addContactShadow(scene, root, 1.5),
       targetX: m.x,
       targetZ: m.z,
       targetHp: m.hp,
@@ -129,6 +159,7 @@ export function createMobSystem(scene: Scene, groundY: GroundY, shadows?: Shadow
         actor.root.position.set(m.x, groundY(m.x, m.z), m.z);
         actor.prevX = m.x;
         actor.prevZ = m.z;
+        actor.shadow.setEnabled(true);
       }
       actor.targetX = m.x;
       actor.targetZ = m.z;
@@ -148,6 +179,7 @@ export function createMobSystem(scene: Scene, groundY: GroundY, shadows?: Shadow
         actor.deadSince = now;
         actor.hpBg.setEnabled(false);
         actor.hpFill.setEnabled(false);
+        actor.shadow.setEnabled(false);
       }
     }
   };
@@ -254,7 +286,7 @@ interface NpcActor {
   baseRotY: number;
 }
 
-export function createNpcSystem(scene: Scene, npcs: NpcView[], groundY: GroundY, shadows?: ShadowGenerator | null): NpcSystem {
+export function createNpcSystem(scene: Scene, npcs: NpcView[], groundY: GroundY): NpcSystem {
   const actors = new Map<string, NpcActor>();
 
   npcs.forEach((npc) => {
@@ -263,7 +295,7 @@ export function createNpcSystem(scene: Scene, npcs: NpcView[], groundY: GroundY,
     root.position.set(npc.x, groundY(npc.x, npc.z), npc.z);
     const baseRotY = Math.atan2(-npc.x, -npc.z);
     root.rotation.y = baseRotY;
-    if (shadows) root.getChildMeshes().forEach((m) => shadows.addShadowCaster(m));
+    addContactShadow(scene, root, 1.3);
 
     const markers = buildQuestMarkers3D(scene, `npcMark_${npc.id}`);
     markers.available.parent = root;
