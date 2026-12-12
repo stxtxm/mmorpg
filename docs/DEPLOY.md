@@ -3,7 +3,7 @@
 ## CI/CD (GitHub)
 - **CI** `.github/workflows/ci.yml` : PR + push `master` ; `npm ci`; typecheck; build; `vitest`; test WS ; **CF typecheck**. 
 - **Pages** `.github/workflows/pages.yml` : build `VITE_WS_URL` + **GitHub Pages** auto sur `master`. 
-- **Cloudflare** `.github/workflows/deploy-cloudflare.yml` : `wrangler deploy`, `if` secret présent. 
+- **Cloudflare** `.github/workflows/deploy-cloudflare.yml` : `wrangler deploy`, `if` secret présent, sur `push master` ou lancement manuel uniquement — **jamais depuis une PR** (ce Worker est la production ; test `tests/pipeline.test.ts`). 
 - **`master` protégé** : PR obligatoire, checks CI, pas de push direct, (conversation résolue). 
 
 ## Secrets/vars (hors repo)

@@ -6,10 +6,8 @@ on:
     paths:
       - 'server/cloudflare/**'
       - '.github/workflows/deploy-cloudflare.yml'
-  pull_request:
-    paths:
-      - 'server/cloudflare/**'
-      - '.github/workflows/deploy-cloudflare.yml'
+  # Jamais sur `pull_request` : ce Worker est la production, et le code d'une PR n'est pas relu.
+  # Une PR est validée par le job requis « typecheck Cloudflare worker » de la CI.
   workflow_dispatch:
 
 permissions:
