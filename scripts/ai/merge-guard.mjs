@@ -8,21 +8,34 @@ export const MAX_LINES = 200; // lignes modifiées hors tests/**, docs/** et *.m
 export const MAX_UNTESTED_LINES = 10; // lignes de code acceptées sans aucun test (règle 5)
 export const SMOKE_CHECK = 'smoke navigateur (non bloquant)';
 
-// Ce qui fait tourner, configure, déploie ou surveille le pipeline : un agent ne modifie pas seul ce qui le garde.
 const PROTECTED = [
+  // Ce qui fait tourner, configure, déploie ou surveille le pipeline : un agent ne modifie pas seul ce qui le garde.
   /^\.github\//, /^scripts\/ai\//, /^\.opencode\//, /^opencode\.json$/, /^AGENTS\.md$/, /^CLAUDE\.md$/,
   /(^|\/)package(-lock)?\.json$/, /(^|\/)tsconfig[^/]*\.json$/, /(^|\/)vitest\.config\.\w+$/,
   /^server\/cloudflare\/wrangler\.toml$/, /^server\/Dockerfile/, /^deploy\//,
   /^tests\/pipeline/, /^scripts\/test-server-ci\.mjs$/, /^scripts\/bots\/(triage-helper\.mjs|balance-targets\.json)$/,
+  // Les juges : ce qui teste ou mesure une PR ne peut pas être modifié par elle (smoke : règle 6 ; simulation : règle 7).
+  /^scripts\/smoke-browser\.mjs$/, /^tests\/(server-ws\.mjs|parity\.test\.ts|balance\.test\.ts)$/, /^server\/src\/sim\.ts$/,
+  // Les hôtes : aucune règle de jeu n'y a sa place, et une erreur y coupe la production ou fait sauter le quota gratuit.
+  /^server\/src\/(server|index)\.ts$/, /^server\/cloudflare\/src\/(index|lifecycle)\.ts$/,
+  // Ce qui part dans le navigateur de chaque joueur hors code du jeu.
+  /^client\/(index\.html|vite\.config\.ts)$/, /^client\/public\//,
 ];
 export const isProtectedPath = (path) => PROTECTED.some((re) => re.test(path));
 
 const isCode = (path) => /^(client\/src\/|server\/(.*\/)?src\/|scripts\/bots\/)/.test(path);
 const isProse = (path) => /^(tests|docs)\//.test(path) || path.endsWith('.md');
 const lines = (files, keep) => files.filter((f) => keep(f.filename)).reduce((n, f) => n + f.additions + f.deletions, 0);
+// Une règle de jeu vit en deux copies identiques, `server/src/X.ts` et `server/cloudflare/src/X.ts` (parité contrôlée
+// par la review et par les tests) : quand la PR contient les deux, seule la première est comptée. Les `index.ts`,
+// propres à chaque hôte, sont protégés (règle 2) et n'arrivent jamais jusqu'au comptage.
+function withoutCopies(files) {
+  const names = new Set(files.map((f) => f.filename));
+  return files.filter((f) => !(f.filename.startsWith('server/cloudflare/src/') && names.has(f.filename.replace('server/cloudflare/src/', 'server/src/'))));
+}
 
 /**
- * @typedef {{ filename: string, previous_filename?: string, additions: number, deletions: number }} ChangedFile
+ * @typedef {{ filename: string, previous_filename?: string, status?: string, additions: number, deletions: number }} ChangedFile
  * @param {{
  *   files: ChangedFile[],
  *   changedFiles?: number,       // nombre de fichiers annoncé par la PR : une liste incomplète n'est pas jugée
@@ -34,6 +47,7 @@ const lines = (files, keep) => files.filter((f) => keep(f.filename)).reduce((n, 
  * }} pr
  * @returns {{ action: 'ignore' | 'human' | 'dev' | 'wait' | 'merge', rule: number, reason: string }}
  *   human = label `ai:revue-humaine`, aucun merge ; dev = renvoi à ai-dev ; wait = rien (le watchdog relance la review).
+ *   Règles 2, 3 et 9 → human ; 5, 6 et 7 → dev ; 8 = verdict et checks (la règle 4 de l'audit n'a pas été retenue).
  */
 export function decideMerge(pr) {
   // Les noms de fichiers viennent de la PR : une seule ligne, sans caractère de contrôle ni accent grave.
@@ -47,10 +61,19 @@ export function decideMerge(pr) {
   if (pr.changedFiles != null && pr.changedFiles !== files.length) {
     return out('human', 2, `liste des fichiers incomplète (${files.length} lus sur ${pr.changedFiles}) : chemins protégés non vérifiables`);
   }
-  const size = lines(files, (p) => !isProse(p));
+  const counted = withoutCopies(files);
+  const size = lines(counted, (p) => !isProse(p));
   if (size > MAX_LINES) return out('human', 3, `${size} lignes modifiées hors tests et documentation (plafond : ${MAX_LINES})`);
+  // Règle 9 : une PR ne fait pas passer la CI en retirant des tests (un renommage peut sortir un fichier de la suite).
+  // shortcut: un test neutralisé sans retirer de ligne (`it.skip`, assertion vidée) n'est vu que par la review ; à chercher dans le diff si le cas se présente.
+  const inTests = (path) => path.startsWith('tests/');
+  const gone = files.find((f) => (inTests(f.filename) && f.status === 'removed') || inTests(f.previous_filename ?? ''));
+  if (gone) return out('human', 9, `fichier de test supprimé ou renommé : ${gone.previous_filename ?? gone.filename}`);
+  const tests = files.filter((f) => inTests(f.filename));
+  const [added, removed] = [tests.reduce((n, f) => n + f.additions, 0), tests.reduce((n, f) => n + f.deletions, 0)];
+  if (removed > added) return out('human', 9, `tests affaiblis : ${removed} lignes retirées pour ${added} ajoutées sous tests/`);
 
-  const code = lines(files, isCode);
+  const code = lines(counted, isCode);
   if (code > MAX_UNTESTED_LINES && !files.some((f) => f.filename.startsWith('tests/') && f.additions > 0)) {
     return out('dev', 5, `${code} lignes de code sans aucun test : ajouter ou compléter un test dans tests/ qui couvre le changement`);
   }

@@ -128,24 +128,35 @@ describe('garde-fous d\'auto-merge (scripts/ai/merge-guard.mjs)', () => {
     decideMerge({ files, verdict: 'approve', checksGreen: true, ...extra });
   const small = [file('server/src/gameplay.ts', 6, 2), file('tests/gameplay.test.ts', 12)];
 
-  it('rétrospective : sur les 23 PR AI mergées, 12 auraient été arrêtées, dont toutes celles qui ont causé un défaut', () => {
+  it('rétrospective sur les 23 PR AI mergées : les petits correctifs passent seuls, celles qui ont mal tourné sont arrêtées', () => {
     const merged: Record<string, ReturnType<typeof file>[]> = JSON.parse(readFileSync(resolve(root, 'tests/pipeline-fixtures/merged-ai-prs.json'), 'utf8'));
     expect(Object.keys(merged)).toHaveLength(23);
-    const stoppedBy = (rule: number) => Object.keys(merged).filter((n) => pr(merged[n]).rule === rule && pr(merged[n]).action !== 'merge').map(Number);
-    // Chemin protégé : #130 (checkpoint bogué approuvé dans une PR qui touchait .github/), #133 (boss).
-    expect(stoppedBy(2)).toEqual([32, 130, 133]);
-    // Taille : #92 (quêtes journalières mortes).
-    expect(stoppedBy(3)).toEqual([28, 92]);
-    // Code sans test : #108 (plantage du playtest). #32 et #92, déjà arrêtées plus haut, n'en avaient pas non plus.
-    expect(stoppedBy(5)).toEqual([57, 67, 76, 82, 86, 108, 126]);
-    for (const n of [32, 92]) expect(merged[n].some((f) => f.filename.startsWith('tests/')), `#${n}`).toBe(false);
-    // Les 11 qui passent sont de petits correctifs.
-    const passing = Object.keys(merged).filter((n) => pr(merged[n]).action === 'merge');
-    expect(passing).toHaveLength(11);
-    for (const n of passing) {
-      const size = merged[n].filter((f) => !/^(tests|docs)\//.test(f.filename)).reduce((sum, f) => sum + f.additions + f.deletions, 0);
-      expect(size, `#${n}`).toBeLessThanOrEqual(48);
-    }
+    const split = (prs: typeof merged) => {
+      const by: Record<string, number[]> = {};
+      for (const n of Object.keys(prs)) {
+        const d = pr(prs[n]);
+        (by[`${d.action} ${d.rule}`] ??= []).push(Number(n));
+      }
+      return by;
+    };
+    // Chemins de l'époque : les règles du jeu vivaient dans les `index.ts`, aujourd'hui simples hôtes protégés.
+    expect(split(merged)).toEqual({
+      'human 2': [28, 32, 39, 57, 126, 130, 133],
+      'dev 5': [67, 76, 82, 86, 92, 108],
+      'merge 8': [50, 53, 58, 66, 69, 72, 75, 85, 103, 120],
+    });
+    // Organisation actuelle (depuis #151 ces règles sont dans `engine.ts`) : trois arrêts humains, tous sur le pipeline
+    // ou ses juges ; huit renvois à ai-dev pour un test manquant ; douze merges directs.
+    const today = Object.fromEntries(Object.entries(merged).map(([n, files]) => [
+      n, files.map((f) => ({ ...f, filename: f.filename.replace(/^(server\/(?:cloudflare\/)?src\/)index\.ts$/, '$1engine.ts') })),
+    ]));
+    expect(split(today)).toEqual({
+      // #32 : prompt du triage ; #130 : checkpoint bogué approuvé dans une PR qui touchait .github/ ; #133 : tests réécrits pour activer le boss.
+      'human 2': [32, 130, 133],
+      // Dont #92 (quêtes journalières mortes, 136 lignes sans test) et #108 (plantage du playtest, 82 lignes sans test).
+      'dev 5': [57, 67, 76, 82, 86, 92, 108, 126],
+      'merge 8': [28, 39, 50, 53, 58, 66, 69, 72, 75, 85, 103, 120],
+    });
   });
 
   it('règle 1 : une PR de fork est ignorée, quoi qu\'elle contienne', () => {
@@ -161,12 +172,21 @@ describe('garde-fous d\'auto-merge (scripts/ai/merge-guard.mjs)', () => {
       'scripts/bots/balance-targets.json', 'scripts/test-server-ci.mjs',
       // Image du serveur tirée automatiquement par les machines auto-hébergées (docs/HEBERGEMENT.md).
       'server/Dockerfile', 'server/Dockerfile.dockerignore', 'deploy/compose.yml',
+      // Les juges d'une PR : smoke (règle 6), test d'intégration, parité, simulation d'équilibrage (règle 7).
+      'scripts/smoke-browser.mjs', 'tests/server-ws.mjs', 'tests/parity.test.ts', 'tests/balance.test.ts', 'server/src/sim.ts',
+      // Les hôtes : pas de règle de jeu, mais la production et le quota gratuit.
+      'server/src/server.ts', 'server/src/index.ts', 'server/cloudflare/src/index.ts', 'server/cloudflare/src/lifecycle.ts',
+      // Servi tel quel au navigateur de chaque joueur.
+      'client/index.html', 'client/vite.config.ts', 'client/public/manifest.webmanifest', 'client/public/icons/icon-192.png',
     ]) {
       expect(isProtectedPath(path), path).toBe(true);
       expect(pr([...small, file(path)]), path).toMatchObject({ action: 'human', rule: 2 });
     }
     // Le reste de scripts/bots, le code du jeu et ses tests restent modifiables par les agents.
-    for (const path of ['scripts/bots/run.mjs', 'scripts/bots/world-bounds.mjs', 'server/src/engine.ts', 'client/src/hud.ts', 'tests/gameplay.test.ts', 'docs/GAMEPLAY.md', 'README.md']) {
+    for (const path of [
+      'scripts/bots/run.mjs', 'scripts/bots/world-bounds.mjs', 'server/src/engine.ts', 'server/cloudflare/src/engine.ts', 'server/src/gameplay.ts',
+      'server/src/mobs.ts', 'client/src/hud.ts', 'client/src/main.ts', 'tests/gameplay.test.ts', 'tests/sync.test.ts', 'docs/GAMEPLAY.md', 'README.md',
+    ]) {
       expect(isProtectedPath(path), path).toBe(false);
     }
     // Sortir un fichier d'un chemin protégé en le renommant, c'est le modifier.
@@ -184,6 +204,14 @@ describe('garde-fous d\'auto-merge (scripts/ai/merge-guard.mjs)', () => {
     expect(pr(big(MAX_LINES + 1))).toMatchObject({ action: 'human', rule: 3 });
     // Suppressions comprises.
     expect(pr([file('client/src/hud.ts', 120, 81), file('tests/hud.test.ts', 5)])).toMatchObject({ action: 'human', rule: 3 });
+    // Une règle de jeu existe en deux copies identiques (Node et Cloudflare) : elle n'est comptée qu'une fois.
+    const twin = (n: number) => [file('server/src/gameplay.ts', n), file('server/cloudflare/src/gameplay.ts', n), file('tests/gameplay.test.ts', 20)];
+    expect(pr(twin(110)).action).toBe('merge');
+    expect(pr(twin(MAX_LINES)).action).toBe('merge');
+    expect(pr(twin(MAX_LINES + 1))).toMatchObject({ action: 'human', rule: 3, reason: expect.stringContaining('201 lignes') });
+    // La copie seule, ou deux fichiers de même nom qui ne sont pas des copies, comptent en entier.
+    expect(pr([file('server/cloudflare/src/gameplay.ts', MAX_LINES + 1), file('tests/gameplay.test.ts', 20)])).toMatchObject({ action: 'human', rule: 3 });
+    expect(pr([file('server/src/protocol.ts', 101), file('client/src/protocol.ts', 100), file('tests/sync.test.ts', 20)])).toMatchObject({ action: 'human', rule: 3 });
   });
 
   it('règle 5 : plus de 10 lignes de code sans test → renvoi à ai-dev', () => {
@@ -192,10 +220,14 @@ describe('garde-fous d\'auto-merge (scripts/ai/merge-guard.mjs)', () => {
     expect(pr(code(MAX_UNTESTED_LINES + 1))).toMatchObject({ action: 'dev', rule: 5 });
     expect(pr([file('server/cloudflare/src/engine.ts', 6), file('scripts/bots/run.mjs', 6)])).toMatchObject({ action: 'dev', rule: 5 });
     expect(pr([...code(40), file('tests/hud.test.ts', 8)]).action).toBe('merge');
-    // Supprimer un test n'est pas en ajouter un.
-    expect(pr([...code(40), file('tests/hud.test.ts', 0, 30)])).toMatchObject({ action: 'dev', rule: 5 });
+    // Un petit correctif recopié côté Cloudflare n'est compté qu'une fois : 2 × 6 lignes passent sans test, 2 × 11 non.
+    const twin = (n: number) => [file('server/src/engine.ts', n), file('server/cloudflare/src/engine.ts', n)];
+    expect(pr(twin(6)).action).toBe('merge');
+    expect(pr(twin(MAX_UNTESTED_LINES + 1))).toMatchObject({ action: 'dev', rule: 5, reason: expect.stringContaining('11 lignes') });
+    // Un fichier de test présent mais sans ajout n'est pas un test.
+    expect(pr([...code(40), file('tests/hud.test.ts', 0, 0)])).toMatchObject({ action: 'dev', rule: 5 });
     // La documentation et les autres fichiers ne sont pas du code.
-    expect(pr([file('docs/GAMEPLAY.md', 80), file('client/index.html', 30)]).action).toBe('merge');
+    expect(pr([file('docs/GAMEPLAY.md', 80), file('scripts/gen-icons.mjs', 30)]).action).toBe('merge');
     // Décision indépendante du modèle : elle tombe même quand la review est indisponible.
     expect(pr(code(40), { verdict: 'unavailable' })).toMatchObject({ action: 'dev', rule: 5 });
   });
@@ -223,6 +255,25 @@ describe('garde-fous d\'auto-merge (scripts/ai/merge-guard.mjs)', () => {
     // Modèle indisponible : ni merge ni boucle ai-dev à l'aveugle.
     expect(pr(small, { verdict: 'unavailable' })).toMatchObject({ action: 'wait', rule: 8 });
     expect(pr(small, { verdict: 'n\'importe quoi' }).action).toBe('dev');
+  });
+
+  it('règle 9 : tests supprimés ou affaiblis → revue humaine', () => {
+    const code = file('server/src/gameplay.ts', 6, 2);
+    const removed = { ...file('tests/quests.test.ts', 0, 40), status: 'removed' };
+    // Fichier supprimé, même compensé par un autre test plus long.
+    expect(pr([code, removed, file('tests/gameplay.test.ts', 60)])).toMatchObject({ action: 'human', rule: 9, reason: expect.stringContaining('tests/quests.test.ts') });
+    // Renommé : hors de tests/, ou sous un nom que vitest ne lance plus.
+    expect(pr([code, file('docs/quests.md', 0, 0, 'tests/quests.test.ts')])).toMatchObject({ action: 'human', rule: 9 });
+    expect(pr([code, file('tests/quests.txt', 0, 0, 'tests/quests.test.ts')])).toMatchObject({ action: 'human', rule: 9 });
+    // Plus de lignes retirées qu'ajoutées sous tests/, tous fichiers confondus.
+    const weakened = pr([code, file('tests/gameplay.test.ts', 3, 9), file('tests/combat.test.ts', 4, 0)]);
+    expect(weakened).toMatchObject({ action: 'human', rule: 9, reason: expect.stringContaining('9 lignes retirées pour 7 ajoutées') });
+    expect(pr([file('client/src/hud.ts', 40), file('tests/hud.test.ts', 0, 30)])).toMatchObject({ action: 'human', rule: 9 });
+    // Réécrire un test à taille égale ou en l'étoffant reste automatique.
+    expect(pr([code, file('tests/gameplay.test.ts', 9, 9)]).action).toBe('merge');
+    expect(pr([code, file('tests/gameplay.test.ts', 14, 6)]).action).toBe('merge');
+    // Supprimer un fichier ailleurs que sous tests/ ne déclenche pas la règle.
+    expect(pr([{ ...file('client/src/ancien.ts', 0, 8), status: 'removed' }, file('tests/hud.test.ts', 2)]).action).toBe('merge');
   });
 
   it('le motif tient sur une ligne : un nom de fichier ne peut pas forger une sortie de step', () => {
