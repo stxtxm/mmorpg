@@ -57,7 +57,8 @@ for (let i = 0; i < N; i += 1) {
   // `players`/`mobs` : entités suivies (v2, un client sur dix) pour chiffrer le voisinage.
   const c = { ws, seq: 0, dx: 0, dz: 0, turnAt: 0, attackAt: 0, pingAt: 0, moving: false, players: new Set(), mobs: new Set() };
   ws.on('open', () => ws.send(JSON.stringify(PROTO === 2 ? { t: 'hello', name: `Charge${i}`, v: 2 } : { t: 'hello', name: `Charge${i}` })));
-  ws.on('message', (data) => {
+  ws.on('message', (raw) => {
+    const data = /** @type {Buffer} */ (raw); // binaryType par défaut ('nodebuffer') : toujours un Buffer
     bytes += data.length; msgs += 1;
     if (i === 0) {
       const t = /"t":"(\w+)"/.exec(data.toString('latin1', 0, 40))?.[1] ?? '?';
