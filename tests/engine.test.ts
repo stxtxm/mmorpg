@@ -413,6 +413,23 @@ describe('moteur : protocole v2 (zone d’intérêt, delta, 10 Hz)', () => {
     expect(w.seen(eye).players.size).toBe(48);
   });
 
+  it('plafond en foule : 40 monstres suivis, les plus proches du centre de la zone d’intérêt d’abord', () => {
+    const w = makeWorld({ mobs: 800 });
+    const scout = w.join('Éclaireur'); // session v1 : reçoit toute la harde
+    const at = w.boar(scout);
+    const eye = w.join('Œil', 'cle-oeil', profile({ x: at.x, z: at.z }), 2);
+    w.run(0.1);
+    const d = (m: { x: number; z: number }): number => Math.hypot(m.x - at.x, m.z - (at.z - 16));
+    const seen = w.seen(eye).mobs;
+    const inRange = w.mobs(scout).filter((m) => d(m) <= 45);
+    expect(inRange.length).toBeGreaterThan(60);
+    expect(seen.size).toBe(40);
+    const farthestSeen = Math.max(...[...seen.values()].map(d));
+    const nearestUnseen = Math.min(...inRange.filter((m) => !seen.has(m.id)).map(d));
+    // Les monstres errent entre l'admission et la lecture : 1 u de marge.
+    expect(farthestSeen).toBeLessThanOrEqual(nearestUnseen + 1);
+  });
+
   it('champs lents : renvoyés quand ils changent (montée de niveau), et seulement alors', () => {
     const w = makeWorld();
     const hunter = w.join('Chasseur', 'cle-c', profile({ xp: 90 }));
