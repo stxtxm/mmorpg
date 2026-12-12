@@ -53,6 +53,21 @@ export function movementSubSteps(dt: number): number {
 }
 
 /**
+ * Cadence de DÉCISION des bots à l'intérieur d'une alarme bots-only : toutes
+ * les 0,5 s de simulation. À une décision par alarme de 2 s, un bot traverse
+ * sa cible entre deux décisions (pas de 12 u pour une portée d'attaque de
+ * 2,5 u) et ne la frappe jamais — constaté en télémétrie le 2026-12-12 :
+ * bots en mouvement mais 0 kill/0 dégât émis en régime continu. Toutes les
+ * 0,5 s (pas de 3 u), au moins un point de décision tombe dans le disque
+ * d'attaque (diamètre 5 u mob / 6,4 u boss) lors d'une traversée. En mode
+ * humain (dt=0,05, 1 sous-pas) la décision reste à chaque tick, inchangée.
+ */
+export function botDecisionEverySubSteps(subDt: number): number {
+  if (!Number.isFinite(subDt) || subDt <= 0) return 1;
+  return Math.max(1, Math.round(0.5 / subDt));
+}
+
+/**
  * Anti-blocage des bots : au-delà de cette durée de simulation à vouloir
  * bouger sans aucun déplacement réel (frontière de zone verrouillée, cible
  * inatteignable derrière un polygone…), le bot est téléporté au village et

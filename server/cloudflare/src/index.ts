@@ -25,7 +25,7 @@ import {
 } from './mobs.js';
 import { auditWorld, botName, botTick, buildBotsTelemetry, createBotMemory, type BotMemory } from './bots.js';
 import { makeExploreGrid, exploreBitsSize, discoverAt, unlockedZones, lockedAtFrom, isReachableZone, encodeBits, decodeBits } from './zones.js';
-import { BOTS_SIM_MS, BOTS_TICK_HZ, HUMAN_TICK_HZ, STUCK_TELEPORT_MS, isDailyPingTime, isWorldLive, movementSubSteps, nextAlarmDelayMs, nextStuckMs } from './lifecycle.js';
+import { BOTS_SIM_MS, BOTS_TICK_HZ, HUMAN_TICK_HZ, STUCK_TELEPORT_MS, botDecisionEverySubSteps, isDailyPingTime, isWorldLive, movementSubSteps, nextAlarmDelayMs, nextStuckMs } from './lifecycle.js';
 
 /** Grille d'exploration partagée ; le bitset (≈313 octets, base64) vit dans l'attachement. */
 const EXPLORE_GRID = makeExploreGrid(ZONES, WORLD_RADIUS);
@@ -422,7 +422,18 @@ export class GameRoom extends DurableObject<Env> {
     }
     const subSteps = movementSubSteps(dt);
     const subDt = dt / subSteps;
+    // Décisions des bots toutes les 0,5 s de simulation à l'intérieur de
+    // l'alarme (cf. botDecisionEverySubSteps) : une décision par alarme de
+    // 2 s laissait les bots traverser leur cible sans jamais la frapper.
+    // Le temps simulé avance par sous-pas pour les cooldowns des bots.
+    const decisionEvery = botDecisionEverySubSteps(subDt);
     for (let s = 0; s < subSteps; s += 1) {
+      if (s % decisionEvery === 0) {
+        const simNow = now + s * subDt * 1000;
+        for (const e of entries) {
+          if (e.a.isBot && e.a.deadUntil <= 0) { this.runBot(e.a, simNow); e.dirty = true; }
+        }
+      }
       for (const e of movers) {
         const a = e.a;
         const before = { x: a.x, z: a.z };
@@ -478,10 +489,7 @@ export class GameRoom extends DurableObject<Env> {
       }
     }
 
-    // Bots : même règles que les humains, décidées par l'IA pure (bots.ts).
-    for (const e of entries) {
-      if (e.a.isBot && e.a.deadUntil <= 0) { this.runBot(e.a, now); e.dirty = true; }
-    }
+    // (Décisions des bots exécutées dans la boucle de sous-pas ci-dessus.)
 
     // IA des mobs : passifs au repos, riposte seulement si attaqués, jamais dans le village.
     const targets = entries.filter((e) => e.a.deadUntil <= 0).map((e) => ({ id: e.a.id, x: e.a.x, z: e.a.z, dead: false }));
