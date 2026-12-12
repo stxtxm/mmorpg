@@ -561,8 +561,11 @@ export function botTick(
   // la branche boss était inatteignable et bossEngaged restait éternellement faux.
   const activeBoss = view.boss && view.boss.hp > 0 ? view.boss : null;
   const bossPreferred = activeBoss !== null && self.level >= 2 && hpRatio >= 0.5;
-  let target = mem.targetId ? view.mobs.find((m) => m.id === mem.targetId && m.state !== 'dead' && m.hp > 0) ?? null : null;
-  if (!target) target = nearestMob(self, view.mobs);
+  let target: BotMobView | null = null;
+  if (!bossPreferred) {
+    target = mem.targetId ? view.mobs.find((m) => m.id === mem.targetId && m.state !== 'dead' && m.hp > 0) ?? null : null;
+    if (!target) target = nearestMob(self, view.mobs);
+  }
   mem.targetId = bossPreferred ? null : (target?.id ?? null);
 
   if (bossPreferred && activeBoss) {
