@@ -306,6 +306,28 @@ describe('intégrité pipeline & scripts AI', () => {
     expect(readFileSync(resolve(root, '.github/workflows/ai-triage.yml'), 'utf8')).toContain('trust.mjs open-issues');
   });
 
+  it('garde-fous : le merge dépend de la décision par code, une PR inachevée reste en brouillon', () => {
+    const read = (f: string) => readFileSync(resolve(root, '.github/workflows', f), 'utf8');
+    const reviewYml = read('ai-review.yml');
+    const devYml = read('ai-dev.yml');
+    const watchdog = read('ai-watchdog.yml');
+    // Le garde est la copie de master (figée avant le checkout de la PR), jamais celle de la PR.
+    expect(reviewYml).toContain('scripts/ai/merge-guard.mjs /tmp/');
+    expect(reviewYml).toContain('node /tmp/merge-guard.mjs decide "$PR_NUMBER"');
+    expect(reviewYml).not.toContain('node scripts/ai/merge-guard.mjs');
+    // Un seul chemin mène au merge.
+    expect(reviewYml.match(/gh pr merge /g)).toHaveLength(1);
+    expect(reviewYml).toContain("if: steps.guard.outputs.action == 'merge'");
+    expect(reviewYml).toContain('labels[]=ai:revue-humaine');
+    // Une PR confiée à un humain n'est plus relancée ; un brouillon est un travail à reprendre.
+    expect(watchdog).toContain('index("ai:revue-humaine")');
+    expect(watchdog).toContain("--json number,isDraft -q '[.[] | select(.isDraft | not)] | length'");
+    expect(devYml).toContain('gh pr create --draft="$DRAFT"');
+    expect(devYml).toContain('gh pr ready "$TARGET_PR" --undo');
+    // Borne de la reprise des brouillons (sinon boucle sans fin tant que l'agent ne finit pas).
+    expect(devYml).toContain('<!-- ai-unfinished -->');
+  });
+
   it('CI, Pages, Cloudflare et watchdog : réglages verrouillés', () => {
     const read = (f: string) => readFileSync(resolve(root, '.github', f), 'utf8');
     const ciYml = read('workflows/ci.yml');

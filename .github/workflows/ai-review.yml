@@ -5,7 +5,8 @@ run-name: "AI review PR #${{ inputs.pr }}"
 # 1. Met à jour la branche BEHIND avant review pour que la CI pull_request parte immédiatement.
 # 2. Assure un run CI sur le head sans doublonner la CI pull_request déjà active.
 # 3. Exécute la review opencode (avec contexte + diff + parité pré-calculés) EN PARALLÈLE de la CI.
-# 4. Vérifie strictement les checks requis, squash-merge EXACTEMENT le commit relu et déclenche le déploiement.
+# 4. Vérifie strictement les checks requis, applique les garde-fous d'auto-merge (scripts/ai/merge-guard.mjs),
+#    squash-merge EXACTEMENT le commit relu et déclenche le déploiement.
 # Jamais sur une PR de fork ni sur un brouillon ; opencode tourne avec la configuration de master.
 on:
   workflow_dispatch:
@@ -78,7 +79,7 @@ jobs:
           # Figer la configuration, les scripts et les règles de master avant le checkout de la PR.
           # AGENTS.md est joint au prompt : opencode ne le lit plus lui-même (configuration du projet désactivée).
           cp opencode.json /tmp/opencode.json
-          cp scripts/ai/run-opencode.sh scripts/ai/parity-check.sh scripts/ai/trust.mjs /tmp/
+          cp scripts/ai/run-opencode.sh scripts/ai/parity-check.sh scripts/ai/trust.mjs scripts/ai/merge-guard.mjs /tmp/
           { cat scripts/ai/review.md; printf '\n\n---\n# AGENTS.md (règles du projet, version de master)\n\n'; cat AGENTS.md; } > /tmp/review.md
           chmod +x /tmp/run-opencode.sh /tmp/parity-check.sh
 
@@ -271,9 +272,34 @@ jobs:
             exit 1
           fi
           echo "Checks requis verts sur $HEAD."
+      # La décision de merge n'appartient pas au modèle : faits lus par l'API (fichiers, checks), règles par code.
+      - name: garde-fous d'auto-merge
+        id: guard
+        if: steps.prep.outputs.skip != 'true'
+        env:
+          VERDICT: ${{ steps.review.outputs.verdict || 'unavailable' }}
+          CHECKS_OUTCOME: ${{ steps.checks.outcome || 'skipped' }}
+          REVIEWED_SHA: ${{ steps.prep.outputs.head }}
+        run: |
+          set -euo pipefail
+          node /tmp/merge-guard.mjs decide "$PR_NUMBER" "$VERDICT" "$CHECKS_OUTCOME" "$REVIEWED_SHA" | tee -a "$GITHUB_OUTPUT"
+      - name: demander une revue humaine (garde-fou)
+        if: steps.guard.outputs.action == 'human'
+        env:
+          RULE: ${{ steps.guard.outputs.rule }}
+          REASON: ${{ steps.guard.outputs.reason }}
+        run: |
+          set -euo pipefail
+          gh label create ai:revue-humaine --color 5319E7 --description 'Un garde-fou a refuse le merge automatique' --force 2>/dev/null || true
+          # Une seule fois par PR : le label sert de marqueur.
+          if [ "$(gh pr view "$PR_NUMBER" --json labels -q '[.labels[].name] | index("ai:revue-humaine") != null')" != "true" ]; then
+            gh api -X POST "repos/${GITHUB_REPOSITORY}/issues/${PR_NUMBER}/labels" -f 'labels[]=ai:revue-humaine' >/dev/null
+            gh pr comment "$PR_NUMBER" --body "Merge automatique refusé par le garde-fou n° $RULE : $REASON. Revue humaine requise : relire puis merger à la main (aucune relance automatique tant que le label \`ai:revue-humaine\` est posé)."
+          fi
+          echo "::notice::PR #$PR_NUMBER : revue humaine requise (garde-fou n° $RULE : $REASON)."
       - name: squash merge du commit relu + déclenchement déploiement
         id: merge
-        if: steps.prep.outputs.skip != 'true' && steps.review.outputs.verdict == 'approve' && steps.checks.outcome == 'success'
+        if: steps.guard.outputs.action == 'merge'
         env:
           BRANCH: ${{ steps.prep.outputs.branch }}
           REVIEWED_SHA: ${{ steps.prep.outputs.head }}
@@ -384,19 +410,16 @@ jobs:
           fi
       - name: remonter les corrections à ai-dev (boucle review → dev)
         id: feedback
-        if: steps.prep.outputs.skip != 'true' && (steps.review.outputs.verdict == 'request_changes' || steps.review.outputs.verdict == 'unavailable' || (steps.review.outputs.verdict == 'approve' && steps.checks.outcome != 'success') || steps.merge.outputs.result == 'conflict')
+        if: steps.guard.outputs.action == 'dev' || steps.merge.outputs.result == 'conflict'
         env:
           BRANCH: ${{ steps.prep.outputs.branch }}
           VERDICT: ${{ steps.review.outputs.verdict }}
           CHECKS_OUTCOME: ${{ steps.checks.outcome }}
           MERGE_RESULT: ${{ steps.merge.outputs.result }}
+          RULE: ${{ steps.guard.outputs.rule }}
+          REASON: ${{ steps.guard.outputs.reason }}
         run: |
           set -euo pipefail
-          if [ "$VERDICT" = "unavailable" ]; then
-            echo "Review LLM indisponible pour PR #$PR_NUMBER : aucun feedback exploitable, ai-dev n'est pas déclenché. Le watchdog relancera ai-review après cooldown."
-            echo "dispatched=false" >> "$GITHUB_OUTPUT"
-            exit 0
-          fi
           PR_META=$(gh pr view "$PR_NUMBER" --json body,labels,comments)
           IS_AI_PR=false
           if [[ "$BRANCH" == ai/* ]] || jq -e '.labels | map(.name) | index("ai")' <<< "$PR_META" >/dev/null 2>&1; then
@@ -438,6 +461,10 @@ jobs:
             FAILED_LINES=$(gh pr checks "$PR_NUMBER" 2>/dev/null | grep -iE 'fail|cancel|timed_out|error' | head -n 10 || true)
             EXTRA=$'\nChecks CI en échec :\n```\n'"${FAILED_LINES:-Checks requis non verts}"$'\n```'
           fi
+          # Garde-fou déterministe (test manquant, smoke en échec…) : son message remplace celui du modèle.
+          if [ "$RULE" != "8" ]; then
+            EXTRA=$'\n'"Garde-fou n° $RULE : $REASON."
+          fi
           if [ "${MERGE_RESULT:-}" = "conflict" ]; then
             EXTRA=$'\n'"Conflit avec \`master\` : fusionner \`origin/master\` dans la branche, résoudre les conflits, relancer les tests."
           fi
@@ -459,6 +486,9 @@ jobs:
           VERDICT: ${{ steps.review.outputs.verdict || steps.prep.outputs.skip_reason || 'non déterminé' }}
           CHECKS_OUTCOME: ${{ steps.checks.outcome || 'ignoré' }}
           MERGE_RESULT: ${{ steps.merge.outputs.result || 'aucun' }}
+          GUARD: ${{ steps.guard.outputs.action || 'non évalué' }}
+          RULE: ${{ steps.guard.outputs.rule }}
+          REASON: ${{ steps.guard.outputs.reason }}
           DISPATCHED: ${{ steps.feedback.outputs.dispatched || 'false' }}
           UPDATED: ${{ steps.prep.outputs.updated || 'false' }}
           HEAD_SHA: ${{ steps.prep.outputs.head || '?' }}
@@ -467,6 +497,7 @@ jobs:
             echo "### AI review PR #$PR_NUMBER"
             echo "- verdict : \`$VERDICT\`"
             echo "- checks PR : \`$CHECKS_OUTCOME\`"
+            echo "- garde-fous : \`$GUARD\`${RULE:+ (règle $RULE : $REASON)}"
             echo "- merge : \`$MERGE_RESULT\`"
             echo "- renvoi à ai-dev : \`$DISPATCHED\`"
             echo "- branche mise à jour : \`$UPDATED\` (head relu \`$HEAD_SHA\`)"

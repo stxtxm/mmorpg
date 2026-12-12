@@ -51,14 +51,15 @@ jobs:
             fi
           fi
 
-          # ---------- 1) Issues `ai:dev` sans PR : jamais prises en charge, ou run terminé sans PR ----------
+          # ---------- 1) Issues `ai:dev` sans PR finie : jamais prises en charge, run terminé sans PR, ou PR en brouillon ----------
+          # Une PR en brouillon est un travail inachevé (checkpoint) : ai-dev doit le reprendre.
           # Ancien bug : « un run dédié existe après le label → on n'y touche plus »,
           # sans regarder sa conclusion. Un run tué par timeout/quota (qui ne laissait
           # ni PR ni ai:blocked) masquait donc l'issue pour toujours.
           DEV_RUNS_JSON=$(gh run list --workflow ai-dev.yml --limit 30 --json displayTitle,createdAt,updatedAt,status,conclusion)
           for ISSUE in $(gh issue list --state open --label ai:dev --json number -q '.[].number'); do
             BR="ai/issue-$ISSUE"
-            [ "$(gh pr list --state open --head "$BR" --json number -q 'length')" != "0" ] && continue
+            [ "$(gh pr list --state open --head "$BR" --json number,isDraft -q '[.[] | select(.isDraft | not)] | length')" != "0" ] && continue
 
             # Run actif pour CETTE issue (les autres issues n'ont plus de groupe de concurrence global).
             ISSUE_ACTIVE=$(jq -r --arg n "$ISSUE" '[.[] | select(((.displayTitle // "") | test("#" + $n + "(\\b|$)"))) | select(.status == "in_progress" or .status == "queued" or .status == "pending" or .status == "waiting")] | length' <<< "$DEV_RUNS_JSON")
@@ -92,7 +93,7 @@ jobs:
               continue
             fi
 
-            echo "issue #$ISSUE : ai:dev sans PR ni run ai-dev exploitable récent → dispatch ai-dev"
+            echo "issue #$ISSUE : ai:dev sans PR finie ni run ai-dev exploitable récent → dispatch ai-dev"
             gh workflow run ai-dev.yml -f issue="$ISSUE"
             break # 1 issue relancée par passage pour éviter d'empiler la file
           done
@@ -132,9 +133,10 @@ jobs:
           # ---------- 2) PR ai/* ouverte sans review AI récente sur son head ----------
           REV_RUNS_JSON=$(gh run list --workflow ai-review.yml --limit 30 --json displayTitle,createdAt,status,conclusion)
           DEV_RUNS_ALL=$(gh run list --workflow ai-dev.yml --limit 20 --json displayTitle,status)
-          # Jamais une PR de fork (son code n'est pas le nôtre), ni un brouillon (l'agent n'a pas fini).
+          # Jamais une PR de fork (son code n'est pas le nôtre), ni un brouillon (l'agent n'a pas fini),
+          # ni une PR qu'un garde-fou a confiée à un humain (`ai:revue-humaine`).
           for PR in $(gh pr list --state open --base master --json number,headRefName,mergeStateStatus,labels,isCrossRepository,isDraft \
-            -q '.[] | select(.headRefName | startswith("ai/issue-")) | select(.isCrossRepository | not) | select(.isDraft | not) | select((.labels | map(.name) | index("ai:blocked")) | not) | select(.mergeStateStatus == "CLEAN" or .mergeStateStatus == "BEHIND" or .mergeStateStatus == "UNSTABLE") | .number'); do
+            -q '.[] | select(.headRefName | startswith("ai/issue-")) | select(.isCrossRepository | not) | select(.isDraft | not) | select((.labels | map(.name) | index("ai:blocked")) | not) | select((.labels | map(.name) | index("ai:revue-humaine")) | not) | select(.mergeStateStatus == "CLEAN" or .mergeStateStatus == "BEHIND" or .mergeStateStatus == "UNSTABLE") | .number'); do
             PR_ACTIVE=$(jq -r --arg pr "$PR" '[.[] | select((.displayTitle // "") | test("PR #" + $pr + "(\\b|$)")) | select(.status == "in_progress" or .status == "queued" or .status == "pending")] | length' <<< "$REV_RUNS_JSON")
             [ "${PR_ACTIVE:-0}" -gt 0 ] && continue
 
