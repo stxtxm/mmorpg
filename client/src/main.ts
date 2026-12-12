@@ -834,8 +834,12 @@ function triggerActorAction(
 const identityMatrix = Matrix.Identity();
 function spawnWorldFloat(worldPos: Vector3, text: string, kind: 'hit' | 'hurt' | 'crit'): void {
   if (!scene || !camera || !engine || !hud) return;
-  const viewport = camera.viewport.toGlobal(engine.getRenderWidth(), engine.getRenderHeight());
+  // Taille CSS du canvas, pas celle du tampon de rendu (réduit en qualité basse) : le HUD place en pixels CSS.
+  const w = canvas.clientWidth, h = canvas.clientHeight;
+  const viewport = camera.viewport.toGlobal(w, h);
   const p = Vector3.Project(worldPos, identityMatrix, scene.getTransformMatrix(), viewport);
+  // Hors champ ou derrière la caméra (profondeur hors de 0..1) : rien à afficher.
+  if (p.z < 0 || p.z > 1 || p.x < 0 || p.x > w || p.y < 0 || p.y > h) return;
   hud.spawnFloat(p.x, p.y, text, kind);
 }
 
