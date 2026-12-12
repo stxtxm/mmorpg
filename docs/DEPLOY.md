@@ -25,6 +25,7 @@ Un déploiement coupe les sockets : les clients se reconnectent seuls et retrouv
 **Rappel quotidien du pipeline AI (optionnel, recommandé)** : GitHub abandonne souvent ses propres runs planifiés, alors que le cron du Worker est fiable. Une fois par jour (05:22 UTC), le Worker relance `bots.yml` sur `master` : un seul appel à l'API GitHub, aucune requête au Durable Object. Cela demande un secret Worker `GITHUB_DISPATCH_TOKEN`, contenant un jeton GitHub fine-grained limité au dépôt `stxtxm/mmorpg` avec la permission **Actions : Read and write**. Sans ce secret, le Worker ne fait rien et le pipeline repose sur les seuls crons de GitHub. Le poser hors repo : `cd server/cloudflare && npx wrangler secret put GITHUB_DISPATCH_TOKEN` (les secrets survivent aux déploiements suivants).
 
 ## Serveur Node (optionnel, NON lancé sur NAS)
+Hébergement gratuit clé en main (image Docker, VM Oracle « Always Free » ou Cloudflare Tunnel, `wss` automatique) : [`HEBERGEMENT.md`](HEBERGEMENT.md). À la main :
 `npm run build -w server && PORT=2567 DATA_DIR=/var/lib/mmorpg node server/dist/index.js`. 
 
 | Variable | Défaut | Rôle |
