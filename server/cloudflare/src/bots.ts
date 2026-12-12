@@ -560,9 +560,23 @@ export function botTick(
   // de limite de distance et des mobs vivent toujours quelque part dans le monde :
   // la branche boss était inatteignable et bossEngaged restait éternellement faux.
   const activeBoss = view.boss && view.boss.hp > 0 ? view.boss : null;
-  const bossPreferred = activeBoss !== null && self.level >= 2 && hpRatio >= 0.5;
+  // Seuil à 40 % (fuite à 35 %) : sous les frappes du boss, l'équilibre PV d'un
+  // bot qui encaisse plafonne vers 37-45 % — un seuil à 50 % ne serait jamais
+  // franchi au moment d'engager, et bossEngaged resterait faux pour toujours.
+  const bossPreferred = activeBoss !== null && self.level >= 2 && hpRatio >= 0.4;
   let target = mem.targetId ? view.mobs.find((m) => m.id === mem.targetId && m.state !== 'dead' && m.hp > 0) ?? null : null;
   if (!target) target = nearestMob(self, view.mobs);
+  // Cible collante abandonnée si un mob est nettement plus proche : sinon un bot
+  // téléporté/réapparu repart vers sa cible d'origine à travers tout le monde
+  // (ou presse une frontière verrouillée) au lieu de chasser sur place.
+  if (target && !bossPreferred) {
+    const nearest = nearestMob(self, view.mobs);
+    if (nearest && nearest.id !== target.id) {
+      const dTarget = Math.hypot(target.x - self.x, target.z - self.z);
+      const dNearest = Math.hypot(nearest.x - self.x, nearest.z - self.z);
+      if (dTarget > dNearest + 15) target = nearest;
+    }
+  }
   mem.targetId = bossPreferred ? null : (target?.id ?? null);
 
   if (bossPreferred && activeBoss) {

@@ -294,7 +294,9 @@ function tickStep(): void {
     // déplacement pendant 15 s de simulation → retour au village. Jamais les humains.
     if (p.brain) {
       const intended = Math.hypot(p.input.dx, p.input.dz) > 0.0001;
-      const moved = p.x !== before.x || p.z !== before.z;
+      // Déplacement réel = au moins 25 % de la distance attendue sur le tick
+      // (miroir CF) : un glissement epsilon le long d'un mur ne suffit pas.
+      const moved = Math.hypot(p.x - before.x, p.z - before.z) > SPEED * dt * 0.25;
       p.stuckMs = !intended || moved ? 0 : (p.stuckMs ?? 0) + dt * 1000;
       if (p.stuckMs >= 15_000) {
         console.warn(`[bots] ${p.id} bloqué sans bouger — téléporté au village.`);
@@ -303,6 +305,7 @@ function tickStep(): void {
         p.input.dx = 0;
         p.input.dz = 0;
         p.stuckMs = 0;
+        p.brain.memory.targetId = null;
       }
     }
   }

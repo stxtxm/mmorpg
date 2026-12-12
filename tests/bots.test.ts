@@ -110,6 +110,23 @@ describe('bots habitants', () => {
     const rLow = node.botTick(baseView({ self: { id: 'b1', x: 0, z: 0, hp: 100, maxHp: 100, level: 1, dead: false }, boss, mobs: [mobFar] }), mem(), NOW, seeded(3));
     expect(rLow.action.move.dx).toBeLessThan(0);
     expect(rLow.memory.targetId).toBe('m1');
+    // PV à 45 % (équilibre sous les frappes du boss) : le boss est engagé dès 40 %.
+    const rHurt = node.botTick(baseView({ self: { id: 'b1', x: 28, z: 0, hp: 45, maxHp: 100, level: 3, dead: false }, boss, mobs: [mobFar] }), mem(), NOW, seeded(3));
+    expect(rHurt.action.attack).toBeDefined();
+  });
+
+  it('cible collante abandonnée si un mob est nettement plus proche', () => {
+    const far = { id: 'far', x: -80, z: 0, hp: 30, state: 'idle' as const };
+    const near = { id: 'near', x: 5, z: 0, hp: 30, state: 'idle' as const };
+    const memory = { ...mem(), targetId: 'far' };
+    const r = node.botTick(baseView({ mobs: [far, near] }), memory, NOW, seeded(1));
+    expect(r.memory.targetId).toBe('near');
+    expect(r.action.move.dx).toBeGreaterThan(0);
+    // Écart faible (< 15 u) : la cible mémorisée est conservée.
+    const proche = { id: 'proche', x: 25, z: 0, hp: 30, state: 'idle' as const };
+    const loin = { id: 'loin', x: 30, z: 0, hp: 30, state: 'idle' as const };
+    const r2 = node.botTick(baseView({ mobs: [loin, proche] }), { ...mem(), targetId: 'loin' }, NOW, seeded(1));
+    expect(r2.memory.targetId).toBe('loin');
   });
 });
 
