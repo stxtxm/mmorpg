@@ -1,8 +1,9 @@
 // Monde 3D stylisé heroic-fantasy (procédural, AUCUN asset externe).
-// Terrain heightmap avec clairière du village plane, place pavée, chemins bordés de pierres,
-// 6 bâtiments à colombages distincts (manoir, forge, échoppe, pavillon de chasse, chaumières)
-// fusionnés par matériau pour la perf, lanternes en fer forgé, végétation variée instanciée,
-// eau animée, ciel dégradé + étoiles + astres + nuages + montagnes.
+// Terrain heightmap avec clairière du village plane et six biomes (relief, teinte, végétation :
+// client/src/biomes.ts), sentiers vers les avant-postes, mare, ruisseau et marais, place pavée,
+// 6 bâtiments à colombages distincts fusionnés par matériau pour la perf, lanternes en fer forgé,
+// végétation instanciée, herbe et fleurs replacées autour du joueur, eau animée, ciel dégradé +
+// étoiles + astres + nuages + deux lignes de montagnes.
 
 import type { Scene } from '@babylonjs/core/scene';
 import { VertexBuffer } from '@babylonjs/core/Buffers/buffer';
@@ -10,10 +11,13 @@ import { PointLight } from '@babylonjs/core/Lights/pointLight';
 import type { ShadowGenerator } from '@babylonjs/core/Lights/Shadows/shadowGenerator';
 import { PBRMaterial } from '@babylonjs/core/Materials/PBR/pbrMaterial';
 import { StandardMaterial } from '@babylonjs/core/Materials/standardMaterial';
-import { Color3 } from '@babylonjs/core/Maths/math.color';
+import { Color3, Color4 } from '@babylonjs/core/Maths/math.color';
 import { Vector3 } from '@babylonjs/core/Maths/math.vector';
+import { TargetCamera } from '@babylonjs/core/Cameras/targetCamera';
 import type { AbstractMesh } from '@babylonjs/core/Meshes/abstractMesh';
+import type { InstancedMesh } from '@babylonjs/core/Meshes/instancedMesh';
 import { Mesh } from '@babylonjs/core/Meshes/mesh';
+import { TransformNode } from '@babylonjs/core/Meshes/transformNode';
 import { CreateBox } from '@babylonjs/core/Meshes/Builders/boxBuilder';
 import { CreateCylinder } from '@babylonjs/core/Meshes/Builders/cylinderBuilder';
 import { CreateDisc } from '@babylonjs/core/Meshes/Builders/discBuilder';
@@ -26,6 +30,8 @@ import { CreateTorus } from '@babylonjs/core/Meshes/Builders/torusBuilder';
 import '@babylonjs/core/Meshes/instancedMesh';
 import { QUALITY_PRESETS, type Quality } from './settings';
 import type { SkyState } from './daynight';
+import { biomeMix, deckHeight, DECKS, groundColor, pathDistance, pickBiome, reliefHeight, WATER_LEVEL, type BiomeId } from './biomes';
+import { mergePainted, paintMaterials, paintOf, partKit, tone, type Kit, type Paint } from './paint';
 import {
   clamp01,
   smoothstep,
@@ -68,6 +74,8 @@ export interface World {
   radius: number;
   waterLevel: number;
   update(dt: number, nowMs: number): void;
+  /** Hauteur où poser pieds et décor : le terrain tel qu'il est maillé, plus les planchers (pont, ponton). */
+  heightAt(x: number, z: number): number;
   applySky(state: SkyState): void;
   setHalos(intensity: number): void;
   dispose(): void;
@@ -83,20 +91,11 @@ interface WindTarget {
 }
 
 /**
- * Hauteur du terrain : parfaitement plane au cœur du village (r <= 14.5) pour poser
- * place pavée, maisons et PNJ sans décalage, puis collines douces vers l'extérieur.
+ * Hauteur du terrain : parfaitement plane au cœur du village (r <= 14.5) pour poser place pavée,
+ * maisons et PNJ sans décalage, puis relief des biomes, sentiers, mares et ruisseau (biomes.ts).
  */
 export function terrainHeight(x: number, z: number, seed: number, radius: number): number {
-  const dist = Math.hypot(x, z);
-  const villageBlend = smoothstep(14.5, 28, dist);
-  if (villageBlend <= 0.0001) return 0;
-  const hills = (fbm(x * 0.022 + 100, z * 0.022 + 100, seed) - 0.46) * 8.4;
-  const ridges = (fbm(x * 0.055 + 40, z * 0.055 + 40, seed + 7, 3) - 0.48) * 2.1;
-  // Atténuation douce sur les 4 axes des chemins près du village
-  const roadDist = Math.min(Math.abs(x), Math.abs(z));
-  const roadFlat = dist < radius * 0.78 ? smoothstep(1.6, 5.2, roadDist) : 1;
-  const h = (hills + ridges) * villageBlend * (0.28 + 0.72 * roadFlat);
-  return Math.max(0, h);
+  return reliefHeight(x, z, seed, radius);
 }
 
 /** Échantillonneur spatial lissé : évite de recalculer le bruit du terrain à chaque frame. */
@@ -187,49 +186,22 @@ export function buildWoWWorld(scene: Scene, opts: WorldOptions = {}): World {
   const animated: Array<(dt: number, nowMs: number) => void> = [];
   const wind: WindTarget[] = [];
   const nightRef = { v: 0 };
-  const waterLevel = -0.35;
+  const waterLevel = WATER_LEVEL;
 
-  // --- TERRAIN procédural (palette lush Warcraft / Zelda) ---
+  // --- TERRAIN procédural : relief et teinte des six biomes, sentiers, berges (biomes.ts) ---
   const ground = CreateGround('terrain', { width: radius * 2.5, height: radius * 2.5, subdivisions: q.subdivisions }, scene);
   const pos = ground.getVerticesData(VertexBuffer.PositionKind)!;
   const colors: number[] = [];
-  const grassSun = new Color3(0.38, 0.64, 0.25);
-  const grassRich = new Color3(0.24, 0.48, 0.20);
-  const mossDeep = new Color3(0.18, 0.37, 0.16);
-  const cloverWarm = new Color3(0.46, 0.63, 0.24);
-  const dirtWarm = new Color3(0.46, 0.37, 0.25);
-  const sand = new Color3(0.68, 0.58, 0.39);
-  const rock = new Color3(0.42, 0.43, 0.46);
-  const snow = new Color3(0.92, 0.94, 0.97);
-
   for (let i = 0; i < pos.length; i += 3) {
     const x = pos[i], z = pos[i + 2];
     const h = terrainHeight(x, z, seed, radius);
     pos[i + 1] = h;
-    const dist = Math.hypot(x, z);
-    const d = dist / radius;
-
-    let tmp = Color3.Lerp(grassRich, grassSun, 0.35 + 0.55 * smoothstep(0.1, 2.4, h));
-    const macro = fbm(x * 0.05 + 17, z * 0.05 + 17, seed + 2, 3);
-    tmp = Color3.Lerp(tmp, cloverWarm, smoothstep(0.55, 0.85, macro) * 0.55);
-    tmp = Color3.Lerp(tmp, mossDeep, smoothstep(0.45, 0.15, macro) * 0.42);
-
-    // Halo de terre battue douce autour de la place centrale et le long des chemins
-    const roadDist = Math.min(Math.abs(x), Math.abs(z));
-    if (dist < radius * 0.78 && roadDist < 2.2) {
-      tmp = Color3.Lerp(tmp, dirtWarm, (1 - smoothstep(1.0, 2.2, roadDist)) * 0.68);
-    }
-    if (dist < 13.5) {
-      tmp = Color3.Lerp(tmp, grassSun, 0.3);
-    }
-
-    tmp = Color3.Lerp(tmp, rock, smoothstep(2.9, 4.6, h));
-    tmp = Color3.Lerp(tmp, snow, smoothstep(5.0, 6.4, h));
-    if (d > 0.55) tmp = Color3.Lerp(tmp, sand, (1 - smoothstep(0.05, 0.55, h)) * 0.82);
-
-    const v = (hash2(Math.floor(x * 1.5), Math.floor(z * 1.5), seed) - 0.5) * 0.04;
-    colors.push(clamp01(tmp.r + v), clamp01(tmp.g + v), clamp01(tmp.b + v), 1);
+    colors.push(...groundColor(x, z, h, seed, radius), 1);
   }
+  // Pieds et décor suivent le maillage (un sommet tous les `step`), pas la fonction exacte : sur un sol plus
+  // grossier qu'elle, ils s'enfonceraient (berges du ruisseau). Les planchers s'y ajoutent.
+  const groundAt = createTerrainSampler(seed, radius, (radius * 2.5) / q.subdivisions);
+  const heightAt = (x: number, z: number): number => Math.max(groundAt(x, z), deckHeight(x, z));
   ground.setVerticesData(VertexBuffer.PositionKind, pos);
   ground.setVerticesData(VertexBuffer.ColorKind, colors);
   ground.createNormals(true);
@@ -393,11 +365,21 @@ export function buildWoWWorld(scene: Scene, opts: WorldOptions = {}): World {
   rootMeshes.push(...village.meshes);
   animated.push(...village.updaters);
 
-  // --- VÉGÉTATION variée instanciée + vent ---
-  rootMeshes.push(...scatterTrees(scene, radius, seed, q.trees, shadows, wind));
-  rootMeshes.push(...scatterRocks(scene, radius, seed, q.rocks, shadows));
-  rootMeshes.push(...scatterGrass(scene, radius, seed, q.grass, wind));
-  rootMeshes.push(...scatterFlowers(scene, radius, seed, q.flowers));
+  // --- VÉGÉTATION par biome, instanciée + vent ; herbe et fleurs autour du joueur ---
+  rootMeshes.push(...scatterTrees(scene, radius, seed, q.trees, shadows, wind, heightAt));
+  rootMeshes.push(...scatterRocks(scene, radius, seed, q.rocks, shadows, heightAt));
+  rootMeshes.push(...scatterUndergrowth(scene, radius, seed, q.trees, heightAt));
+  const near = scatterNearPlayer(scene, radius, seed, q.grass, q.flowers, wind, heightAt);
+  rootMeshes.push(...near.meshes);
+  // Elles suivent le point visé par la caméra (le joueur en jeu), juste avant la sélection des meshes.
+  const nearObs = scene.onBeforeCameraRenderObservable.add((cam) => {
+    if (cam instanceof TargetCamera) near.update(cam.getTarget().x, cam.getTarget().z);
+  });
+
+  // --- AVANT-POSTES, pont et ponton : un décor fusionné (2 draw calls pour tout) ---
+  const outposts = buildOutposts(scene, heightAt);
+  rootMeshes.push(...outposts.meshes);
+  if (shadows) shadows.addShadowCaster(outposts.meshes[0]);
 
   // --- HALOS lumineux (uniquement à l'aube/crépuscule/nuit pour garder le jour net !) ---
   let haloBoost = 0;
@@ -465,8 +447,11 @@ export function buildWoWWorld(scene: Scene, opts: WorldOptions = {}): World {
     waterMat.emissiveColor.set(0.02 + 0.05 * state.night, 0.07 + 0.03 * state.night, 0.12 + 0.04 * state.night);
   };
 
+  // Les matériaux peints sont partagés avec personnages et monstres : on ne les libère pas avec le monde.
+  const shared = paintMaterials(scene);
   const dispose = (): void => {
-    for (const m of rootMeshes) m.dispose(false, true);
+    scene.onBeforeCameraRenderObservable.remove(nearObs);
+    for (const m of rootMeshes) m.dispose(false, m.material !== shared.lit && m.material !== shared.glow);
     village.lights.forEach((l) => l.dispose());
   };
 
@@ -475,6 +460,7 @@ export function buildWoWWorld(scene: Scene, opts: WorldOptions = {}): World {
     radius,
     waterLevel,
     update(dt: number, nowMs: number) { for (const fn of animated) fn(dt, nowMs); },
+    heightAt,
     applySky,
     setHalos,
     dispose,
@@ -531,6 +517,28 @@ function buildMountainTemplate(scene: Scene, seed: number): Mesh {
 // ---------------------------------------------------------------------------
 // Végétation variée instanciée (Chênes ramifiés, Pins étagés, Bouleaux dorés)
 // ---------------------------------------------------------------------------
+type HeightAt = (x: number, z: number) => number;
+
+/** Gabarit d'instances en couleurs par sommet sur le matériau peint partagé (1 draw call pour toutes ses instances). */
+function paintedTemplate(scene: Scene, name: string, build: (k: Kit, root: TransformNode) => void): Mesh {
+  const root = new TransformNode(`${name}_root`, scene);
+  build(partKit(scene, name), root);
+  const merged = mergePainted(name, root.getChildMeshes(false) as Mesh[], null, paintMaterials(scene).lit)!.mesh;
+  root.dispose();
+  merged.isVisible = false; // seules les instances se dessinent
+  return merged;
+}
+
+/** Position tirée uniformément en surface dans l'anneau [r0, r1] (même densité près du village et au loin). */
+function ringPoint(i: number, salt: number, seed: number, r0: number, r1: number): [number, number] {
+  const a = hash2(i, salt, seed) * Math.PI * 2;
+  const r = Math.sqrt(r0 * r0 + hash2(i, salt + 1, seed) * (r1 * r1 - r0 * r0));
+  return [Math.cos(a) * r, Math.sin(a) * r];
+}
+
+// Densité relative des arbres par biome : Bois ×3 (pins), Landes presque nues, Crêtes en sapins poudrés épars.
+const TREE_DENSITY: Record<BiomeId, number> = { prairie: 0.1, lisiere: 0.45, 'bois-sombres': 1, landes: 0.04, falaises: 0.12, marais: 0.35, cretes: 0.45 };
+
 function scatterTrees(
   scene: Scene,
   radius: number,
@@ -538,6 +546,7 @@ function scatterTrees(
   count: number,
   shadows: ShadowGenerator | undefined,
   wind: WindTarget[],
+  heightAt: HeightAt,
 ): AbstractMesh[] {
   const out: AbstractMesh[] = [];
 
@@ -581,39 +590,73 @@ function scatterTrees(
   const oakCanopy = buildClusterCanopy(scene, 'oakCanopySrc', leafOak, seed + 51);
   const autumnCanopy = buildClusterCanopy(scene, 'autumnCanopySrc', leafAutumn, seed + 87);
 
-  // Pin étagé sculpté (4 niveaux en étoile irrégulière fusionnés)
+  // Pin étagé sculpté (4 niveaux en étoile irrégulière fusionnés) ; teinte par instance : plus sombre au Bois
   const pineCanopy = buildPineCanopy(scene, 'pineCanopySrc', leafPine, seed + 33);
+  pineCanopy.registerInstancedBuffer('color', 4);
+  pineCanopy.instancedBuffers.color = new Color4(1, 1, 1, 1);
 
-  out.push(oakTrunk, birchTrunk, pineTrunk, oakCanopy, autumnCanopy, pineCanopy);
+  // Sapin poudré de neige des Crêtes et arbre mort du marais (couleurs par sommet, 1 draw call chacun)
+  const snowPine = paintedTemplate(scene, 'snowPineSrc', (k, root) => {
+    k.at(k.cyl(2.5, 0.2, 0.46, 7), root, 0, 1.25, 0, tone('#4a3424', 'leather'));
+    ([[0, 1.55, 1.35], [1.05, 1.35, 1.1], [1.95, 1.15, 0.82], [2.65, 0.95, 0.52]] as const).forEach(([y, h, r], i) => {
+      k.at(k.cyl(h, r * 0.12, r * 2, 7), root, 0, 1.55 + y, 0, tone('#1c3626'), 0, i * 0.5, 0);
+      k.at(k.cyl(h * 0.55, r * 0.1, r * 1.1, 7), root, 0, 1.55 + y + h * 0.3, 0, tone('#eef3fa', 'skin'), 0, i * 0.5 + 0.25, 0);
+    });
+  });
+  const deadTree = paintedTemplate(scene, 'deadTreeSrc', (k, root) => {
+    const bark = tone('#5e5246', 'leather');
+    k.at(k.cyl(2.6, 0.16, 0.38, 7), root, 0, 1.3, 0, bark);
+    for (const [y, ry, rz, h] of [[1.7, 0.4, 0.75, 1.1], [2.2, 2.6, -0.7, 0.9], [1.25, 4.4, 0.95, 0.8]] as const) {
+      const arm = k.node(root, 0, y, 0, 0, ry, 0);
+      k.at(k.cyl(h, 0.04, 0.11, 5), arm, Math.sin(rz) * h * 0.5, Math.cos(rz) * h * 0.5, 0, bark, 0, 0, -rz);
+    }
+  });
+  snowPine.receiveShadows = true;
 
+  out.push(oakTrunk, birchTrunk, pineTrunk, oakCanopy, autumnCanopy, pineCanopy, snowPine, deadTree);
+
+  // Deux fois le nombre du preset : des instances (aucun draw call de plus), concentrées dans les zones boisées.
+  const budget = count * 2;
+  const dark = new Color4(0.62, 0.72, 0.66, 1);
+  const plain = new Color4(1, 1, 1, 1);
   let n = 0;
-  for (let i = 0; i < count * 4 && n < count; i++) {
-    const a = hash2(i, 1, seed) * Math.PI * 2;
-    const r = 16.5 + hash2(i, 2, seed) * (radius - 18.5);
-    const x = Math.cos(a) * r, z = Math.sin(a) * r;
-    // Éviter les 4 chemins cardinaux
-    if (Math.min(Math.abs(x), Math.abs(z)) < 2.6) continue;
-    const y = terrainHeight(x, z, seed, radius);
+  for (let i = 0; i < budget * 14 && n < budget; i++) {
+    const [x, z] = ringPoint(i, 1, seed, 16.5, radius - 2);
+    if (pathDistance(x, z, 2.8) < 2.8) continue;
+    const y = heightAt(x, z);
+    if (y < WATER_LEVEL + 0.25) continue;
+    const biome = pickBiome(biomeMix(x, z), hash2(i, 7, seed));
+    if (hash2(i, 8, seed) > TREE_DENSITY[biome]) continue;
     const s = 0.8 + hash2(i, 3, seed) * 0.65;
     const ang = hash2(i, 4, seed) * Math.PI * 2;
     const kindRoll = hash2(i, 5, seed);
     const phase = hash2(i, 6, seed) * Math.PI * 2;
 
-    if (kindRoll > 0.52) {
-      // Pin alpin étagé
+    if (biome === 'cretes' || biome === 'marais') {
+      const t = (biome === 'cretes' ? snowPine : deadTree).createInstance(`treeX${n}`);
+      t.position.set(x, y, z);
+      t.scaling.setAll(biome === 'cretes' ? s * 0.9 : s);
+      t.rotation.y = ang;
+      t.freezeWorldMatrix();
+      out.push(t);
+      if (shadows) shadows.addShadowCaster(t);
+    } else if (biome === 'bois-sombres' || (biome !== 'landes' && kindRoll > 0.52)) {
+      // Pin alpin étagé (sombre et plus haut au Bois des Ombres)
+      const sp = biome === 'bois-sombres' ? s * 1.15 : s;
       const t = pineTrunk.createInstance(`treeT${n}`);
       t.position.set(x, y, z);
-      t.scaling.set(s, s, s);
+      t.scaling.set(sp, sp, sp);
       t.rotation.y = ang;
       t.freezeWorldMatrix();
       const c = pineCanopy.createInstance(`treeC${n}`);
-      c.position.set(x, y + 1.55 * s, z);
-      c.scaling.set(s, s, s);
+      c.position.set(x, y + 1.55 * sp, z);
+      c.scaling.set(sp, sp, sp);
       c.rotation.y = ang;
+      c.instancedBuffers.color = biome === 'bois-sombres' ? dark : plain;
       out.push(t, c);
       if (shadows) { shadows.addShadowCaster(t); shadows.addShadowCaster(c); }
       wind.push({ m: c, phase, amp: 0.022, freq: 0.85, baseZ: 0, baseX: 0 });
-    } else if (kindRoll > 0.14) {
+    } else if (biome !== 'landes' && kindRoll > 0.14) {
       // Chêne touffu
       const t = oakTrunk.createInstance(`treeT${n}`);
       t.position.set(x, y, z);
@@ -711,27 +754,41 @@ function buildPineCanopy(scene: Scene, name: string, mat: PBRMaterial, seed: num
   return merged;
 }
 
-function scatterRocks(scene: Scene, radius: number, seed: number, count: number, shadows?: ShadowGenerator): AbstractMesh[] {
+// Rochers : Falaises ×3, Landes ×2 ; givrés aux Crêtes, ocre aux Falaises (teinte par instance, même draw call).
+const ROCK_DENSITY: Record<BiomeId, number> = { prairie: 0.3, lisiere: 0.3, 'bois-sombres': 0.3, landes: 0.6, falaises: 1, marais: 0.12, cretes: 0.5 };
+const ROCK_TINT: Partial<Record<BiomeId, Color4>> = {
+  cretes: new Color4(1.3, 1.38, 1.52, 1), falaises: new Color4(1.12, 0.98, 0.8, 1), landes: new Color4(0.96, 0.92, 1.02, 1),
+  'bois-sombres': new Color4(0.78, 0.9, 0.74, 1), marais: new Color4(0.8, 0.84, 0.7, 1),
+};
+
+function scatterRocks(scene: Scene, radius: number, seed: number, count: number, shadows: ShadowGenerator | undefined, heightAt: HeightAt): AbstractMesh[] {
   const rock = CreateIcoSphere('rockSrc', { radius: 0.55, subdivisions: 2, flat: true }, scene);
   perturbMeshVertices(rock, 0.42, 2.4, seed + 222, true);
   const mat = new PBRMaterial('rockMat', scene);
   mat.albedoTexture = stoneBlocksTexture(scene, seed + 2);
   mat.albedoColor = new Color3(0.84, 0.86, 0.88);
   mat.roughness = 0.95;
+  mat.metallic = 0; // sinon 1 par défaut : rochers presque noirs
   mat.freeze();
   rock.material = mat;
+  rock.registerInstancedBuffer('color', 4);
+  rock.instancedBuffers.color = new Color4(1, 1, 1, 1);
   rock.isVisible = false;
 
   const out: AbstractMesh[] = [rock];
+  const budget = Math.round(count * 1.8);
+  const plain = new Color4(1, 1, 1, 1);
   let n = 0;
-  for (let i = 0; i < count * 4 && n < count; i++) {
-    const a = hash2(i + 99, 1, seed) * Math.PI * 2;
-    const r = 16 + hash2(i + 99, 2, seed) * (radius - 18);
-    const x = Math.cos(a) * r, z = Math.sin(a) * r;
-    if (Math.min(Math.abs(x), Math.abs(z)) < 2.2) continue;
-    const y = terrainHeight(x, z, seed, radius);
-    const s = 0.55 + hash2(i + 99, 3, seed) * 1.25;
+  for (let i = 0; i < budget * 14 && n < budget; i++) {
+    const [x, z] = ringPoint(i + 99, 1, seed, 16, radius - 2);
+    if (pathDistance(x, z, 2.2) < 2.2) continue;
+    const y = heightAt(x, z);
+    if (y < WATER_LEVEL + 0.1) continue;
+    const biome = pickBiome(biomeMix(x, z), hash2(i + 99, 7, seed));
+    if (hash2(i + 99, 8, seed) > ROCK_DENSITY[biome]) continue;
+    const s = (0.55 + hash2(i + 99, 3, seed) * 1.25) * (biome === 'falaises' ? 1.3 : 1);
     const inst = rock.createInstance(`rock${n}`);
+    inst.instancedBuffers.color = ROCK_TINT[biome] ?? plain;
     inst.position.set(x, y + s * 0.14, z);
     inst.scaling.set(s * (0.9 + hash2(i, 6, seed) * 0.4), s * 0.72, s * (0.85 + hash2(i, 7, seed) * 0.45));
     inst.rotation.set(hash2(i, 8, seed) * 0.25, hash2(i, 9, seed) * Math.PI * 2, hash2(i, 10, seed) * 0.25);
@@ -743,63 +800,78 @@ function scatterRocks(scene: Scene, radius: number, seed: number, count: number,
   return out;
 }
 
-function scatterGrass(scene: Scene, radius: number, seed: number, count: number, wind: WindTarget[]): AbstractMesh[] {
-  if (count <= 0) return [];
-  // Touffe de 3 brins inclinés fusionnés en 1 géométrie instanciée
+/** Cellules de 9 u, fenêtre de 10×10 cellules autour du joueur (décalée vers le nord, où regarde la caméra). */
+export const CELL = 9;
+export const SPAN = 10;
+
+/**
+ * Fenêtre glissante de cellules : la case (i, j) du tore SPAN×SPAN représente la cellule (cx, cz) de la fenêtre
+ * avec cx ≡ i et cz ≡ j (mod SPAN). Quand le joueur change de cellule, seules les cases dont la cellule change
+ * sont rappelées (une rangée de 10 par pas) ; le placement dans une cellule est un tirage déterministe.
+ */
+export function makeCellWindow(fill: (slot: number, cx: number, cz: number) => void): (x: number, z: number) => void {
+  const cur = new Int32Array(SPAN * SPAN * 2).fill(0x7fffffff);
+  let lx = NaN, lz = NaN;
+  return (x, z) => {
+    const ox = Math.floor(x / CELL) - SPAN / 2, oz = Math.floor(z / CELL) - SPAN + 3;
+    if (ox === lx && oz === lz) return;
+    lx = ox; lz = oz;
+    for (let i = 0; i < SPAN; i++) {
+      const cx = ox + ((((i - ox) % SPAN) + SPAN) % SPAN);
+      for (let j = 0; j < SPAN; j++) {
+        const cz = oz + ((((j - oz) % SPAN) + SPAN) % SPAN);
+        const s = i * SPAN + j;
+        if (cur[s * 2] === cx && cur[s * 2 + 1] === cz) continue;
+        cur[s * 2] = cx; cur[s * 2 + 1] = cz;
+        fill(s, cx, cz);
+      }
+    }
+  };
+}
+
+/** Pavés du village (place et avenues) : ni herbe ni fleurs dessus. */
+const onPaving = (x: number, z: number): boolean => {
+  const d = Math.hypot(x, z);
+  return d < 15.6 && (d < 3.8 || Math.abs(x) < 1.6 || Math.abs(z) < 1.6);
+};
+
+/**
+ * Herbe et fleurs : le même nombre d'instances que le preset, mais concentrées dans ~45 u autour du joueur
+ * (densité apparente ×5) et replacées par cellule quand il avance. Touffes de 6 brins de 0,25 à 0,35 m,
+ * teintées comme le sol sous elles (couleur par instance).
+ */
+function scatterNearPlayer(scene: Scene, radius: number, seed: number, grassCount: number, flowerCount: number, wind: WindTarget[], heightAt: HeightAt): { meshes: AbstractMesh[]; update(x: number, z: number): void } {
+  const out: AbstractMesh[] = [];
   const blades: Mesh[] = [];
-  for (let b = 0; b < 3; b++) {
-    const bl = CreateCylinder(`grassBlade${b}`, { height: 0.48, diameterTop: 0.01, diameterBottom: 0.08, tessellation: 3 }, scene);
-    const a = (b / 3) * Math.PI * 2;
-    bl.position.set(Math.cos(a) * 0.08, 0.22, Math.sin(a) * 0.08);
-    bl.rotation.z = Math.cos(a) * 0.22;
-    bl.rotation.x = Math.sin(a) * 0.22;
+  for (let b = 0; b < 6; b++) {
+    const h = 0.25 + hash2(b, 3, 7) * 0.1;
+    const bl = CreateCylinder(`grassBlade${b}`, { height: h, diameterTop: 0.006, diameterBottom: 0.045, tessellation: 3 }, scene);
+    const a = (b / 6) * Math.PI * 2 + hash2(b, 4, 7);
+    const r = 0.03 + hash2(b, 5, 7) * 0.06;
+    bl.position.set(Math.cos(a) * r, h / 2 - 0.01, Math.sin(a) * r);
+    bl.rotation.z = Math.cos(a) * 0.32;
+    bl.rotation.x = Math.sin(a) * 0.32;
     blades.push(bl);
   }
   const tuft = Mesh.MergeMeshes(blades, true, true, undefined, false, false)!;
   tuft.name = 'grassSrc';
   const mat = new PBRMaterial('grassMat', scene);
-  mat.albedoColor = new Color3(0.32, 0.62, 0.22);
+  mat.albedoColor = Color3.White(); // couleur portée par l'instance : celle du sol
   mat.roughness = 0.92;
   mat.freeze();
   tuft.material = mat;
+  tuft.registerInstancedBuffer('color', 4);
+  tuft.instancedBuffers.color = new Color4(1, 1, 1, 1);
   tuft.isVisible = false;
+  out.push(tuft);
 
-  const out: AbstractMesh[] = [tuft];
-  const animatedCap = Math.min(count, 420);
-  for (let i = 0; i < count; i++) {
-    const a = hash2(i, 21, seed) * Math.PI * 2;
-    const r = 5.5 + hash2(i, 22, seed) * (radius - 7.5);
-    const x = Math.cos(a) * r, z = Math.sin(a) * r;
-    if (Math.min(Math.abs(x), Math.abs(z)) < 1.9) continue; // hors chemins pavés
-    if (Math.hypot(x, z) < 12 && hash2(i, 25, seed) > 0.22) continue;
-    const y = terrainHeight(x, z, seed, radius);
-    const s = 0.75 + hash2(i, 23, seed) * 1.05;
-    const inst = tuft.createInstance(`grass${i}`);
-    inst.position.set(x, y, z);
-    inst.scaling.set(s, s, s);
-    inst.rotation.y = hash2(i, 24, seed) * Math.PI * 2;
-    inst.doNotSyncBoundingInfo = true;
-    out.push(inst);
-    if (i < animatedCap) {
-      wind.push({ m: inst, phase: hash2(i, 26, seed) * Math.PI * 2, amp: 0.14 + hash2(i, 27, seed) * 0.1, freq: 1.5 + hash2(i, 28, seed) * 0.85, baseZ: 0, baseX: 0 });
-    } else {
-      inst.freezeWorldMatrix();
-    }
-  }
-  return out;
-}
-
-function scatterFlowers(scene: Scene, radius: number, seed: number, count: number): AbstractMesh[] {
-  if (count <= 0) return [];
   const palette = [
     new Color3(0.98, 0.86, 0.24), // bouton d'or
     new Color3(0.92, 0.34, 0.42), // coquelicot
     new Color3(0.58, 0.72, 0.98), // lin bleu
     new Color3(0.96, 0.94, 0.92), // pâquerette
   ];
-  const sources: Mesh[] = [];
-  const out: AbstractMesh[] = [];
-  for (let c = 0; c < palette.length; c++) {
+  const sources = palette.map((col, c) => {
     // Bouquet de 3 corolles basses près du sol
     const heads: Mesh[] = [];
     for (let k = 0; k < 3; k++) {
@@ -811,32 +883,267 @@ function scatterFlowers(scene: Scene, radius: number, seed: number, count: numbe
     const src = Mesh.MergeMeshes(heads, true, true, undefined, false, false)!;
     src.name = `flowerSrc${c}`;
     const m = new PBRMaterial(`flowerMat${c}`, scene);
-    m.albedoColor = palette[c];
-    m.emissiveColor = palette[c].scale(0.08);
+    m.albedoColor = col;
+    m.emissiveColor = col.scale(0.08);
     m.roughness = 0.78;
     m.freeze();
     src.material = m;
     src.isVisible = false;
-    sources.push(src);
     out.push(src);
-  }
-  let made = 0;
-  for (let i = 0; i < count * 2 && made < count; i++) {
-    const a = hash2(i, 31, seed) * Math.PI * 2;
-    const r = 6.5 + hash2(i, 32, seed) * (radius - 10);
-    const x = Math.cos(a) * r, z = Math.sin(a) * r;
-    if (Math.min(Math.abs(x), Math.abs(z)) < 1.9 || Math.hypot(x, z) < 5.5) continue;
-    const y = terrainHeight(x, z, seed, radius);
-    const src = sources[Math.floor(hash2(i, 33, seed) * sources.length) % sources.length];
-    const inst = src.createInstance(`flower${i}`);
-    inst.position.set(x, y, z);
-    inst.rotation.y = hash2(i, 34, seed) * Math.PI * 2;
-    inst.doNotSyncBoundingInfo = true;
-    inst.freezeWorldMatrix();
+    return src;
+  });
+
+  // Instances par case du tore ; les tirages au-delà du nombre voulu restent cachés (isVisible).
+  const slots = SPAN * SPAN;
+  const gPer = grassCount > 0 ? Math.max(1, Math.round(grassCount / slots)) : 0;
+  const fPer = flowerCount > 0 ? Math.max(1, Math.round(flowerCount / slots)) : 0;
+  const gKeep = gPer ? grassCount / (slots * gPer) : 0;
+  const fKeep = fPer ? flowerCount / (slots * fPer) : 0;
+  const animatedCap = Math.min(grassCount, 420);
+  const grass: InstancedMesh[] = [];
+  for (let i = 0; i < slots * gPer; i++) {
+    const inst = tuft.createInstance(`grass${i}`);
+    inst.instancedBuffers.color = new Color4(1, 1, 1, 1);
+    inst.isPickable = false;
+    grass.push(inst);
     out.push(inst);
-    made++;
+    if (i < animatedCap) wind.push({ m: inst, phase: hash2(i, 26, seed) * Math.PI * 2, amp: 0.14 + hash2(i, 27, seed) * 0.1, freq: 1.5 + hash2(i, 28, seed) * 0.85, baseZ: 0, baseX: 0 });
+    else inst.freezeWorldMatrix();
   }
+  const flowers: InstancedMesh[] = [];
+  for (let i = 0; i < slots * fPer; i++) {
+    const inst = sources[i % sources.length].createInstance(`flower${i}`);
+    inst.isPickable = false;
+    inst.freezeWorldMatrix();
+    flowers.push(inst);
+    out.push(inst);
+  }
+
+  const settle = (m: InstancedMesh, x: number, y: number, z: number, keep: boolean): void => {
+    m.isVisible = keep;
+    if (!keep) return;
+    m.position.set(x, y, z);
+    if (m.isWorldMatrixFrozen) m.freezeWorldMatrix(); // recalcule matrice et boîte englobante une fois
+  };
+  const fill = (slot: number, cx: number, cz: number): void => {
+    for (let k = 0; k < gPer + fPer; k++) {
+      const x = (cx + hash2(cx * 7 + k * 131, cz * 13 - k * 31, seed + 61)) * CELL;
+      const z = (cz + hash2(cx * 11 - k * 17, cz * 5 + k * 59, seed + 67)) * CELL;
+      const y = heightAt(x, z);
+      const roll = hash2(cx + k * 31, cz - k * 17, seed + 71);
+      const d = Math.hypot(x, z);
+      const mix = biomeMix(x, z);
+      let keep = y > WATER_LEVEL + 0.04 && d < radius + 4 && !onPaving(x, z);
+      if (keep && d < 13) keep = roll < 0.3; // village : herbe rare entre les maisons
+      else if (keep && pathDistance(x, z, 1.2) < 1.2) keep = roll < 0.2; // sentiers : bas-côtés seulement
+      else if (keep && mix.cretes > 0.5) keep = roll < 0.3; // quelques herbes sèches percent la neige
+      if (k < gPer) {
+        const m = grass[slot * gPer + k];
+        keep = keep && roll < gKeep;
+        if (keep) {
+          m.rotation.y = hash2(cx * 3 + k, cz * 3 - k, seed + 73) * Math.PI * 2;
+          m.scaling.setAll(0.8 + hash2(cx - k, cz + k * 7, seed + 79) * 0.5);
+          const c = groundColor(x, z, y, seed, radius);
+          (m.instancedBuffers.color as Color4).set(Math.min(1, c[0] * 1.12), Math.min(1, c[1] * 1.12 + 0.02), Math.min(1, c[2] * 1.05), 1);
+        }
+        settle(m, x, y, z, keep);
+      } else {
+        const m = flowers[slot * fPer + k - gPer];
+        keep = keep && roll < fKeep && mix.prairie + mix.lisiere + mix.landes + mix.falaises > 0.6;
+        if (keep) m.rotation.y = hash2(cx * 5 - k, cz * 3 + k, seed + 83) * Math.PI * 2;
+        settle(m, x, y, z, keep);
+      }
+    }
+  };
+  return { meshes: out, update: makeCellWindow(fill) };
+}
+
+/** Sous-bois et berges : buissons bas des Landes, touffes de roseaux hauts au bord de l'eau et au marais, souches. */
+function scatterUndergrowth(scene: Scene, radius: number, seed: number, count: number, heightAt: HeightAt): AbstractMesh[] {
+  const bush = paintedTemplate(scene, 'bushSrc', (k, root) => {
+    // Bruyère : touffes gris-violet et vert éteint
+    for (const [x, z, r, c] of [[0, 0, 0.55, '#5c4e66'], [0.42, 0.18, 0.4, '#4a5638'], [-0.36, 0.26, 0.38, '#6e5a7c'], [0.08, -0.4, 0.36, '#525c40']] as const) {
+      k.at(k.rock(r), root, x, r * 0.45, z, tone(c)).scaling.y = 0.62;
+    }
+    for (let i = 0; i < 6; i++) {
+      const a = i * 1.7;
+      k.at(k.ball(0.16, 4), root, Math.cos(a) * 0.36, 0.4 + (i % 2) * 0.08, Math.sin(a) * 0.36, tone('#9a78b2'));
+    }
+  });
+  const reed = paintedTemplate(scene, 'reedSrc', (k, root) => {
+    for (let b = 0; b < 6; b++) {
+      const h = 1.1 + hash2(b, 9, 3) * 0.5;
+      const a = b * 1.05;
+      k.at(k.cyl(h, 0.008, 0.05, 3), root, Math.cos(a) * 0.09, h / 2, Math.sin(a) * 0.09, tone(b % 2 ? '#7f8f45' : '#6a7a38'), Math.sin(a) * 0.12, 0, -Math.cos(a) * 0.12);
+      // massette brune près du sommet (le brin penche de 0,12 rad vers l'extérieur)
+      if (b % 3 === 0) k.at(k.cyl(0.24, 0.07, 0.07, 6), root, Math.cos(a) * (0.09 + h * 0.045), h * 0.86, Math.sin(a) * (0.09 + h * 0.045), tone('#5a3a22', 'leather'));
+    }
+  });
+  const stump = paintedTemplate(scene, 'stumpSrc', (k, root) => {
+    k.at(k.cyl(0.45, 0.5, 0.62, 8), root, 0, 0.22, 0, tone('#6a4a30', 'leather'));
+    k.at(k.cyl(0.04, 0.47, 0.47, 8), root, 0, 0.45, 0, tone('#b8925e', 'leather'));
+    for (let i = 0; i < 3; i++) k.at(k.box(0.16, 0.14, 0.5), root, Math.cos(i * 2.1) * 0.32, 0.06, Math.sin(i * 2.1) * 0.32, tone('#5c3e28', 'leather'), 0, -i * 2.1 + Math.PI / 2, 0);
+  });
+  const out: AbstractMesh[] = [bush, reed, stump];
+
+  const scatter = (src: Mesh, budget: number, salt: number, cluster: number, density: (b: BiomeId, y: number) => number, size: [number, number]): void => {
+    let n = 0;
+    for (let i = 0; i < budget * 24 && n < budget; i++) {
+      const [x0, z0] = ringPoint(i, salt, seed, 15, radius - 2);
+      if (pathDistance(x0, z0, 1.6) < 1.6) continue;
+      const y0 = heightAt(x0, z0);
+      if (hash2(i, salt + 3, seed) > density(pickBiome(biomeMix(x0, z0), hash2(i, salt + 2, seed)), y0)) continue;
+      for (let c = 0; c < cluster && n < budget; c++) {
+        const x = x0 + (c ? (hash2(i, salt + 10 + c, seed) - 0.5) * 1.6 : 0);
+        const z = z0 + (c ? (hash2(i, salt + 20 + c, seed) - 0.5) * 1.6 : 0);
+        const inst = src.createInstance(`${src.name}${n++}`);
+        inst.position.set(x, heightAt(x, z), z);
+        inst.scaling.setAll(size[0] + hash2(i + c, salt + 4, seed) * (size[1] - size[0]));
+        inst.rotation.y = hash2(i + c, salt + 5, seed) * Math.PI * 2;
+        inst.isPickable = false;
+        inst.freezeWorldMatrix();
+        out.push(inst);
+      }
+    }
+  };
+  scatter(bush, Math.round(count * 0.8), 41, 1, (b) => (b === 'landes' ? 1 : b === 'falaises' ? 0.2 : b === 'lisiere' ? 0.12 : b === 'prairie' ? 0.04 : 0), [0.7, 1.3]);
+  // Roseaux : au ras de l'eau (mares, ruisseau, tourbières), et plus clairsemés sur le sol spongieux du marais
+  scatter(reed, Math.round(count * 1.6), 51, 3, (b, y) => (y < -0.28 && y > -0.55 ? 1 : b === 'marais' ? (y < 0.05 ? 0.7 : 0.22) : 0), [0.8, 1.3]);
+  scatter(stump, Math.round(count * 0.2), 61, 1, (b) => (b === 'marais' ? 0.6 : b === 'bois-sombres' ? 0.35 : b === 'lisiere' ? 0.1 : 0), [0.7, 1.2]);
   return out;
+}
+
+/**
+ * Décor des six avant-postes, du pont et du ponton, fusionné en deux meshes (éclairé et lumineux) sur les
+ * matériaux peints partagés. Renvoie aussi les feux, pour les flaques de lumière de nuit.
+ */
+function buildOutposts(scene: Scene, heightAt: HeightAt): { meshes: Mesh[]; lightSpots: Array<[number, number, number, number]> } {
+  const k = partKit(scene, 'outpost');
+  const root = new TransformNode('outpostRoot', scene);
+  const C = {
+    wood: tone('#7a5232', 'leather'), dark: tone('#4c3222', 'leather'), plank: tone('#9a7048', 'leather'),
+    stone: tone('#6b6f75'), canvas: tone('#b8ab8c'), red: tone('#b03030'), blue: tone('#2f55a8'),
+    white: tone('#ecebe6'), iron: tone('#5e646d', 'metal'), snow: tone('#eef3fa', 'skin'),
+    flame: tone('#ffb347', 'glow'), ember: tone('#ff6a1a', 'glow'),
+  };
+  const spots: Array<[number, number, number, number]> = [];
+  // Pièce posée au sol (y relatif au terrain) ou à une hauteur absolue (au-dessus de l'eau)
+  const ground = (m: Mesh, x: number, y: number, z: number, p: Paint, rx = 0, ry = 0, rz = 0): Mesh => k.at(m, root, x, heightAt(x, z) + y, z, p, rx, ry, rz);
+  const abs = (m: Mesh, x: number, y: number, z: number, p: Paint, rx = 0, ry = 0, rz = 0): Mesh => k.at(m, root, x, y, z, p, rx, ry, rz);
+  const fire = (x: number, z: number): void => {
+    for (let i = 0; i < 7; i++) ground(k.rock(0.14), x + Math.cos(i * 0.9) * 0.42, 0.06, z + Math.sin(i * 0.9) * 0.42, C.stone);
+    for (let i = 0; i < 3; i++) ground(k.cyl(0.7, 0.07, 0.09, 6), x, 0.1, z, C.dark, Math.PI / 2, i * 1.05, 0);
+    ground(k.cyl(0.55, 0, 0.32, 6), x, 0.38, z, C.flame);
+    ground(k.cyl(0.12, 0.3, 0.36, 6), x, 0.14, z, C.ember);
+    spots.push([x, heightAt(x, z), z, 2.6]);
+  };
+  const pennant = (x: number, z: number, h: number, a: Paint, b: Paint): void => {
+    ground(k.cyl(h, 0.06, 0.09, 6), x, h / 2, z, C.dark);
+    ground(k.box(0.05, 0.42, 0.85), x, h - 0.3, z + 0.45, a);
+    ground(k.box(0.06, 0.14, 0.86), x, h - 0.3, z + 0.45, b);
+  };
+
+  // Perrin (Lisière) : tente, feu de camp, poteau indicateur
+  const [tx, tz] = [16.6, -3.1];
+  for (const side of [-1, 1]) ground(k.box(2, 0.05, 1.64), tx, 0.66, tz + side * 0.5, C.canvas, side * 0.915, 0, 0);
+  ground(k.cyl(2.2, 0.06, 0.06, 6), tx, 1.32, tz, C.dark, 0, 0, Math.PI / 2);
+  for (const sx of [-1, 1]) ground(k.cyl(1.36, 0.06, 0.07, 6), tx + sx, 0.66, tz, C.dark);
+  fire(17.4, 2.9);
+  ground(k.cyl(1.2, 0.34, 0.36, 8), 16.2, 0.17, 4.1, C.wood, 0, 0.4, Math.PI / 2);
+  ground(k.cyl(1.9, 0.09, 0.11, 6), 20.4, 0.95, 1.8, C.dark);
+  for (const [y, ry] of [[1.62, -0.9], [1.36, 0.8]] as const) ground(k.box(0.75, 0.17, 0.05), 20.4 + Math.cos(ry) * 0.38, y, 1.8 - Math.sin(ry) * 0.38, C.plank, 0, ry, 0);
+
+  // Tomas (Bois des Ombres) : palissade, râtelier de lances, torche, tonneau
+  for (let i = 0; i < 6; i++) {
+    ground(k.cyl(1.5, 0.2, 0.24, 6), -53.6, 0.75, -45.6 - i * 0.62, C.wood);
+    ground(k.cyl(0.3, 0, 0.2, 6), -53.6, 1.65, -45.6 - i * 0.62, C.wood);
+  }
+  for (const dz of [-0.6, 0.6]) ground(k.cyl(1.3, 0.09, 0.1, 6), -51.4 + dz * 0.2, 0.65, -51.4 + dz, C.dark);
+  ground(k.box(0.08, 0.08, 1.4), -51.4, 1.2, -51.4, C.dark);
+  for (const dz of [-0.4, 0, 0.4]) {
+    ground(k.cyl(1.9, 0.045, 0.05, 6), -51.25, 0.95, -51.4 + dz, C.wood, 0, 0, 0.12);
+    ground(k.cyl(0.2, 0, 0.07, 5), -51.37, 1.95, -51.4 + dz, C.iron, 0, 0, 0.12);
+  }
+  ground(k.cyl(2, 0.07, 0.1, 6), -47.6, 1, -50.6, C.dark);
+  ground(k.cyl(0.2, 0.3, 0.16, 7), -47.6, 2.05, -50.6, C.iron);
+  ground(k.cyl(0.34, 0, 0.22, 6), -47.6, 2.3, -50.6, C.flame);
+  spots.push([-47.6, heightAt(-47.6, -50.6), -50.6, 3]);
+  ground(k.cyl(0.78, 0.5, 0.54, 10), -52.4, 0.39, -44.6, C.dark);
+
+  // Ysolde (Landes) : pierres levées, banc de pierre, cairn
+  for (const [x, z, h] of [[-71.6, -4.6, 2.3], [-72.5, 0.2, 2.8], [-70.7, 3.7, 2]] as const) ground(k.rock(0.5), x, h * 0.42, z, C.stone).scaling.set(0.7, h, 0.55);
+  ground(k.box(1.4, 0.16, 0.45), -65.6, 0.48, -4.3, C.stone, 0, 0.3, 0);
+  for (const dx of [-0.5, 0.5]) ground(k.rock(0.24), -65.6 + dx * 0.95, 0.2, -4.3 + dx * 0.29, C.stone);
+  for (const [y, r] of [[0.18, 0.32], [0.5, 0.24], [0.74, 0.16]] as const) ground(k.rock(r), -65.2, y, 1.9, C.stone);
+
+  // Cael (Falaises) : plate-forme de guet, échelle, fanion rouge
+  const [px, pz] = [-51.4, 46.8];
+  for (const [dx, dz] of [[-0.8, -0.8], [0.8, -0.8], [-0.8, 0.8], [0.8, 0.8]] as const) ground(k.cyl(1.9, 0.15, 0.17, 6), px + dx, 0.95, pz + dz, C.wood);
+  ground(k.box(2, 0.12, 2), px, 1.9, pz, C.plank);
+  for (const [dx, dz] of [[-0.95, -0.95], [0.95, -0.95], [-0.95, 0.95], [0.95, 0.95]] as const) ground(k.cyl(0.62, 0.08, 0.08, 5), px + dx, 2.22, pz + dz, C.wood);
+  for (const [dx, dz, w, d] of [[0, -0.95, 2, 0.08], [0, 0.95, 2, 0.08], [-0.95, 0, 0.08, 2]] as const) ground(k.box(w, 0.08, d), px + dx, 2.5, pz + dz, C.wood);
+  for (const dz of [-0.3, 0.3]) ground(k.cyl(2.2, 0.06, 0.06, 5), px + 1.25, 1.05, pz + dz, C.dark, 0, 0, 0.28);
+  for (let i = 0; i < 4; i++) ground(k.cyl(0.6, 0.04, 0.04, 5), px + 1.47 - i * 0.13, 0.35 + i * 0.45, pz, C.dark, Math.PI / 2, 0, 0);
+  pennant(-45.4, 46, 3.2, C.red, C.white);
+
+  // Maëlle (Marais) : ponton sur pieux, barque amarrée, pieux d'amarrage
+  const pontoon = DECKS[1];
+  const ds = Math.sin(pontoon.rot), dc = Math.cos(pontoon.rot);
+  abs(k.box(pontoon.width, 0.08, pontoon.len), pontoon.x, pontoon.top - 0.04, pontoon.z, C.plank, 0, pontoon.rot, 0);
+  for (const f of [-0.42, 0, 0.42]) abs(k.box(pontoon.width + 0.2, 0.06, 0.16), pontoon.x + ds * f * pontoon.len, pontoon.top - 0.1, pontoon.z + dc * f * pontoon.len, C.dark, 0, pontoon.rot, 0);
+  for (const f of [-0.45, 0.45]) for (const w of [-1, 1]) {
+    const x = pontoon.x + ds * f * pontoon.len + dc * w * 0.62, z = pontoon.z + dc * f * pontoon.len - ds * w * 0.62;
+    abs(k.cyl(1.2, 0.13, 0.15, 6), x, pontoon.top - 0.5, z, C.dark);
+  }
+  // Barque : fond, bordés évasés, étrave et tableau, deux bancs (boîtes : lisible vue de haut)
+  const boat = k.node(root, 35.7, WATER_LEVEL + 0.02, 47.3, 0, Math.PI / 4 + 0.3, 0);
+  k.at(k.box(0.7, 0.06, 2.0), boat, 0, 0, 0, C.plank);
+  for (const sx of [-1, 1]) k.at(k.box(0.06, 0.32, 2.1), boat, sx * 0.4, 0.14, 0, C.dark, 0, 0, -sx * 0.25);
+  k.at(k.box(0.92, 0.3, 0.07), boat, 0, 0.14, -1.05, C.dark);
+  k.at(k.box(0.06, 0.32, 0.5), boat, 0, 0.16, 1.18, C.dark);
+  for (const sx of [-1, 1]) k.at(k.box(0.06, 0.3, 0.62), boat, sx * 0.2, 0.14, 1.0, C.dark, 0, -sx * 0.62, 0);
+  for (const f of [-0.45, 0.35]) k.at(k.box(0.78, 0.05, 0.2), boat, 0, 0.2, f, C.plank);
+  for (const [x, z] of [[37.3, 45.9], [38.1, 47.5], [34.1, 51.4]] as const) abs(k.cyl(1.5, 0.12, 0.15, 6), x, -0.1, z, C.dark);
+
+  // Halvard (Crêtes) : abri de pierre sèche, feu, fanion bleu et blanc
+  // Abri de pierre sèche (moellons empilés sur trois côtés, ouvert au sud) sous un appentis enneigé
+  const [sx, sz] = [28.9, -53.4];
+  const wall = (x0: number, z0: number, dx: number, dz: number, n: number): void => {
+    for (let row = 0; row < 3; row++) {
+      for (let i = 0; i < n - (row === 2 ? 1 : 0); i++) {
+        const t = i + (row % 2) * 0.5;
+        ground(k.rock(0.36 - row * 0.04), x0 + dx * t, 0.24 + row * 0.42, z0 + dz * t, C.stone, 0, i * 1.3 + row, 0).scaling.set(1.25, 0.8, 1.05);
+      }
+    }
+  };
+  wall(sx - 1.2, sz - 1, 0.6, 0, 5);
+  for (const side of [-1, 1]) wall(sx + side * 1.25, sz - 0.6, 0, 0.6, 3);
+  ground(k.box(2.9, 0.1, 1.8), sx, 1.3, sz - 0.25, C.plank, 0.2, 0, 0);
+  ground(k.box(2.7, 0.08, 1.6), sx, 1.37, sz - 0.27, C.snow, 0.2, 0, 0);
+  fire(24.4, -52.6);
+  pennant(23.5, -48.3, 3, C.blue, C.white);
+
+  // Pont de planches en dos d'âne sur le ruisseau (le sentier du marais le franchit)
+  const br = DECKS[0];
+  const bs = Math.sin(br.rot), bc = Math.cos(br.rot);
+  const tilt = Math.atan2(br.rise, br.len / 2);
+  for (const side of [-1, 1]) {
+    abs(k.box(br.width, 0.1, br.len / 2 + 0.05), br.x + bs * side * br.len / 4, br.top - br.rise / 2 - 0.05, br.z + bc * side * br.len / 4, C.plank, side * tilt, br.rot, 0);
+    for (const f of [-0.46, -0.16, 0.16, 0.46]) {
+      const x = br.x + bs * f * br.len + bc * side * (br.width / 2), z = br.z + bc * f * br.len - bs * side * (br.width / 2);
+      abs(k.cyl(0.95 + br.rise, 0.09, 0.1, 6), x, br.top - br.rise * Math.abs(2 * f) + 0.3, z, C.dark);
+    }
+    abs(k.box(0.08, 0.08, br.len * 0.95), br.x + bc * side * (br.width / 2), br.top + 0.72, br.z - bs * side * (br.width / 2), C.wood, 0, br.rot, 0);
+  }
+  for (const f of [-0.27, 0.27]) for (const w of [-0.7, 0.7]) abs(k.cyl(1.4, 0.16, 0.18, 6), br.x + bs * f * br.len + bc * w, br.top - 0.8, br.z + bc * f * br.len - bs * w, C.dark);
+
+  const parts = root.getChildMeshes(false) as Mesh[];
+  const mats = paintMaterials(scene);
+  const lit = mergePainted('outposts', parts.filter((m) => paintOf(m)?.finish !== 'glow'), null, mats.lit)!.mesh;
+  const glow = mergePainted('outpostsGlow', parts.filter((m) => paintOf(m)?.finish === 'glow'), null, mats.glow)!.mesh;
+  root.dispose();
+  for (const m of [lit, glow]) { m.receiveShadows = m === lit; m.freezeWorldMatrix(); }
+  return { meshes: [lit, glow], lightSpots: spots };
 }
 
 // ---------------------------------------------------------------------------

@@ -26,7 +26,7 @@ import { Launch } from './launch';
 import { Menu } from './menu';
 import { summarizeFrames, recommendQuality, describeSample, qualityLabel, shouldRemeasure, adaptiveDowngrade, MEASURE_MS } from './perf';
 import { addEntry, formatEntry, recentEntries, type CombatLogEntry } from './combatlog';
-import { buildWoWWorld, createTerrainSampler, type World } from './world';
+import { buildWoWWorld, type World } from './world';
 import { addContactShadow, createMobSystem, createNpcSystem, type MobSystem, type NpcSystem, type MarkerState } from './entities';
 import {
   createCharacter, parseDesign, designForAdventurer, resolveArchetype,
@@ -674,8 +674,6 @@ function onFrame(): void {
 
 const FRAME_WINDOW_MS = 3000;
 const frameBuf: Array<{ t: number; ms: number }> = [];
-let terrainSamplerRadius = WORLD_RADIUS_DEFAULT;
-let terrainSampler = createTerrainSampler(1337, terrainSamplerRadius);
 
 // ---------------------------------------------------------------------------
 // Mesure de performance RÉELLE (bouton du menu) : on échantillonne des durées
@@ -966,8 +964,6 @@ function onServerMessage(raw: string): void {
       selfId = msg.id;
       if (msg.worldRadius > 0 && msg.worldRadius !== worldRadius) {
         worldRadius = msg.worldRadius;
-        terrainSamplerRadius = worldRadius;
-        terrainSampler = createTerrainSampler(1337, terrainSamplerRadius);
       }
       // Contenu RPG fourni par le serveur (source de vérité unique) + progression perso.
       if (msg.catalog) { catalog = msg.catalog; ensureRpgSystems(); }
@@ -1292,11 +1288,8 @@ function tryAbility(id: AbilityId, now: number): void {
 // RPG : quêtes, PNJ, sac, chat (les données viennent du serveur autoritaire)
 // ---------------------------------------------------------------------------
 function groundY(x: number, z: number): number {
-  if (terrainSamplerRadius !== worldRadius) {
-    terrainSamplerRadius = worldRadius;
-    terrainSampler = createTerrainSampler(1337, terrainSamplerRadius);
-  }
-  return terrainSampler(x, z);
+  // Le sol tel qu'il est maillé (et les planchers) : les pieds ne s'enfoncent pas entre deux sommets.
+  return world ? world.heightAt(x, z) : 0;
 }
 
 function ensureRpgSystems(): void {
