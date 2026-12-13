@@ -9,6 +9,7 @@ On reste **PWA + Babylon**. Socket **autoritaire** déjà solide (protocole + `a
 - Serveur **autoritaire** : **un moteur de jeu pur** (`engine.ts`, identique Node/Cloudflare, testé sans socket) derrière deux adaptateurs minces (Node `ws`, Cloudflare Worker/DO). 
 - **Tick** `20 Hz`, `SPEED=6`, `WORLD_RADIUS=100`, bornes, `applyMove` pur + **test de parité**. 
 - `ackSeq` + `serverTime` + `tick` + **réconciliation** client + **interpolation**. 
+- **Protocole v2 négocié** (`hello.v = 2`) : zone d'intérêt, delta par version d'entité, snapshots par client à 10 Hz, entrées envoyées au changement et mouvement intégré sur l'horloge du serveur ; les anciens clients restent servis en v1 (`docs/PERF_SYNC.md`). 
 - **Sanitisation** (JSON invalide, `NaN`/`Infinity`, magnitude plafonnée, nom nettoyé/borné). 
 - **Rate-limit** par connexion (`RateLimiter`, fenêtre glissante, testé) sur Node **et Cloudflare** (120 messages/s), messages bornés à 4096 caractères, `hello` exigé sous 10 s, plafond de connexions ; battement de cœur `ws` côté Node. 
 - **Persistance des joueurs par jeton** (`hello{name,token}`) : progression, inventaire, quêtes, exploration et position sauvegardés côté serveur sous le SHA-256 du jeton (DO storage côté Cloudflare, fichiers `DATA_DIR` côté Node) ; une seule session par jeton (ancienne fermée en `4001`). 
@@ -24,8 +25,8 @@ Worker + **Durable Object `GameRoom`**, **hibernation**, moteur en mémoire, bou
 - **Rooms/zones/sharding** par zone (DO par room + handoff), **matchmaking**. 
 - **Auth/sessions** + **anti-triche** serveur (la reconnexion restaure déjà progression et position). 
 - **Lag compensation** + **rewind** (le combat est déjà autoritaire côté serveur). 
-- **Protocole compact + zone d'intérêt** (snapshot JSON complet aujourd'hui : ~107 Ko par `state` à 500 joueurs), vérification d'`Origin`, **métriques/observabilité**, **backpressure**, **CDN**. 
+- **Protocole binaire** (le v2 est du JSON compact), vérification d'`Origin`, **métriques/observabilité**, **backpressure**, **CDN**. 
 - **Guildes/économie/chat** social. 
 
 ## Recommandation
-Pour un vrai MMO : garder le **moteur + `applyMove` + tick**, alléger le protocole (compact, zone d'intérêt, entrées sur changement), **scaler** via **DO par room** ou une VM Node, **auth**, **observabilité**. Voir `docs/ARCHITECTURE.md`, `docs/PERF_SYNC.md`. 
+Pour un vrai MMO : garder le **moteur + `applyMove` + tick** et le protocole v2, **scaler** via **DO par room** ou une VM Node (`docs/HEBERGEMENT.md`), **auth**, **observabilité**. Voir `docs/ARCHITECTURE.md`, `docs/PERF_SYNC.md`. 

@@ -52,6 +52,8 @@ export function addContactShadow(scene: Scene, root: TransformNode, size: number
 // ---------------------------------------------------------------------------
 export interface MobSystem {
   sync(mobs: MobView[]): void;
+  /** Monstre sorti du champ (protocole v2) : masqué tout de suite, sans animation de mort. */
+  hide(id: string): void;
   update(dt: number, nowMs: number): void;
   /** Des monstres attendent encore d'apparaître (deux par image). */
   spawning(): boolean;
@@ -250,8 +252,19 @@ export function createMobSystem(scene: Scene, groundY: GroundY): MobSystem {
     return best;
   };
 
+  const hide = (id: string): void => {
+    pendingSpawns.delete(id);
+    const actor = actors.get(id);
+    if (!actor || actor.dead) return;
+    actor.dead = true;
+    actor.state = 'dead';
+    actor.deadSince = -Infinity; // mort « depuis toujours » : pas d'animation, `sync` le réaffichera s'il revient
+    actor.root.setEnabled(false);
+  };
+
   return {
     sync,
+    hide,
     update,
     spawning: () => pendingSpawns.size > 0,
     nearest,
