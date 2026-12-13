@@ -26,6 +26,11 @@ on:
         required: false
         type: boolean
         default: false
+      balance_target:
+        description: "Jouer la simulation A/B sur cet indicateur (id:chemin de scripts/bots/balance-targets.json, en minuscules), même sans label equilibrage"
+        required: false
+        type: string
+        default: ''
 
 permissions:
   contents: read
@@ -63,6 +68,7 @@ jobs:
         id: prep
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          INPUT_BALANCE_TARGET: ${{ inputs.balance_target }}
         run: |
           set -euo pipefail
           case "$PR_NUMBER" in ''|*[!0-9]*) echo "::error::numéro de PR invalide"; exit 1 ;; esac
@@ -110,6 +116,11 @@ jobs:
               BALANCE=true
             fi
             TARGET=$(gh issue view "$LINKED" --json body -q '.body // ""' | grep -oE 'fp:equilibrage:[a-z0-9_.-]+:[a-z0-9_.-]+' | head -1 | cut -d: -f3- || true)
+          fi
+          # Rejouer l'A/B à la main (ou l'essayer sur une branche) : l'indicateur donné au dispatch l'emporte.
+          if [[ "${INPUT_BALANCE_TARGET:-}" =~ ^[a-z0-9_.-]+:[a-z0-9_.-]+$ ]]; then
+            BALANCE=true
+            TARGET="$INPUT_BALANCE_TARGET"
           fi
           SCENARIO=$(TARGETS="$RUNNER_TEMP/balance-targets.json" ID="${TARGET%%:*}" \
             node -p '(require(process.env.TARGETS).targets.find((t) => t.id.toLowerCase() === process.env.ID) ?? { scenario: "solo" }).scenario')

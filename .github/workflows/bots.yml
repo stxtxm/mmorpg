@@ -91,7 +91,7 @@ jobs:
         run: node scripts/bots/collect.mjs
       - name: publier le rapport sur bot-reports
         id: push
-        if: env.REPORT_DIR != ''
+        if: env.REPORT_DIR != '' && github.ref == 'refs/heads/master'   # essai sur une branche : ni publication ni triage
         uses: ./.github/actions/publish-bot-report
         with:
           report-dir: ${{ env.REPORT_DIR }}
@@ -296,10 +296,18 @@ jobs:
           node scripts/bots/triage-helper.mjs attach-balance "$REPORT_DIR"
       - name: publier le rapport sur bot-reports
         id: push
+        if: github.ref == 'refs/heads/master'   # essai sur une branche : ni publication ni triage
         uses: ./.github/actions/publish-bot-report
         with:
           report-dir: ${{ env.REPORT_DIR }}
           token: ${{ secrets.GITHUB_TOKEN }}
+      - name: archiver le rapport complété (essai sur une branche)
+        if: github.ref != 'refs/heads/master'
+        uses: actions/upload-artifact@v4
+        with:
+          name: bot-report-final-${{ github.run_id }}
+          path: ${{ env.REPORT_DIR }}
+          retention-days: 7
       - name: résumé de la session
         if: always()
         run: |
