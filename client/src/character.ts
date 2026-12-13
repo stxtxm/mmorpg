@@ -405,9 +405,9 @@ export function createCharacter(
     const collar = CreateTorus(`collar_${id}`, { diameter: 0.34 * W * P.shoulder, thickness: 0.075 * H, tessellation: 14 }, scene);
     collar.parent = body; collar.position.y = 0.59 * H; collar.scaling.z = 0.8; paint(collar, arch === 'brute' ? ivoryMat : leather);
   } else {
-    // Mage : col haut arcanique doré
+    // Mage : col haut arcanique doré, arrêté sous le menton (plus haut, il cernait la mâchoire comme une barbe)
     const collar = CreateCylinder(`mageCollar_${id}`, { height: 0.16 * H, diameterTop: 0.36 * W, diameterBottom: 0.28 * W, tessellation: 10, sideOrientation: 2 }, scene);
-    collar.parent = body; collar.position.set(0, 0.62 * H, -0.02); paint(collar, accent);
+    collar.parent = body; collar.position.set(0, 0.52 * H, -0.02); paint(collar, accent);
   }
 
   // Carquois dans le dos pour le rôdeur
@@ -939,9 +939,10 @@ function buildHeadgear(
   if (style === 'braids') {
     const band = CreateTorus(`headband_${id}`, { diameter: 0.36 * H * hs, thickness: 0.026 * H, tessellation: 14 }, scene);
     band.parent = head; band.position.y = 0.16 * H; paint(band, accent);
+    // Derrière les oreilles, pointe vers le dos et les épaules : le long de la mâchoire, elles se lisaient comme une barbe.
     for (const sx of [-1, 1]) {
       const braid = CreateCylinder(`hbraid${sx}_${id}`, { height: 0.22 * H, diameterTop: 0.055 * H, diameterBottom: 0.032 * H, tessellation: 6 }, scene);
-      braid.parent = head; braid.position.set(sx * 0.16 * H * hs, 0.01 * H, 0.03 * H); braid.rotation.z = sx * -0.15; paint(braid, hair);
+      braid.parent = head; braid.position.set(sx * 0.12 * H * hs, -0.03 * H, -0.1 * H * hs); braid.rotation.set(0.3, 0, sx * 0.18); paint(braid, hair);
     }
     return;
   }
