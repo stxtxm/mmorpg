@@ -275,7 +275,7 @@ export function stoneBlocksTexture(scene: Scene, seed: number): DynamicTexture {
   return cachedTexture(scene, `stone:${seed}`, () => {
     const size = 256;
     const { tex, ctx } = newCanvasTexture(scene, 'stoneTex', size);
-    ctx.fillStyle = '#4c5158';
+    ctx.fillStyle = '#8a8f96';
     ctx.fillRect(0, 0, size, size);
     const rows = 6;
     const rowH = size / rows;

@@ -1162,6 +1162,7 @@ function buildVillage(
   updaters: Array<(dt: number, nowMs: number) => void>;
   halos: Mesh[];
   windowMat: PBRMaterial;
+  lightSpots: Array<[number, number, number, number]>;
 } {
   const meshes: AbstractMesh[] = [];
   const lights: PointLight[] = [];
@@ -1179,8 +1180,9 @@ function buildVillage(
 
   const wallMat = new PBRMaterial('wallMat', scene);
   wallMat.albedoTexture = plaster;
-  wallMat.albedoColor = new Color3(0.98, 0.94, 0.85);
+  wallMat.albedoColor = new Color3(0.88, 0.82, 0.72);
   wallMat.roughness = 0.9;
+  wallMat.metallic = 0; // enduit mat : en métal (défaut), les murs devenaient noirs la nuit
   wallMat.freeze();
 
   const roofRedMat = new PBRMaterial('roofRedMat', scene);
@@ -1201,6 +1203,7 @@ function buildVillage(
   woodMat.albedoTexture = woodTex;
   woodMat.albedoColor = new Color3(0.76, 0.58, 0.42);
   woodMat.roughness = 0.94;
+  woodMat.metallic = 0; // sans `metallic`, Babylon prend 1 dès que `roughness` est donné : pierre et bois viraient au métal sombre
   woodMat.freeze();
 
   const darkWoodMat = new PBRMaterial('darkWoodMat', scene);
@@ -1213,12 +1216,14 @@ function buildVillage(
   stoneMat.albedoTexture = stoneTex;
   stoneMat.albedoColor = new Color3(0.88, 0.90, 0.92);
   stoneMat.roughness = 0.95;
+  stoneMat.metallic = 0; // idem
   stoneMat.freeze();
 
   const cobbleMat = new PBRMaterial('cobbleMat', scene);
   cobbleMat.albedoTexture = cobbleTex;
   cobbleMat.albedoColor = new Color3(0.98, 0.94, 0.88);
   cobbleMat.roughness = 0.9;
+  cobbleMat.metallic = 0; // idem
   cobbleMat.freeze();
 
   const ironMat = new PBRMaterial('ironMat', scene);
@@ -1250,7 +1255,14 @@ function buildVillage(
   windowMat.emissiveColor = new Color3(0.22, 0.18, 0.1);
   windowMat.roughness = 0.4;
 
-  // Seaux pour fusion statique par matériau (réduit fortement les draw calls)
+  const lanternCoreMat = new PBRMaterial('lanternCoreMat', scene);
+  lanternCoreMat.albedoColor = new Color3(1, 0.85, 0.48);
+  lanternCoreMat.emissiveColor = new Color3(1, 0.68, 0.24);
+  lanternCoreMat.roughness = 0.3;
+  lanternCoreMat.freeze();
+
+  // Seaux pour fusion statique par matériau (réduit fortement les draw calls) : maisons, fenêtres (toutes en un
+  // mesh, leur émissive suit la nuit), accessoires, lanternes et braseros.
   const buckets = new Map<PBRMaterial, Mesh[]>();
   const shadowBuckets = new Set<PBRMaterial>([wallMat, roofRedMat, roofSlateMat, darkWoodMat, stoneMat]);
   const pushPart = (mat: PBRMaterial, m: Mesh): void => {
@@ -1306,10 +1318,14 @@ function buildVillage(
   }
 
   // --- 6 BÂTIMENTS UNIQUES DU VILLAGE ---
+  // Murs de 3,2 à 3,6 m, porte de 2,1 m, fenêtres à volets sur les quatre murs ; gabarits : pignon, en L
+  // (aile), atelier à appentis, pavillon ; étage en encorbellement sur deux maisons.
+  const winSpots: Array<[number, number, number]> = []; // fenêtres de façade du rez-de-chaussée : halos de nuit
   const addHouse = (spec: {
     x: number; z: number; rot: number; w: number; h: number; d: number;
     roofMat: PBRMaterial; roofHeight: number; gable?: boolean;
     awningMat?: PBRMaterial; porch?: boolean; bannerMat?: PBRMaterial;
+    jetty?: boolean; wing?: { side: 1 | -1; w: number; d: number }; leanTo?: boolean; signMat?: PBRMaterial;
   }): void => {
     const { x, z, rot, w, h, d, roofMat, roofHeight } = spec;
     const cos = Math.cos(rot), sin = Math.sin(rot);
@@ -1318,115 +1334,164 @@ function buildVillage(
       m.rotation.set(rx, rot + ry, rz);
       return m;
     };
+    // Point d'un mur d'orientation ry (0 = façade +Z) : décalage t le long du mur, n vers l'extérieur
+    const onWall = (ry: number, cx: number, cz: number, t: number, n: number): [number, number] =>
+      [cx + t * Math.cos(ry) + n * Math.sin(ry), cz - t * Math.sin(ry) + n * Math.cos(ry)];
+    const j = spec.jetty ? 0.18 : 0; // débord de l'étage sur chaque face
+    const h1 = spec.jetty ? h * 0.65 : h; // hauteur du rez-de-chaussée
+    const wTop = w + 2 * j, dTop = d + 2 * j;
+    const ground1 = 1.6; // centre des fenêtres du rez-de-chaussée
+    const upperY = 0.35 + h * 0.8; // centre des fenêtres de l'étage
 
-    // Soubassement en pierre taillée + marches devant la porte
+    // Soubassement en pierre taillée + marche devant la porte
     pushPart(stoneMat, place(CreateBox('plinth', { width: w + 0.26, height: 0.42, depth: d + 0.26 }, scene), 0, 0.21, 0));
-    pushPart(stoneMat, place(CreateBox('step', { width: 1.25, height: 0.18, depth: 0.6 }, scene), 0, 0.09, d / 2 + 0.3));
+    pushPart(stoneMat, place(CreateBox('step', { width: 1.45, height: 0.18, depth: 0.6 }, scene), 0, 0.09, d / 2 + 0.3));
 
-    // Corps principal enduit
-    pushPart(wallMat, place(CreateBox('walls', { width: w, height: h, depth: d }, scene), 0, 0.35 + h / 2, 0));
-
-    // Colombages verticaux + traverses horizontales + croisillons de façade
-    const postCoords: Array<[number, number]> = [
-      [-w / 2 + 0.1, d / 2 - 0.05], [w / 2 - 0.1, d / 2 - 0.05],
-      [-w / 2 + 0.1, -d / 2 + 0.05], [w / 2 - 0.1, -d / 2 + 0.05],
-    ];
-    for (const [bx, bz] of postCoords) {
-      pushPart(darkWoodMat, place(CreateBox('post', { width: 0.16, height: h + 0.06, depth: 0.16 }, scene), bx, 0.35 + h / 2, bz));
-    }
-    for (const yRatio of [0.32, 0.68, 0.98]) {
-      pushPart(darkWoodMat, place(CreateBox('beamF', { width: w + 0.12, height: 0.13, depth: 0.14 }, scene), 0, 0.35 + h * yRatio, d / 2));
-      pushPart(darkWoodMat, place(CreateBox('beamB', { width: w + 0.12, height: 0.13, depth: 0.14 }, scene), 0, 0.35 + h * yRatio, -d / 2));
-      pushPart(darkWoodMat, place(CreateBox('beamL', { width: 0.14, height: 0.13, depth: d + 0.12 }, scene), -w / 2, 0.35 + h * yRatio, 0));
-      pushPart(darkWoodMat, place(CreateBox('beamR', { width: 0.14, height: 0.13, depth: d + 0.12 }, scene), w / 2, 0.35 + h * yRatio, 0));
+    // Murs enduits : un niveau, ou rez-de-chaussée + étage débordant sur solives
+    pushPart(wallMat, place(CreateBox('walls', { width: w, height: h1, depth: d }, scene), 0, 0.35 + h1 / 2, 0));
+    if (spec.jetty) {
+      pushPart(wallMat, place(CreateBox('upper', { width: wTop, height: h - h1, depth: dTop }, scene), 0, 0.35 + h1 + (h - h1) / 2, 0));
+      for (let k = -2; k <= 2; k++) {
+        for (const side of [-1, 1]) pushPart(darkWoodMat, place(CreateBox('joist', { width: 0.12, height: 0.12, depth: 0.42 }, scene), k * w * 0.22, 0.35 + h1 - 0.05, side * (d / 2 + 0.1)));
+      }
     }
 
-    // Toit à pignon symétrique (2 pans inclinés propres + pignons enduits + faîtage) ou pavillon
-    if (spec.gable) {
-      const roofW = w + 0.65;
-      const roofD = d + 0.65;
-      const halfSpan = roofD / 2;
-      const slopeLen = Math.hypot(halfSpan, roofHeight);
-      const slopeAng = Math.atan2(roofHeight, halfSpan);
-      const baseY = 0.35 + h;
-      for (const side of [-1, 1]) {
-        const panel = CreateBox('roofSlope', { width: roofW, height: 0.14, depth: slopeLen + 0.18 }, scene);
-        place(panel, 0, baseY + roofHeight * 0.5, side * (halfSpan * 0.5), 0, side * slopeAng, 0);
-        pushPart(roofMat, panel);
+    // Colombages : poteaux d'angle et traverses de chaque niveau (hors des fenêtres et de la porte)
+    const frame = (fw: number, fd: number, y0: number, fh: number, ratios: number[]): void => {
+      for (const [bx, bz] of [[-1, 1], [1, 1], [-1, -1], [1, -1]] as const) {
+        pushPart(darkWoodMat, place(CreateBox('post', { width: 0.16, height: fh + 0.06, depth: 0.16 }, scene), bx * (fw / 2 - 0.1), y0 + fh / 2, bz * (fd / 2 - 0.05)));
       }
-      // Pignons triangulaires gauche/droite (en enduit pour fermer sous le toit)
-      for (const sx of [-1, 1]) {
-        const gableFill = createGableTriangle(scene, 0.24, roofHeight + 0.04, d);
-        place(gableFill, sx * (w / 2 - 0.12), baseY, 0);
-        pushPart(wallMat, gableFill);
+      for (const r of ratios) {
+        const y = y0 + fh * r;
+        pushPart(darkWoodMat, place(CreateBox('beamF', { width: fw + 0.12, height: 0.13, depth: 0.14 }, scene), 0, y, fd / 2));
+        pushPart(darkWoodMat, place(CreateBox('beamB', { width: fw + 0.12, height: 0.13, depth: 0.14 }, scene), 0, y, -fd / 2));
+        pushPart(darkWoodMat, place(CreateBox('beamL', { width: 0.14, height: 0.13, depth: fd + 0.12 }, scene), -fw / 2, y, 0));
+        pushPart(darkWoodMat, place(CreateBox('beamR', { width: 0.14, height: 0.13, depth: fd + 0.12 }, scene), fw / 2, y, 0));
       }
-      pushPart(darkWoodMat, place(CreateBox('ridge', { width: roofW + 0.22, height: 0.18, depth: 0.18 }, scene), 0, baseY + roofHeight + 0.02, 0));
+    };
+    if (spec.jetty) {
+      frame(w, d, 0.35, h1, [0.25, 0.97]);
+      frame(wTop, dTop, 0.35 + h1, h - h1, [0.97]);
     } else {
-      const roof = CreateCylinder('pyrRoof', { height: roofHeight, diameterBottom: Math.max(w, d) * 1.52, diameterTop: 0.18, tessellation: 4 }, scene);
+      frame(w, d, 0.35, h, [0.16, 0.65, 0.98]);
+    }
+
+    // Toit à pignon (pans, pignons enduits, faîtage) : ry tourne le faîtage, rw = sa longueur, rd = la portée
+    const gableRoof = (cx: number, cz: number, rw: number, rd: number, baseY: number, rh: number, ry: number): void => {
+      const roofW = rw + 0.65, half = (rd + 0.65) / 2;
+      const slopeLen = Math.hypot(half, rh);
+      const slopeAng = Math.atan2(rh, half);
+      for (const side of [-1, 1]) {
+        const [px, pz] = onWall(ry, cx, cz, 0, side * half * 0.5);
+        pushPart(roofMat, place(CreateBox('roofSlope', { width: roofW, height: 0.14, depth: slopeLen + 0.18 }, scene), px, baseY + rh * 0.5, pz, ry, side * slopeAng, 0));
+      }
+      for (const sx of [-1, 1]) {
+        const [px, pz] = onWall(ry, cx, cz, sx * (rw / 2 - 0.12), 0);
+        pushPart(wallMat, place(createGableTriangle(scene, 0.24, rh + 0.04, rd), px, baseY, pz, ry));
+      }
+      pushPart(darkWoodMat, place(CreateBox('ridge', { width: roofW + 0.22, height: 0.18, depth: 0.18 }, scene), cx, baseY + rh + 0.02, cz, ry));
+    };
+    if (spec.gable) {
+      gableRoof(0, 0, wTop, dTop, 0.35 + h, roofHeight, 0);
+    } else {
+      const roof = CreateCylinder('pyrRoof', { height: roofHeight, diameterBottom: Math.max(wTop, dTop) * 1.52, diameterTop: 0.18, tessellation: 4 }, scene);
       place(roof, 0, 0.35 + h + roofHeight / 2 - 0.08, 0, Math.PI / 4);
       pushPart(roofMat, roof);
       pushPart(ironMat, place(CreateCylinder('finial', { height: 0.45, diameterTop: 0.02, diameterBottom: 0.1, tessellation: 6 }, scene), 0, 0.35 + h + roofHeight + 0.12, 0));
     }
 
     // Cheminée en pierre avec chapeau
-    pushPart(stoneMat, place(CreateBox('chimney', { width: 0.52, height: 1.2, depth: 0.52 }, scene), w * 0.28, 0.35 + h + 0.72, -d * 0.22));
-    pushPart(stoneMat, place(CreateBox('chimneyCap', { width: 0.68, height: 0.12, depth: 0.68 }, scene), w * 0.28, 0.35 + h + 1.35, -d * 0.22));
+    pushPart(stoneMat, place(CreateBox('chimney', { width: 0.52, height: 1.2, depth: 0.52 }, scene), wTop * 0.28, 0.35 + h + 0.72, -dTop * 0.22));
+    pushPart(stoneMat, place(CreateBox('chimneyCap', { width: 0.68, height: 0.12, depth: 0.68 }, scene), wTop * 0.28, 0.35 + h + 1.35, -dTop * 0.22));
 
-    // Porte en bois épaisse + cadre + pentures de fer
-    pushPart(darkWoodMat, place(CreateBox('doorFrame', { width: 1.02, height: 1.72, depth: 0.18 }, scene), 0, 0.35 + 0.86, d / 2 + 0.02));
-    pushPart(woodMat, place(CreateBox('door', { width: 0.82, height: 1.62, depth: 0.12 }, scene), 0, 0.35 + 0.81, d / 2 + 0.06));
-    pushPart(ironMat, place(CreateBox('doorBand', { width: 0.64, height: 0.07, depth: 0.15 }, scene), 0, 0.35 + 1.15, d / 2 + 0.07));
+    // Porte de 2,1 m en bois épais + cadre + pentures de fer
+    pushPart(darkWoodMat, place(CreateBox('doorFrame', { width: 1.12, height: 2.2, depth: 0.18 }, scene), 0, 0.35 + 1.1, d / 2 + 0.02));
+    pushPart(woodMat, place(CreateBox('door', { width: 0.92, height: 2.1, depth: 0.12 }, scene), 0, 0.35 + 1.05, d / 2 + 0.06));
+    for (const by of [0.55, 1.55]) pushPart(ironMat, place(CreateBox('doorBand', { width: 0.74, height: 0.07, depth: 0.15 }, scene), 0, 0.35 + by, d / 2 + 0.07));
 
-    // Fenêtres encadrées + volets en bois (matériau dynamique jour/nuit)
-    for (const sx of [-1, 1]) {
-      const wx = sx * (w * 0.3);
-      const wy = 0.35 + h * 0.56;
-      const wz = d / 2 + 0.04;
-      pushPart(darkWoodMat, place(CreateBox('winFrame', { width: 0.68, height: 0.68, depth: 0.12 }, scene), wx, wy, wz));
+    // Fenêtres encadrées à volets, sur les quatre murs (le verre suit la nuit)
+    const addWindow = (ry: number, cx: number, cz: number, y: number): void => {
+      let [lx, lz] = onWall(ry, cx, cz, 0, 0.04);
+      pushPart(darkWoodMat, place(CreateBox('winFrame', { width: 0.68, height: 0.68, depth: 0.12 }, scene), lx, y, lz, ry));
       for (const sh of [-0.38, 0.38]) {
-        pushPart(woodMat, place(CreateBox('shutter', { width: 0.16, height: 0.62, depth: 0.09 }, scene), wx + sh, wy, wz + 0.02));
+        [lx, lz] = onWall(ry, cx, cz, sh, 0.06);
+        pushPart(woodMat, place(CreateBox('shutter', { width: 0.16, height: 0.62, depth: 0.09 }, scene), lx, y, lz, ry));
       }
-      const win = CreateBox('window', { width: 0.5, height: 0.5, depth: 0.14 }, scene);
-      place(win, wx, wy, wz + 0.01);
-      win.material = windowMat;
-      win.isPickable = false;
-      win.freezeWorldMatrix();
-      meshes.push(win);
+      [lx, lz] = onWall(ry, cx, cz, 0, 0.05);
+      pushPart(windowMat, place(CreateBox('window', { width: 0.5, height: 0.5, depth: 0.14 }, scene), lx, y, lz, ry));
+    };
+    for (const sx of [-1, 1]) {
+      addWindow(0, sx * w * 0.3, d / 2, ground1);
+      addWindow(Math.PI, sx * w * 0.3, -d / 2, ground1);
+      const [hx, hz] = onWall(0, sx * w * 0.3, d / 2, 0, 0.3);
+      winSpots.push([x + hx * cos + hz * sin, ground1 + 0.1, z - hx * sin + hz * cos]);
+    }
+    addWindow(0, 0, dTop / 2, upperY);
+    addWindow(Math.PI, 0, -dTop / 2, upperY);
+    addWindow(-Math.PI / 2, -w / 2, 0, ground1);
+    addWindow(Math.PI / 2, w / 2, 0, ground1);
+
+    // Aile en L : corps perpendiculaire accolé à l'arrière, faîtage tourné de 90°
+    if (spec.wing) {
+      const { side, w: ww, d: wd } = spec.wing;
+      const hw = h * 0.86;
+      const cx = side * (w / 2 - ww / 2), cz = -d / 2 - wd / 2 + 0.05;
+      pushPart(stoneMat, place(CreateBox('wingPlinth', { width: ww + 0.26, height: 0.42, depth: wd + 0.2 }, scene), cx, 0.21, cz));
+      pushPart(wallMat, place(CreateBox('wing', { width: ww, height: hw, depth: wd }, scene), cx, 0.35 + hw / 2, cz));
+      for (const [bx, bz] of [[-1, -1], [1, -1]] as const) {
+        pushPart(darkWoodMat, place(CreateBox('wingPost', { width: 0.16, height: hw, depth: 0.16 }, scene), cx + bx * (ww / 2 - 0.1), 0.35 + hw / 2, cz + bz * (wd / 2 - 0.05)));
+      }
+      gableRoof(cx, cz, wd, ww, 0.35 + hw, roofHeight * 0.85, Math.PI / 2);
+      addWindow(side > 0 ? Math.PI / 2 : -Math.PI / 2, cx + side * ww / 2, cz, ground1);
+      addWindow(Math.PI, cx, cz - wd / 2, ground1);
     }
 
-    // Auvent marchand ou porche
+    // Atelier : appentis sur le mur arrière, un pan de toit sur deux poteaux
+    if (spec.leanTo) {
+      const depth = 1.9, yHigh = 0.35 + h * 0.62, yLow = 2.35;
+      const ang = Math.atan2(yHigh - yLow, depth);
+      pushPart(roofMat, place(CreateBox('leanTo', { width: w * 0.92, height: 0.12, depth: Math.hypot(depth, yHigh - yLow) + 0.2 }, scene), 0, (yHigh + yLow) / 2, -d / 2 - depth / 2, 0, -ang, 0));
+      for (const px of [-w * 0.42, w * 0.42]) pushPart(darkWoodMat, place(CreateBox('leanPost', { width: 0.14, height: yLow, depth: 0.14 }, scene), px, yLow / 2, -d / 2 - depth + 0.1));
+    }
+
+    // Auvent marchand ou porche (au-dessus de la porte de 2,1 m)
     if (spec.awningMat) {
       const awn = CreateBox('awning', { width: w * 0.88, height: 0.08, depth: 1.15 }, scene);
-      place(awn, 0, 0.35 + 1.88, d / 2 + 0.55, 0, 0.24);
+      place(awn, 0, 0.35 + 2.5, d / 2 + 0.55, 0, 0.24);
       pushPart(spec.awningMat, awn);
       for (const px of [-w * 0.4, w * 0.4]) {
-        pushPart(woodMat, place(CreateCylinder('awnPost', { height: 1.8, diameter: 0.11, tessellation: 6 }, scene), px, 0.9, d / 2 + 1.05));
+        pushPart(woodMat, place(CreateCylinder('awnPost', { height: 2.4, diameter: 0.11, tessellation: 6 }, scene), px, 1.2, d / 2 + 1.05));
       }
     }
     if (spec.porch) {
-      pushPart(darkWoodMat, place(CreateBox('porchRoof', { width: 1.8, height: 0.14, depth: 1.0 }, scene), 0, 0.35 + 1.95, d / 2 + 0.45, 0, 0.22));
-      for (const px of [-0.78, 0.78]) {
-        pushPart(darkWoodMat, place(CreateBox('porchPost', { width: 0.14, height: 1.9, depth: 0.14 }, scene), px, 0.95, d / 2 + 0.88));
+      pushPart(darkWoodMat, place(CreateBox('porchRoof', { width: 1.9, height: 0.14, depth: 1.0 }, scene), 0, 0.35 + 2.55, d / 2 + 0.45, 0, 0.22));
+      for (const px of [-0.82, 0.82]) {
+        pushPart(darkWoodMat, place(CreateBox('porchPost', { width: 0.14, height: 2.5, depth: 0.14 }, scene), px, 1.25, d / 2 + 0.88));
       }
     }
     if (spec.bannerMat) {
-      pushPart(darkWoodMat, place(CreateCylinder('banPole', { height: 1.2, diameter: 0.08, tessellation: 6 }, scene), 0, 0.35 + h + 0.2, d / 2 + 0.45, 0, Math.PI / 2));
-      pushPart(spec.bannerMat, place(CreateBox('banCloth', { width: 0.65, height: 1.1, depth: 0.04 }, scene), 0, 0.35 + h - 0.35, d / 2 + 0.95));
+      pushPart(darkWoodMat, place(CreateCylinder('banPole', { height: 1.2, diameter: 0.08, tessellation: 6 }, scene), 0, 0.35 + h + 0.2, dTop / 2 + 0.45, 0, Math.PI / 2));
+      pushPart(spec.bannerMat, place(CreateBox('banCloth', { width: 0.65, height: 1.1, depth: 0.04 }, scene), 0, 0.35 + h - 0.35, dTop / 2 + 0.95));
+    }
+    // Enseigne pendue à une potence, perpendiculaire à la façade
+    if (spec.signMat) {
+      pushPart(darkWoodMat, place(CreateBox('signArm', { width: 0.9, height: 0.08, depth: 0.08 }, scene), w / 2 + 0.3, 2.85, d / 2 + 0.12));
+      pushPart(spec.signMat, place(CreateBox('signBoard', { width: 0.6, height: 0.44, depth: 0.05 }, scene), w / 2 + 0.5, 2.5, d / 2 + 0.12, Math.PI / 2));
     }
   };
 
-  // 1. Manoir du Bourgmestre (Nord-Est, près d'Aldric)
-  addHouse({ x: 6.4, z: -8.6, rot: 2.65, w: 4.1, h: 2.9, d: 3.5, roofMat: roofSlateMat, roofHeight: 1.9, gable: true, porch: true, bannerMat: fabricBlueMat });
-  // 2. Forge de Bruni (Nord-Ouest, près de Bruni)
-  addHouse({ x: -9.2, z: -7.8, rot: -2.4, w: 3.6, h: 2.5, d: 3.4, roofMat: roofRedMat, roofHeight: 1.65, awningMat: roofSlateMat });
-  // 3. Échoppe de Mira (Sud-Ouest, près de Mira)
-  addHouse({ x: -9.2, z: 7.6, rot: -0.65, w: 3.5, h: 2.55, d: 3.2, roofMat: roofRedMat, roofHeight: 1.7, gable: true, awningMat: fabricGreenMat });
-  // 4. Pavillon de Rowan (Sud-Est, près de Rowan)
-  addHouse({ x: 8.8, z: 7.8, rot: 0.65, w: 3.5, h: 2.55, d: 3.2, roofMat: roofSlateMat, roofHeight: 1.7, porch: true });
-  // 5. Chaumière Sud
-  addHouse({ x: -4.8, z: 10.4, rot: -0.15, w: 3.2, h: 2.35, d: 3.0, roofMat: roofRedMat, roofHeight: 1.55 });
+  // 1. Manoir du Bourgmestre (Nord-Est) : pas plus profond, Edda se tient derrière lui en (5.5, -6)
+  addHouse({ x: 6.4, z: -8.6, rot: 2.65, w: 4.1, h: 3.6, d: 3.5, roofMat: roofSlateMat, roofHeight: 1.9, gable: true, porch: true, bannerMat: fabricBlueMat });
+  // 2. Forge de Bruni (Nord-Ouest) : atelier à appentis sur l'âtre et l'enclume
+  addHouse({ x: -9.2, z: -7.8, rot: -2.4, w: 3.6, h: 3.3, d: 3.4, roofMat: roofRedMat, roofHeight: 1.65, awningMat: roofSlateMat, leanTo: true, signMat: ironMat });
+  // 3. Échoppe de Mira (Sud-Ouest) : étage en encorbellement
+  addHouse({ x: -9.2, z: 7.6, rot: -0.65, w: 3.5, h: 3.4, d: 3.2, roofMat: roofRedMat, roofHeight: 1.7, gable: true, awningMat: fabricGreenMat, jetty: true, signMat: fabricGreenMat });
+  // 4. Pavillon de Rowan (Sud-Est) : étage en encorbellement
+  addHouse({ x: 8.8, z: 7.8, rot: 0.65, w: 3.5, h: 3.4, d: 3.2, roofMat: roofSlateMat, roofHeight: 1.7, porch: true, jetty: true });
+  // 5. Chaumière Sud, en L
+  addHouse({ x: -4.8, z: 10.4, rot: -0.15, w: 3.2, h: 3.2, d: 3.0, roofMat: roofRedMat, roofHeight: 1.55, gable: true, wing: { side: -1, w: 1.9, d: 1.8 } });
   // 6. Poste Est
-  addHouse({ x: 10.4, z: -3.8, rot: -1.45, w: 3.2, h: 2.4, d: 3.0, roofMat: roofSlateMat, roofHeight: 1.6, gable: true });
+  addHouse({ x: 10.4, z: -3.8, rot: -1.45, w: 3.2, h: 3.3, d: 3.0, roofMat: roofSlateMat, roofHeight: 1.6, gable: true });
 
   // --- ACCESSOIRES THÉMATIQUES DES QUARTIERS (Forge, Échoppe, Chasse, Puits) ---
   // Puits en pierre avec toit en tuiles, seau suspendu et eau bleue
@@ -1521,6 +1586,114 @@ function buildVillage(
     }
   }
 
+  // --- LANTERNES EN FER FORGÉ + BRASEROS (géométrie fusionnée dans les seaux ; seules les flammes bougent) ---
+  const flameMat = new StandardMaterial('flameMat', scene);
+  flameMat.emissiveColor = new Color3(1, 0.62, 0.16);
+  flameMat.diffuseColor = Color3.Black();
+  flameMat.disableLighting = true;
+  flameMat.freeze();
+
+  const flames: Mesh[] = [];
+  const lightSpots: Array<[number, number, number, number]> = [];
+  const lampPositions: Array<[number, number, number]> = [[4.3, 4.3, -Math.PI * 0.75], [-4.3, 4.3, Math.PI * 0.75], [4.3, -4.3, -Math.PI * 0.25]];
+  const lampCores: Array<[number, number]> = [];
+  lampPositions.forEach(([lx, lz, yaw], i) => {
+    const dx = Math.sin(yaw) * 0.45, dz = Math.cos(yaw) * 0.45;
+    const pole = CreateCylinder(`lampPole${i}`, { height: 2.45, diameterTop: 0.1, diameterBottom: 0.16, tessellation: 6 }, scene);
+    pole.position.set(lx, 1.22, lz);
+    const plinth = CreateBox(`lampBase${i}`, { width: 0.36, height: 0.28, depth: 0.36 }, scene);
+    plinth.position.set(lx, 0.14, lz);
+    const arm = CreateBox(`lampArm${i}`, { width: 0.08, height: 0.08, depth: 0.52 }, scene);
+    arm.position.set(lx + dx * 0.5, 2.38, lz + dz * 0.5); arm.rotation.y = yaw;
+    const cageCap = CreateCylinder(`lampCap${i}`, { height: 0.18, diameterTop: 0.04, diameterBottom: 0.36, tessellation: 4 }, scene);
+    cageCap.position.set(lx + dx, 2.25, lz + dz);
+    const core = CreateCylinder(`lampGlass${i}`, { height: 0.28, diameterTop: 0.22, diameterBottom: 0.16, tessellation: 6 }, scene);
+    core.position.set(lx + dx, 2.04, lz + dz);
+    pushPart(ironMat, pole); pushPart(stoneMat, plinth); pushPart(ironMat, arm); pushPart(ironMat, cageCap); pushPart(lanternCoreMat, core);
+    lampCores.push([lx + dx, lz + dz]);
+    lightSpots.push([lx + dx, 0, lz + dz, 3.2]);
+  });
+
+  // Braseros de pierre aux portes Nord & Sud
+  const torchPositions: Array<[number, number]> = [[2.2, 14.2], [-2.2, -14.2]];
+  torchPositions.forEach(([bx, bz], i) => {
+    const bowl = CreateCylinder(`brazier${i}`, { height: 0.75, diameterTop: 0.56, diameterBottom: 0.32, tessellation: 8 }, scene);
+    bowl.position.set(bx, 0.38, bz);
+    pushPart(ironMat, bowl);
+    const flame = CreateCylinder(`brazierFlame${i}`, { height: 0.42, diameterTop: 0.02, diameterBottom: 0.28, tessellation: 5 }, scene);
+    flame.position.set(bx, 0.92, bz); flame.material = flameMat; flame.isPickable = false;
+    meshes.push(flame);
+    flames.push(flame);
+    lightSpots.push([bx, 0, bz, 2.8]);
+  });
+  lightSpots.push([anvilX - 1.1, 0, anvilZ - 0.6, 2.6]);
+
+  // --- ACCESSOIRES DE VIE (charrette, tonneaux, caisses, bûches, bancs, foin, abreuvoir, panneau) :
+  // couleurs par sommet sur le matériau peint partagé, un seul mesh fusionné.
+  const k = partKit(scene, 'villageProp');
+  const propRoot = new TransformNode('villagePropRoot', scene);
+  const P = {
+    wood: tone('#8a6040', 'leather'), dark: tone('#4e3424', 'leather'), iron: tone('#55595f', 'metal'),
+    hay: tone('#d8b860'), hayDark: tone('#b8963e'), water: tone('#3d6f8e', 'metal'), paper: tone('#ece2c6'),
+  };
+  const prop = (x: number, z: number, rot: number): TransformNode => k.node(propRoot, x, 0, z, 0, rot, 0);
+  const barrel = (n: TransformNode, x: number, z: number): void => {
+    k.at(k.cyl(0.78, 0.46, 0.46, 10), n, x, 0.39, z, P.dark);
+    k.at(k.cyl(0.84, 0.54, 0.54, 10), n, x, 0.39, z, P.wood).scaling.y = 0.72;
+    for (const y of [0.12, 0.66]) k.at(k.cyl(0.05, 0.55, 0.55, 10), n, x, y, z, P.iron);
+  };
+  const crate = (n: TransformNode, x: number, y: number, z: number, s: number): void => {
+    k.at(k.box(s, s, s), n, x, y + s / 2, z, P.wood);
+    k.at(k.box(s + 0.03, 0.08, s + 0.03), n, x, y + s * 0.5, z, P.dark);
+  };
+  // Charrette
+  const cart = prop(11.4, -7.6, 0.5);
+  k.at(k.box(1.1, 0.12, 1.8), cart, 0, 0.62, 0, P.wood);
+  for (const sx of [-0.55, 0.55]) {
+    k.at(k.box(0.06, 0.34, 1.8), cart, sx, 0.84, 0, P.dark);
+    k.at(k.cyl(0.1, 0.84, 0.84, 12), cart, sx + Math.sign(sx) * 0.08, 0.42, -0.2, P.dark, 0, 0, Math.PI / 2);
+    k.at(k.cyl(1.4, 0.05, 0.06, 5), cart, sx * 0.6, 0.5, 1.5, P.wood, 1.35, 0, 0);
+  }
+  k.at(k.cyl(0.6, 0.22, 0.24, 8), cart, 0.1, 0.92, -0.35, P.hay, 0, 0, Math.PI / 2);
+  // Tonneaux de l'échoppe et caisses de la forge
+  const shop = prop(0, 0, 0);
+  barrel(shop, -9.1, 4.1);
+  barrel(shop, -8.6, 3.35);
+  crate(shop, -10.8, 0, -4.6, 0.62);
+  crate(shop, -11.4, 0, -5.3, 0.55);
+  crate(shop, -10.85, 0.62, -4.62, 0.46);
+  // Tas de bûches près de la porte Ouest
+  const pile = prop(-12, -3, 0.1);
+  for (const [y, z] of [[0.13, -0.25], [0.13, 0], [0.13, 0.25], [0.35, -0.13], [0.35, 0.13], [0.56, 0]] as const) {
+    k.at(k.cyl(1.5, 0.24, 0.24, 7), pile, 0, y, z, P.wood, 0, 0, Math.PI / 2);
+  }
+  // Bancs tournés vers la place
+  for (const [x, z] of [[3.4, 3.0], [3.2, -3.1]] as const) {
+    const bench = prop(x, z, Math.atan2(-x, -z) + Math.PI / 2);
+    k.at(k.box(1.4, 0.08, 0.4), bench, 0, 0.45, 0, P.wood);
+    for (const sx of [-0.55, 0.55]) k.at(k.box(0.08, 0.42, 0.34), bench, sx, 0.21, 0, P.dark);
+  }
+  // Bottes de foin près du pavillon de chasse
+  for (const [x, z, r] of [[11.8, 4.5, 0.3], [12.5, 5.6, 1.4]] as const) {
+    const bale = prop(x, z, r);
+    k.at(k.box(1.0, 0.5, 0.6), bale, 0, 0.25, 0, P.hay);
+    for (const sx of [-0.25, 0.25]) k.at(k.box(0.04, 0.52, 0.62), bale, sx, 0.25, 0, P.hayDark);
+  }
+  // Abreuvoir près de la porte Nord, panneau d'annonces de la crieuse
+  const trough = prop(-3.3, -11.8, 0.2);
+  k.at(k.box(1.6, 0.5, 0.6), trough, 0, 0.25, 0, P.dark);
+  k.at(k.box(1.44, 0.04, 0.44), trough, 0, 0.47, 0, P.water);
+  const board = prop(3.6, -6.4, -0.5);
+  for (const sx of [-0.6, 0.6]) k.at(k.box(0.1, 1.9, 0.1), board, sx, 0.95, 0, P.dark);
+  k.at(k.box(1.3, 0.85, 0.06), board, 0, 1.35, 0, P.wood);
+  for (const [x, y] of [[-0.3, 1.45], [0.25, 1.3], [-0.05, 1.12]] as const) k.at(k.box(0.34, 0.26, 0.02), board, x, y, 0.04, P.paper);
+  const props = mergePainted('villageProps', propRoot.getChildMeshes(false) as Mesh[], null, paintMaterials(scene).lit)!.mesh;
+  propRoot.dispose();
+  props.receiveShadows = true;
+  props.freezeWorldMatrix();
+  if (shadows) shadows.addShadowCaster(props);
+  meshes.push(props);
+
   // Fusion statique de toutes les pièces du village par matériau !
   for (const [mat, list] of buckets) {
     if (list.length === 0) continue;
@@ -1535,7 +1708,7 @@ function buildVillage(
     meshes.push(merged);
   }
 
-  // --- LANTERNES EN FER FORGÉ + BRASEROS + HALOS EXCLUSIFS DE NUIT ---
+  // --- HALOS EXCLUSIFS DE NUIT ---
   const haloTex = radialTexture(scene, 'haloTex', [255, 208, 130], [255, 138, 42, 0]);
   const haloMat = emissivePlaneMaterial(scene, 'haloMat', haloTex);
   const glintTex = radialTexture(scene, 'glintTex', [255, 244, 210], [255, 165, 70, 0]);
@@ -1568,63 +1741,20 @@ function buildVillage(
     }
   };
 
-  // Halos aux fenêtres des maisons (discrets le jour -> allumés la nuit)
-  for (const [hx, hz, rot] of [[6.4, -8.6, 2.65], [-9.2, -7.8, -2.4], [-9.2, 7.6, -0.65], [8.8, 7.8, 0.65]] as const) {
-    const dc = Math.cos(rot), ds = Math.sin(rot);
-    for (const sx of [-1.05, 1.05]) {
-      addHalo(hx + sx * dc + 1.75 * ds, 1.78, hz - sx * ds + 1.75 * dc, 1.55, 0.35, windowGlowMat);
-    }
-  }
+  // Halos devant les fenêtres de façade des quatre premières maisons (discrets le jour -> allumés la nuit)
+  for (const [hx, hy, hz] of winSpots.slice(0, 8)) addHalo(hx, hy, hz, 1.55, 0.35, windowGlowMat);
 
-  const flameMat = new StandardMaterial('flameMat', scene);
-  flameMat.emissiveColor = new Color3(1, 0.62, 0.16);
-  flameMat.diffuseColor = Color3.Black();
-  flameMat.disableLighting = true;
-  flameMat.freeze();
-
-  const lanternCoreMat = new PBRMaterial('lanternCoreMat', scene);
-  lanternCoreMat.albedoColor = new Color3(1, 0.85, 0.48);
-  lanternCoreMat.emissiveColor = new Color3(1, 0.68, 0.24);
-  lanternCoreMat.roughness = 0.3;
-  lanternCoreMat.freeze();
-
-  const flames: Mesh[] = [];
-  const lampPositions: Array<[number, number, number]> = [[4.3, 4.3, -Math.PI * 0.75], [-4.3, 4.3, Math.PI * 0.75], [4.3, -4.3, -Math.PI * 0.25]];
-  lampPositions.forEach(([lx, lz, yaw], i) => {
-    const dx = Math.sin(yaw) * 0.45, dz = Math.cos(yaw) * 0.45;
-    const pole = CreateCylinder(`lampPole${i}`, { height: 2.45, diameterTop: 0.1, diameterBottom: 0.16, tessellation: 6 }, scene);
-    pole.position.set(lx, 1.22, lz); pole.material = ironMat; pole.freezeWorldMatrix();
-    const plinth = CreateBox(`lampBase${i}`, { width: 0.36, height: 0.28, depth: 0.36 }, scene);
-    plinth.position.set(lx, 0.14, lz); plinth.material = stoneMat; plinth.freezeWorldMatrix();
-    const arm = CreateBox(`lampArm${i}`, { width: 0.08, height: 0.08, depth: 0.52 }, scene);
-    arm.position.set(lx + dx * 0.5, 2.38, lz + dz * 0.5); arm.rotation.y = yaw; arm.material = ironMat; arm.freezeWorldMatrix();
-    const cageCap = CreateCylinder(`lampCap${i}`, { height: 0.18, diameterTop: 0.04, diameterBottom: 0.36, tessellation: 4 }, scene);
-    cageCap.position.set(lx + dx, 2.25, lz + dz); cageCap.material = ironMat; cageCap.freezeWorldMatrix();
-    const core = CreateCylinder(`lampGlass${i}`, { height: 0.28, diameterTop: 0.22, diameterBottom: 0.16, tessellation: 6 }, scene);
-    core.position.set(lx + dx, 2.04, lz + dz); core.material = lanternCoreMat; core.freezeWorldMatrix();
-    meshes.push(pole, plinth, arm, cageCap, core);
-
+  lampCores.forEach(([cx, cz], i) => {
     if (i < 2) {
-      const light = new PointLight(`lampLight${i}`, new Vector3(lx + dx, 2.2, lz + dz), scene);
+      const light = new PointLight(`lampLight${i}`, new Vector3(cx, 2.2, cz), scene);
       light.diffuse = new Color3(1, 0.72, 0.38);
       light.intensity = 0.45;
       light.range = 14;
       lights.push(light);
     }
-    addHalo(lx + dx, 2.04, lz + dz, 2.1, 0.35);
+    addHalo(cx, 2.04, cz, 2.1, 0.35);
   });
-
-  // Braseros de pierre aux portes Nord & Sud
-  const torchPositions: Array<[number, number]> = [[2.2, 14.2], [-2.2, -14.2]];
-  torchPositions.forEach(([bx, bz], i) => {
-    const bowl = CreateCylinder(`brazier${i}`, { height: 0.75, diameterTop: 0.56, diameterBottom: 0.32, tessellation: 8 }, scene);
-    bowl.position.set(bx, 0.38, bz); bowl.material = ironMat; bowl.freezeWorldMatrix();
-    const flame = CreateCylinder(`brazierFlame${i}`, { height: 0.42, diameterTop: 0.02, diameterBottom: 0.28, tessellation: 5 }, scene);
-    flame.position.set(bx, 0.92, bz); flame.material = flameMat; flame.isPickable = false;
-    meshes.push(bowl, flame);
-    flames.push(flame);
-    addHalo(bx, 1.0, bz, 2.4, 0.4);
-  });
+  torchPositions.forEach(([bx, bz]) => addHalo(bx, 1.0, bz, 2.4, 0.4));
 
   // Lueur de la forge de Bruni la nuit
   addHalo(anvilX - 1.1, 1.15, anvilZ - 0.6, 2.2, 0.35);
@@ -1646,7 +1776,7 @@ function buildVillage(
   }
 
   void radius;
-  return { meshes, lights, updaters, halos, windowMat, };
+  return { meshes, lights, updaters, halos, windowMat, lightSpots };
 }
 
 function waterDiscMat(scene: Scene): StandardMaterial {
