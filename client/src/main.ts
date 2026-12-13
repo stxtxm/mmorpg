@@ -49,6 +49,7 @@ import {
 } from './net/sync';
 import { lockedAtFrom } from './zones';
 import { registerSW } from 'virtual:pwa-register';
+import { installChunkReload } from './chunk-reload';
 
 // PWA : enregistrement via virtual:pwa-register (injectRegister désactivé dans vite.config).
 // registerType 'autoUpdate' -> reload auto quand un nouveau SW prend la main (corrige le
@@ -66,6 +67,7 @@ registerSW({
     window.setInterval(check, 30 * 60 * 1000);
   },
 });
+installChunkReload();
 
 const WORLD_RADIUS_DEFAULT = 100;
 const SPEED_DEFAULT = 6;
