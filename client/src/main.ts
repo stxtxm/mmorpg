@@ -21,7 +21,7 @@ import { DynamicTexture } from '@babylonjs/core/Materials/Textures/dynamicTextur
 import { DefaultRenderingPipeline } from '@babylonjs/core/PostProcesses/RenderPipeline/Pipelines/defaultRenderingPipeline';
 
 import { InputManager } from './input';
-import { Hud, forgeSlot, type JournalView, type MapData, type MapLive, type NpcDialogView, type QuestFullView, type TrackedQuest } from './hud';
+import { Hud, forgeSlot, untilReset, type JournalView, type MapData, type MapLive, type NpcDialogView, type QuestFullView, type TrackedQuest } from './hud';
 import { Launch } from './launch';
 import { Menu } from './menu';
 import { summarizeFrames, recommendQuality, describeSample, qualityLabel, shouldRemeasure, adaptiveDowngrade, MEASURE_MS } from './perf';
@@ -1013,6 +1013,8 @@ function onServerMessage(raw: string): void {
       selfId = msg.id;
       // Le serveur a accepté le protocole v2 ; sinon (ancien serveur) on reste sur le chemin v1.
       resetV2(msg.v === 2);
+      // Premier échantillon d'horloge (délai de potion, contrats) avant le premier snapshot.
+      if (msg.serverTime) clockDelta = clockOffset(clockSamples, performance.now(), msg.serverTime);
       if (msg.worldRadius > 0 && msg.worldRadius !== worldRadius) {
         worldRadius = msg.worldRadius;
         terrainSamplerRadius = worldRadius;
@@ -1466,7 +1468,7 @@ function resetRpgSystems(): void {
   npcSystem?.dispose(); npcSystem = null;
 }
 
-function questDef(id: string) { return catalog?.quests.find((q) => q.id === id); }
+function questDef(id: string) { return catalog?.quests.find((q) => q.id === id) ?? catalog?.dailies?.find((q) => q.id === id); }
 function itemDef(id: string) { return catalog?.items.find((i) => i.id === id); }
 function npcDef(id: string) { return catalog?.npcs.find((n) => n.id === id); }
 
@@ -1500,6 +1502,7 @@ function questViewFrom(def: NonNullable<ReturnType<typeof questDef>>, state?: Qu
     objectives: objectives.map((o, i) => (def.objectives[i].kind === 'deliver' && state?.completedAt === undefined ? { ...o, have: 0 } : o)),
     rewards: rewardText(def),
     ready: state !== undefined && state.completedAt === undefined && objectives.every((o) => o.have >= o.need),
+    note: def.maxLevel ? `${catalog?.zones.find((z) => z.id === def.zone)?.name ?? def.zone} · jusqu'au niveau ${def.maxLevel}` : undefined,
   };
 }
 
@@ -1549,10 +1552,15 @@ function npcDialogView(npcId: string): NpcDialogView | null {
   const gear = catalog?.gear?.npc === npcId ? catalog.gear : undefined;
   const forge = gear && (['weapon', 'armor'] as const).map((slot) =>
     forgeSlot(slot, gear[slot], myProgress?.gear?.[slot] ?? 0, myLevel, myGold, myItems, (id) => itemDef(id)?.name ?? id));
+  const daily = (catalog?.dailies ?? []).filter((d) => d.giver === npcId);
+  const contracts = daily.length === 0 ? undefined : {
+    offers: daily.filter((d) => myProgress?.dailies?.includes(d.id)).map((d) => questViewFrom(d)),
+    resetIn: untilReset((myProgress?.dailyResetAt ?? 0) - serverNow()),
+  };
   return {
     npc: { id: npc.id, name: npc.name, role: npc.role },
     greeting: npc.greeting,
-    offers, turnIns, inProgress, shop, sell, forge,
+    offers, turnIns, inProgress, shop, sell, forge, contracts,
   };
 }
 
@@ -1580,7 +1588,8 @@ function updateQuestUi(): void {
     const offer = catalog.quests.some((d) => d.giver === npc.id
       && !myQuests.some((q) => q.id === d.id)
       && (d.requires ?? []).every((r) => myQuests.some((q) => q.id === r && q.completedAt !== undefined))
-      && (d.minLevel ?? 1) <= myLevel);
+      && (d.minLevel ?? 1) <= myLevel)
+      || (catalog.dailies ?? []).some((d) => d.giver === npc.id && (myProgress?.dailies ?? []).includes(d.id));
     markers[npc.id] = turnIn ? 'turnin' : offer ? 'available' : 'none';
   }
   npcSystem?.setMarkers(markers);
@@ -1628,6 +1637,9 @@ function openNpc(npcId: string): void {
     onUpgrade: (slot) => send({ t: 'shop', action: 'upgrade', slot }),
   });
 }
+
+/** Heure serveur estimée (ms) : horloge client moins le décalage suivi (welcome, puis chaque snapshot v2). */
+const serverNow = (): number => performance.now() - clockDelta;
 
 function interactNearest(): void {
   const near = nearestNpc();

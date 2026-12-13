@@ -38,6 +38,8 @@ export interface QuestFullView {
   objectives: Array<{ label: string; have: number; need: number }>;
   rewards: string;
   ready: boolean;
+  /** Ligne de plus sous le résumé (contrat du jour : zone et niveau maximal). */
+  note?: string;
 }
 
 export interface JournalItemView { id: string; name: string; icon: string; description: string; count: number; usable: boolean; }
@@ -65,6 +67,8 @@ export interface NpcDialogView {
   sell: Array<{ item: string; name: string; icon: string; count: number; price: number }>;
   /** Forge (forgeronne) : arme puis armure. */
   forge?: ForgeSlotView[];
+  /** Contrats du jour (crieuse) : ceux acceptables aujourd'hui et le délai avant les suivants (« 5 h 12 »). */
+  contracts?: { offers: QuestFullView[]; resetIn: string };
 }
 
 export interface NpcHandlers {
@@ -114,6 +118,12 @@ export function forgeSlot(
 /** Bonus d'un palier : part de dégâts pour l'arme, PV pour l'armure. */
 export const gearBonus = (slot: 'weapon' | 'armor', bonus: number): string =>
   slot === 'weapon' ? `+${Math.round(bonus * 100)} % de dégâts` : `+${bonus} PV`;
+
+/** Délai avant les contrats suivants : « 5 h 12 », « 12 min » (minute entamée comptée, 1 min au moins). */
+export function untilReset(ms: number): string {
+  const min = Math.max(1, Math.ceil(ms / 60_000));
+  return min >= 60 ? `${Math.floor(min / 60)} h ${String(min % 60).padStart(2, '0')}` : `${min} min`;
+}
 
 /** Carte du monde : données statiques fixées à l'ouverture (zones, repères). */
 export interface MapMob { type: string; name: string; level: number; }
@@ -791,11 +801,11 @@ export class Hud {
       </div>`;
   }
 
-  private questCardHtml(q: QuestFullView, action: 'accept' | 'turnin' | 'abandon' | null): string {
+  private questCardHtml(q: QuestFullView, action: 'accept' | 'turnin' | 'abandon' | null, acceptLabel = 'Accepter la quête'): string {
     const objectives = q.objectives.map((o) => `
       <div class="obj" data-done="${o.have >= o.need}"><span>${escapeText(o.label)}</span><span>${o.have}/${o.need}</span></div>`).join('');
     const btn = action === 'accept'
-      ? `<button type="button" class="btn primary" data-accept="${escapeText(q.id)}">Accepter la quête</button>`
+      ? `<button type="button" class="btn primary" data-accept="${escapeText(q.id)}">${acceptLabel}</button>`
       : action === 'turnin'
         ? `<button type="button" class="btn primary" data-turnin="${escapeText(q.id)}">Remettre la quête</button>`
         : action === 'abandon'
@@ -805,6 +815,7 @@ export class Hud {
       <article class="qcard" data-ready="${q.ready}">
         <h3>${escapeText(q.title)}</h3>
         <p>${escapeText(q.summary)}</p>
+        ${q.note ? `<p>${escapeText(q.note)}</p>` : ''}
         ${objectives}
         <div class="reward">Récompense : ${escapeText(q.rewards)}</div>
         ${q.giverName ? `<p>Donneur : ${escapeText(q.giverName)} · À rendre à : ${escapeText(q.turnInName)}</p>` : ''}
@@ -873,7 +884,12 @@ export class Hud {
         </div>`).join('') || '<div class="empty">Rien à revendre : le butin des monstres se revend ici.</div>')
       : '';
     const forge = v.forge ? `<h3 class="section-title">Forge</h3>` + v.forge.map((f) => this.forgeHtml(f)).join('') : '';
-    const all = turnIns + offers + ongoing + shop + resale + forge;
+    // shortcut: délai figé à l'ouverture (re-rendu à chaque `progress`) ; un minuteur s'il doit défiler feuille ouverte.
+    const contracts = v.contracts
+      ? `<h3 class="section-title">Contrats du jour</h3><p class="section-note">Nouveaux contrats dans ${v.contracts.resetIn}.</p>`
+        + (v.contracts.offers.map((q) => this.questCardHtml(q, 'accept', 'Accepter le contrat')).join('') || '<div class="empty">Aucun contrat à prendre aujourd\'hui.</div>')
+      : '';
+    const all = turnIns + offers + contracts + ongoing + shop + resale + forge;
     return `
       <div class="sheet" role="dialog" aria-modal="true" aria-label="Dialogue avec ${escapeText(v.npc.name)}">
         <header><h2>${escapeText(v.npc.name)} <span class="sub">${escapeText(v.npc.role)} · ${this.gold} or</span></h2><button type="button" class="close" aria-label="Fermer">✕</button></header>

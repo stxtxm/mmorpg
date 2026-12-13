@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { forgeSlot, gearBonus } from '../client/src/hud';
+import { forgeSlot, gearBonus, untilReset } from '../client/src/hud';
 import { GEAR, ITEMS, SELL, upgradeGear } from '../server/src/gameplay';
 
 const name = (id: string): string => ITEMS[id]?.name ?? id;
@@ -45,5 +45,20 @@ describe('forge : état d\'une amélioration', () => {
   it('bonus lisible : part de dégâts pour l\'arme, PV pour l\'armure', () => {
     expect(gearBonus('weapon', GEAR.weapon[0].bonus)).toBe('+10 % de dégâts');
     expect(gearBonus('armor', GEAR.armor[0].bonus)).toBe('+20 PV');
+  });
+});
+
+describe('contrats du jour : délai avant les suivants', () => {
+  it('heures et minutes, la minute entamée comptée', () => {
+    expect(untilReset((5 * 60 + 12) * 60_000)).toBe('5 h 12');
+    expect(untilReset((5 * 60 + 11) * 60_000 + 1)).toBe('5 h 12');
+    expect(untilReset(65 * 60_000)).toBe('1 h 05');
+    expect(untilReset(59 * 60_000 + 1)).toBe('1 h 00');
+  });
+
+  it('moins d\'une heure : en minutes, jamais « 0 »', () => {
+    expect(untilReset(12 * 60_000)).toBe('12 min');
+    expect(untilReset(30_000)).toBe('1 min');
+    expect(untilReset(-5_000)).toBe('1 min'); // minuit passé, nouvelle offre pas encore reçue
   });
 });

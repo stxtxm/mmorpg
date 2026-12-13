@@ -452,6 +452,7 @@ export const HUD_CSS = `
 /* Bouton à confirmation (data-confirm), armé par un premier appui : le libellé change, pas seulement la couleur. */
 #hud .sheet .btn[data-armed="true"]{background:linear-gradient(180deg,#b3382c,#7d241b);border-color:#e0594b;font-weight:800}
 #hud .sheet .section-title{margin:6px 0 0;font-size:13px;opacity:.8}
+#hud .sheet .section-note{margin:-4px 0 0;font-size:12px;opacity:.8}
 #hud .inv-item{
   display:flex;align-items:center;gap:10px;padding:9px 11px;border-radius:14px;
   background:rgba(255,255,255,.035);border:1px solid rgba(255,255,255,.11);
