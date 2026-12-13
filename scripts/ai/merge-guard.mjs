@@ -3,6 +3,7 @@
 // la sortie de l'agent) et applique sa décision. Règles numérotées comme dans docs/AI_PIPELINE.md.
 import { execFileSync } from 'node:child_process';
 import { readFileSync, statSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { cleanText } from './trust.mjs';
 
@@ -93,6 +94,36 @@ export function decideMerge(pr) {
 }
 
 /**
+ * Simulation A/B d'une PR d'équilibrage (règle 7) : le champ `checks` du balance.json de la base et de la tête
+ * (même scénario, même graine). Confirmée si l'indicateur visé entre dans sa fourchette ou réduit de moitié au
+ * moins son écart à elle, et si aucun indicateur dans sa fourchette à la base n'en sort à la tête.
+ * @typedef {{ id: string, path: string, value: number | null, min?: number, max?: number, ok: boolean | null }} Check
+ * @param {Check[]} base
+ * @param {Check[]} head
+ * @param {string} target `id:chemin` du constat, tel que l'empreinte de l'issue le porte (casse ignorée)
+ * @returns {{ confirmed: boolean, detail: string }}
+ */
+export function judgeBalance(base, head, target) {
+  const key = (/** @type {Check} */ c) => `${c.id}:${c.path}`.toLowerCase();
+  const before = new Map(base.map((c) => [key(c), c]));
+  const gap = (/** @type {Check} */ c) => Math.round(Math.max((c.min ?? -Infinity) - Number(c.value), Number(c.value) - (c.max ?? Infinity), 0) * 1000) / 1000;
+  const broken = head.filter((c) => c.ok === false && before.get(key(c))?.ok === true)
+    .map((c) => `${c.path} sort de sa fourchette (${before.get(key(c))?.value} → ${c.value})`);
+  const t = head.find((c) => key(c) === String(target).toLowerCase());
+  const b = t && before.get(key(t));
+  let aimed;
+  let reached = false;
+  if (!t || t.ok === null) aimed = `indicateur visé ${target || 'inconnu'} non mesuré`;
+  else {
+    // Écart à la base inconnu (non mesuré, ou déjà dans la fourchette) : seule l'entrée dans la fourchette compte.
+    const from = b?.ok === false ? gap(b) : null;
+    reached = t.ok || (from !== null && gap(t) <= from / 2);
+    aimed = `${t.path} ${b?.value ?? '?'} → ${t.value}${t.ok ? ', dans sa fourchette' : `, écart ${from ?? '?'} → ${gap(t)}${reached ? '' : ' (la moitié au moins attendue)'}`}`;
+  }
+  return { confirmed: reached && broken.length === 0, detail: [aimed, ...broken.slice(0, 3)].join(' ; ') };
+}
+
+/**
  * Verdict d'une review : la dernière ligne `VERDICT: …` du fichier écrit par le modèle. Jamais son journal :
  * le diff relu, que le modèle y affiche, peut contenir la même ligne.
  * @returns {'approve' | 'request_changes' | 'unavailable'}
@@ -122,6 +153,8 @@ export function smokeState(runs) {
 //   Écrit `verdict=` ; avec un verdict, prépare le commentaire (texte du modèle nettoyé et borné).
 // merge-guard.mjs decide <PR> <verdict> <résultat des checks> <sha relu>
 //   Écrit `action=`, `rule=`, `reason=` (format de $GITHUB_OUTPUT). Toute erreur d'API fait échouer : pas de merge.
+//   PR d'équilibrage : BALANCE_AB = dossier des artefacts `balance-base/` et `balance-head/` de la simulation A/B,
+//   BALANCE_TARGET = `id:chemin` visé ; écrit aussi `balance=`. Sans BALANCE_AB, la règle 7 est ignorée.
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   const [cmd, number, verdict, checks, sha] = process.argv.slice(2);
   if (cmd === 'verdict' && number) {
@@ -159,6 +192,20 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
       await new Promise((r) => setTimeout(r, 10_000));
     }
   }
+  // Simulation A/B : un artefact absent ou illisible (job en échec, expiré) ne confirme rien.
+  let balance;
+  if (process.env.BALANCE_AB) {
+    const checksOf = (side) => {
+      try {
+        const file = join(process.env.BALANCE_AB ?? '', `balance-${side}`, 'balance.json');
+        const list = statSync(file).size <= 4 * 1024 * 1024 ? JSON.parse(readFileSync(file, 'utf8')).checks : null;
+        return Array.isArray(list) ? list : null;
+      } catch { return null; }
+    };
+    const [base, head] = [checksOf('base'), checksOf('head')];
+    balance = base && head ? judgeBalance(base, head, process.env.BALANCE_TARGET ?? '')
+      : { confirmed: false, detail: `simulation A/B sans résultat : ${[base ? '' : 'base', head ? '' : 'tête'].filter(Boolean).join(' et ')}` };
+  }
   const d = decideMerge({
     files,
     changedFiles: pull.changed_files,
@@ -166,6 +213,8 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
     verdict,
     checksGreen: checks === 'success',
     smokeFailed: smoke === 'failed',
+    balance,
   });
   console.log(`action=${d.action}\nrule=${d.rule}\nreason=${d.reason}`);
+  if (balance) console.log(`balance=${balance.confirmed ? 'confirmée' : 'non confirmée'} : ${balance.detail.replace(/[\x00-\x1f\x7f`]/g, ' ').slice(0, 400)}`);
 }
