@@ -74,7 +74,7 @@ export interface MapZone { id: string; name: string; description: string; levelM
 export interface MapQuest { id: string; title: string; minLevel: number; zone: string; }
 export interface MapPoint { id: string; name: string; where: string; x: number; z: number; }
 export interface MapData { zones: MapZone[]; npcs: MapPoint[]; quests: MapQuest[]; safeRadius: number; worldRadius: number; unlocked: string[]; }
-/** Positions vivantes (joueur, monstres vivants), rafraîchies pendant l'ouverture. */
+/** Positions vivantes (joueur, monstres proches), rafraîchies pendant l'ouverture. */
 export interface MapLive { player: { x: number; z: number }; mobs: { id: string; x: number; z: number }[]; }
 
 /** Monde -> écran : écran-droite = -X, écran-bas = +Z (cf. input.ts). */
@@ -698,7 +698,7 @@ export class Hud {
     const levels = zones.map((z) => z.levelMin);
     const maxLevel = Math.max(...zones.map((z) => z.levelMax));
     const svg = `
-      <svg class="map-svg" viewBox="${view.x.toFixed(1)} ${view.y.toFixed(1)} ${view.size.toFixed(1)} ${view.size.toFixed(1)}" role="img" aria-label="Carte du monde, le nord en haut : le village, les zones de chasse en couleur autour, les habitants en losange, les monstres vivants en rouge, et vous en blanc.">
+      <svg class="map-svg" viewBox="${view.x.toFixed(1)} ${view.y.toFixed(1)} ${view.size.toFixed(1)} ${view.size.toFixed(1)}" role="img" aria-label="Carte du monde, le nord en haut : le village, les zones de chasse en couleur autour, les habitants en losange, les monstres proches de vous en rouge, et vous en blanc.">
         <defs>
           <pattern id="map-locked" width="7" height="7" patternUnits="userSpaceOnUse" patternTransform="rotate(35)">
             <rect width="7" height="7" fill="rgba(14,20,38,.72)"/>
@@ -735,7 +735,7 @@ export class Hud {
         <div class="body">
           <div class="map-fig">${svg}<div aria-hidden="true">${tags}<span class="map-north">N</span></div></div>
           <p class="map-where" data-map-where aria-live="polite"></p>
-          <p class="map-legend"><span>◆ habitants</span><span>● monstres vivants</span><span>◉ vous</span><span>▨ zone verrouillée</span><span>50 % d'exploration ouvre la zone suivante</span></p>
+          <p class="map-legend"><span>◆ habitants</span><span>● monstres proches</span><span>◉ vous</span><span>▨ zone verrouillée</span><span>50 % d'exploration ouvre la zone suivante</span></p>
           <h3>Zones de chasse</h3>
           <ul class="map-list map-zones">${zoneList}</ul>
           <h3>Repères</h3>

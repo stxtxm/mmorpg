@@ -3,7 +3,6 @@
 
 import type { Scene } from '@babylonjs/core/scene';
 import { PointLight } from '@babylonjs/core/Lights/pointLight';
-import type { ShadowGenerator } from '@babylonjs/core/Lights/Shadows/shadowGenerator';
 import { PBRMaterial } from '@babylonjs/core/Materials/PBR/pbrMaterial';
 import { StandardMaterial } from '@babylonjs/core/Materials/standardMaterial';
 import { Color3 } from '@babylonjs/core/Maths/math.color';
@@ -31,10 +30,8 @@ export interface BossRenderer {
     windupRadius: number;
     windupX: number;
     windupZ: number;
-    shadows?: ShadowGenerator | null;
   }): void;
   update(nowMs: number, haloBase: number, flashUntil: number): void;
-  addShadowCaster(shadows: ShadowGenerator): void;
   dispose(): void;
 }
 
@@ -74,8 +71,7 @@ export function createBossRenderer(scene: Scene): BossRenderer {
   hornMat.freeze();
   mats.push(hornMat);
 
-  const shadowParts: Mesh[] = [];
-  const reg = (m: Mesh): Mesh => { m.isPickable = false; shadowParts.push(m); return m; };
+  const reg = (m: Mesh): Mesh => { m.isPickable = false; return m; };
 
   // Torse colosse + cœur de braise
   const torso = reg(CreateCylinder('bossTorso', { height: 2.1, diameterTop: 2.2, diameterBottom: 1.25, tessellation: 8 }, scene));
@@ -175,7 +171,12 @@ export function createBossRenderer(scene: Scene): BossRenderer {
   let telegraphUntil = 0;
   let telegraphRadius = 4;
 
+  // Light.setEnabled resynchronise tous les meshes de la scène même sans changement : rappelé à
+  // chaque `state` serveur (20 Hz), il coûtait 15 % du fil principal avec le boss désactivé.
+  let shown = true;
   const setEnabled = (v: boolean): void => {
+    if (v === shown) return;
+    shown = v;
     root.setEnabled(v);
     ring.setEnabled(v);
     light.setEnabled(v);
@@ -184,15 +185,12 @@ export function createBossRenderer(scene: Scene): BossRenderer {
   setEnabled(false);
 
   return {
-    apply({ enabled, x, z, range, windupMs, windupRadius, windupX, windupZ, shadows }) {
+    apply({ enabled, x, z, range, windupMs, windupRadius, windupX, windupZ }) {
       setEnabled(enabled);
       if (!enabled) return;
       root.position.set(x, 2.0, z);
       ring.position.set(x, 0.1, z);
       light.position.set(x, 3.2, z);
-      if (shadows) {
-        for (const p of shadowParts) shadows.addShadowCaster(p);
-      }
       if (windupMs > 0) {
         telegraphUntil = performance.now() + windupMs;
         telegraphRadius = windupRadius > 0 ? windupRadius : range + 0.6;
@@ -239,9 +237,6 @@ export function createBossRenderer(scene: Scene): BossRenderer {
           teleMat.alpha = 0.15 + 0.4 * windProgress;
         }
       }
-    },
-    addShadowCaster(shadows) {
-      for (const p of shadowParts) shadows.addShadowCaster(p);
     },
     dispose() {
       root.dispose(false, false);

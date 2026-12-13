@@ -8,13 +8,37 @@ aucun changement de code.
 
 | Solution | Coût | Capacité | À fournir |
 |---|---|---|---|
-| Cloudflare Durable Object (défaut) | 0 € | bornée par 100 000 requêtes/jour | rien |
-| **VM Oracle Cloud « Always Free »** | 0 € | 10 To de sortie par mois, 24 h/24 | compte Oracle (carte bancaire pour la vérification), nom DuckDNS |
+| Cloudflare Durable Object (défaut) | 0 € | ~16 heures-joueur par jour (100 000 requêtes/jour) | rien |
+| **VM Oracle Cloud « Always Free »** | 0 € | ~300 joueurs simultanés, 24 h/24 (10 To de sortie par mois) | compte Oracle (carte bancaire pour la vérification), nom DuckDNS |
 | NAS ou PC + Cloudflare Tunnel | 0 € + un domaine | celle de la machine et du débit montant | un domaine géré par Cloudflare |
 
 Chiffres relus le 2026-12-12 sur les pages officielles (Oracle : 2 OCPU et 12 Go Arm « Always Free », sortie
 « First 10 TB / Month : Free » ; Cloudflare Tunnel : « Available on all plans », WebSocket pris en charge). Ces offres
 changent sans préavis : Cloudflare reste le repli, il suffit de retirer les deux variables.
+
+## Capacité
+
+Mesuré avec le protocole v2 (`npm run loadtest`, détail dans `docs/PERF_SYNC.md`, « Mesures »), sur un i5-7500
+chargé, en boucle locale :
+
+- **Débit descendant par joueur** : ~10 Ko/s (~80 kbit/s) en foule (48 joueurs et une dizaine de monstres
+  autour : le plafond du protocole), ~5,5 Ko/s en jeu typique (60 joueurs dispersés : une vingtaine de joueurs et
+  une dizaine de monstres autour de chacun), ~31 o/s pour un joueur immobile dans une zone calme. Montant : 1 à
+  3 messages par seconde (~0,1 Ko/s).
+- **Total** : 300 joueurs en foule ≈ 3 Mo/s, soit ~25 Mbit/s montants pour le serveur.
+- **Processeur** : 300 joueurs + 200 bots ≈ 12,4 ms de CPU par tick de 50 ms, ~25 % d'un cœur (10,6 ms sans bot) :
+  ~35 à 40 µs par joueur et par tick, presque tout en envois WebSocket. Mémoire : 110 à 150 Mo.
+
+**VM Oracle A1 (1 OCPU, 2 Go) : `MAX_PLAYERS=300`** (étape 6 ci-dessous). C'est une estimation, pas une mesure
+sur la VM : même 1,5 fois plus lent que celui de la mesure, le cœur Ampere passerait ~40 % de son temps sur
+300 joueurs + 200 bots, Caddy (TLS) tournant à côté ; la marge restante absorbe les pics (GC, arrivées en masse).
+La mémoire n'est pas le frein. La sortie compte : 300 joueurs en foule 24 h/24 font ~8 à 9 To par mois, sous les
+10 To gratuits ; 400 en permanence les dépasseraient. Pour aller au-delà de 300 : lancer `npm run loadtest` sur la
+VM elle-même et suivre la sortie dans la console Oracle.
+
+**Cloudflare gratuit** : 100 000 requêtes par jour, chaque message entrant compté (on dimensionne sur les messages
+bruts) ; les alarmes des bots en prennent 43 200. Il reste ~56 800 messages : ~16 heures-joueur par jour à
+1 message/s, ~5 en combat (3 messages/s). C'est l'hébergement « petit comité », et le repli.
 
 ## L'image du serveur
 
@@ -55,7 +79,7 @@ Packages → `mmorpg-server` → Package settings → Change visibility), ou con
    ```
    mkdir -p ~/mmorpg && cd ~/mmorpg
    curl -fsSLO https://raw.githubusercontent.com/stxtxm/mmorpg/master/deploy/compose.yml
-   printf 'GAME_HOST=monjeu.duckdns.org\nBOTS_IN_GAME=12\n' > .env
+   printf 'GAME_HOST=monjeu.duckdns.org\nBOTS_IN_GAME=12\nMAX_PLAYERS=300\n' > .env
    docker compose --profile tls up -d
    curl https://monjeu.duckdns.org/health        # {"ok":true,...}
    ```
@@ -92,11 +116,13 @@ Aucun port à ouvrir sur la box, mais Cloudflare exige un domaine géré chez lu
    ```
 4. Variables de dépôt comme ci-dessus, avec `wss://jeu.mondomaine.fr` et `https://jeu.mondomaine.fr/bots/report`.
 
-Limites : débit montant du foyer (compter ~20 Mbit/s pour 300 joueurs), coupures de courant ou de box.
+Limites : débit montant du foyer (~25 Mbit/s pour 300 joueurs en foule, ~1,5 Mbit/s pour 30 joueurs dispersés,
+voir « Capacité »), coupures de courant ou de box.
 
 ## Non vérifié
 
 - Aucune inscription Oracle réelle n'a été faite : disponibilité par région, pare-feu par défaut de l'image et
-  puissance d'un OCPU Ampere sont à constater sur place.
+  puissance d'un OCPU Ampere sont à constater sur place ; `MAX_PLAYERS=300` en découle (estimation, voir
+  « Capacité »).
 - Le profil `tunnel` n'a pas été essayé avec un vrai tunnel. Vérifié en local : le profil `tls`, l'image, la
   restauration d'un profil de joueur après arrêt (`SIGTERM`) et redémarrage du conteneur sur le même volume.

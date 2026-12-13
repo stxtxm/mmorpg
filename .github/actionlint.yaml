@@ -1,0 +1,4 @@
+# deploy-cloudflare-nas.yml tourne sur un runner auto-hébergé : son label est déclaré ici pour actionlint.
+self-hosted-runner:
+  labels:
+    - nas

@@ -27,10 +27,17 @@ jobs:
           node-version: '22'
           cache: 'npm'
       - run: npm ci
-      - run: npm run typecheck
-      - run: npm run build
-      - run: npm test
-      - run: npm run test:server-ci
+      # Une seule étape : `npm run build` type déjà client et serveur (mêmes tsconfig que
+      # `npm run typecheck`), et vitest ne lit aucun dist/ ni n'ouvre de port : il tourne
+      # pendant le build et le test WS. `npm run ci` reste séquentiel en local.
+      - name: build + typage des scripts + test WS, vitest en parallèle
+        run: |
+          set +e   # GitHub lance `bash -e` : sans cela, un échec sauterait l'attente de vitest
+          npx vitest run > /tmp/vitest.log 2>&1 & VT=$!
+          npm run build && npx tsc -p tsconfig.scripts.json && node scripts/test-server-ci.mjs; RC=$?
+          wait "$VT"; VRC=$?
+          cat /tmp/vitest.log
+          exit $(( RC || VRC ))
 
   # Vérification navigateur RÉELLE (Chrome headless + WebGL logiciel) lancée EN
   # PARALLÈLE du job requis : ne bloque ni le gate requis ni la review AI.
@@ -50,31 +57,24 @@ jobs:
       - env:
           SMOKE_TIMEOUT_MS: '180000'
         run: node scripts/smoke-browser.mjs
+      - name: smoke mobile (tactile, petit écran)
+        env:
+          SMOKE_TIMEOUT_MS: '180000'
+          MOBILE: '1'
+        run: node scripts/smoke-browser.mjs
 
-  # Un YAML de workflow invalide est rejeté par GitHub SANS créer de job : le run
-  # apparaît en échec avec zéro job, et rien d'autre ne le signale. On le vérifie ici
-  # en même temps que la syntaxe des scripts bash AI.
+  # Un workflow invalide est rejeté par GitHub SANS créer de job : le run apparaît en échec
+  # avec zéro job, et rien d'autre ne le signale. actionlint le voit avant le merge, avec les
+  # expressions fausses, les `needs` cassés et shellcheck sur chaque bloc `run`
+  # (configuration : .github/actionlint.yaml). Nom du job cité par ai-review : ne pas le renommer.
   workflows:
     name: workflows YAML valides
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
       - uses: actions/checkout@v4
-      - run: pip install --quiet pyyaml
-      - run: |
-          python3 - <<'PY'
-          import glob, sys, yaml
-          bad = 0
-          for f in sorted(glob.glob('.github/workflows/*.yml') + glob.glob('.github/workflows/*.yaml') + glob.glob('.github/actions/*/action.yml')):
-              try:
-                  yaml.safe_load(open(f, encoding='utf-8'))
-                  print('ok  ', f)
-              except Exception as e:
-                  bad = 1
-                  print('KO  ', f, e)
-          sys.exit(bad)
-          PY
-          bash -n scripts/ai/*.sh
+      - run: docker run --rm -v "$PWD":/repo -w /repo rhysd/actionlint:1.7.12 -color
+      - run: bash -n scripts/ai/*.sh
 
   cloudflare:
     name: typecheck Cloudflare worker
@@ -92,3 +92,5 @@ jobs:
           cache-dependency-path: server/cloudflare/package-lock.json
       - run: npm ci
       - run: npm run typecheck
+      # Empaquetage du Worker validé avant le merge, sans jeton ni effet sur la production.
+      - run: npx --no-install wrangler deploy --dry-run --outdir /tmp/cf-dry

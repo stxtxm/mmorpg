@@ -1,11 +1,16 @@
 name: AI review + merge
-run-name: "AI review PR #${{ inputs.pr }}"
+run-name: "${{ inputs.dry_run && format('AI review (dry-run) PR {0}', inputs.pr) || format('AI review PR #{0}', inputs.pr) }}"
 
-# Pipeline parallèle optimisé (~45-90s au lieu de 8-9 min) :
-# 1. Met à jour la branche BEHIND avant review pour que la CI pull_request parte immédiatement.
-# 2. Assure un run CI sur le head sans doublonner la CI pull_request déjà active.
-# 3. Exécute la review opencode (avec contexte + diff + parité pré-calculés) EN PARALLÈLE de la CI.
-# 4. Vérifie strictement les checks requis, squash-merge avec Closes #N et déclenche le déploiement.
+# Trois jobs, pour que le modèle n'ait jamais de jeton entre les mains :
+# - prepare (lecture seule) : valide la PR et construit le contexte (PR, issues d'auteurs de confiance,
+#   parité Node/Cloudflare, diff) ;
+# - llm (aucun jeton, aucun secret) : opencode relit le commit préparé, avec la configuration de master,
+#   et écrit `.git/ai-review-output.md` ;
+# - publish (GITHUB_TOKEN) : lit ce fichier comme une donnée, attend les checks requis, applique les
+#   garde-fous d'auto-merge (scripts/ai/merge-guard.mjs), puis squash-merge EXACTEMENT le commit relu et
+#   lance les déploiements, ou renvoie à ai-dev, ou demande une revue humaine.
+# La CI du commit est lancée par ai-dev après son push : elle tourne pendant la review.
+# Jamais sur une PR de fork ni sur un brouillon. `dry_run` : publish affiche ce qu'il ferait, sans rien écrire.
 on:
   workflow_dispatch:
     inputs:
@@ -13,148 +18,83 @@ on:
         description: 'Numéro de la PR à reviewer'
         required: true
         type: string
+      dry_run:
+        description: "Ne rien écrire sur GitHub : le job publish affiche ce qu'il ferait"
+        required: false
+        type: boolean
+        default: false
 
 permissions:
-  contents: write
-  pull-requests: write
-  issues: write
-  actions: write
+  contents: read
 
 concurrency:
   group: ai-review-${{ inputs.pr || github.run_id }}
   cancel-in-progress: false
 
+env:
+  PR_NUMBER: ${{ inputs.pr }}
+
 jobs:
-  review:
-    name: review AI + merge si vert
+  prepare:
+    name: préparer le contexte (lecture seule)
     runs-on: ubuntu-latest
-    timeout-minutes: 25
-    env:
-      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-      GITHUB_TOKEN_FALLBACK: ${{ secrets.GITHUB_TOKEN }}
-      OPENCODE_MODELS: ${{ vars.OPENCODE_REVIEW_MODELS || vars.OPENCODE_MODELS }}
-      GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
-      GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
-      OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
-      OPENCODE_MODEL: ${{ vars.OPENCODE_MODEL }}
-      OPENCODE_TIMEOUT_MIN: '6'
-      OPENCODE_IDLE_S: '60'
-      # La chaîne ne doit pas survivre au job (25 min) : budget global 10 min.
-      OPENCODE_BUDGET_S: '600'
-      PR_NUMBER: ${{ inputs.pr }}
-      CONTEXT_FILE: '.git/ai-review-context.md'
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      pull-requests: read
+      issues: read
+    outputs:
+      skip: ${{ steps.prep.outputs.skip }}
+      head: ${{ steps.prep.outputs.head }}
+      branch: ${{ steps.prep.outputs.branch }}
     steps:
       - uses: actions/checkout@v4
-      - uses: ./.github/actions/setup-opencode
-      - name: préparer la PR, mettre à jour si BEHIND et démarrer la CI en parallèle
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: valider la PR et construire le contexte
         id: prep
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           set -euo pipefail
-          PR_JSON=$(gh pr view "$PR_NUMBER" --json state,headRefName,headRefOid,mergeStateStatus,baseRefName,title,body)
-          STATE=$(jq -r '.state' <<< "$PR_JSON")
-          if [ "$STATE" != "OPEN" ]; then
-            echo "PR #$PR_NUMBER déjà $STATE : rien à faire."
+          case "$PR_NUMBER" in ''|*[!0-9]*) echo "::error::numéro de PR invalide"; exit 1 ;; esac
+          skip () {
+            echo "::notice::PR #$PR_NUMBER ignorée : $1."
             echo "skip=true" >> "$GITHUB_OUTPUT"
             exit 0
-          fi
-
-          BRANCH=$(jq -r '.headRefName' <<< "$PR_JSON")
-          HEAD=$(jq -r '.headRefOid' <<< "$PR_JSON")
-          MSS=$(jq -r '.mergeStateStatus' <<< "$PR_JSON")
-          echo "branch=$BRANCH" >> "$GITHUB_OUTPUT"
-
-          # Figer opencode.json / scripts du workflow avant checkout PR.
-          cp opencode.json /tmp/opencode.json
-          cp scripts/ai/run-opencode.sh /tmp/run-opencode.sh
-          cp scripts/ai/review.md /tmp/review.md
-          chmod +x /tmp/run-opencode.sh
-
-          git config user.name 'github-actions[bot]'
-          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
-
-          gh pr checkout "$PR_NUMBER"
-
-          UPDATED=false
-          if [ "$MSS" = "BEHIND" ]; then
-            echo "Branche $BRANCH en retard sur master : mise à jour avant review..."
-            git fetch -q origin master
-            if git merge --no-edit origin/master >/dev/null 2>&1 && git push -q origin "HEAD:refs/heads/$BRANCH"; then
-              HEAD=$(git rev-parse HEAD)
-              UPDATED=true
-              echo "master mergé localement ($HEAD)."
-            else
-              git merge --abort 2>/dev/null || true
-              gh pr update-branch "$PR_NUMBER"
-              for _ in $(seq 1 10); do
-                NOW_SHA=$(gh pr view "$PR_NUMBER" --json headRefOid -q .headRefOid)
-                [ "$NOW_SHA" != "$HEAD" ] && { HEAD="$NOW_SHA"; break; }
-                sleep 2
-              done
-              gh pr checkout "$PR_NUMBER" --force
-              UPDATED=true
-            fi
-          fi
-          echo "updated=$UPDATED" >> "$GITHUB_OUTPUT"
-          echo "head=$HEAD" >> "$GITHUB_OUTPUT"
-          CHANGED_FILES=$(gh pr view "$PR_NUMBER" --json files --jq '.files | length')
-          if [ "$CHANGED_FILES" = "0" ]; then
-            echo "::notice::PR #$PR_NUMBER sans diff : review ignorée, aucun merge."
-            echo "skip=true" >> "$GITHUB_OUTPUT"
-            echo "skip_reason=PR sans diff" >> "$GITHUB_OUTPUT"
-            exit 0
-          fi
-          echo "skip=false" >> "$GITHUB_OUTPUT"
-          cp /tmp/opencode.json opencode.json
-
-          # Assure qu'une CI tourne déjà sur HEAD (sans dupliquer pull_request si présente).
-          find_ci_run() {
-            gh run list --workflow ci.yml --branch "$BRANCH" --limit 10 \
-              --json databaseId,headSha,status,conclusion,createdAt \
-              | jq -r --arg sha "$HEAD" '[.[] | select(.headSha == $sha and (.conclusion // "") != "cancelled")] | sort_by(.createdAt) | last | "\(.databaseId // "")\t\(.status // "")\t\(.conclusion // "")"'
           }
+          PR_NOW=$(gh pr view "$PR_NUMBER" --json state,isCrossRepository,isDraft,changedFiles,headRefName \
+            -q '[.state, .isCrossRepository, .isDraft, .changedFiles, .headRefName] | @tsv')
+          IFS=$'\t' read -r STATE FORK DRAFT FILES BRANCH <<< "$PR_NOW"
+          [ "$STATE" = "OPEN" ] || skip "elle est déjà $STATE"
+          # Le code d'un fork n'est pas le nôtre : ni checkout, ni LLM, ni merge. Un brouillon
+          # est une PR que l'agent dev n'a pas finie.
+          [ "$FORK" = "false" ] || skip "elle vient d'un fork"
+          [ "$DRAFT" = "false" ] || skip "elle est en brouillon"
+          [ "$FILES" != "0" ] || skip "elle n'a aucun diff"
 
-          CI_INFO=$(find_ci_run)
-          IFS=$'\t' read -r CI_RUN CI_STATUS CI_CONCL <<< "$CI_INFO"
-          if [ -z "$CI_RUN" ]; then
-            sleep 4
-            CI_INFO=$(find_ci_run)
-            IFS=$'\t' read -r CI_RUN CI_STATUS CI_CONCL <<< "$CI_INFO"
-          fi
+          # Scripts de master, figés avant de poser le code de la PR dans l'arbre.
+          cp scripts/ai/parity-check.sh scripts/ai/trust.mjs "$RUNNER_TEMP/"
+          chmod +x "$RUNNER_TEMP/parity-check.sh"
+          # Sans jeton : le dépôt est public.
+          git fetch -q origin "+refs/pull/$PR_NUMBER/head:refs/remotes/origin/pr-head"
+          git checkout -q --detach origin/pr-head
+          HEAD_SHA=$(git rev-parse HEAD)
 
-          if [ -n "$CI_RUN" ] && [ "$CI_CONCL" = "action_required" ]; then
-            echo "CI $CI_RUN en attente d'approbation (action_required)..."
-            gh api -X POST "repos/${GITHUB_REPOSITORY}/actions/runs/${CI_RUN}/approve" >/dev/null 2>&1 || CI_RUN=""
-          fi
-
-          if [ -z "$CI_RUN" ]; then
-            echo "Aucune CI active détectée sur $HEAD → workflow_dispatch ci.yml"
-            gh workflow run ci.yml --ref "$BRANCH"
-            for _ in $(seq 1 12); do
-              sleep 2
-              CI_INFO=$(find_ci_run)
-              IFS=$'\t' read -r CI_RUN CI_STATUS CI_CONCL <<< "$CI_INFO"
-              [ -n "$CI_RUN" ] && break
-            done
-          else
-            echo "CI existante détectée pour $HEAD : run $CI_RUN ($CI_STATUS / $CI_CONCL) — aucune duplication."
-          fi
-          echo "ci_run=${CI_RUN:-}" >> "$GITHUB_OUTPUT"
-      - name: pré-charger contexte PR, issues et parité Node/CF
-        if: steps.prep.outputs.skip != 'true'
-        run: |
-          set -euo pipefail
-          PR_VIEW=$(gh pr view "$PR_NUMBER" --json title,body,author,headRefName,files)
-          PR_BODY=$(jq -r '.body // ""' <<< "$PR_VIEW")
+          TITLE=$(gh pr view "$PR_NUMBER" --json title -q .title)
+          PR_BODY=$(gh pr view "$PR_NUMBER" --json body -q '.body // ""')
+          gh pr view "$PR_NUMBER" --json files -q '.files[].path' > "$RUNNER_TEMP/pr-changed.txt"
           ISSUES=$(grep -oiE '#[0-9]+' <<< "$PR_BODY" | tr -d '#' | sort -u || true)
-          git fetch -q origin master --depth=1 || true
-          BASE_REF=$(git merge-base HEAD origin/master 2>/dev/null || echo 'HEAD~1')
 
+          mkdir -p "$RUNNER_TEMP/ai"
           {
             echo "# Contexte PR #$PR_NUMBER"
-            echo "- Titre: $(jq -r '.title' <<< "$PR_VIEW")"
-            echo "- Branche: $(jq -r '.headRefName' <<< "$PR_VIEW")"
+            echo "- Titre: $TITLE"
+            echo "- Branche: $BRANCH"
+            echo "- Commit à relire: $HEAD_SHA"
             echo "- Fichiers modifiés:"
-            jq -r '.files[].path' <<< "$PR_VIEW" | sed 's/^/  - /'
+            sed 's/^/  - /' "$RUNNER_TEMP/pr-changed.txt"
             echo ""
             echo "## Corps de la PR"
             echo "$PR_BODY"
@@ -162,105 +102,192 @@ jobs:
             if [ -n "$ISSUES" ]; then
               echo "## Issue(s) référencée(s)"
               for N in $ISSUES; do
-                gh issue view "$N" --comments 2>/dev/null | head -n 80 || true
+                # Texte d'auteurs de confiance uniquement (scripts/ai/trust.mjs).
+                node "$RUNNER_TEMP/trust.mjs" issue "$N" 2>/dev/null | head -n 80 || true
                 echo ""
               done
             fi
             echo "## Contrôle automatique de parité Node vs Cloudflare (fichiers modifiés)"
-            PARITY_CHECKED=0
-            PARITY_OK=true
-            CHANGED_LIST=$(jq -r '.files[].path' <<< "$PR_VIEW")
-            for F in bots.ts combat.ts gameplay.ts mobs.ts movement.ts protocol.ts; do
-              if ! grep -qxE "(server/src|server/cloudflare/src)/$F" <<< "$CHANGED_LIST"; then
-                continue
-              fi
-              if [ -f "server/src/$F" ] && [ -f "server/cloudflare/src/$F" ]; then
-                PARITY_CHECKED=$((PARITY_CHECKED + 1))
-                # bots.ts mentionne l'autre fichier dans son header ; comparer sans la ligne d'en-tête.
-                DIFF_LINES=$(diff -u <(tail -n +8 "server/src/$F") <(tail -n +8 "server/cloudflare/src/$F") || true)
-                if [ -n "$DIFF_LINES" ]; then
-                  PARITY_OK=false
-                  echo "⚠️ ÉCART détecté sur $F (modifié par cette PR) :"
-                  echo "$DIFF_LINES" | head -n 40 || true
-                fi
-              fi
-            done
-            if [ "$PARITY_CHECKED" -eq 0 ]; then
-              echo "OK : aucun module partagé Node/Cloudflare modifié par cette PR."
-            elif [ "$PARITY_OK" = "true" ]; then
-              echo "OK : $PARITY_CHECKED module(s) partagé(s) modifié(s), aucune divergence."
-            fi
+            "$RUNNER_TEMP/parity-check.sh" "$RUNNER_TEMP/pr-changed.txt"
             echo ""
-            echo "## Diff complet (${BASE_REF}..HEAD, max 28 Ko)"
+            echo "## Diff complet (origin/master...HEAD, max 28 Ko)"
             # `|| true` indispensable : sous pipefail, head qui ferme le pipe tôt
             # tue git diff par SIGPIPE (exit 141) et le step entier avec lui dès
             # que le diff dépasse 28 Ko (constaté sur la PR #129 elle-même).
-            git diff "$BASE_REF"...HEAD -- ':!*.png' ':!package-lock.json' | head -c 28000 || true
-          } > "$CONTEXT_FILE"
-      - name: review par opencode (en parallèle de la CI)
-        id: review
-        if: steps.prep.outputs.skip != 'true'
-        run: |
-          set -uo pipefail
-          # GHA lance ce step en `bash -e` : sans `set +e`, un échec opencode
-          # tuerait le step avant la capture du statut — le chemin
-          # verdict=unavailable ci-dessous ne serait jamais atteint
-          # (constaté sur la review PR #141, run 48986718284).
-          set +e
-          /tmp/run-opencode.sh /tmp/review.md
-          OC_STATUS=$?
-          VERDICT=""
-          if [ "$OC_STATUS" -eq 0 ] && [ -f /tmp/opencode-run.ok.log ]; then
-            VERDICT=$(grep -ioE 'verdict[[:space:]]*:[[:space:]]*[*_[:space:]]*(approve|request[ _]changes)' /tmp/opencode-run.ok.log \
-              | tail -1 | tr '[:upper:]' '[:lower:]' | tr -d '*_' || true)
-          fi
-          case "$VERDICT" in
-            *request*changes*)
-              echo 'verdict=request_changes' >> "$GITHUB_OUTPUT"
-              gh pr comment "$PR_NUMBER" --body \
-                "Review AI : **REQUEST_CHANGES** — PR maintenue ouverte. Corriger puis relancer \`ai-review.yml\`."
-              echo 'Verdict opencode : REQUEST_CHANGES'
-              exit 0
-              ;;
-            *approve*)
-              echo 'verdict=approve' >> "$GITHUB_OUTPUT"
-              echo 'Verdict opencode : APPROVE'
-              ;;
-            *)
-              # LLM mort (quota/timeout) ou verdict absent : ce n'est pas un
-              # REQUEST_CHANGES et il n'y a aucun feedback à faire corriger par
-              # ai-dev. Ne pas faire échouer le job (les steps suivants étaient
-              # alors silencieusement sautés) : verdict=unavailable, le watchdog
-              # relancera la review après cooldown.
-              echo 'verdict=unavailable' >> "$GITHUB_OUTPUT"
-              echo "::warning::review LLM indisponible ou verdict inexploitable (opencode code $OC_STATUS) — aucun merge, pas de boucle ai-dev."
-              ;;
-          esac
-      - name: vérifier les checks requis de la PR
-        id: checks
-        if: steps.prep.outputs.skip != 'true' && steps.review.outputs.verdict == 'approve'
-        continue-on-error: true
-        env:
-          HEAD: ${{ steps.prep.outputs.head }}
-          CI_RUN: ${{ steps.prep.outputs.ci_run }}
+            git diff origin/master...HEAD -- ':!*.png' ':!package-lock.json' | head -c 28000 || true
+          } > "$RUNNER_TEMP/ai/ai-review-context.md"
+
+          {
+            echo "skip=false"
+            echo "head=$HEAD_SHA"
+            echo "branch=$BRANCH"
+          } >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@v4
+        if: steps.prep.outputs.skip == 'false'
+        with:
+          name: review-context
+          path: ${{ runner.temp }}/ai/ai-review-context.md
+          retention-days: 3
+
+  llm:
+    name: review par opencode (sans jeton)
+    needs: prepare
+    if: needs.prepare.outputs.skip == 'false'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    env:
+      OPENCODE_MODELS: ${{ vars.OPENCODE_REVIEW_MODELS || vars.OPENCODE_MODELS }}
+      OPENCODE_MODEL: ${{ vars.OPENCODE_MODEL }}
+      # Configuration d'opencode figée depuis master, et rien de l'arbre relu : sans cela une PR
+      # remplace le prompt système (.opencode/agent), le fournisseur (opencode.json) ou fait
+      # exécuter son code au démarrage (.opencode/plugin) — vérifié sur le binaire 2.4.6.
+      OPENCODE_CONFIG: /tmp/opencode.json
+      OPENCODE_DISABLE_PROJECT_CONFIG: '1'
+      OPENCODE_TIMEOUT_MIN: '6'
+      OPENCODE_IDLE_S: '60'
+      # La chaîne ne doit pas survivre au job (15 min) : budget global 10 min.
+      OPENCODE_BUDGET_S: '600'
+      # Un modèle qui termine sans écrire son verdict n'a pas abouti : la chaîne passe au suivant.
+      OPENCODE_EXPECT_FILE: '.git/ai-review-output.md'
+      OPENCODE_EXPECT_RE: '^[[:space:]*_>#-]*VERDICT[[:space:]]*:[[:space:]*_]*(APPROVE|REQUEST[ _]CHANGES)'
+      CONTEXT_FILE: '.git/ai-review-context.md'
+      REVIEWED_SHA: ${{ needs.prepare.outputs.head }}
+      GIT_TERMINAL_PROMPT: '0'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: ./.github/actions/setup-opencode
+      - uses: actions/download-artifact@v4
+        with:
+          name: review-context
+          path: ${{ runner.temp }}/ai
+      - name: review par opencode
+        id: opencode
         run: |
           set -euo pipefail
-          if [ -n "${CI_RUN:-}" ]; then
-            echo "Attente du run CI $CI_RUN (déjà démarré en parallèle)..."
+          # L'artefact de sortie existe toujours ; sans fichier de review, publish rend « unavailable ».
+          mkdir -p "$RUNNER_TEMP/out"
+          echo "$REVIEWED_SHA" > "$RUNNER_TEMP/out/reviewed-sha.txt"
+          # Figer la configuration, le lanceur et les règles de master avant de poser le code de la PR.
+          # AGENTS.md est joint au prompt : opencode ne le lit plus lui-même (configuration du projet désactivée).
+          cp opencode.json /tmp/opencode.json
+          cp scripts/ai/run-opencode.sh /tmp/run-opencode.sh
+          chmod +x /tmp/run-opencode.sh
+          { cat scripts/ai/review.md; printf '\n\n---\n# AGENTS.md (règles du projet, version de master)\n\n'; cat AGENTS.md; } > /tmp/review.md
+
+          git fetch -q origin "+refs/pull/$PR_NUMBER/head:refs/remotes/origin/pr-head"
+          if [ "$(git rev-parse origin/pr-head)" != "$REVIEWED_SHA" ]; then
+            echo "::warning::le head de la PR a changé depuis la préparation : pas de review, le watchdog en relancera une."
+            exit 0
+          fi
+          git checkout -q --detach "$REVIEWED_SHA"
+          cp "$RUNNER_TEMP/ai/ai-review-context.md" "$CONTEXT_FILE"
+          rm -f "$OPENCODE_EXPECT_FILE"
+          # Aucun modèle disponible : ce n'est pas un REQUEST_CHANGES. Sans fichier de sortie, publish
+          # rend « unavailable » : ni merge, ni boucle ai-dev, le watchdog relancera la review.
+          /tmp/run-opencode.sh /tmp/review.md || echo "::warning::review LLM indisponible : aucun modèle n'a rendu de verdict."
+          cp "$OPENCODE_EXPECT_FILE" "$RUNNER_TEMP/out/" 2>/dev/null || true
+      - name: résumé
+        if: always()
+        run: |
+          if [ -f /tmp/opencode-meta.json ]; then
+            jq -r '"- modèle review : `\(.model)` en `\(.elapsedSec)s` (tentative \(.attempt)/\(.totalModels))"' /tmp/opencode-meta.json >> "$GITHUB_STEP_SUMMARY" || true
+          fi
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: review-output
+          path: ${{ runner.temp }}/out/
+          if-no-files-found: ignore
+          retention-days: 3
+
+  publish:
+    name: publier la review, garde-fous, merge
+    needs: [prepare, llm]
+    if: always() && needs.prepare.result == 'success' && needs.prepare.outputs.skip == 'false'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: write        # merge, mise à jour de la branche
+      pull-requests: write
+      issues: write          # labels, commentaires, fermeture de l'issue
+      actions: write         # CI, déploiements, ai-dev
+    env:
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      DRY_RUN: ${{ inputs.dry_run || 'false' }}
+      REVIEWED_SHA: ${{ needs.prepare.outputs.head }}
+      BRANCH: ${{ needs.prepare.outputs.branch }}
+    steps:
+      # Le code de master seulement : ce job ne pose jamais le code de la PR sur le disque.
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      # Absent si le job llm a planté avant de publier sa sortie : la review est alors indisponible.
+      - uses: actions/download-artifact@v4
+        continue-on-error: true
+        with:
+          name: review-output
+          path: ${{ runner.temp }}/review
+      - name: lire le verdict et publier la review
+        id: review
+        run: |
+          set -euo pipefail
+          NOW_SHA=$(gh pr view "$PR_NUMBER" --json headRefOid -q .headRefOid)
+          if [ "$NOW_SHA" != "$REVIEWED_SHA" ]; then
+            echo "::notice::head modifié pendant la review ($NOW_SHA au lieu de $REVIEWED_SHA) : review ignorée, le watchdog en relancera une."
+            echo "verdict=unavailable" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          # La sortie du modèle est une donnée : verdict lu par code, texte nettoyé et borné avant publication.
+          COMMENT="$RUNNER_TEMP/review-comment.md"
+          node scripts/ai/merge-guard.mjs verdict "$RUNNER_TEMP/review/ai-review-output.md" "$COMMENT" | tee -a "$GITHUB_OUTPUT"
+          if [ -s "$COMMENT" ]; then
+            cat "$COMMENT"
+            scripts/ai/act.sh gh pr comment "$PR_NUMBER" --body-file "$COMMENT"
+          else
+            echo "::warning::review LLM indisponible ou verdict inexploitable — aucun merge, pas de boucle ai-dev."
+          fi
+      - name: vérifier les checks requis de la PR
+        id: checks
+        if: steps.review.outputs.verdict == 'approve'
+        continue-on-error: true
+        run: |
+          set -euo pipefail
+          find_ci_run () {
+            gh run list --workflow ci.yml --branch "$BRANCH" --limit 10 --json databaseId,headSha,conclusion,createdAt \
+              -q "[.[] | select(.headSha == \"$REVIEWED_SHA\" and (.conclusion // \"\") != \"cancelled\")] | sort_by(.createdAt) | last | .databaseId // empty"
+          }
+          CI_RUN=$(find_ci_run)
+          if [ -z "$CI_RUN" ]; then
+            # Filet : un push par GITHUB_TOKEN ne déclenche pas la CI, ai-dev la lance après son push.
+            echo "Aucune CI sur $REVIEWED_SHA → workflow_dispatch ci.yml"
+            scripts/ai/act.sh gh workflow run ci.yml --ref "$BRANCH"
+            for _ in $(seq 1 12); do
+              sleep 2
+              CI_RUN=$(find_ci_run)
+              [ -n "$CI_RUN" ] && break
+            done
+          fi
+          if [ -n "$CI_RUN" ]; then
+            echo "Attente du run CI $CI_RUN..."
             gh run watch "$CI_RUN" --exit-status --interval 5 || true
           fi
 
           REQUIRED_OK=0
           NON_SMOKE_FAIL=0
           for _ in $(seq 1 24); do
-            SUMMARY_JSON=$(gh api "repos/${GITHUB_REPOSITORY}/commits/${HEAD}/check-runs?per_page=100")
-            read -r REQ_GREEN PENDING_REQ BAD_CHECKS <<< "$(jq -r '
+            # shellcheck disable=SC2016  # programme jq : les $variables sont les siennes
+            read -r REQ_GREEN PENDING_REQ BAD_CHECKS <<< "$(gh api "repos/${GITHUB_REPOSITORY}/commits/${REVIEWED_SHA}/check-runs?per_page=100" -q '
               (.check_runs // []) as $cr |
               ([ $cr[] | select(.name == "typecheck + build + tests" or .name == "typecheck Cloudflare worker") | select(.status == "completed" and .conclusion == "success") ] | length) as $req_green |
               ([ $cr[] | select(.name == "typecheck + build + tests" or .name == "typecheck Cloudflare worker" or .name == "workflows YAML valides") | select(.status != "completed") ] | length) as $pending_req |
               ([ $cr[] | select(.name != "smoke navigateur (non bloquant)") | select(.status == "completed" and (.conclusion == "failure" or .conclusion == "timed_out" or .conclusion == "cancelled")) ] | length) as $bad |
               [$req_green, $pending_req, $bad] | @tsv
-            ' <<< "$SUMMARY_JSON")"
+            ')"
             if [ "${BAD_CHECKS:-0}" -gt 0 ]; then
               NON_SMOKE_FAIL=$BAD_CHECKS
               break
@@ -274,60 +301,179 @@ jobs:
 
           gh pr checks "$PR_NUMBER" || true
           if [ "$NON_SMOKE_FAIL" -gt 0 ]; then
-            echo "::error::$NON_SMOKE_FAIL check(s) non-optionnel(s) en échec sur $HEAD"
+            echo "::error::$NON_SMOKE_FAIL check(s) non-optionnel(s) en échec sur $REVIEWED_SHA"
             exit 1
           fi
           if [ "$REQUIRED_OK" -ne 1 ]; then
-            echo "::error::checks requis incomplets ou non verts sur $HEAD"
+            echo "::error::checks requis incomplets ou non verts sur $REVIEWED_SHA"
             exit 1
           fi
-          echo "Checks requis verts sur $HEAD."
-      - name: remonter les corrections à ai-dev (boucle review → dev)
-        id: feedback
-        if: steps.prep.outputs.skip != 'true' && (steps.review.outputs.verdict == 'request_changes' || steps.review.outputs.verdict == 'unavailable' || (steps.review.outputs.verdict == 'approve' && steps.checks.outcome != 'success'))
+          echo "Checks requis verts sur $REVIEWED_SHA."
+      # La décision de merge n'appartient pas au modèle : faits lus par l'API (fichiers, checks), règles par code.
+      - name: garde-fous d'auto-merge
+        id: guard
         env:
-          BRANCH: ${{ steps.prep.outputs.branch }}
-          VERDICT: ${{ steps.review.outputs.verdict }}
-          CHECKS_OUTCOME: ${{ steps.checks.outcome }}
+          VERDICT: ${{ steps.review.outputs.verdict || 'unavailable' }}
+          CHECKS_OUTCOME: ${{ steps.checks.outcome || 'skipped' }}
         run: |
           set -euo pipefail
-          if [ "$VERDICT" = "unavailable" ]; then
-            echo "Review LLM indisponible pour PR #$PR_NUMBER : aucun feedback exploitable, ai-dev n'est pas déclenché. Le watchdog relancera ai-review après cooldown."
-            echo "dispatched=false" >> "$GITHUB_OUTPUT"
+          node scripts/ai/merge-guard.mjs decide "$PR_NUMBER" "$VERDICT" "$CHECKS_OUTCOME" "$REVIEWED_SHA" | tee -a "$GITHUB_OUTPUT"
+      - name: demander une revue humaine (garde-fou)
+        if: steps.guard.outputs.action == 'human'
+        env:
+          RULE: ${{ steps.guard.outputs.rule }}
+          REASON: ${{ steps.guard.outputs.reason }}
+        run: |
+          set -euo pipefail
+          scripts/ai/act.sh gh label create ai:revue-humaine --color 5319E7 --description 'Un garde-fou a refuse le merge automatique' --force || true
+          # Une seule fois par PR : le label sert de marqueur.
+          if [ "$(gh pr view "$PR_NUMBER" --json labels -q '[.labels[].name] | index("ai:revue-humaine") != null')" != "true" ]; then
+            scripts/ai/act.sh gh api -X POST "repos/${GITHUB_REPOSITORY}/issues/${PR_NUMBER}/labels" -f 'labels[]=ai:revue-humaine' -q '[.[].name] | join(", ")'
+            scripts/ai/act.sh gh pr comment "$PR_NUMBER" --body "Merge automatique refusé par le garde-fou n° $RULE : $REASON. Revue humaine requise : relire puis merger à la main (aucune relance automatique tant que le label \`ai:revue-humaine\` est posé)."
+          fi
+          echo "::notice::PR #$PR_NUMBER : revue humaine requise (garde-fou n° $RULE : $REASON)."
+      - name: squash merge du commit relu + déclenchement déploiement
+        id: merge
+        if: steps.guard.outputs.action == 'merge'
+        run: |
+          set -euo pipefail
+          gh pr view "$PR_NUMBER" --json files -q '.files[].path' > "$RUNNER_TEMP/pr-files.txt"
+          PR_TITLE=$(gh pr view "$PR_NUMBER" --json title -q .title)
+          PR_BODY=$(gh pr view "$PR_NUMBER" --json body -q .body)
+          ISSUES=$(grep -oiE '(closes|fixes|resolves) #[0-9]+' <<< "$PR_BODY" | grep -oE '[0-9]+' | sort -u | tr '\n' ' ' || true)
+          # Un merge par GITHUB_TOKEN ne déclenche aucun workflow `push` : on lance les
+          # déploiements concernés, selon les mêmes chemins que leurs filtres `paths`.
+          DEPLOYS=""
+          if grep -qE '^(client/|package\.json$|package-lock\.json$|scripts/gen-icons\.mjs$|\.github/workflows/pages\.yml$)' "$RUNNER_TEMP/pr-files.txt"; then
+            DEPLOYS="pages.yml"
+          fi
+          if grep -qE '^(server/cloudflare/|\.github/workflows/deploy-cloudflare\.yml$)' "$RUNNER_TEMP/pr-files.txt"; then
+            DEPLOYS="$DEPLOYS deploy-cloudflare.yml"
+          fi
+          if [ "$DRY_RUN" = "true" ]; then
+            echo "[dry-run] squash merge de la PR #$PR_NUMBER au commit $REVIEWED_SHA et suppression de sa branche (après mise à jour si elle est en retard sur master)"
+            echo "[dry-run] issues fermées : ${ISSUES:-aucune} · déploiements lancés : ${DEPLOYS:-aucun}"
+            echo "result=dry_run" >> "$GITHUB_OUTPUT"
             exit 0
           fi
-          PR_META=$(gh pr view "$PR_NUMBER" --json body,labels,comments)
-          IS_AI_PR=false
-          if [[ "$BRANCH" == ai/* ]] || jq -e '.labels | map(.name) | index("ai")' <<< "$PR_META" >/dev/null 2>&1; then
-            IS_AI_PR=true
+
+          # On ne merge que le commit relu (review et checks portent sur lui). Il n'est remplacé
+          # que par un merge de master demandé ici à GitHub. Tout autre head : sortie propre,
+          # le watchdog relance une review complète.
+          EXPECTED="$REVIEWED_SHA"
+          UPDATES=0
+          STATE=OPEN
+          MSS=UNKNOWN
+          DEADLINE=$(( $(date +%s) + 180 ))
+          while [ "$(date +%s)" -lt "$DEADLINE" ]; do
+            PR_NOW=$(gh pr view "$PR_NUMBER" --json state,mergeStateStatus,headRefOid -q '[.state, .mergeStateStatus, .headRefOid] | @tsv') || { sleep 10; continue; }
+            IFS=$'\t' read -r STATE MSS NOW_SHA <<< "$PR_NOW"
+            [ "$STATE" = "OPEN" ] || break
+            if [ "$NOW_SHA" != "$EXPECTED" ]; then
+              echo "::notice::head modifié pendant la review ($NOW_SHA au lieu de $EXPECTED) : aucun merge, nouvelle review au prochain passage du watchdog."
+              echo "result=head_changed" >> "$GITHUB_OUTPUT"
+              exit 0
+            fi
+            case "$MSS" in
+              CLEAN|UNSTABLE|HAS_HOOKS)
+                gh pr merge "$PR_NUMBER" --squash --delete-branch --match-head-commit "$EXPECTED" \
+                  --subject "$PR_TITLE (#$PR_NUMBER)" --body "$PR_BODY" || sleep 10
+                ;;
+              BEHIND)
+                if [ "$UPDATES" -ge 2 ]; then sleep 10; continue; fi
+                UPDATES=$((UPDATES + 1))
+                echo "Branche en retard sur master (mise à jour $UPDATES/2) puis CI sur le nouveau head..."
+                gh pr update-branch "$PR_NUMBER" || true
+                NEW_SHA=""
+                for _ in $(seq 1 10); do
+                  sleep 2
+                  CANDIDATE=$(gh pr view "$PR_NUMBER" --json headRefOid -q .headRefOid || true)
+                  if [ -n "$CANDIDATE" ] && [ "$CANDIDATE" != "$EXPECTED" ]; then NEW_SHA="$CANDIDATE"; break; fi
+                done
+                # Le nouveau head n'est accepté que si c'est un merge (deux parents) qui part du commit relu.
+                if [ -n "$NEW_SHA" ] && [ "$(gh api "repos/${GITHUB_REPOSITORY}/commits/${NEW_SHA}" -q '[(.parents | length), .parents[0].sha] | @tsv')" != "2"$'\t'"$EXPECTED" ]; then
+                  NEW_SHA=""
+                fi
+                if [ -n "$NEW_SHA" ]; then
+                  EXPECTED="$NEW_SHA"
+                  # Un merge fait avec GITHUB_TOKEN ne déclenche pas la CI : on la lance, puis la boucle
+                  # attend (BLOCKED) que les checks requis soient verts sur ce head.
+                  gh workflow run ci.yml --ref "$BRANCH" || echo "::warning::CI non lancée sur $BRANCH"
+                  DEADLINE=$(( $(date +%s) + 180 ))
+                fi
+                sleep 10
+                ;;
+              DIRTY)
+                echo "::warning::PR #$PR_NUMBER en conflit avec master : renvoi à ai-dev."
+                echo "result=conflict" >> "$GITHUB_OUTPUT"
+                exit 0
+                ;;
+              *)
+                # BLOCKED / UNKNOWN : checks en cours ou état de fusion pas encore calculé.
+                sleep 10
+                ;;
+            esac
+          done
+
+          STATE=$(gh pr view "$PR_NUMBER" --json state -q .state)
+          if [ "$STATE" != "MERGED" ]; then
+            echo "::error::PR #$PR_NUMBER non mergée après 3 min (state=$STATE, mergeStateStatus=$MSS)"
+            exit 1
           fi
-          if [ "$IS_AI_PR" != "true" ]; then
+          echo "PR #$PR_NUMBER mergée (squash de $EXPECTED)."
+          echo "result=merged" >> "$GITHUB_OUTPUT"
+
+          for ISSUE in $ISSUES; do
+            gh issue edit "$ISSUE" --remove-label "ai:dev" 2>/dev/null || true
+            gh issue close "$ISSUE" --comment "Implémenté et mergé automatiquement : PR #$PR_NUMBER." 2>/dev/null || true
+          done
+
+          MERGE_SHA=$(gh pr view "$PR_NUMBER" --json mergeCommit -q .mergeCommit.oid)
+          for WF in $DEPLOYS; do
+            # Déjà déclenché pour ce commit (merge fait par un humain entre-temps) : pas de doublon.
+            if [ -n "$(gh run list --workflow "$WF" --limit 5 --json headSha -q "[.[] | select(.headSha == \"$MERGE_SHA\")] | .[0].headSha // empty")" ]; then
+              echo "$WF déjà déclenché pour $MERGE_SHA."
+            else
+              gh workflow run "$WF"
+            fi
+          done
+      - name: remonter les corrections à ai-dev (boucle review → dev)
+        id: feedback
+        if: steps.guard.outputs.action == 'dev' || steps.merge.outputs.result == 'conflict'
+        env:
+          VERDICT: ${{ steps.review.outputs.verdict }}
+          CHECKS_OUTCOME: ${{ steps.checks.outcome }}
+          MERGE_RESULT: ${{ steps.merge.outputs.result }}
+          RULE: ${{ steps.guard.outputs.rule }}
+          REASON: ${{ steps.guard.outputs.reason }}
+        run: |
+          set -euo pipefail
+          LABELS=$(gh pr view "$PR_NUMBER" --json labels -q '.labels[].name')
+          if [[ "$BRANCH" != ai/* ]] && ! grep -qx 'ai' <<< "$LABELS"; then
             echo "PR #$PR_NUMBER non-AI ($BRANCH) : pas de ré-écriture automatique de branche."
             echo "dispatched=false" >> "$GITHUB_OUTPUT"
             exit 0
           fi
-
-          if jq -e '.labels | map(.name) | index("ai:blocked")' <<< "$PR_META" >/dev/null 2>&1; then
+          if grep -qx 'ai:blocked' <<< "$LABELS"; then
             echo "PR #$PR_NUMBER déjà marquée ai:blocked : aucune boucle lancée."
             echo "dispatched=false" >> "$GITHUB_OUTPUT"
             exit 0
           fi
 
-          FIX_COUNT=$(jq '[.comments[] | select(.body | contains("<!-- ai-fix-cycle -->"))] | length' <<< "$PR_META")
-          PR_BODY=$(jq -r '.body // ""' <<< "$PR_META")
+          FIX_COUNT=$(gh pr view "$PR_NUMBER" --json comments -q '[.comments[] | select(.body | contains("<!-- ai-fix-cycle -->"))] | length')
           ISSUE_NUM=""
           if [[ "$BRANCH" =~ ^ai/issue-([0-9]+)$ ]]; then
             ISSUE_NUM="${BASH_REMATCH[1]}"
           else
-            ISSUE_NUM=$(grep -oiE '(closes|fixes|resolves) #[0-9]+' <<< "$PR_BODY" | grep -oE '[0-9]+' | head -1 || true)
+            ISSUE_NUM=$(gh pr view "$PR_NUMBER" --json body -q '.body // ""' | grep -oiE '(closes|fixes|resolves) #[0-9]+' | grep -oE '[0-9]+' | head -1 || true)
           fi
 
           if [ "$FIX_COUNT" -ge 2 ]; then
             echo "::warning::PR #$PR_NUMBER a atteint 2 cycles d'auto-correction sans succès → ai:blocked"
-            gh label create ai:blocked --color B60205 --description "Dev AI bloque : intervention humaine" --force 2>/dev/null || true
-            gh pr edit "$PR_NUMBER" --add-label ai:blocked 2>/dev/null || true
-            gh pr comment "$PR_NUMBER" --body "Auto-correction stoppée après 2 cycles infructueux ($VERDICT / checks=$CHECKS_OUTCOME) : intervention humaine requise." || true
-            [ -n "$ISSUE_NUM" ] && gh issue edit "$ISSUE_NUM" --remove-label ai:dev --add-label ai:blocked 2>/dev/null || true
+            scripts/ai/act.sh gh label create ai:blocked --color B60205 --description "Dev AI bloque : intervention humaine" --force || true
+            scripts/ai/act.sh gh pr edit "$PR_NUMBER" --add-label ai:blocked || true
+            scripts/ai/act.sh gh pr comment "$PR_NUMBER" --body "Auto-correction stoppée après 2 cycles infructueux ($VERDICT / checks=$CHECKS_OUTCOME) : intervention humaine requise." || true
+            if [ -n "$ISSUE_NUM" ]; then scripts/ai/act.sh gh issue edit "$ISSUE_NUM" --remove-label ai:dev --add-label ai:blocked || true; fi
             echo "dispatched=false" >> "$GITHUB_OUTPUT"
             exit 0
           fi
@@ -337,114 +483,43 @@ jobs:
             FAILED_LINES=$(gh pr checks "$PR_NUMBER" 2>/dev/null | grep -iE 'fail|cancel|timed_out|error' | head -n 10 || true)
             EXTRA=$'\nChecks CI en échec :\n```\n'"${FAILED_LINES:-Checks requis non verts}"$'\n```'
           fi
+          # Garde-fou déterministe (test manquant, smoke en échec…) : son message remplace celui du modèle.
+          if [ "$RULE" != "8" ]; then
+            EXTRA=$'\n'"Garde-fou n° $RULE : $REASON."
+          fi
+          if [ "${MERGE_RESULT:-}" = "conflict" ]; then
+            EXTRA=$'\n'"Conflit avec \`master\` : reprendre le travail sur le master actuel et résoudre les conflits, relancer les tests."
+          fi
 
           NEXT=$((FIX_COUNT + 1))
-          COMMENT_BODY=$(printf '<!-- ai-fix-cycle -->\nFeedback reviewer / CI remonté automatiquement à `ai-dev` (cycle %s/2 · verdict=`%s`, checks=`%s`).%s' "$NEXT" "$VERDICT" "$CHECKS_OUTCOME" "$EXTRA")
-          gh pr comment "$PR_NUMBER" --body "$COMMENT_BODY"
+          COMMENT_BODY="<!-- ai-fix-cycle -->"$'\n'"Feedback reviewer / CI remonté automatiquement à \`ai-dev\` (cycle $NEXT/2 · verdict=\`$VERDICT\`, checks=\`$CHECKS_OUTCOME\`).$EXTRA"
+          scripts/ai/act.sh gh pr comment "$PR_NUMBER" --body "$COMMENT_BODY"
 
           if [ -n "$ISSUE_NUM" ]; then
-            gh workflow run ai-dev.yml -f pr="$PR_NUMBER" -f issue="$ISSUE_NUM"
+            scripts/ai/act.sh gh workflow run ai-dev.yml -f pr="$PR_NUMBER" -f issue="$ISSUE_NUM"
           else
-            gh workflow run ai-dev.yml -f pr="$PR_NUMBER"
+            scripts/ai/act.sh gh workflow run ai-dev.yml -f pr="$PR_NUMBER"
           fi
           echo "ai-dev déclenché pour corriger PR #$PR_NUMBER (issue=${ISSUE_NUM:-aucune}, cycle $NEXT/2)."
           echo "dispatched=true" >> "$GITHUB_OUTPUT"
-      - name: squash merge + déclenchement déploiement
-        if: steps.prep.outputs.skip != 'true' && steps.review.outputs.verdict == 'approve' && steps.checks.outcome == 'success'
-        env:
-          BRANCH: ${{ steps.prep.outputs.branch }}
-        run: |
-          set -euo pipefail
-          gh pr view "$PR_NUMBER" --json files -q '.files[].path' > /tmp/pr-files.txt
-          gh pr review "$PR_NUMBER" --approve --body 'Approuvé par la review AI (checks requis verts, verdict APPROVE).' 2>/tmp/review.err || {
-            grep -qi 'already' /tmp/review.err || echo '::notice::auto-approbation non appliquée : checks requis suffisants.'
-          }
-
-          PR_TITLE=$(gh pr view "$PR_NUMBER" --json title -q .title)
-          PR_BODY=$(gh pr view "$PR_NUMBER" --json body -q .body)
-
-          for ATTEMPT in 1 2 3; do
-            STATE=$(gh pr view "$PR_NUMBER" --json state -q .state)
-            [ "$STATE" = "MERGED" ] && break
-            MSS=$(gh pr view "$PR_NUMBER" --json mergeStateStatus -q .mergeStateStatus)
-            HEAD_SHA=$(gh pr view "$PR_NUMBER" --json headRefOid -q .headRefOid)
-            if [ "$MSS" = "BEHIND" ]; then
-              echo "Course BEHIND (essai $ATTEMPT/3) : mise à jour + CI rapide..."
-              git fetch -q origin master
-              if ! (git merge --no-edit origin/master >/dev/null 2>&1 && git push -q origin "HEAD:refs/heads/$BRANCH"); then
-                git merge --abort 2>/dev/null || true
-                gh pr update-branch "$PR_NUMBER"
-              fi
-              for _ in $(seq 1 10); do
-                NEW_SHA=$(gh pr view "$PR_NUMBER" --json headRefOid -q .headRefOid)
-                [ "$NEW_SHA" != "$HEAD_SHA" ] && { HEAD_SHA="$NEW_SHA"; break; }
-                sleep 2
-              done
-              sleep 4
-              NEW_CI=$(gh run list --workflow ci.yml --branch "$BRANCH" --limit 5 --json databaseId,headSha | jq -r --arg sha "$HEAD_SHA" '[.[] | select(.headSha == $sha)] | .[0].databaseId // empty')
-              if [ -z "$NEW_CI" ]; then
-                gh workflow run ci.yml --ref "$BRANCH"
-                for _ in $(seq 1 10); do
-                  sleep 2
-                  NEW_CI=$(gh run list --workflow ci.yml --branch "$BRANCH" --limit 5 --json databaseId,headSha | jq -r --arg sha "$HEAD_SHA" '[.[] | select(.headSha == $sha)] | .[0].databaseId // empty')
-                  [ -n "$NEW_CI" ] && break
-                done
-              fi
-              [ -n "$NEW_CI" ] && gh run watch "$NEW_CI" --exit-status --interval 5 || true
-              continue
-            fi
-
-            set +e
-            gh pr merge "$PR_NUMBER" --squash --delete-branch --match-head-commit "$HEAD_SHA" \
-              --subject "$PR_TITLE (#$PR_NUMBER)" --body "$PR_BODY"
-            MERGE_EXIT=$?
-            set -e
-            STATE=$(gh pr view "$PR_NUMBER" --json state -q .state)
-            [ "$STATE" = "MERGED" ] && break
-            if [ "$MERGE_EXIT" -ne 0 ]; then
-              sleep 2
-            fi
-          done
-
-          STATE=$(gh pr view "$PR_NUMBER" --json state -q .state)
-          if [ "$STATE" != "MERGED" ]; then
-            echo "::error::PR #$PR_NUMBER non mergée (state=$STATE)"
-            exit 1
-          fi
-          echo "PR #$PR_NUMBER mergée (squash)."
-
-          ISSUES=$(grep -oiE '(closes|fixes|resolves) #[0-9]+' <<< "$PR_BODY" | grep -oE '[0-9]+' | sort -u || true)
-          for ISSUE in $ISSUES; do
-            gh issue edit "$ISSUE" --remove-label "ai:dev" 2>/dev/null || true
-            gh issue close "$ISSUE" --comment "Implémenté et mergé automatiquement : PR #$PR_NUMBER." 2>/dev/null || true
-          done
-
-          MERGE_SHA=$(gh pr view "$PR_NUMBER" --json mergeCommit -q .mergeCommit.oid)
-          dispatch_if_absent () {
-            local WF=$1
-            for _ in $(seq 1 3); do
-              if [ -n "$(gh run list --workflow "$WF" --limit 5 --json headSha --jq "[.[] | select(.headSha == \"$MERGE_SHA\")] | .[0].headSha // empty")" ]; then
-                echo "$WF déjà déclenché pour $MERGE_SHA."
-                return 0
-              fi
-              sleep 2
-            done
-            gh workflow run "$WF"
-          }
-          dispatch_if_absent pages.yml
-          if grep -q '^server/cloudflare/' /tmp/pr-files.txt; then
-            dispatch_if_absent deploy-cloudflare.yml
-          fi
       - name: résumé
         if: always()
+        env:
+          VERDICT: ${{ steps.review.outputs.verdict || 'non déterminé' }}
+          CHECKS_OUTCOME: ${{ steps.checks.outcome || 'ignoré' }}
+          MERGE_RESULT: ${{ steps.merge.outputs.result || 'aucun' }}
+          GUARD: ${{ steps.guard.outputs.action || 'non évalué' }}
+          RULE: ${{ steps.guard.outputs.rule }}
+          REASON: ${{ steps.guard.outputs.reason }}
+          DISPATCHED: ${{ steps.feedback.outputs.dispatched || 'false' }}
         run: |
           {
             echo "### AI review PR #$PR_NUMBER"
-            echo "- verdict : \`${{ steps.review.outputs.verdict || steps.prep.outputs.skip_reason || 'non déterminé' }}\`"
-            echo "- checks PR : \`${{ steps.checks.outcome || 'ignoré' }}\`"
-            echo "- renvoi à ai-dev : \`${{ steps.feedback.outputs.dispatched || 'false' }}\`"
-            echo "- branche mise à jour : \`${{ steps.prep.outputs.updated || 'false' }}\` (head \`${{ steps.prep.outputs.head || '?' }}\`)"
-            if [ -f /tmp/opencode-meta.json ]; then
-              jq -r '"- modèle review : `\(.model)` en `\(.elapsedSec)s` (tentative \(.attempt)/\(.totalModels))"' /tmp/opencode-meta.json || true
-            fi
+            if [ "$DRY_RUN" = "true" ]; then echo "- **dry-run** : rien n'a été écrit sur GitHub"; fi
+            echo "- verdict : \`$VERDICT\`"
+            echo "- checks PR : \`$CHECKS_OUTCOME\`"
+            echo "- garde-fous : \`$GUARD\`${RULE:+ (règle $RULE : $REASON)}"
+            echo "- merge : \`$MERGE_RESULT\`"
+            echo "- renvoi à ai-dev : \`$DISPATCHED\`"
+            echo "- commit relu : \`$REVIEWED_SHA\`"
           } >> "$GITHUB_STEP_SUMMARY"

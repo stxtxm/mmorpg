@@ -12,9 +12,10 @@ mkdirSync(OUT, { recursive: true });
 const BG = [0x0b, 0x10, 0x20, 0xff];
 const FG = [0x4f, 0x8c, 0xff, 0xff];
 
+let crcTable;
 function crc32(buf) {
   let c;
-  const table = crc32.table ?? (crc32.table = (() => {
+  const table = crcTable ?? (crcTable = (() => {
     const t = new Uint32Array(256);
     for (let n = 0; n < 256; n++) {
       c = n;
