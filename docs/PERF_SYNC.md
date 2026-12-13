@@ -45,7 +45,7 @@ Chacune de ces erreurs a coûté cher (audit visuel) ; les garde-fous de `tests/
 | moyenne | 374–747 → 114–339 | 504–1009 → 397–623 ms | 1138–1987 → 1305–2125 ms |
 | basse | 305–667 → 79–306 | 254–472 → 160–254 ms | 423–787 → 513–895 ms |
 
-  Côté JS, le rendu d'une image prend 2 à 5 fois moins de temps et la logique 3 à 4 fois moins (meshes de la scène : 6 488 → 3 165 en haute). Le CPU total de Chrome monte de 2 à 30 % selon la zone (il baisse au marais en basse) : c'est SwiftShader qui rastérise sur le CPU les sommets ajoutés (terrain plus fin, herbe concentrée dans le champ, deux fois plus d'arbres), un travail qui revient au GPU sur un vrai appareil — à vérifier sur un téléphone d'entrée de gamme.
+  Côté JS, le rendu d'une image prend 1,4 à 5 fois moins de temps et la logique 2 à 4,5 fois moins (meshes de la scène : 6 488 → 3 165 en haute, 5 706 → 2 221 en basse). Le CPU total de Chrome monte de 2 à 30 % selon la zone (il baisse au marais en basse) : c'est SwiftShader qui rastérise sur le CPU les sommets ajoutés (terrain plus fin, herbe concentrée dans le champ, deux fois plus d'arbres), un travail qui revient au GPU sur un vrai appareil — à vérifier sur un téléphone d'entrée de gamme.
 
 ### Mesures du lot rendu (Chrome headless + SwiftShader, 1280×800, qualité haute)
 Mêmes réserves que plus bas : SwiftShader rasterise en CPU et la machine était partagée ; les comptes (draw calls, meshes, matériaux) valent sur tout matériel, pas les durées absolues.
