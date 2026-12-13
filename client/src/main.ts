@@ -5,7 +5,7 @@
 // Imports PROFONDS uniquement (jamais le barrel '@babylonjs/core') : le tree-shaking en dépend.
 // Convention + test : docs/ARCHITECTURE.md, tests/bundle-imports.test.ts.
 import { Engine } from '@babylonjs/core/Engines/engine';
-import { Scene, ScenePerformancePriority } from '@babylonjs/core/scene';
+import { Scene } from '@babylonjs/core/scene';
 import { Vector3, Matrix } from '@babylonjs/core/Maths/math.vector';
 import { Color3, Color4 } from '@babylonjs/core/Maths/math.color';
 import { HemisphericLight } from '@babylonjs/core/Lights/hemisphericLight';
@@ -27,14 +27,14 @@ import { Menu } from './menu';
 import { summarizeFrames, recommendQuality, describeSample, qualityLabel, shouldRemeasure, adaptiveDowngrade, MEASURE_MS } from './perf';
 import { addEntry, formatEntry, recentEntries, type CombatLogEntry } from './combatlog';
 import { buildWoWWorld, createTerrainSampler, type World } from './world';
-import { createMobSystem, createNpcSystem, type MobSystem, type NpcSystem, type MarkerState } from './entities';
+import { addContactShadow, createMobSystem, createNpcSystem, type MobSystem, type NpcSystem, type MarkerState } from './entities';
 import {
   createCharacter, parseDesign, designForAdventurer, resolveArchetype,
   type Character, type CharacterDesign, type CharacterAction,
 } from './character';
 import { createBossRenderer, type BossRenderer } from './boss';
 import { createVfxSystem, type VfxSystem } from './vfx';
-import { QUALITY_PRESETS, hardwareScaling, loadSettings, saveSettings, sanitizeSettings, type GameSettings, loadPlayerProgress, savePlayerProgress } from './settings';
+import { QUALITY_PRESETS, hardwareScaling, hasSavedSettings, loadSettings, saveSettings, sanitizeSettings, type GameSettings, loadPlayerProgress, savePlayerProgress } from './settings';
 import { ABILITIES, type AbilityId } from './combat';
 import { skyStateAt, DAY_CYCLE_SECONDS } from './daynight';
 import {
@@ -288,8 +288,13 @@ async function enterWorld(design: CharacterDesign, name: string, token: string):
 
   scene = new Scene(engine);
   scene.clearColor = new Color4(0.05, 0.08, 0.16, 1);
-  scene.performancePriority = ScenePerformancePriority.Intermediate;
+  // Pas de ScenePerformancePriority.Intermediate : il pose alwaysSelectAsActiveMesh sur chaque
+  // mesh créé, donc plus aucun frustum culling. On n'en garde que les effets utiles, plus les
+  // deux autres pickings (le client n'en fait aucun).
+  scene.autoClear = false;
   scene.skipPointerMovePicking = true;
+  scene.skipPointerDownPicking = true;
+  scene.skipPointerUpPicking = true;
   scene.fogMode = Scene.FOGMODE_EXP2;
   scene.fogDensity = settings.reducedMotion ? 0.0035 : 0.0055;
   scene.fogColor = new Color3(0.55, 0.68, 0.82);
@@ -342,8 +347,10 @@ async function enterWorld(design: CharacterDesign, name: string, token: string):
   pipeline.imageProcessingEnabled = true;
   pipeline.imageProcessing.toneMappingEnabled = true;
   pipeline.imageProcessing.toneMappingType = ImageProcessingConfiguration.TONEMAPPING_ACES;
-  pipeline.imageProcessing.contrast = 1.14;
-  pipeline.imageProcessing.exposure = 1.06;
+  // Écrits UNE fois (valeurs de jour) : chaque écriture fait relire tous les meshes à tous les
+  // matériaux. La nuit se compense par les intensités de lumière (daynight.ts).
+  pipeline.imageProcessing.contrast = 1.09;
+  pipeline.imageProcessing.exposure = 1.05;
   pipeline.imageProcessing.vignetteWeight = 1.6;
   pipeline.imageProcessing.vignetteStretch = 0.4;
   pipeline.imageProcessing.vignetteColor = new Color4(0, 0, 0, 0);
@@ -351,6 +358,7 @@ async function enterWorld(design: CharacterDesign, name: string, token: string):
   // personnage + systèmes VFX/boss
   const char = createCharacter(scene, design, name);
   self = { root: char.root, char, targetPos: new Vector3(0, 0, 0), targetRot: 0, name };
+  addContactShadow(scene, char.root, 1.3);
   predicted = { x: 0, z: 0 };
   vfxSystem = createVfxSystem(scene);
   bossRenderer = createBossRenderer(scene);
@@ -399,19 +407,17 @@ async function enterWorld(design: CharacterDesign, name: string, token: string):
     () => document.removeEventListener('visibilitychange', onVisibility),
     () => window.removeEventListener('keydown', onEscape),
     () => window.clearTimeout(resizeTimer),
-    () => window.clearTimeout(autoMeasureTimer),
   );
 
+  // Le preset par défaut n'est qu'une estimation (cœurs / pixels) : on la confirme par une mesure
+  // réelle, sauf si une qualité a déjà été choisie (menu ou mesure d'une session précédente).
+  // Lue avant applySettings, qui enregistre. Le bouton du menu refait la mesure à la demande.
+  autoMeasureIn = hasSavedSettings() ? 0 : 30;
   applySettings(settings, false);
   renderPixels = engine.getRenderWidth() * engine.getRenderHeight();
   lastQualityChangeAt = performance.now(); // laisse le monde se stabiliser avant d'adapter
   adaptCheckAt = 0;
   adaptText = '—';
-  // Le preset par défaut n'est qu'une estimation (cœurs / pixels) : on la confirme
-  // par une mesure réelle une fois le monde affiché. Le bouton du menu refait la
-  // même mesure à la demande.
-  window.clearTimeout(autoMeasureTimer);
-  autoMeasureTimer = window.setTimeout(() => { autoMeasureTimer = 0; measurePerformance(); }, 2500);
   hud.setVitals(myHp, myMaxHp, myLevel, myXp, myXpToNext);
   updateAbilityKeys();
   hud.setStatus('Connexion au serveur…', 'connecting');
@@ -449,6 +455,9 @@ function buildWorld(): void {
     shadows.blurKernel = 14;
     shadows.bias = 0.0012;
     shadows.normalBias = 0.02;
+    // Bornes Z serrées sur les casters : sans elles, la précision de profondeur de l'ESM noircissait
+    // les murs (essai G de l'audit visuel).
+    sun.autoCalcShadowZBounds = true;
   }
 
   world = buildWoWWorld(scene, {
@@ -459,13 +468,11 @@ function buildWorld(): void {
     quality: settings.quality,
   });
 
-  if (shadows) {
-    self?.root.getChildMeshes().forEach((m) => shadows?.addShadowCaster(m));
-    for (const a of remotes.values()) a.root.getChildMeshes().forEach((m) => shadows?.addShadowCaster(m));
-    bossRenderer?.addShadowCaster(shadows);
-  }
+  // Ombres portées : décor (world.ts) et joueur local seulement ; les autres entités ont une ombre
+  // de contact (addContactShadow).
+  if (shadows) self?.root.getChildMeshes().forEach((m) => shadows?.addShadowCaster(m));
 
-  // Entités RPG (recréées avec le monde : elles dépendent des ombres/du terrain).
+  // Entités RPG (recréées avec le monde : elles dépendent du terrain).
   ensureRpgSystems();
   if (catalog) {
     updateQuestUi();
@@ -512,7 +519,7 @@ function applySettings(next: GameSettings, rebuild = true): void {
 
 function leaveWorld(): void {
   inWorld = false;
-  window.clearTimeout(autoMeasureTimer);
+  autoMeasureIn = 0;
   window.clearTimeout(resizeTimer);
   measuring = false;
   disconnect();
@@ -671,8 +678,11 @@ function onFrame(): void {
   // ambiance
   world?.update(dt, now);
   mobSystem?.update(dt, now);
+  // Mesure automatique 30 images après l'apparition des monstres et des joueurs : pendant les
+  // apparitions et la compilation des shaders, elle concluait « basse » sur toute machine.
+  if (autoMeasureIn > 0 && lastMobs.length > 0 && !mobSystem?.spawning() && pendingRemotes.size === 0 && --autoMeasureIn === 0) measurePerformance();
   npcSystem?.update(dt, now, self.root.position.x, self.root.position.z);
-  vfxSystem?.update(now, settings.reducedMotion);
+  vfxSystem?.update(now, settings.reducedMotion, self.root.position);
 
   // Bouton contextuel « Parler à X » (PNJ le plus proche), throttlé.
   if (now - lastPromptAt > 150) {
@@ -714,7 +724,7 @@ let terrainSampler = createTerrainSampler(1337, terrainSamplerRadius);
 // ---------------------------------------------------------------------------
 let measuring = false;
 let lastMeasureText = '';
-let autoMeasureTimer = 0;
+let autoMeasureIn = 0;         // images restantes avant la mesure automatique (0 : aucune prévue)
 let resizeTimer = 0;
 let lastQualityChangeAt = 0;   // dernier changement de palier (manuel, mesure ou adaptatif)
 let adaptCheckAt = 0;          // throttle des contrôles adaptatifs
@@ -759,7 +769,7 @@ function measurePerformance(): void {
 
     // La première frame inclut l'attente après le clic : on l'écarte.
     const sample = summarizeFrames(frameMs.slice(1));
-    const rec = recommendQuality(sample);
+    const rec = recommendQuality(sample, settings.quality);
     const detail = describeSample(sample);
     // Un changement de preset change la résolution de rendu : la nouvelle base
     // de comparaison doit être relue après application (sinon on re-mesure en boucle).
@@ -836,13 +846,6 @@ function applyTimeOfDay(t: number): void {
   if (scene) {
     scene.fogColor.set(s.fogColor[0], s.fogColor[1], s.fogColor[2]);
     scene.clearColor.set(s.fogColor[0] * 0.55, s.fogColor[1] * 0.6, s.fogColor[2] * 0.8, 1);
-  }
-  // La nuit, on compense la lumière plus faible par le tone mapping : monter
-  // l'exposition et baisser un peu le contraste garde les noirs lisibles (terrain,
-  // mobs, PNJ) au lieu de l'écran quasi noir qui rendait le jeu injouable.
-  if (pipeline) {
-    pipeline.imageProcessing.exposure = 1.05 + 0.48 * s.night;
-    pipeline.imageProcessing.contrast = 1.09 - 0.11 * s.night;
   }
 }
 
@@ -1322,7 +1325,7 @@ function spawnPendingRemote(): void {
   const rawDesign = (p as { design?: string }).design;
   const design = rawDesign ? parseDesign(rawDesign) : designForAdventurer(p.name || p.id);
   const ch = createCharacter(scene, design, p.id);
-  if (shadows) ch.root.getChildMeshes().forEach((m) => shadows?.addShadowCaster(m));
+  addContactShadow(scene, ch.root, 1.3);
   ch.root.position.set(p.x, groundY(p.x, p.z), p.z);
   makeNameplate(ch.root, p.bot ? `🤖 ${p.name}` : p.name, p.bot ? '#7ad0ff' : '#ffd24d');
   const actor: Actor = {
@@ -1443,8 +1446,8 @@ function groundY(x: number, z: number): number {
 
 function ensureRpgSystems(): void {
   if (!scene) return;
-  if (!mobSystem) mobSystem = createMobSystem(scene, groundY, shadows);
-  if (!npcSystem && catalog) npcSystem = createNpcSystem(scene, catalog.npcs, groundY, shadows);
+  if (!mobSystem) mobSystem = createMobSystem(scene, groundY);
+  if (!npcSystem && catalog) npcSystem = createNpcSystem(scene, catalog.npcs, groundY);
 }
 
 function resetRpgSystems(): void {
@@ -1692,7 +1695,6 @@ function applyBoss(b: ServerBoss | null): void {
     windupRadius: b.windupRadius ?? 0,
     windupX: typeof b.windupX === 'number' ? b.windupX : b.x,
     windupZ: typeof b.windupZ === 'number' ? b.windupZ : b.z,
-    shadows,
   });
   hud?.setBoss({ ...bossInfo, windupIn: windupMs, windup: windupMs > 0 });
 }

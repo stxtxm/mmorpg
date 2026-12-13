@@ -276,7 +276,10 @@ export function buildWoWWorld(scene: Scene, opts: WorldOptions = {}): World {
   // --- CIEL : dôme dégradé + étoiles + soleil/lune + nuages en grappes ---
   const sky = CreateSphere('sky', { diameter: radius * 9, segments: 24, sideOrientation: 1 }, scene);
   const skyMat = new StandardMaterial('skyMat', scene);
-  skyMat.emissiveTexture = skyGradientTexture(
+  // Éclairage coupé : le rendu vaut emissiveColor × diffuseTexture. Le dégradé va dans la texture
+  // diffuse, la teinte (jour, crépuscule, nuit) dans l'émissif animé par applySky. Pas de freeze() :
+  // un matériau gelé ne renvoie plus ses couleurs.
+  skyMat.diffuseTexture = skyGradientTexture(
     scene,
     new Color3(0.16, 0.38, 0.76),
     new Color3(0.52, 0.76, 0.94),
@@ -287,27 +290,20 @@ export function buildWoWWorld(scene: Scene, opts: WorldOptions = {}): World {
   skyMat.specularColor = Color3.Black();
   skyMat.disableLighting = true;
   skyMat.backFaceCulling = false;
-  skyMat.freeze();
   sky.material = skyMat;
   sky.infiniteDistance = true;
+  sky.alwaysSelectAsActiveMesh = true; // englobe toujours la caméra : inutile de le tester
   sky.isPickable = false;
   sky.applyFog = false;
   sky.freezeWorldMatrix();
   rootMeshes.push(sky);
 
-  const starTex = starsTexture(scene, seed);
-  const starMat = new StandardMaterial('starMat', scene);
-  starMat.emissiveTexture = starTex;
-  starMat.emissiveColor = Color3.White();
-  starMat.opacityTexture = starTex;
-  starMat.diffuseColor = Color3.Black();
-  starMat.specularColor = Color3.Black();
-  starMat.disableLighting = true;
-  starMat.backFaceCulling = false;
-  starMat.alpha = 0;
   const stars = CreateSphere('stars', { diameter: radius * 8.6, segments: 16, sideOrientation: 1 }, scene);
-  stars.material = starMat;
+  stars.material = emissivePlaneMaterial(scene, 'starMat', starsTexture(scene, seed));
+  stars.visibility = 0;
+  stars.alphaIndex = 0; // dessinées avant les nuages, qui les masquent
   stars.infiniteDistance = true;
+  stars.alwaysSelectAsActiveMesh = true;
   stars.isPickable = false;
   stars.applyFog = false;
   stars.setEnabled(false);
@@ -324,9 +320,9 @@ export function buildWoWWorld(scene: Scene, opts: WorldOptions = {}): World {
   rootMeshes.push(sunDisc);
 
   const moonMat = emissivePlaneMaterial(scene, 'moonMat', radialTexture(scene, 'moonTex', [236, 242, 255], [190, 210, 255, 0]));
-  moonMat.alpha = 0;
   const moonDisc = CreatePlane('moon', { size: radius * 1.6 }, scene);
   moonDisc.material = moonMat;
+  moonDisc.visibility = 0;
   moonDisc.billboardMode = Mesh.BILLBOARDMODE_ALL;
   moonDisc.isPickable = false;
   moonDisc.applyFog = false;
@@ -445,17 +441,15 @@ export function buildWoWWorld(scene: Scene, opts: WorldOptions = {}): World {
     skyMat.emissiveColor.set(state.skyTint[0], state.skyTint[1], state.skyTint[2]);
 
     stars.setEnabled(state.stars > 0.02);
-    starMat.alpha = state.stars * 0.95;
+    stars.visibility = state.stars * 0.95;
 
-    const far = radius * 4;
-    const sx = -state.sunDirection[0], sy = -state.sunDirection[1], sz = -state.sunDirection[2];
-    sunDisc.setEnabled(state.sunIntensity > 0.12);
-    sunDisc.position.set(sx * far, sy * far, sz * far);
-    sunMat.emissiveColor.set(state.sunColor[0], state.sunColor[1], state.sunColor[2]);
-
-    moonDisc.setEnabled(state.moon > 0.02);
-    moonMat.alpha = state.moon;
-    moonDisc.position.set(-sx * far, -sy * far, -sz * far);
+    // L'astre levé (soleil le jour, lune la nuit) est à l'opposé de la direction de sa lumière.
+    const far = -radius * 4;
+    const moonUp = state.elevation < 0;
+    (moonUp ? moonDisc : sunDisc).position.set(state.sunDirection[0] * far, state.sunDirection[1] * far, state.sunDirection[2] * far);
+    sunDisc.setEnabled(!moonUp && state.sunIntensity > 0.12);
+    moonDisc.setEnabled(state.moonLight > 0.02);
+    moonDisc.visibility = state.moonLight;
 
     const skyLight = 0.2 + 0.8 * state.day;
     cloudMat.emissiveColor.set(

@@ -32,30 +32,34 @@ describe('mesure de performance', () => {
   });
 
   it('recommendQuality : trois paliers cohérents', () => {
-    expect(recommendQuality(summarizeFrames(frames(16, 120)))).toBe('high');
-    expect(recommendQuality(summarizeFrames(frames(24, 120)))).toBe('medium');
-    expect(recommendQuality(summarizeFrames(frames(50, 120)))).toBe('low');
+    expect(recommendQuality(summarizeFrames(frames(16, 120)), 'low')).toBe('high');
+    expect(recommendQuality(summarizeFrames(frames(24, 120)), 'low')).toBe('medium');
+    expect(recommendQuality(summarizeFrames(frames(50, 120)), 'high')).toBe('low');
   });
 
   it('recommendQuality : ne surestime pas quand le matériel rame', () => {
     // 65 fps moyens mais ~7 % de frames à 90 ms -> pas la qualité haute
     const s = summarizeFrames([...frames(10, 112), ...frames(90, 8)]);
     expect(s.avgFps).toBeGreaterThan(FPS_HIGH);
-    expect(recommendQuality(s)).not.toBe('high');
+    expect(recommendQuality(s, 'high')).not.toBe('high');
   });
 
-  it('recommendQuality : mesure trop courte -> on ne conclut pas', () => {
+  // Rendre « moyenne » sans mesure faisait MONTER une machine trop lente pour être mesurée
+  // (observé : « Qualité adaptée : moyenne (aucune frame mesurée) » depuis « basse »).
+  it('recommendQuality : sans mesure exploitable, la qualité ne change pas (et ne monte jamais)', () => {
     const short = summarizeFrames(frames(10, 5)); // 50 ms de mesure : inexploitable
     expect(short.totalMs).toBeLessThan(MIN_MS);
-    expect(recommendQuality(short)).toBe('medium');
-    expect(recommendQuality(summarizeFrames([]))).toBe('medium');
+    for (const q of ['low', 'medium', 'high'] as const) {
+      expect(recommendQuality(short, q)).toBe(q);
+      expect(recommendQuality(summarizeFrames([]), q)).toBe(q);
+    }
   });
 
   it('recommendQuality : très peu de frames sur une vraie durée = machine qui rame', () => {
     // 3 s à ~2 fps : seulement 6 frames, mais la conclusion est claire -> basse
     const slow = summarizeFrames(frames(500, 6));
     expect(slow.totalMs).toBeGreaterThanOrEqual(MIN_MS);
-    expect(recommendQuality(slow)).toBe('low');
+    expect(recommendQuality(slow, 'medium')).toBe('low');
   });
 
   it('les seuils sont ordonnés (médium entre les deux)', () => {
