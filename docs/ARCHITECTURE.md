@@ -22,6 +22,7 @@
 - `camera.ts` : plongée de la caméra selon le zoom (pur, testé).
 - `net/sync.ts` : sync pur testé, v1 (`reconcile`, interpolation sur l'horloge du client) et v2 (intention quantifiée, `reconcileIntents`, interpolation sur l'horloge du serveur). `protocol.ts`, `combatlog.ts`, `launch.ts`, `menu.ts`, `settings.ts`, `daynight.ts`, `perf.ts`.
 - PWA : `vite-plugin-pwa`, `client/public/icons` (`scripts/gen-icons.mjs`).
+- `chunk-reload.ts` : après un déploiement, les chunks de shaders de la version précédente n'existent plus sur Pages (leur nom change à chaque build) ; sur `vite:preloadError`, la page se recharge une fois (au plus une par minute) au lieu de rester sans matériaux.
 
 ### Imports Babylon.js (convention)
 - **Imports profonds uniquement** : chaque symbole vient de son module (`@babylonjs/core/Engines/engine`, `@babylonjs/core/scene`, `@babylonjs/core/Maths/math.vector`, `@babylonjs/core/Materials/PBR/pbrMaterial`…), avec `import type` quand seul le type sert. **Jamais le barrel** `@babylonjs/core` ni l'index d'un dossier (`@babylonjs/core/Meshes`) : un seul suffit à embarquer tout le moteur (chunk principal de 7,4 Mo au lieu de 1,8 Mo, mesures dans `docs/PERF_SYNC.md`).
