@@ -4,6 +4,7 @@
 import type { GameSettings, Quality } from './settings';
 import { QUALITY_PRESETS, clampCam } from './settings';
 import type { KeyAction, Keymap } from './input';
+import { backClose, backOpen, keyLabel } from './input';
 
 export interface MenuStats {
   fps: number;
@@ -40,13 +41,19 @@ const CSS = `
 #game-menu{position:fixed;inset:0;z-index:40;display:flex;align-items:flex-start;justify-content:center;
   background:radial-gradient(120% 120% at 50% 0%, rgba(12,18,36,.94) 0%, rgba(4,6,14,.97) 100%);
   color:#f4f6fb;font-family:system-ui,sans-serif;overflow:auto;
-  padding:max(16px,env(safe-area-inset-top)) 12px max(16px,env(safe-area-inset-bottom))}
+  padding:max(16px,env(safe-area-inset-top)) max(12px,env(safe-area-inset-right)) max(16px,env(safe-area-inset-bottom)) max(12px,env(safe-area-inset-left))}
 #game-menu[hidden]{display:none}
 #game-menu .panel{width:min(760px,100%);margin:auto;background:rgba(9,14,28,.96);border:1px solid rgba(255,255,255,.16);
   border-radius:16px;padding:16px;box-shadow:0 24px 60px rgba(0,0,0,.55)}
 #game-menu h2{margin:0 0 4px;font-size:22px;text-align:center}
 #game-menu .sub{text-align:center;opacity:.75;font-size:13px;margin:0 0 12px}
-#game-menu .tabs{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:12px;justify-content:center}
+/* Onglets et ✕ restent visibles quand le contenu défile : on peut fermer depuis n'importe quel onglet. */
+#game-menu .bar{position:sticky;top:0;z-index:2;display:flex;align-items:flex-start;gap:8px;
+  margin:0 -16px 12px;padding:6px 16px;background:rgba(9,14,28,.97)}
+#game-menu .tabs{display:flex;gap:6px;flex-wrap:wrap;flex:1;min-width:0;justify-content:center}
+#game-menu .close{flex:none;width:44px;height:44px;border-radius:12px;cursor:pointer;
+  border:1px solid rgba(255,255,255,.22);background:rgba(255,255,255,.06);color:#fff;font-size:18px}
+#game-menu .close:hover{background:rgba(255,255,255,.14)}
 #game-menu .tabs button{min-height:44px;border-radius:10px;border:1px solid rgba(255,255,255,.22);
   background:rgba(255,255,255,.06);color:#fff;padding:8px 14px;cursor:pointer;font-size:14px}
 #game-menu .tabs button[aria-selected="true"]{background:#2e6bff;border-color:#2e6bff;font-weight:700}
@@ -101,23 +108,24 @@ const CSS = `
   border-radius:6px;padding:4px 8px}
 #game-menu .combatlog li:first-child{border-left-color:#ffd24d}
 @media (min-width:640px){#game-menu .actions{grid-template-columns:1fr 1fr}}
-/* --- Mobile : panneau plein écran ancré en bas, onglets collants --- */
-@media (max-width:639px),(pointer:coarse){
+/* --- Étroit (même seuil que les feuilles du HUD) : panneau ancré en bas, pleine largeur.
+   À partir de 600 px (paysage, tablette, bureau) : carte centrée, quel que soit le pointeur. --- */
+@media (max-width:599px){
   #game-menu{align-items:flex-end;padding:0}
   #game-menu .panel{
-    width:100%;max-height:94vh;overflow:auto;margin:0;
+    box-sizing:border-box;width:100%;max-height:94vh;overflow:auto;margin:0;
     border-radius:20px 20px 0 0;border-left:none;border-right:none;border-bottom:none;
     padding:16px max(14px,env(safe-area-inset-right)) calc(16px + env(safe-area-inset-bottom)) max(14px,env(safe-area-inset-left));
   }
   #game-menu h2{font-size:20px}
   #game-menu .sub{font-size:12px;margin-bottom:8px}
-  #game-menu .tabs{
-    position:sticky;top:0;z-index:2;justify-content:flex-start;flex-wrap:nowrap;
-    overflow-x:auto;scrollbar-width:none;margin:0 -14px 10px;padding:6px 14px;
-    background:rgba(9,14,28,.97);
-  }
+  #game-menu .bar{margin:0 -14px 10px;padding:6px 14px}
+  #game-menu .tabs{justify-content:flex-start;flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none}
   #game-menu .tabs::-webkit-scrollbar{display:none}
   #game-menu .tabs button{flex:none}
+}
+/* --- Doigt ou petit écran : cibles et textes plus grands --- */
+@media (max-width:599px),(pointer:coarse){
   #game-menu .actions button{min-height:52px;font-size:16px}
   #game-menu .row{padding:8px 0;gap:10px}
   #game-menu .row > .label{font-size:15px}
@@ -151,6 +159,7 @@ export class Menu {
   private capturing: KeyAction | null = null;
   private keyCaptureHandler: ((e: KeyboardEvent) => void) | null = null;
   private wasFocused: HTMLElement | null = null;
+  private onBack = (): void => this.close();
 
   constructor(mount: HTMLElement, private opts: MenuOptions) {
     if (!document.getElementById(STYLE_ID)) {
@@ -162,7 +171,14 @@ export class Menu {
     this.root.setAttribute('aria-modal', 'true');
     this.root.setAttribute('aria-label', 'Menu du jeu');
     this.root.hidden = true;
+    this.root.addEventListener('click', (e) => { if (e.target === this.root) this.close(); }); // clic sur le fond
     mount.appendChild(this.root);
+    this.applyMotion();
+  }
+
+  /** « Réduire les animations » vaut aussi pour le HUD (hud-styles.ts double la préférence du système). */
+  private applyMotion(): void {
+    document.getElementById('hud')?.setAttribute('data-reduced-motion', String(this.opts.settings.reducedMotion));
   }
 
   get isOpen(): boolean { return !this.root.hidden; }
@@ -171,6 +187,8 @@ export class Menu {
     if (!this.root.hidden) return;
     this.wasFocused = document.activeElement as HTMLElement | null;
     this.root.hidden = false;
+    backOpen(this.onBack);
+    document.getElementById('hud')?.toggleAttribute('inert', true); // Tab ne sort plus du menu vers le HUD
     this.render();
     this.root.querySelector<HTMLButtonElement>('.tabs button')?.focus();
   }
@@ -180,6 +198,8 @@ export class Menu {
     this.stopCapture();
     this.root.hidden = true;
     this.root.innerHTML = '';
+    backClose(this.onBack);
+    document.getElementById('hud')?.toggleAttribute('inert', false);
     this.wasFocused?.focus?.();
   }
 
@@ -193,9 +213,10 @@ export class Menu {
    */
   syncSettings(settings: GameSettings, qualityChanged = false): void {
     this.opts.settings = settings;
+    this.applyMotion();
     // Pas de re-rendu sur un simple changement de valeur (drag du curseur caméra),
     // seulement quand la qualité change : les listes doivent la refléter.
-    if (qualityChanged && this.isOpen && this.tab === 'display') this.render();
+    if (qualityChanged && this.isOpen && this.tab === 'display') this.render(true);
   }
 
   updateStats(stats: MenuStats): void {
@@ -206,23 +227,40 @@ export class Menu {
   dispose(): void { this.stopCapture(); this.root.remove(); }
 
   // ---------------------------------------------------------------------
-  private render(): void {
+  /**
+   * `keep` : re-rendu du même onglet (réglage basculé, touche réassignée) : le défilement et le
+   * focus sont conservés. Sinon (ouverture, changement d'onglet) on repart du haut.
+   */
+  private render(keep = false): void {
     const s = this.opts.settings;
+    const top = keep ? this.root.querySelector('.panel')?.scrollTop ?? 0 : 0;
+    const focusId = keep ? document.activeElement?.id : '';
+    if (!keep) this.root.scrollTop = 0;
+    const coarse = matchMedia('(pointer:coarse)').matches;
     this.root.innerHTML = `
       <div class="panel">
         <h2>Menu</h2>
-        <p class="sub">Échap ou ☰ pour fermer · la partie continue en arrière-plan</p>
-        <div class="tabs" role="tablist" aria-label="Sections du menu">
-          <button role="tab" data-tab="game" aria-selected="${this.tab === 'game'}">Jeu</button>
-          <button role="tab" data-tab="display" aria-selected="${this.tab === 'display'}">Affichage</button>
-          <button role="tab" data-tab="controls" aria-selected="${this.tab === 'controls'}">Commandes</button>
-          <button role="tab" data-tab="info" aria-selected="${this.tab === 'info'}">Infos</button>
+        <p class="sub">${coarse ? '' : 'Échap pour fermer · '}la partie continue en arrière-plan</p>
+        <div class="bar">
+          <div class="tabs" role="tablist" aria-label="Sections du menu">
+            <button role="tab" data-tab="game" aria-selected="${this.tab === 'game'}">Jeu</button>
+            <button role="tab" data-tab="display" aria-selected="${this.tab === 'display'}">Affichage</button>
+            <button role="tab" data-tab="controls" aria-selected="${this.tab === 'controls'}">Commandes</button>
+            <button role="tab" data-tab="info" aria-selected="${this.tab === 'info'}">Infos</button>
+          </div>
+          <button type="button" class="close" id="m-close" aria-label="Fermer le menu">✕</button>
         </div>
         <div id="menu-body"></div>
       </div>`;
+    this.root.querySelector<HTMLElement>('.panel')!.scrollTop = top;
 
+    this.root.querySelector<HTMLButtonElement>('#m-close')!.addEventListener('click', () => this.close());
     this.root.querySelectorAll<HTMLButtonElement>('[data-tab]').forEach((b) => {
-      b.addEventListener('click', () => { this.tab = b.dataset.tab as typeof this.tab; this.render(); });
+      b.addEventListener('click', () => {
+        this.tab = b.dataset.tab as typeof this.tab;
+        this.render();
+        this.root.querySelector<HTMLButtonElement>(`[data-tab="${this.tab}"]`)?.focus(); // le focus suit l'onglet choisi
+      });
     });
 
     const body = this.root.querySelector<HTMLElement>('#menu-body')!;
@@ -232,6 +270,7 @@ export class Menu {
     else body.innerHTML = this.infoTab();
 
     this.wire(s);
+    if (focusId) this.root.querySelector<HTMLElement>(`#${focusId}`)?.focus();
   }
 
   private gameTab(): string {
@@ -287,8 +326,7 @@ export class Menu {
 
   private controlsTab(): string {
     const rows = (Object.keys(ACTION_LABELS) as KeyAction[]).map((a) => {
-      const keys = this.opts.keymap[a] ?? [];
-      const label = keys.map((k) => (k.length === 1 ? k.toUpperCase() : k)).join(' / ');
+      const label = keyLabel(this.opts.keymap[a] ?? []);
       return `<div class="key-row"><span>${ACTION_LABELS[a]}</span>
         <button type="button" data-key-action="${a}" class="${this.capturing === a ? 'capturing' : ''}">${escapeHtml(label)}</button></div>`;
     }).join('');
@@ -399,8 +437,9 @@ export class Menu {
 
   private emit(next: GameSettings, rerender = true): void {
     this.opts.settings = next;
+    this.applyMotion();
     this.opts.onChange(next);
-    if (rerender && this.tab === 'display') this.render();
+    if (rerender && this.tab === 'display') this.render(true);
   }
 
   private startCapture(action: KeyAction): void {
@@ -413,13 +452,15 @@ export class Menu {
       e.preventDefault();
       e.stopPropagation();
       const raw = e.key.toLowerCase();
-      if (raw === 'escape') { this.stopCapture(); this.render(); return; }
+      const refocus = (): void => this.root.querySelector<HTMLButtonElement>(`[data-key-action="${action}"]`)?.focus();
+      if (raw === 'escape') { this.stopCapture(); this.render(true); refocus(); return; }
       const value = e.key.length === 1 ? raw : e.code;
       const next: Keymap = { ...this.opts.keymap, [action]: [value] };
       this.opts.keymap = next;
       this.opts.onKeymap(next);
       this.stopCapture();
-      this.render();
+      this.render(true);
+      refocus();
     };
     window.addEventListener('keydown', this.keyCaptureHandler, true);
   }
