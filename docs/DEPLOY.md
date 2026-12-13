@@ -42,8 +42,11 @@ Hébergement gratuit clé en main (image Docker, VM Oracle « Always Free » ou 
 
 Exposé sur Internet : le placer derrière un proxy TLS (`wss`). Garde-fous intégrés : trames ≤ 4096 octets, `hello` exigé sous 10 s, battement de cœur 30 s, anti-spam 120 messages/s par connexion. Arrêt par `SIGTERM`/`SIGINT` : profils et monde sont sauvegardés avant la fermeture. `DATA_DIR` ne contient aucun jeton (seulement leur SHA-256), mais reste une donnée de joueurs : hors repo. 
 
-## NAS
-**Rien ne tourne. Juste le code** `/home/timo/dev/mmorpg`, source sync, **pas de secrets**, **pas de `node_modules`/`dist`**. 
+## NAS ou PC
+Par défaut, **rien ne tourne sur le NAS : juste le code** (`/home/timo/dev/mmorpg`, **pas de secrets**, **pas de `node_modules`/`dist`**). Trois usages, au choix :
+- **Développer** : `git clone https://github.com/stxtxm/mmorpg.git && cd mmorpg && npm ci && npm run ci`, puis `npm run dev:server` et `npm run dev:client`. Marche à suivre et état courant : [`REPRISE.md`](REPRISE.md).
+- **Héberger le serveur de jeu** (centaines de joueurs, gratuit) : image Docker et Cloudflare Tunnel, [`HEBERGEMENT.md`](HEBERGEMENT.md) § « NAS ou PC à domicile ».
+- **Déployer le Worker à la main** (auth `wrangler login` locale, hors repo) : `cd server/cloudflare && npm ci && npx wrangler deploy`. Inutile tant que le secret `CLOUDFLARE_API_TOKEN` est posé : `deploy-cloudflare.yml` déploie après chaque fusion. Sans ce secret, on peut déployer depuis le NAS par un runner auto-hébergé de label `nas` : GitHub → Settings → Actions → Runners → New self-hosted runner, `./config.sh --url https://github.com/stxtxm/mmorpg --token <jeton fourni par GitHub> --labels nas`, puis `./run.sh` (ou `sudo ./svc.sh install && sudo ./svc.sh start`) ; lancer ensuite `deploy-cloudflare-nas.yml` à la main (confirmation `deploy`). Un runner est un service : il contredit « rien ne tourne sur le NAS ».
 
 ## Note mixed content
 Socket **wss** + page **https**. 
