@@ -299,7 +299,8 @@ export const HUD_CSS = `
 /* 30 lignes gardées ; fermé : les dernières, deux lignes par message au plus ; ouvert : tout, défilable. */
 #hud .chat-feed{max-height:100px;overflow:hidden;font-size:12px}
 #hud .chat-line{
-  padding:3px 9px;border-radius:8px;background:rgba(8,12,24,.62);
+  /* Marge verticale portée par l'interligne : un rembourrage laisserait dépasser le haut de la 3e ligne coupée. */
+  padding:0 9px;line-height:20px;border-radius:8px;background:rgba(8,12,24,.62);
   border:1px solid rgba(255,255,255,.08);overflow-wrap:anywhere;
   overflow:hidden;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;
 }
