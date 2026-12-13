@@ -29,6 +29,23 @@ Chacune de ces erreurs a coûté cher (audit visuel) ; les garde-fous de `tests/
 - **Pas d'ombre portée par entité** (garde-fou : `addShadowCaster` seulement dans `world.ts` et une fois dans `main.ts`), **pas de `PointLight` en plus**, pas de système de particules massif.
 - **Pas de `scene.performancePriority`** (`Intermediate` comme `Aggressive` coupent le culling ; garde-fou), et pas de filtrage d'ombre PCF ou Poisson sans essai sur un vrai GPU.
 - Imports Babylon profonds uniquement (`docs/ARCHITECTURE.md`).
+- **Toujours donner `metallic` à un `PBRMaterial` dont on règle `roughness`** : sans lui, Babylon prend 1 (métal) ; sans carte d'environnement, un métal ne renvoie presque rien et la pierre virait au noir.
+- **Décor statique fusionné, répétitions en instances** : un objet de décor ne coûte jamais un draw call à lui seul (village fusionné par matériau, avant-postes et accessoires en un mesh peint, arbres/rochers/buissons/roseaux en instances teintées par `instancedBuffers.color`).
+
+### Modèles et monde (lots C et D de l'audit visuel)
+- **Modèles peints** (`paint.ts`) : couleurs par sommet sur deux matériaux partagés par scène (éclairé PBR, lumineux sans éclairage), fusion par os. Un personnage tient en une poignée de meshes, un monstre en 7 au plus, sans matériau propre. Un `StandardMaterial` sans éclairage ne rend que son émissive : émissive blanche = couleur du sommet (yeux, cristaux, flammes lisibles de nuit).
+- **Biomes** (`biomes.ts`, pur) : relief et teinte par zone, fondus sur ~8 u, sentiers par distance à une polyligne, mares et ruisseau creusés sous le plan d'eau existant (aucun mesh d'eau en plus). Le terrain passe à 64/96/128 subdivisions (basse/moyenne/haute) pour dessiner ruisseau et terrasses ; pieds et décor suivent le maillage (`World.heightAt`), pas la fonction exacte.
+- **Herbe et fleurs** : même nombre d'instances qu'avant, réparties dans une fenêtre de 10×10 cellules de 9 u autour du point visé par la caméra ; un pas de cellule ne replace qu'une rangée (`makeCellWindow`, testé).
+- **Nuit** : flaques de lumière chaude au sol (un mesh additif fusionné, visibilité < 1, allumé avec les halos), sans `PointLight` de plus.
+- **Mesures** (SwiftShader, 1280×800, caméra de jeu, ~120 monstres, meilleure de 2 passes ; avant = lot rendu seul, après = lots C et D, tous deux avec le contenu six zones de la refonte du gameplay) :
+
+| Preset | Draw calls avant → après | Image médiane avant → après | CPU Chrome par image avant → après |
+|---|---|---|---|
+| haute | 382–744 → 114–339 | 748–1268 → 542–921 ms | 1768–2510 → 1903–2857 ms |
+| moyenne | 374–747 → 114–339 | 504–1009 → 397–623 ms | 1138–1987 → 1305–2125 ms |
+| basse | 305–667 → 79–306 | 254–472 → 160–254 ms | 423–787 → 513–895 ms |
+
+  Côté JS, le rendu d'une image prend 2 à 5 fois moins de temps et la logique 3 à 4 fois moins (meshes de la scène : 6 488 → 3 165 en haute). Le CPU total de Chrome monte de 2 à 30 % selon la zone (il baisse au marais en basse) : c'est SwiftShader qui rastérise sur le CPU les sommets ajoutés (terrain plus fin, herbe concentrée dans le champ, deux fois plus d'arbres), un travail qui revient au GPU sur un vrai appareil — à vérifier sur un téléphone d'entrée de gamme.
 
 ### Mesures du lot rendu (Chrome headless + SwiftShader, 1280×800, qualité haute)
 Mêmes réserves que plus bas : SwiftShader rasterise en CPU et la machine était partagée ; les comptes (draw calls, meshes, matériaux) valent sur tout matériel, pas les durées absolues.

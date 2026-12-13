@@ -16,7 +16,10 @@
 - `hud.ts` : HUD accessible + tactile, tracker de quêtes, journal/sac, dialogue PNJ, chat, notifications.
 - `entities.ts` : rendu des mobs (sangliers fusionnés + barre de vie) et des PNJ (personnages 3D + marqueurs `!`/`?`), ombres de contact instanciées (`addContactShadow`, aussi sous les joueurs).
 - `vfx.ts` : effets de combat sur une réserve fixe de meshes (aucune création en jeu, règles dans `docs/PERF_SYNC.md`).
-- `net/sync.ts` : sync pur testé. `protocol.ts`, `combatlog.ts`, `world.ts`, `character.ts`, `launch.ts`, `menu.ts`, `settings.ts`, `daynight.ts`, `perf.ts`.
+- `paint.ts` : modèles en couleurs par sommet sur deux matériaux partagés par scène (éclairé, lumineux), fusionnés par os (`mergeByBone`) ; `character.ts` (joueurs, PNJ), `npc-models.ts` (un modèle par PNJ du catalogue), `mob-models.ts` (une silhouette par famille de monstres, marques d'élite) s'en servent.
+- `world.ts` : terrain, eau, ciel, village, végétation, avant-postes ; `biomes.ts` (pur, testé) en donne la géographie : relief et teinte des six zones (polygones recopiés du serveur, `tests/biomes.test.ts` compare), sentiers, mares, ruisseau, planchers du pont et du ponton.
+- `camera.ts` : plongée de la caméra selon le zoom (pur, testé).
+- `net/sync.ts` : sync pur testé. `protocol.ts`, `combatlog.ts`, `launch.ts`, `menu.ts`, `settings.ts`, `daynight.ts`, `perf.ts`.
 - PWA : `vite-plugin-pwa`, `client/public/icons` (`scripts/gen-icons.mjs`).
 
 ### Imports Babylon.js (convention)
