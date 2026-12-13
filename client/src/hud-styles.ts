@@ -406,7 +406,8 @@ export const HUD_CSS = `
 @media (min-width:752px){
   #hud .map-sheet .body{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:10px 18px;align-items:start}
   #hud .map-sheet .body > *{grid-column:2}
-  #hud .map-sheet .map-fig{grid-column:1;grid-row:1 / span 6;position:sticky;top:0;justify-self:center}
+  /* align-self:start : le center de la colonne unique centrerait ici la carte sur la hauteur des six lignes. */
+  #hud .map-sheet .map-fig{grid-column:1;grid-row:1 / span 6;position:sticky;top:0;justify-self:center;align-self:start}
 }
 #hud .map-zones li{display:grid;gap:4px;padding:10px 12px;border-radius:14px}
 #hud .map-zones li[data-locked="true"]{
