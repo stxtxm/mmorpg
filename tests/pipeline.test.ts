@@ -288,11 +288,14 @@ describe('intégrité pipeline & scripts AI', () => {
 
   it('chaînes par défaut : modèles Kilo déclarés dans opencode.json, aucun modèle Zen en review', () => {
     const declared = Object.keys(JSON.parse(readFileSync(resolve(root, 'opencode.json'), 'utf8')).provider['kilo-free'].models);
+    // kilo-auto/free a quitté le catalogue Kilo (issue #156) : ni déclaré, ni dans une chaîne.
+    expect(declared).not.toContain('kilo-auto/free');
     for (const role of ['dev', 'triage', 'review']) {
       const chain = execFileSync('bash', ['scripts/ai/run-opencode.sh', '--list-models'], {
         cwd: root, encoding: 'utf8', env: { ...process.env, OPENCODE_ROLE: role, OPENCODE_MODELS: '', OPENCODE_MODEL: '' },
       }).trim().split('\n');
       expect(chain.length, role).toBeGreaterThanOrEqual(4);
+      expect(chain, role).not.toContain('kilo-free/kilo-auto/free');
       for (const id of chain.filter((m) => m.startsWith('kilo-free/'))) expect(declared).toContain(id.slice('kilo-free/'.length));
       if (role === 'review') expect(chain.some((m) => m.startsWith('opencode/'))).toBe(false);
     }
