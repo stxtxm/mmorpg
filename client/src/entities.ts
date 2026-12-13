@@ -109,7 +109,7 @@ export function createMobSystem(scene: Scene, groundY: GroundY): MobSystem {
     const model = buildUniqueMobModel(scene, m.id, m.type, shared);
     const root = model.root;
 
-    const barY = 1.48 * model.variant.scale;
+    const barY = model.barY;
     const hpBg = makeBar(`mobHpBg_${m.id}`, hpBgMat, 1.04, 0.14);
     hpBg.parent = root;
     hpBg.position.y = barY;
@@ -233,7 +233,7 @@ export function createMobSystem(scene: Scene, groundY: GroundY): MobSystem {
       a.hpBg.setEnabled(showBar);
       a.hpFill.setEnabled(showBar);
       if (showBar) {
-        const yBar = (1.48 * a.model.variant.scale) + Math.sin(nowMs / 400) * 0.025;
+        const yBar = a.model.barY + Math.sin(nowMs / 400) * 0.025;
         a.hpBg.position.y = yBar;
         a.hpFill.position.y = yBar;
       }
