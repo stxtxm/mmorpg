@@ -438,7 +438,7 @@ export const HUD_CSS = `
 }
 #hud .qcard .obj[data-done="true"]{color:#9be7a8}
 #hud .qcard .reward{font-size:12px;font-weight:700;color:var(--gold)}
-#hud .qcard .actions{display:flex;gap:8px;flex-wrap:wrap}
+#hud .qcard .actions{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
 #hud .sheet .btn{
   min-height:44px;padding:8px 16px;border-radius:12px;cursor:pointer;font-size:14px;
   border:1px solid rgba(255,255,255,.22);background:rgba(255,255,255,.07);color:#fff;
@@ -461,7 +461,7 @@ export const HUD_CSS = `
 #hud .inv-item b{display:block;font-size:13px}
 #hud .inv-item small{display:block;margin-top:1px;font-size:12px;line-height:1.35;opacity:.72}
 #hud .inv-item .act{flex:none;display:grid;gap:3px;justify-items:end}
-#hud .inv-item .why{color:#ffd98a;opacity:1} /* raison du refus d'achat */
+#hud .sheet .why{display:block;font-size:12px;line-height:1.35;color:#ffd98a;opacity:1} /* raison d'un bouton grisé (achat, forge) */
 #hud .empty{padding:10px;text-align:center;font-size:12px;opacity:.72}
 
 /* =====================================================================

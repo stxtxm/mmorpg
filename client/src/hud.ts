@@ -7,6 +7,7 @@ import { backClose, backOpen, keyLabel } from './input';
 import { ABILITIES, type AbilityId } from './combat';
 import { HUD_LOG_LINES } from './combatlog';
 import { HUD_CSS } from './hud-styles';
+import type { GearTierView } from './protocol';
 import { pointInPolygon } from './zones';
 
 const STYLE_ID = 'hud-styles';
@@ -62,6 +63,8 @@ export interface NpcDialogView {
   shop: Array<{ item: string; name: string; description: string; price: number; canAfford: boolean; icon?: string }>;
   /** Revente (marchands) : objets du sac que le marchand rachète, `price` à l'unité. */
   sell: Array<{ item: string; name: string; icon: string; count: number; price: number }>;
+  /** Forge (forgeronne) : arme puis armure. */
+  forge?: ForgeSlotView[];
 }
 
 export interface NpcHandlers {
@@ -69,7 +72,48 @@ export interface NpcHandlers {
   onTurnIn(id: string): void;
   onBuy(item: string): void;
   onSell(item: string, count: number): void;
+  onUpgrade(slot: 'weapon' | 'armor'): void;
 }
+
+/** Un emplacement d'équipement chez la forgeronne. */
+export interface ForgeSlotView {
+  slot: 'weapon' | 'armor';
+  /** Paliers possédés (0 = rien) et nombre de paliers. */
+  tier: number;
+  max: number;
+  current: GearTierView | null;
+  /** null : palier maximal. */
+  next: GearTierView | null;
+  /** Coût du palier suivant, possédés / requis : niveau, or, puis chaque matériau. */
+  cost: Array<{ label: string; have: number; need: number }>;
+  /** Raison du refus, la première que le serveur opposerait (niveau, or, matériaux) ; vide = possible. */
+  why: string;
+}
+
+/** État d'un emplacement chez la forgeronne, d'après le catalogue (`tiers`) et la progression du joueur. */
+export function forgeSlot(
+  slot: 'weapon' | 'armor',
+  tiers: readonly GearTierView[],
+  tier: number,
+  level: number,
+  gold: number,
+  items: Readonly<Record<string, number>>,
+  itemName: (id: string) => string,
+): ForgeSlotView {
+  const next = tiers[tier] ?? null;
+  const cost = next
+    ? [{ label: 'Niveau', have: level, need: next.minLevel }, { label: 'Or', have: gold, need: next.gold },
+      ...next.mats.map((m) => ({ label: itemName(m.id), have: items[m.id] ?? 0, need: m.count }))]
+    : [];
+  const i = cost.findIndex((c) => c.have < c.need);
+  const why = i < 0 ? '' : i === 0 ? `Niveau ${cost[0].need} requis`
+    : `Il te manque ${cost[i].need - cost[i].have}${i === 1 ? ' or' : ` × ${cost[i].label}`}`;
+  return { slot, tier, max: tiers.length, current: tiers[tier - 1] ?? null, next, cost, why };
+}
+
+/** Bonus d'un palier : part de dégâts pour l'arme, PV pour l'armure. */
+export const gearBonus = (slot: 'weapon' | 'armor', bonus: number): string =>
+  slot === 'weapon' ? `+${Math.round(bonus * 100)} % de dégâts` : `+${bonus} PV`;
 
 /** Carte du monde : données statiques fixées à l'ouverture (zones, repères). */
 export interface MapMob { type: string; name: string; level: number; }
@@ -828,7 +872,8 @@ export class Hud {
           </div>
         </div>`).join('') || '<div class="empty">Rien à revendre : le butin des monstres se revend ici.</div>')
       : '';
-    const all = turnIns + offers + ongoing + shop + resale;
+    const forge = v.forge ? `<h3 class="section-title">Forge</h3>` + v.forge.map((f) => this.forgeHtml(f)).join('') : '';
+    const all = turnIns + offers + ongoing + shop + resale + forge;
     return `
       <div class="sheet" role="dialog" aria-modal="true" aria-label="Dialogue avec ${escapeText(v.npc.name)}">
         <header><h2>${escapeText(v.npc.name)} <span class="sub">${escapeText(v.npc.role)} · ${this.gold} or</span></h2><button type="button" class="close" aria-label="Fermer">✕</button></header>
@@ -837,6 +882,25 @@ export class Hud {
           ${all || '<div class="empty">Rien à faire ici pour le moment.</div>'}
         </div>
       </div>`;
+  }
+
+  /** Carte d'un emplacement chez la forgeronne : palier actuel, suivant, coût possédé / requis, « Améliorer ». */
+  private forgeHtml(f: ForgeSlotView): string {
+    const tier = (t: GearTierView): string => `${escapeText(t.name)} · ${gearBonus(f.slot, t.bonus)}`;
+    const body = !f.next
+      ? `<p>Palier maximal${f.current ? ` : ${tier(f.current)}` : ''}</p>`
+      : `<p>Actuelle : ${f.current ? tier(f.current) : 'aucune'}</p>
+        <p>Suivante : ${tier(f.next)}</p>
+        ${f.cost.map((c) => `<div class="obj" data-done="${c.have >= c.need}"><span>${escapeText(c.label)}</span><span>${c.have}/${c.need}</span></div>`).join('')}
+        <div class="actions">
+          <button type="button" class="btn primary" data-upgrade="${f.slot}" aria-disabled="${f.why !== ''}" aria-label="Améliorer ${f.slot === 'weapon' ? 'l\'arme' : 'l\'armure'} : ${escapeText(f.next.name)}${f.why ? ` — ${escapeText(f.why)}` : ''}">Améliorer</button>
+          ${f.why ? `<small class="why">${escapeText(f.why)}</small>` : ''}
+        </div>`;
+    return `
+      <article class="qcard">
+        <h3>${f.slot === 'weapon' ? 'Arme' : 'Armure'} · palier ${f.tier} sur ${f.max}</h3>
+        ${body}
+      </article>`;
   }
 
   /** Clics d'une feuille, délégués : fond et ✕ ferment, les boutons data-* agissent. */
@@ -861,6 +925,7 @@ export class Hud {
     else if (d.turnin) this.npcHandlers?.onTurnIn(d.turnin);
     else if (d.buy) this.npcHandlers?.onBuy(d.buy);
     else if (d.sell) this.npcHandlers?.onSell(d.sell, Number(d.count) || 1);
+    else if (d.upgrade === 'weapon' || d.upgrade === 'armor') this.npcHandlers?.onUpgrade(d.upgrade);
   }
 
   dispose(): void {

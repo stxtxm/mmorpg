@@ -21,7 +21,7 @@ import { DynamicTexture } from '@babylonjs/core/Materials/Textures/dynamicTextur
 import { DefaultRenderingPipeline } from '@babylonjs/core/PostProcesses/RenderPipeline/Pipelines/defaultRenderingPipeline';
 
 import { InputManager } from './input';
-import { Hud, type JournalView, type MapData, type MapLive, type NpcDialogView, type QuestFullView, type TrackedQuest } from './hud';
+import { Hud, forgeSlot, type JournalView, type MapData, type MapLive, type NpcDialogView, type QuestFullView, type TrackedQuest } from './hud';
 import { Launch } from './launch';
 import { Menu } from './menu';
 import { summarizeFrames, recommendQuality, describeSample, qualityLabel, shouldRemeasure, adaptiveDowngrade, MEASURE_MS } from './perf';
@@ -232,6 +232,8 @@ let catalog: GameCatalog | null = null;
 let myGold = 0;
 let myItems: Record<string, number> = {};
 let myQuests: QuestStateView[] = [];
+/** Dernière progression reçue : équipement, contrats du jour, délai de potion (heures serveur). */
+let myProgress: PlayerProgress | null = null;
 let lastMobs: MobView[] = [];
 let currentNpcId: string | null = null;
 let lastPromptAt = 0;
@@ -541,7 +543,7 @@ function leaveWorld(): void {
   bossInfo = null;
   mobSystem?.dispose(); mobSystem = null;
   npcSystem?.dispose(); npcSystem = null;
-  catalog = null; myGold = 0; myItems = {}; myQuests = []; lastMobs = []; currentNpcId = null;
+  catalog = null; myGold = 0; myItems = {}; myQuests = []; myProgress = null; lastMobs = []; currentNpcId = null;
   world?.dispose();
   world = null;
   pipeline?.dispose();
@@ -1544,10 +1546,13 @@ function npcDialogView(npcId: string): NpcDialogView | null {
     const d = itemDef(id);
     return count > 0 && d?.sell ? [{ item: id, name: d.name, icon: d.icon, count, price: d.sell }] : [];
   });
+  const gear = catalog?.gear?.npc === npcId ? catalog.gear : undefined;
+  const forge = gear && (['weapon', 'armor'] as const).map((slot) =>
+    forgeSlot(slot, gear[slot], myProgress?.gear?.[slot] ?? 0, myLevel, myGold, myItems, (id) => itemDef(id)?.name ?? id));
   return {
     npc: { id: npc.id, name: npc.name, role: npc.role },
     greeting: npc.greeting,
-    offers, turnIns, inProgress, shop, sell,
+    offers, turnIns, inProgress, shop, sell, forge,
   };
 }
 
@@ -1588,6 +1593,7 @@ const isLockedAtFrom = (fromX: number, fromZ: number, x: number, z: number): boo
   unlockedZoneIds && catalog ? lockedAtFrom(catalog.zones, unlockedZoneIds, fromX, fromZ)(x, z) : false;
 
 function applyProgress(progress: PlayerProgress): void {
+  myProgress = progress;
   if (progress.unlocked) unlockedZoneIds = progress.unlocked;
   myGold = progress.gold;
   myItems = progress.items;
@@ -1619,6 +1625,7 @@ function openNpc(npcId: string): void {
     onTurnIn: (id) => send({ t: 'quest', action: 'turnin', id, npc: npcId }),
     onBuy: (item) => send({ t: 'shop', action: 'buy', item, npc: npcId }),
     onSell: (item, count) => send({ t: 'shop', action: 'sell', item, count, npc: npcId }),
+    onUpgrade: (slot) => send({ t: 'shop', action: 'upgrade', slot }),
   });
 }
 
