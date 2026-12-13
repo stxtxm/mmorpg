@@ -19,10 +19,13 @@ set -uo pipefail
 # Zen est absent de la review : son palier gratuit refuse cette tâche dès la 2e requête
 # (0 run abouti sur 12 dans l'historique, 0 sur 4 à la sonde du 2026-12-12).
 KILO_FAST="kilo-free/nvidia/nemotron-3.5-lightning:free kilo-free/stealth/glyph-cluster"
+# `kilo-free/kilo-auto/free` a quitté le catalogue Kilo (sonde du 2026-12-13). Remplacé par
+# les candidats gratuits avec appel d'outil, en gardant les plus gros contextes pour le dev.
+KILO_CANDIDATES="kilo-free/nvidia/nemotron-3-ultra-550b-a55b:free kilo-free/meta/muse-ember-1.1:free"
 case "${OPENCODE_ROLE:-}" in
-  dev)    DEFAULT_CHAIN="opencode/deepseek-v4.1-flash-free opencode/big-pickle $KILO_FAST kilo-free/kilo-auto/free opencode/nemotron-3.5-lightning-free" ;;
-  triage) DEFAULT_CHAIN="opencode/deepseek-v4.1-flash-free $KILO_FAST kilo-free/kilo-auto/free opencode/big-pickle" ;;
-  *)      DEFAULT_CHAIN="$KILO_FAST kilo-free/reflection/beam-contributor kilo-free/kilo-auto/free" ;;
+  dev)    DEFAULT_CHAIN="opencode/deepseek-v4.1-flash-free opencode/big-pickle $KILO_FAST $KILO_CANDIDATES kilo-free/recursive/flint-v1.1:free kilo-free/scaledown/toolcall:free opencode/nemotron-3.5-lightning-free" ;;
+  triage) DEFAULT_CHAIN="opencode/deepseek-v4.1-flash-free $KILO_FAST $KILO_CANDIDATES kilo-free/openrouter/free opencode/big-pickle" ;;
+  *)      DEFAULT_CHAIN="$KILO_FAST kilo-free/reflection/beam-contributor $KILO_CANDIDATES kilo-free/recursive/flint-v1.1:free kilo-free/scaledown/toolcall:free" ;;
 esac
 
 if [ -n "${OPENCODE_MODELS:-}" ]; then
