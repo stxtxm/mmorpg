@@ -39,7 +39,8 @@ Chaque zone ne contient que les monstres et les quêtes de sa fourchette ; le se
 
 - Touche **M** (ou bouton 🗺 en haut à droite sur mobile). Elle montre les zones tracées en polygones
   (hachurées quand verrouillées, surlignée quand c'est la votre), le village, les PNJ (losanges),
-  les monstres vivants (points rouges) et votre position (point blanc).
+  les monstres vivants **proches de vous** (points rouges : le serveur n'envoie que les créatures de votre
+  voisinage, ~50 unités) et votre position (point blanc).
 - Sous la carte : la zone où vous êtes (en direct) et une fiche par zone (niveaux, monstres, quêtes).
 - Les mobs ne s'approchent **jamais** du village (zone sûre, rayon 16).
 
