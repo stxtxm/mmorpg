@@ -93,8 +93,9 @@ export function decideMerge(pr) {
 }
 
 /**
- * Verdict d'une review : la dernière ligne `VERDICT: …` du fichier écrit par le modèle. Jamais son journal :
- * le diff relu, que le modèle y affiche, peut contenir la même ligne.
+ * Verdict d'une review : la dernière ligne `VERDICT: …` du fichier écrit par le modèle (ou de sa dernière réponse,
+ * que run-opencode.sh reprend sous conditions). Jamais son journal entier : le diff relu, que le modèle y affiche,
+ * peut contenir la même ligne.
  * @returns {'approve' | 'request_changes' | 'unavailable'}
  */
 export function reviewVerdict(text) {

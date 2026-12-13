@@ -18,11 +18,13 @@ set -uo pipefail
 # Chaînes par défaut, sans clé : deux fournisseurs indépendants, Zen (`opencode/*`, natif) et Kilo anonyme.
 # Zen est absent de la review : son palier gratuit refuse cette tâche dès la 2e requête
 # (0 run abouti sur 12 dans l'historique, 0 sur 4 à la sonde du 2026-12-12).
+# kilo-auto/free, mort à la sonde (il lance l'outil puis ne répond plus) et coupé dans chaque run, est remplacé
+# par flint-v1.1, le plus rapide des candidats vivants (sonde du 2026-12-13 : 16 s, contre 60 s et plus pour les autres).
 KILO_FAST="kilo-free/nvidia/nemotron-3.5-lightning:free kilo-free/stealth/glyph-cluster"
 case "${OPENCODE_ROLE:-}" in
-  dev)    DEFAULT_CHAIN="opencode/deepseek-v4.1-flash-free opencode/big-pickle $KILO_FAST kilo-free/kilo-auto/free opencode/nemotron-3.5-lightning-free" ;;
-  triage) DEFAULT_CHAIN="opencode/deepseek-v4.1-flash-free $KILO_FAST kilo-free/kilo-auto/free opencode/big-pickle" ;;
-  *)      DEFAULT_CHAIN="$KILO_FAST kilo-free/reflection/beam-contributor kilo-free/kilo-auto/free" ;;
+  dev)    DEFAULT_CHAIN="opencode/deepseek-v4.1-flash-free opencode/big-pickle $KILO_FAST kilo-free/recursive/flint-v1.1:free opencode/nemotron-3.5-lightning-free" ;;
+  triage) DEFAULT_CHAIN="opencode/deepseek-v4.1-flash-free $KILO_FAST kilo-free/recursive/flint-v1.1:free opencode/big-pickle" ;;
+  *)      DEFAULT_CHAIN="$KILO_FAST kilo-free/reflection/beam-contributor kilo-free/recursive/flint-v1.1:free" ;;
 esac
 
 if [ -n "${OPENCODE_MODELS:-}" ]; then
@@ -100,6 +102,19 @@ kill_tree() {
 expected_output_ok() {
   [ -n "${OPENCODE_EXPECT_FILE:-}" ] || return 0
   [ -s "$OPENCODE_EXPECT_FILE" ] && grep -qiE -- "${OPENCODE_EXPECT_RE:-.}" "$OPENCODE_EXPECT_FILE"
+}
+
+# Review seulement : un modèle qui affiche sa review sans écrire le fichier perdait son verdict (run
+# 49061526993). On reprend alors sa dernière réponse (après le dernier en-tête d'étape « > agent · modèle »),
+# si sa dernière ligne est la ligne attendue et qu'elle ne contient aucune commande shell : la sortie d'une
+# commande peut recopier le diff relu, donc une fausse ligne VERDICT. Jamais pour le triage (JSON).
+recover_last_answer() {
+  [ "${OPENCODE_ROLE:-review}" = review ] && [ -n "${OPENCODE_EXPECT_FILE:-}" ] || return 1
+  local answer
+  answer=$(sed -E 's/(\x1b|\^\[)\[[0-9;]*m//g' "$RUN_LOG" | awk '/^> [[:alnum:]_-]+ · /{buf=""; next} {buf=buf $0 "\n"} END{printf "%s", buf}')
+  grep -qE '^\$ ' <<< "$answer" && return 1
+  grep -vE '^[[:space:]]*$' <<< "$answer" | tail -n 1 | grep -qiE -- "${OPENCODE_EXPECT_RE:-.}" || return 1
+  printf '%s\n' "$answer" > "$OPENCODE_EXPECT_FILE"
 }
 
 run_with_watchdog() {
@@ -188,7 +203,13 @@ for MODEL in "${MODELS[@]}"; do
     echo "::group::opencode run -m $MODEL (modèle $n/$ATTEMPTS, timeout ${EFFECTIVE_TIMEOUT_S}s, idle ${IDLE_S}s)"
     run_with_watchdog "$MODEL" "$EFFECTIVE_TIMEOUT_S"
     status=$?
-    if [ "$status" -eq 0 ] && ! expected_output_ok; then status=65; fi
+    if [ "$status" -eq 0 ] && ! expected_output_ok; then
+      if recover_last_answer && expected_output_ok; then
+        echo "::notice::$MODEL a affiché sa review sans l'écrire : dernière réponse reprise dans $OPENCODE_EXPECT_FILE"
+      else
+        status=65
+      fi
+    fi
     elapsed=$(( $(date +%s) - t0 ))
     tail -n 80 "$RUN_LOG"
     echo "::endgroup::"
