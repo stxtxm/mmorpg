@@ -1,0 +1,458 @@
+{
+  "startedAt": "2026-12-13T10-11-28-251Z",
+  "durationMs": 392,
+  "latencyMs": 392,
+  "status": "collected",
+  "paused": false,
+  "quotaExhausted": false,
+  "fatal": null,
+  "mode": "collect",
+  "source": "https://mmorpg-socket.sitizstorm.workers.dev/bots/report",
+  "botsPlanned": 0,
+  "botsConnected": 0,
+  "inGameBotsCount": 3,
+  "coverage": {
+    "inGameBots": true,
+    "combatActive": true,
+    "skillsUsed": true,
+    "dodgeUsed": true,
+    "potionUsed": true,
+    "shopUsed": false,
+    "questsProgressed": true,
+    "bossEnabled": false,
+    "bossEngaged": true,
+    "deathsOccurred": false,
+    "ok": true
+  },
+  "anomalyCount": 0,
+  "anomalies": [],
+  "delta": {
+    "against": "2026-12-13T08-53-51-49089564606-collect",
+    "dtMs": 4652462,
+    "uptimeDeltaMs": 4652462,
+    "deltaTicks": 2771,
+    "ticksPerSec": 0.6,
+    "deltaKills": 7618,
+    "deltaXp": -544,
+    "deltaGold": 27382,
+    "deltaDeaths": 0,
+    "deltaDistance": 66185,
+    "newAnomalyCount": 0,
+    "newAnomalies": [],
+    "stalled": false,
+    "tickFrozen": false
+  },
+  "inGame": {
+    "at": 1797156688535,
+    "server": "cloudflare",
+    "uptimeMs": 321993796,
+    "tick": 36534,
+    "live": true,
+    "paused": false,
+    "simulation": {
+      "botsUntil": 1797153936170,
+      "humanSockets": 0,
+      "tickHz": 0.5
+    },
+    "world": {
+      "players": 3,
+      "bots": 3,
+      "mobs": 44,
+      "bossEnabled": false
+    },
+    "perf": {
+      "tickAvgMs": 0,
+      "tickMaxMs": 0,
+      "slowTicks": 0,
+      "wsPeakPlayers": 4,
+      "wsInvalidMsgs": 0,
+      "wsRateLimited": 0
+    },
+    "combat": {
+      "kills": 115097,
+      "deaths": 0,
+      "skills": 43296,
+      "dodges": 324,
+      "potionsUsed": 842,
+      "bossHits": 1855,
+      "damageDealt": 6543651,
+      "damageTaken": 243883
+    },
+    "economy": {
+      "totalGold": 438804,
+      "totalPotions": 13149,
+      "shopBuys": 0,
+      "topHoardedItem": {
+        "id": "defense-sanglier",
+        "maxStack": 11810,
+        "total": 20284
+      }
+    },
+    "coverage": {
+      "inGameBots": true,
+      "combatActive": true,
+      "skillsUsed": true,
+      "dodgeUsed": true,
+      "potionUsed": true,
+      "shopUsed": false,
+      "questsProgressed": true,
+      "bossEnabled": false,
+      "bossEngaged": true,
+      "deathsOccurred": false
+    },
+    "signals": [
+      {
+        "code": "economy_item_hoarding",
+        "severity": "info",
+        "category": "economy",
+        "summary": "Accumulation élevée d'objet (defense-sanglier jusqu'à ×11810, total 20284)",
+        "evidence": "item=defense-sanglier, maxStack=11810, totalGold=438804",
+        "suggestedFiles": [
+          "server/src/gameplay.ts",
+          "server/cloudflare/src/gameplay.ts"
+        ]
+      },
+      {
+        "code": "combat_zero_deaths",
+        "severity": "info",
+        "category": "combat",
+        "summary": "115097 kills sans aucune mort de bot (5367 min)",
+        "evidence": "kills=115097, deaths=0, potionsUsed=842",
+        "suggestedFiles": [
+          "server/src/mobs.ts",
+          "server/src/combat.ts"
+        ]
+      }
+    ],
+    "bots": [
+      {
+        "name": "Bot-Aria",
+        "level": 185,
+        "xp": 9628,
+        "gold": 156187,
+        "hp": 3780,
+        "maxHp": 3780,
+        "dead": false,
+        "kills": 38079,
+        "deaths": 0,
+        "questsDone": 11,
+        "potions": 281,
+        "skills": 14701,
+        "dodges": 102,
+        "shopBuys": 0,
+        "bossHits": 662,
+        "damageDealt": 2287129,
+        "damageTaken": 80338,
+        "distance": 509771,
+        "lastAction": "attaque basic",
+        "quests": [
+          {
+            "id": "q-bienvenue",
+            "done": true,
+            "progress": [
+              0
+            ]
+          },
+          {
+            "id": "q-sangliers",
+            "done": true,
+            "progress": [
+              6
+            ]
+          },
+          {
+            "id": "q-defenses",
+            "done": true,
+            "progress": [
+              0
+            ]
+          },
+          {
+            "id": "q-lame",
+            "done": true,
+            "progress": [
+              0
+            ]
+          },
+          {
+            "id": "q-loups",
+            "done": true,
+            "progress": [
+              6
+            ]
+          },
+          {
+            "id": "q-crocs",
+            "done": true,
+            "progress": [
+              0
+            ]
+          },
+          {
+            "id": "q-ours",
+            "done": true,
+            "progress": [
+              4
+            ]
+          },
+          {
+            "id": "q-brume",
+            "done": true,
+            "progress": [
+              6
+            ]
+          },
+          {
+            "id": "q-essence",
+            "done": true,
+            "progress": [
+              0
+            ]
+          },
+          {
+            "id": "q-harfangs",
+            "done": true,
+            "progress": [
+              5
+            ]
+          },
+          {
+            "id": "q-falaises",
+            "done": true,
+            "progress": [
+              4
+            ]
+          }
+        ],
+        "items": {
+          "potion-soin": 4619,
+          "defense-sanglier": 4455,
+          "croc-de-loup": 11444,
+          "griffe-d-ours": 1772,
+          "essence-de-brume": 2835,
+          "plume-de-harfang": 2384
+        }
+      },
+      {
+        "name": "Bot-Borin",
+        "level": 173,
+        "xp": 9324,
+        "gold": 133334,
+        "hp": 3540,
+        "maxHp": 3540,
+        "dead": false,
+        "kills": 40768,
+        "deaths": 0,
+        "questsDone": 11,
+        "potions": 280,
+        "skills": 14278,
+        "dodges": 118,
+        "shopBuys": 0,
+        "bossHits": 539,
+        "damageDealt": 2038772,
+        "damageTaken": 68547,
+        "distance": 514622,
+        "lastAction": "se déplace",
+        "quests": [
+          {
+            "id": "q-bienvenue",
+            "done": true,
+            "progress": [
+              0
+            ]
+          },
+          {
+            "id": "q-sangliers",
+            "done": true,
+            "progress": [
+              6
+            ]
+          },
+          {
+            "id": "q-defenses",
+            "done": true,
+            "progress": [
+              0
+            ]
+          },
+          {
+            "id": "q-lame",
+            "done": true,
+            "progress": [
+              0
+            ]
+          },
+          {
+            "id": "q-loups",
+            "done": true,
+            "progress": [
+              6
+            ]
+          },
+          {
+            "id": "q-crocs",
+            "done": true,
+            "progress": [
+              0
+            ]
+          },
+          {
+            "id": "q-ours",
+            "done": true,
+            "progress": [
+              4
+            ]
+          },
+          {
+            "id": "q-brume",
+            "done": true,
+            "progress": [
+              6
+            ]
+          },
+          {
+            "id": "q-essence",
+            "done": true,
+            "progress": [
+              0
+            ]
+          },
+          {
+            "id": "q-harfangs",
+            "done": true,
+            "progress": [
+              5
+            ]
+          },
+          {
+            "id": "q-falaises",
+            "done": true,
+            "progress": [
+              4
+            ]
+          }
+        ],
+        "items": {
+          "potion-soin": 4086,
+          "defense-sanglier": 11810,
+          "croc-de-loup": 7856,
+          "plume-de-harfang": 1593,
+          "griffe-d-ours": 1229,
+          "essence-de-brume": 1896
+        }
+      },
+      {
+        "name": "Bot-Selene",
+        "level": 183,
+        "xp": 1334,
+        "gold": 149283,
+        "hp": 3740,
+        "maxHp": 3740,
+        "dead": false,
+        "kills": 36250,
+        "deaths": 0,
+        "questsDone": 11,
+        "potions": 281,
+        "skills": 14317,
+        "dodges": 104,
+        "shopBuys": 0,
+        "bossHits": 654,
+        "damageDealt": 2217750,
+        "damageTaken": 94998,
+        "distance": 514557,
+        "lastAction": "se déplace",
+        "quests": [
+          {
+            "id": "q-bienvenue",
+            "done": true,
+            "progress": [
+              0
+            ]
+          },
+          {
+            "id": "q-sangliers",
+            "done": true,
+            "progress": [
+              6
+            ]
+          },
+          {
+            "id": "q-defenses",
+            "done": true,
+            "progress": [
+              0
+            ]
+          },
+          {
+            "id": "q-lame",
+            "done": true,
+            "progress": [
+              0
+            ]
+          },
+          {
+            "id": "q-loups",
+            "done": true,
+            "progress": [
+              6
+            ]
+          },
+          {
+            "id": "q-crocs",
+            "done": true,
+            "progress": [
+              0
+            ]
+          },
+          {
+            "id": "q-ours",
+            "done": true,
+            "progress": [
+              4
+            ]
+          },
+          {
+            "id": "q-brume",
+            "done": true,
+            "progress": [
+              6
+            ]
+          },
+          {
+            "id": "q-essence",
+            "done": true,
+            "progress": [
+              0
+            ]
+          },
+          {
+            "id": "q-harfangs",
+            "done": true,
+            "progress": [
+              5
+            ]
+          },
+          {
+            "id": "q-falaises",
+            "done": true,
+            "progress": [
+              4
+            ]
+          }
+        ],
+        "items": {
+          "potion-soin": 4444,
+          "defense-sanglier": 4019,
+          "croc-de-loup": 10015,
+          "essence-de-brume": 2762,
+          "plume-de-harfang": 2576,
+          "griffe-d-ours": 2045
+        }
+      }
+    ],
+    "anomalies": []
+  },
+  "bots": [],
+  "needsAiTriage": false,
+  "triageReasons": []
+}
