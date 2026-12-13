@@ -381,6 +381,22 @@ export function buildWoWWorld(scene: Scene, opts: WorldOptions = {}): World {
   rootMeshes.push(...outposts.meshes);
   if (shadows) shadows.addShadowCaster(outposts.meshes[0]);
 
+  // --- FLAQUES DE LUMIÈRE chaude au sol sous lanternes, braseros et feux de camp : un seul mesh additif,
+  // allumé la nuit avec les halos (pas de PointLight de plus).
+  const poolDiscs = [...village.lightSpots, ...outposts.lightSpots].map(([x, y, z, r], i) => {
+    const disc = CreateGround(`lightPool${i}`, { width: r * 2, height: r * 2 }, scene);
+    disc.position.set(x, y + 0.06, z);
+    return disc;
+  });
+  const lightPools = Mesh.MergeMeshes(poolDiscs, true, true)!;
+  lightPools.name = 'lightPools';
+  lightPools.material = emissivePlaneMaterial(scene, 'lightPoolMat', radialTexture(scene, 'lightPoolTex', [255, 186, 104], [255, 132, 44, 0]));
+  lightPools.isPickable = false;
+  lightPools.visibility = 0;
+  lightPools.setEnabled(false);
+  lightPools.freezeWorldMatrix();
+  rootMeshes.push(lightPools);
+
   // --- HALOS lumineux (uniquement à l'aube/crépuscule/nuit pour garder le jour net !) ---
   let haloBoost = 0;
   const applyHalos = (): void => {
@@ -390,6 +406,9 @@ export function buildWoWWorld(scene: Scene, opts: WorldOptions = {}): World {
       h.setEnabled(v > 0.02);
       h.visibility = v;
     }
+    const pool = nightWeight * 0.75 * Math.min(haloBoost, 1); // < 1 : le mesh reste dans la même passe
+    lightPools.setEnabled(pool > 0.02);
+    lightPools.visibility = pool;
     village.windowMat.emissiveColor.set(
       0.22 + 0.85 * nightWeight,
       0.18 + 0.56 * nightWeight,
