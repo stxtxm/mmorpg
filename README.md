@@ -4,6 +4,12 @@ MMORPG navigateur **3D**, style **WoW mais plus simple & accessible** (moins de 
 
 > **Statut honnête.** Ceci est un **MMO-lite jouable**, pas un MMORPG complet : le squelette multijoueur temps réel + PWA est vérifié, et une **première boucle RPG** existe (village, PNJ, quêtes, mobs, inventaire, or, bots habitants). La progression est sauvegardée côté serveur (jeton de personnage, sans compte). Comptes, anti-triche, groupes/guilde et scaling restent à faire : voir [Roadmap](#roadmap) et [`docs/GAMEPLAY.md`](docs/GAMEPLAY.md).
 
+## Reprendre le développement
+
+- **Agents** : lire [`AGENTS.md`](AGENTS.md) (règles du dépôt), puis [`docs/REPRISE.md`](docs/REPRISE.md) (PR ouvertes, ordre et méthode de fusion, travaux restants, exigences du propriétaire).
+- **Machine locale (NAS ou PC)** : `git clone https://github.com/stxtxm/mmorpg.git && cd mmorpg && npm ci && npm run ci`, puis [Lancer](#lancer). Héberger le serveur de jeu chez soi (Docker, Cloudflare Tunnel) : [`docs/HEBERGEMENT.md`](docs/HEBERGEMENT.md).
+- **Production** : rien à lancer à la main. Une fusion dans `master` redéploie GitHub Pages (client) et le Worker Cloudflare (socket) : [`docs/DEPLOY.md`](docs/DEPLOY.md).
+
 ## Stack
 
 - **Client** : TypeScript + **Babylon.js** (`@babylonjs/core` en **imports profonds** tree-shakés, rendu PBR, WebGL2/WebGPU, perf, LOD/instancing ready) + **Vite**.
@@ -128,6 +134,6 @@ UNLICENSED (prototype).
 
 ## Déploiement réel (appliqué)
 
-- **Code source** : GitHub `stxtxm/mmorpg` (`main`) + **copie source** sur NAS `/home/timo/dev/mmorpg`. **Rien ne tourne en local sur le NAS**, **juste le code** (pas de `node_modules`, `dist`, service `systemd`, port ouvert, `cloudflared`). Credentials Cloudflare hors repo.
-- **Socket (serveur)** : **Cloudflare Worker + Durable Objects** `mmorpg-socket`, code `server/cloudflare/`, **`wss://mmorpg-socket.sitizstorm.workers.dev`**. Déployé `wrangler deploy` (auth CF sur NAS, `~/.config/.wrangler`, **aucun secret dans le repo**). Même protocole que `server/` Node. **Aucun serveur local sur le NAS.**
+- **Code source** : GitHub `stxtxm/mmorpg` (`master`, PR obligatoire) + **copie source** sur NAS `/home/timo/dev/mmorpg`. **Rien ne tourne en local sur le NAS**, **juste le code** (pas de `node_modules`, `dist`, service `systemd`, port ouvert, `cloudflared`). Credentials Cloudflare hors repo.
+- **Socket (serveur)** : **Cloudflare Worker + Durable Objects** `mmorpg-socket`, code `server/cloudflare/`, **`wss://mmorpg-socket.sitizstorm.workers.dev`**. Déployé automatiquement par `deploy-cloudflare.yml` après chaque fusion dans `master` (secret de dépôt `CLOUDFLARE_API_TOKEN`), ou à la main par `wrangler deploy` (auth CF locale, `~/.config/.wrangler`, **aucun secret dans le repo**). Même protocole que `server/` Node. **Aucun serveur local sur le NAS.**
 - **Frontend** : **GitHub Pages** `https://stxtxm.github.io/mmorpg/` (déployé par le workflow `pages.yml` avec `actions/deploy-pages`, `https_enforced`), construit `VITE_WS_URL=wss://mmorpg-socket.sitizstorm.workers.dev`. `wss` + page HTTPS = **pas de mixed content**. Repo `origin` = `https://github.com/stxtxm/mmorpg.git`.

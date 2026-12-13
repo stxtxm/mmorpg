@@ -40,20 +40,21 @@ function mix(a: Rgb, b: Rgb, t: number): Rgb {
 // La nuit doit rester JOUABLE : un clair de lune franc (bleu froid) plutôt qu'un noir
 // profond. La compensation se fait ICI, par les intensités de lumière (de simples uniformes :
 // lune ~0,85, hémisphérique 0,76), et non par l'exposition : l'écrire à chaque image gelait
-// le jeu à chaque crépuscule et à chaque aube.
-const NIGHT_HEMI: Rgb = [0.55, 0.63, 0.88];
+// le jeu à chaque crépuscule et à chaque aube. Teintes de nuit bleues mais peu saturées (moins cyan
+// qu'avant) : la chaleur vient des fenêtres, halos et flaques de lumière au sol (world.ts).
+const NIGHT_HEMI: Rgb = [0.58, 0.6, 0.82];
 const DAY_HEMI: Rgb = [0.78, 0.86, 1];
-const NIGHT_GROUND: Rgb = [0.16, 0.18, 0.27];
+const NIGHT_GROUND: Rgb = [0.17, 0.18, 0.25];
 const DAY_GROUND: Rgb = [0.26, 0.3, 0.24];
-const NIGHT_SKY: Rgb = [0.3, 0.4, 0.75];
+const NIGHT_SKY: Rgb = [0.3, 0.34, 0.62];
 const DAY_SKY: Rgb = [1, 1, 1];
 const TWILIGHT_SKY: Rgb = [1.05, 0.72, 0.52];
-const NIGHT_FOG: Rgb = [0.15, 0.19, 0.32];
+const NIGHT_FOG: Rgb = [0.15, 0.17, 0.28];
 const DAY_FOG: Rgb = [0.55, 0.68, 0.82];
 const TWILIGHT_FOG: Rgb = [0.8, 0.58, 0.45];
 const SUN_LOW: Rgb = [1, 0.62, 0.36];
 const SUN_HIGH: Rgb = [1, 0.96, 0.88];
-const MOON_COLOR: Rgb = [0.58, 0.68, 1];
+const MOON_COLOR: Rgb = [0.62, 0.66, 0.95];
 
 /**
  * État du ciel pour un temps normalisé `t` (modulo 1, valeurs négatives acceptées).

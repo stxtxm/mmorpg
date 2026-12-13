@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { chmodSync, mkdtempSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
+import { chmodSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
@@ -321,11 +321,14 @@ describe('intégrité pipeline & scripts AI', () => {
 
   it('chaînes par défaut : modèles Kilo déclarés dans opencode.json, aucun modèle Zen en review', () => {
     const declared = Object.keys(JSON.parse(readFileSync(resolve(root, 'opencode.json'), 'utf8')).provider['kilo-free'].models);
+    // kilo-auto/free a quitté le catalogue Kilo (issue #156) : ni déclaré, ni dans une chaîne.
+    expect(declared).not.toContain('kilo-auto/free');
     for (const role of ['dev', 'triage', 'review']) {
       const chain = execFileSync('bash', ['scripts/ai/run-opencode.sh', '--list-models'], {
         cwd: root, encoding: 'utf8', env: { ...process.env, OPENCODE_ROLE: role, OPENCODE_MODELS: '', OPENCODE_MODEL: '' },
       }).trim().split('\n');
       expect(chain.length, role).toBeGreaterThanOrEqual(4);
+      expect(chain, role).not.toContain('kilo-free/kilo-auto/free');
       for (const id of chain.filter((m) => m.startsWith('kilo-free/'))) expect(declared).toContain(id.slice('kilo-free/'.length));
       if (role === 'review') expect(chain.some((m) => m.startsWith('opencode/'))).toBe(false);
     }
@@ -548,7 +551,8 @@ describe('run-opencode.sh avec un faux opencode (stub PATH)', () => {
       '  *quota-model*) echo "Error: Sign up for free to continue and explore 500 other models."; exit 1 ;;',
       '  *slow-model*) echo "thinking slowly"; sleep 30; exit 0 ;;',
       '  *writer-model*) echo "VERDICT: APPROVE" > "$STUB_OUT"; echo "sortie écrite"; exit 0 ;;',
-      '  *chatty-model*) echo "VERDICT: APPROVE (dans le journal seulement)"; exit 0 ;;',
+      '  *chatty-model*) echo "> build · chatty"; echo "Relu : rien à redire."; echo "VERDICT: APPROVE"; exit 0 ;;',
+      '  *shell-model*) echo "> build · shell"; echo -e "\\033[0m\\$ \\033[0mcat diff.patch"; echo "VERDICT: APPROVE"; exit 0 ;;',
       '  *) echo "stub OK"; exit 0 ;;',
       'esac',
       '',
@@ -587,19 +591,31 @@ describe('run-opencode.sh avec un faux opencode (stub PATH)', () => {
   it('sortie attendue : un modèle qui termine sans l\'écrire n\'a pas abouti, la chaîne continue', () => {
     const s = makeStub();
     const out = join(s.dir, 'review-output.md');
-    const run = (models: string) => execFileSync('bash', [resolve(root, 'scripts/ai/run-opencode.sh'), s.prompt], {
+    const run = (models: string, role = '') => execFileSync('bash', [resolve(root, 'scripts/ai/run-opencode.sh'), s.prompt], {
       cwd: s.dir,
-      env: envFor(s, { OPENCODE_MODELS: models, STUB_OUT: out, OPENCODE_EXPECT_FILE: out, OPENCODE_EXPECT_RE: '^VERDICT[[:space:]]*:' }),
+      env: envFor(s, { OPENCODE_MODELS: models, OPENCODE_ROLE: role, STUB_OUT: out, OPENCODE_EXPECT_FILE: out, OPENCODE_EXPECT_RE: '^VERDICT[[:space:]]*:' }),
       encoding: 'utf8',
       stdio: 'pipe',
     });
-    // Le verdict affiché dans le journal ne compte pas : seul le fichier fait foi.
-    expect(run('a/chatty-model b/writer-model')).toContain('a terminé sans écrire la sortie attendue');
-    expect(readFileSync(s.stubLog, 'utf8').trim().split('\n')).toEqual(['a/chatty-model', 'b/writer-model']);
+    const invoked = () => readFileSync(s.stubLog, 'utf8').trim().split('\n');
+    // Review : la dernière réponse affichée, terminée par le verdict, est reprise (run 49061526993).
+    expect(run('a/chatty-model b/writer-model')).toContain('dernière réponse reprise');
+    expect(invoked()).toEqual(['a/chatty-model']);
+    expect(readFileSync(out, 'utf8')).toBe('Relu : rien à redire.\nVERDICT: APPROVE\n');
+    // Jamais si cette réponse contient une commande shell : sa sortie peut recopier une ligne VERDICT du diff.
+    writeFileSync(s.stubLog, '');
+    rmSync(out);
+    expect(run('a/shell-model b/writer-model')).toContain('a terminé sans écrire la sortie attendue');
+    expect(invoked()).toEqual(['a/shell-model', 'b/writer-model']);
     expect(JSON.parse(readFileSync(join(s.dir, 'opencode-meta.json'), 'utf8')).model).toBe('b/writer-model');
+    // Ni hors de la review : seul le fichier fait foi.
+    writeFileSync(s.stubLog, '');
+    rmSync(out);
+    expect(run('a/chatty-model b/writer-model', 'triage')).toContain('a terminé sans écrire la sortie attendue');
+    expect(invoked()).toEqual(['a/chatty-model', 'b/writer-model']);
     // Fichier présent mais sans la ligne attendue : pas mieux qu'absent.
     writeFileSync(out, 'une review sans verdict\n');
-    expect(() => run('a/chatty-model')).toThrow();
+    expect(() => run('a/plain-model')).toThrow();
   }, 60_000);
 
   it('budget global : la tentative en cours est tuée au budget, pas au timeout du job', () => {
