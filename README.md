@@ -50,7 +50,7 @@ npm run start -w server   # node server/dist/index.js  (PORT=2567)
 - Déplacer : **Z Q S D** (AZERTY, France) ou **flèches**. (WASD retiré.) Matching `event.key` (AZERTY-safe), remappable.
 - Compétence : **Espace** / **Entrée** (attaque de base) · **E** (compétence) · **F** (esquive).
 - Vie du village : **T** parler au PNJ le plus proche · **J** journal de quêtes / sac · **C** chat.
-- Focus clavier visible ; zoom navigateur **non** bloqué.
+- Focus clavier visible ; avec le focus sur un bouton (Tab), **Espace** et **Entrée** l'activent au lieu d'attaquer ; zoom navigateur **non** bloqué.
 
 **Mobile tactile** (PWA, `touch-action:none` sur le canvas seul) :
 
@@ -110,7 +110,7 @@ Déplacement : `dx,dz` normalisés, `SPEED=6`, `WORLD_RADIUS=100`, tick 20 Hz ; 
 - Serveur WS démarré + client test : `welcome`, `state`, déplacement & orientation ✓.
 - **Reconnexion auto** (handshake 10 s, backoff 1→8 s, `hello` rejoué) ; repli solo **explicite et temporaire** si le socket est injoignable.
 - **Menu en jeu** (Échap / ☰) : retour à la sélection de personnages, qualité/ombres/halos/vignette, distance caméra, animations réduites, **cycle jour/nuit**, remap clavier, infos live (FPS, ping, joueurs, position, boss, moment de la journée). Réglages persistés en `localStorage`.
-- **Combat** : `Espace` attaque · `E` compétence · `F` esquive (boutons tactiles + cooldowns dans le HUD) ; PV du joueur, dégâts flottants et **journal de combat** (5 derniers coups dans le HUD, historique complet dans le menu → Infos : auteur, cible, montant, capacité, critiques). Serveur autoritaire.
+- **Combat** : `Espace` attaque · `E` compétence · `F` esquive (boutons tactiles + cooldowns dans le HUD) ; PV du joueur, dégâts flottants et **journal de combat** (les 5 derniers coups portés ou subis par le joueur dans le HUD sur bureau, leur historique dans le menu → Infos : auteur, cible, montant, capacité, critiques). Serveur autoritaire.
 - **Boss** : attaques **télégraphiées** — zone au sol annoncée 0,75 s avant l'impact, résolue par le serveur (être dans la zone et pas en esquive au moment fatal). On évite au timing avec `F` ou en sortant de la zone, au lieu de seulement fuir. **Désactivé pour l'instant** (`BOSS_ENABLED=false`, Node et Cloudflare, décision du propriétaire) : le code reste dans le moteur, testé, prêt à être réactivé.
 - **Village & RPG** : apparition **au centre du village**, 11 PNJ (5 au village, un avant-poste par zone) avec marqueurs de quête, 27 quêtes (livraison, chasse, collecte, élites) et 3 **contrats du jour**, dialogue PNJ, sac, or, boutiques (potions à délai, revente du butin), **équipement à paliers** (arme et armure, en or et en butin), chat. Progression jusqu'au **niveau 16** (fin du contenu), PV max accrus, régénération hors combat. Règles et chiffres : [`docs/GAMEPLAY.md`](docs/GAMEPLAY.md).
 - **Monstres** : seize types répartis sur six zones, **passifs tant qu'on ne les attaque pas**, élites compris. Seules exceptions, les deux prédateurs des zones de fin, qui attaquent à vue ce qui bouge : la vipère des roseaux (Marais du Couchant) et le lynx des neiges (Crêtes de Givre). Les loups, les harfangs et les lynx répondent en meute à une attaque. Riposte bornée (laisse), jamais dans le village, butin et réapparition. Serveur autoritaire, partagé entre joueurs.
