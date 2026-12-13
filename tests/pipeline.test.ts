@@ -349,6 +349,26 @@ describe('intégrité pipeline & scripts AI', () => {
     }
   });
 
+  // Job de simulation : ni jeton ni secret, et la commande du scénario lue dans balance-targets.json (même graine partout).
+  const expectSimJob = (sim: string, f: string) => {
+    expect(sim, f).toMatch(/\n {4}permissions:\n {6}contents: read\n {4}[a-z]/);
+    expect(sim, f).not.toMatch(/secrets\.|GH_TOKEN|GITHUB_TOKEN|github\.token/);
+    expect(sim, f).toContain('persist-credentials: false');
+    expect(sim, f).toContain('require("./scripts/bots/balance-targets.json").scenarios[process.env.SCENARIO]');
+  };
+
+  it('bots.yml : la simulation d’équilibrage du jour tourne à côté de la session, un seul job écrit', () => {
+    const bots = readFileSync(resolve(root, '.github/workflows/bots.yml'), 'utf8');
+    const scenarios = Object.keys(JSON.parse(readFileSync(resolve(root, 'scripts/bots/balance-targets.json'), 'utf8')).scenarios);
+    expectSimJob(job(bots, 'sim'), 'bots.yml');
+    expect(job(bots, 'sim')).toContain(`scenario: [${scenarios.join(', ')}]`);
+    expect(job(bots, 'sim')).not.toContain('needs:');
+    expect(job(bots, 'playtest')).toMatch(/\n {4}permissions:\n {6}contents: read\n/);
+    expect(job(bots, 'playtest')).not.toMatch(/GH_TOKEN|gh workflow run/);
+    expect(job(bots, 'report')).toContain('needs: [playtest, sim]');
+    expect(job(bots, 'report')).toContain('triage-helper.mjs attach-balance "$REPORT_DIR"');
+  });
+
   it('conserve exactement les noms de checks requis par master dans ci.yml', () => {
     const ciYml = readFileSync(resolve(root, '.github/workflows/ci.yml'), 'utf8');
     expect(ciYml).toContain('name: typecheck + build + tests');
