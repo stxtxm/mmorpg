@@ -1,18 +1,21 @@
 // Boss Colosse Obsidian & Braise (« Titan de la clairière ») : modèle articulé unique,
 // monolithes flottants, cœur ardent, masse runique, halos des yeux et télégraphe au sol.
 
-import {
-  Scene,
-  TransformNode,
-  MeshBuilder,
-  PBRMaterial,
-  StandardMaterial,
-  Color3,
-  PointLight,
-  Vector3,
-  Mesh,
-  ShadowGenerator,
-} from '@babylonjs/core';
+import type { Scene } from '@babylonjs/core/scene';
+import { PointLight } from '@babylonjs/core/Lights/pointLight';
+import { PBRMaterial } from '@babylonjs/core/Materials/PBR/pbrMaterial';
+import { StandardMaterial } from '@babylonjs/core/Materials/standardMaterial';
+import { Color3 } from '@babylonjs/core/Maths/math.color';
+import { Vector3 } from '@babylonjs/core/Maths/math.vector';
+import { Mesh } from '@babylonjs/core/Meshes/mesh';
+import { TransformNode } from '@babylonjs/core/Meshes/transformNode';
+import { CreateBox } from '@babylonjs/core/Meshes/Builders/boxBuilder';
+import { CreateCylinder } from '@babylonjs/core/Meshes/Builders/cylinderBuilder';
+import { CreateDisc } from '@babylonjs/core/Meshes/Builders/discBuilder';
+import { CreatePlane } from '@babylonjs/core/Meshes/Builders/planeBuilder';
+import { CreatePolyhedron } from '@babylonjs/core/Meshes/Builders/polyhedronBuilder';
+import { CreateSphere } from '@babylonjs/core/Meshes/Builders/sphereBuilder';
+import { CreateTorus } from '@babylonjs/core/Meshes/Builders/torusBuilder';
 import { glowMaterial } from './world';
 import { BOSS_TELEGRAPH_MS } from './combat';
 import { brushedMetalTexture, stoneBlocksTexture } from './textures';
@@ -27,10 +30,8 @@ export interface BossRenderer {
     windupRadius: number;
     windupX: number;
     windupZ: number;
-    shadows?: ShadowGenerator | null;
   }): void;
   update(nowMs: number, haloBase: number, flashUntil: number): void;
-  addShadowCaster(shadows: ShadowGenerator): void;
   dispose(): void;
 }
 
@@ -70,20 +71,19 @@ export function createBossRenderer(scene: Scene): BossRenderer {
   hornMat.freeze();
   mats.push(hornMat);
 
-  const shadowParts: Mesh[] = [];
-  const reg = (m: Mesh): Mesh => { m.isPickable = false; shadowParts.push(m); return m; };
+  const reg = (m: Mesh): Mesh => { m.isPickable = false; return m; };
 
   // Torse colosse + cœur de braise
-  const torso = reg(MeshBuilder.CreateCylinder('bossTorso', { height: 2.1, diameterTop: 2.2, diameterBottom: 1.25, tessellation: 8 }, scene));
+  const torso = reg(CreateCylinder('bossTorso', { height: 2.1, diameterTop: 2.2, diameterBottom: 1.25, tessellation: 8 }, scene));
   torso.parent = body; torso.position.y = 0.4; torso.material = obsidian;
 
-  const core = MeshBuilder.CreatePolyhedron('bossCore', { type: 1, size: 0.52 }, scene);
+  const core = CreatePolyhedron('bossCore', { type: 1, size: 0.52 }, scene);
   core.parent = body; core.position.set(0, 0.55, 0.72); core.material = emberCore; core.isPickable = false;
 
   // Monolithes d'épaules flottants
   const shoulders: Mesh[] = [];
   for (const sx of [-1, 1]) {
-    const mon = reg(MeshBuilder.CreateCylinder(`bossShoulder${sx}`, { height: 1.35, diameterTop: 0.38, diameterBottom: 0.86, tessellation: 6 }, scene));
+    const mon = reg(CreateCylinder(`bossShoulder${sx}`, { height: 1.35, diameterTop: 0.38, diameterBottom: 0.86, tessellation: 6 }, scene));
     mon.parent = body; mon.position.set(sx * 1.48, 1.35, 0); mon.rotation.z = sx * -0.35; mon.material = obsidian;
     shoulders.push(mon);
   }
@@ -92,11 +92,11 @@ export function createBossRenderer(scene: Scene): BossRenderer {
   const head = new TransformNode('bossHead', scene);
   head.parent = body; head.position.set(0, 1.65, 0.25);
 
-  const skull = reg(MeshBuilder.CreateBox('bossSkull', { width: 0.92, height: 0.95, depth: 0.95 }, scene));
+  const skull = reg(CreateBox('bossSkull', { width: 0.92, height: 0.95, depth: 0.95 }, scene));
   skull.parent = head; skull.material = obsidian;
 
   for (const sx of [-1, 1]) {
-    const horn = reg(MeshBuilder.CreateCylinder(`bossHorn${sx}`, { height: 1.15, diameterTop: 0.04, diameterBottom: 0.26, tessellation: 6 }, scene));
+    const horn = reg(CreateCylinder(`bossHorn${sx}`, { height: 1.15, diameterTop: 0.04, diameterBottom: 0.26, tessellation: 6 }, scene));
     horn.parent = head; horn.position.set(sx * 0.55, 0.58, -0.05); horn.rotation.z = sx * -0.58; horn.rotation.x = 0.25; horn.material = hornMat;
   }
 
@@ -107,15 +107,15 @@ export function createBossRenderer(scene: Scene): BossRenderer {
   const eyeHalos: Mesh[] = [];
   const eyeCores: Mesh[] = [];
   for (const sx of [-1, 1]) {
-    const eye = MeshBuilder.CreateSphere(`bossEye${sx}`, { diameter: 0.28, segments: 8 }, scene);
+    const eye = CreateSphere(`bossEye${sx}`, { diameter: 0.28, segments: 8 }, scene);
     eye.parent = head; eye.position.set(sx * 0.24, 0.14, 0.49); eye.material = emberCore; eye.isPickable = false;
 
-    const halo = MeshBuilder.CreatePlane(`bossEyeHalo${sx}`, { size: 1.15 }, scene);
+    const halo = CreatePlane(`bossEyeHalo${sx}`, { size: 1.15 }, scene);
     halo.parent = head; halo.position.set(sx * 0.24, 0.14, 0.56); halo.billboardMode = Mesh.BILLBOARDMODE_ALL;
     halo.material = eyeHaloMat; halo.isPickable = false; halo.applyFog = false; halo.visibility = 0;
     eyeHalos.push(halo);
 
-    const eCore = MeshBuilder.CreatePlane(`bossEyeCore${sx}`, { size: 0.38 }, scene);
+    const eCore = CreatePlane(`bossEyeCore${sx}`, { size: 0.38 }, scene);
     eCore.parent = head; eCore.position.set(sx * 0.24, 0.14, 0.6); eCore.billboardMode = Mesh.BILLBOARDMODE_ALL;
     eCore.material = eyeCoreMat; eCore.isPickable = false; eCore.applyFog = false; eCore.visibility = 0;
     eyeCores.push(eCore);
@@ -125,14 +125,14 @@ export function createBossRenderer(scene: Scene): BossRenderer {
   const armL = new TransformNode('bossArmL', scene); armL.parent = body; armL.position.set(-1.35, 1.05, 0.1);
   const armR = new TransformNode('bossArmR', scene); armR.parent = body; armR.position.set(1.35, 1.05, 0.1);
   for (const [arm, sx] of [[armL, -1], [armR, 1]] as const) {
-    const fist = reg(MeshBuilder.CreateCylinder(`bossArm${sx}`, { height: 1.55, diameterTop: 0.42, diameterBottom: 0.54, tessellation: 7 }, scene));
+    const fist = reg(CreateCylinder(`bossArm${sx}`, { height: 1.55, diameterTop: 0.42, diameterBottom: 0.54, tessellation: 7 }, scene));
     fist.parent = arm; fist.position.y = -0.68; fist.material = ironMat;
   }
-  const maceHaft = reg(MeshBuilder.CreateCylinder('bossMaceHaft', { height: 2.8, diameter: 0.16, tessellation: 8 }, scene));
+  const maceHaft = reg(CreateCylinder('bossMaceHaft', { height: 2.8, diameter: 0.16, tessellation: 8 }, scene));
   maceHaft.parent = armR; maceHaft.position.set(0, -1.25, 0.75); maceHaft.rotation.x = Math.PI * 0.45; maceHaft.material = ironMat;
-  const maceHead = reg(MeshBuilder.CreateCylinder('bossMaceHead', { height: 0.95, diameter: 0.85, tessellation: 6 }, scene));
+  const maceHead = reg(CreateCylinder('bossMaceHead', { height: 0.95, diameter: 0.85, tessellation: 6 }, scene));
   maceHead.parent = maceHaft; maceHead.position.y = 1.25; maceHead.material = obsidian;
-  const maceCore = MeshBuilder.CreateTorus('bossMaceRune', { diameter: 0.88, thickness: 0.1, tessellation: 12 }, scene);
+  const maceCore = CreateTorus('bossMaceRune', { diameter: 0.88, thickness: 0.1, tessellation: 12 }, scene);
   maceCore.parent = maceHead; maceCore.material = emberCore;
 
   // Anneau au sol + lumière + disque de télégraphe
@@ -143,7 +143,7 @@ export function createBossRenderer(scene: Scene): BossRenderer {
   ringMat.freeze();
   mats.push(ringMat);
 
-  const ring = MeshBuilder.CreateTorus('bossRing', { diameter: 7.5, thickness: 0.18, tessellation: 40 }, scene);
+  const ring = CreateTorus('bossRing', { diameter: 7.5, thickness: 0.18, tessellation: 40 }, scene);
   ring.material = ringMat; ring.isPickable = false;
 
   const teleMat = new StandardMaterial('bossTelegraphMat', scene);
@@ -156,7 +156,7 @@ export function createBossRenderer(scene: Scene): BossRenderer {
   teleMat.alpha = 0.14;
   mats.push(teleMat);
 
-  const telegraph = MeshBuilder.CreateDisc('bossTelegraph', { radius: 1, tessellation: 64 }, scene);
+  const telegraph = CreateDisc('bossTelegraph', { radius: 1, tessellation: 64 }, scene);
   telegraph.rotation.x = Math.PI / 2;
   telegraph.position.y = 0.35;
   telegraph.material = teleMat;
@@ -171,7 +171,12 @@ export function createBossRenderer(scene: Scene): BossRenderer {
   let telegraphUntil = 0;
   let telegraphRadius = 4;
 
+  // Light.setEnabled resynchronise tous les meshes de la scène même sans changement : rappelé à
+  // chaque `state` serveur (20 Hz), il coûtait 15 % du fil principal avec le boss désactivé.
+  let shown = true;
   const setEnabled = (v: boolean): void => {
+    if (v === shown) return;
+    shown = v;
     root.setEnabled(v);
     ring.setEnabled(v);
     light.setEnabled(v);
@@ -180,15 +185,12 @@ export function createBossRenderer(scene: Scene): BossRenderer {
   setEnabled(false);
 
   return {
-    apply({ enabled, x, z, range, windupMs, windupRadius, windupX, windupZ, shadows }) {
+    apply({ enabled, x, z, range, windupMs, windupRadius, windupX, windupZ }) {
       setEnabled(enabled);
       if (!enabled) return;
       root.position.set(x, 2.0, z);
       ring.position.set(x, 0.1, z);
       light.position.set(x, 3.2, z);
-      if (shadows) {
-        for (const p of shadowParts) shadows.addShadowCaster(p);
-      }
       if (windupMs > 0) {
         telegraphUntil = performance.now() + windupMs;
         telegraphRadius = windupRadius > 0 ? windupRadius : range + 0.6;
@@ -235,9 +237,6 @@ export function createBossRenderer(scene: Scene): BossRenderer {
           teleMat.alpha = 0.15 + 0.4 * windProgress;
         }
       }
-    },
-    addShadowCaster(shadows) {
-      for (const p of shadowParts) shadows.addShadowCaster(p);
     },
     dispose() {
       root.dispose(false, false);

@@ -6,7 +6,7 @@ MMORPG navigateur **3D**, style **WoW mais plus simple & accessible** (moins de 
 
 ## Stack
 
-- **Client** : TypeScript + **Babylon.js** (`@babylonjs/core`, rendu PBR, WebGL2/WebGPU, perf, LOD/instancing ready) + **Vite**.
+- **Client** : TypeScript + **Babylon.js** (`@babylonjs/core` en **imports profonds** tree-shakés, rendu PBR, WebGL2/WebGPU, perf, LOD/instancing ready) + **Vite**.
 - **PWA** : `vite-plugin-pwa` (manifest, service worker, precache, `fullscreen`, icônes, mises à jour auto, hors-ligne shell).
 - **Réseau** : **WebSocket** JSON, **serveur autoritaire** (tick 20 Hz, intégration déplacement, bornes monde, sanitisation) : un **moteur de jeu partagé** (`engine.ts`) derrière deux adaptateurs, **Cloudflare Worker + Durable Object** (production) et **Node.js** + `ws` (local/VM). **Reconnexion automatique** (backoff 1→8 s) ; repli **solo temporaire** explicite si le serveur est injoignable, le client continue de retenter.
 - **Monorepo** : npm workspaces (`client/`, `server/`).
@@ -87,11 +87,11 @@ client/public/icons/  PWA (générées par scripts/gen-icons.mjs, sans dépendan
 scripts/gen-icons.mjs générateur PNG (zlib natif)
 ```
 
-**Protocole WS (JSON).** Client→serveur : `hello{name,token?}` (le serveur répond `welcome` ; `token` = jeton secret du personnage, clé de sa sauvegarde), `input{dx,dz,seq}`, `attack{ability}`, `quest{action,id,npc}`, `use{item}`, `shop{action,item,npc}`, `chat{text}`, `ping{ts}`.
-Serveur→client : `welcome{id,players,worldRadius,speed,serverTime,catalog,me,mobs}`, `join`, `leave`, `state{players,tick,serverTime,mobs}`, `damage{events}`, `progress{progress}`, `toast{kind,text}`, `chat{from,name,text,at}`, `pong`. État joueur : `{id,name,x,z,rot,hp,maxHp,level,xp,xpToNext,dead,respawnIn,bot?}`.
-Déplacement : `dx,dz` normalisés, `SPEED=6`, `WORLD_RADIUS=100`, tick 20 Hz (mobs diffusés à 10 Hz). Contenu et autorité côté serveur : voir [`docs/GAMEPLAY.md`](docs/GAMEPLAY.md).
+**Protocole WS (JSON).** Client→serveur : `hello{name,token?,v?}` (le serveur répond `welcome` ; `token` = jeton secret du personnage, clé de sa sauvegarde ; `v: 2` demande le protocole v2), `input{dx,dz,seq}`, `attack{ability}`, `quest{action,id,npc}`, `use{item}`, `shop{action,item,npc}`, `chat{text}`, `ping{ts}`.
+Serveur→client : `welcome{id,players,worldRadius,speed,serverTime,catalog,me,mobs,v?,online?}`, `progress{progress}`, `toast{kind,text}`, `chat{from,name,text,at}`, `pong`, puis selon la session : **v2** (`welcome.v = 2`, client actuel) un snapshot `s` par client, 10 Hz au plus, limité à sa zone d'intérêt et à ce qui a changé ; **v1** (anciens clients, scripts de test) `join`, `leave`, `state{players,tick,serverTime,mobs}` à chaque tick et `damage{events}`. État joueur v1 : `{id,name,x,z,rot,hp,maxHp,level,xp,xpToNext,dead,respawnIn,bot?}`. Détail du format v2 : [`docs/PERF_SYNC.md`](docs/PERF_SYNC.md).
+Déplacement : `dx,dz` normalisés, `SPEED=6`, `WORLD_RADIUS=100`, tick 20 Hz ; le mouvement des joueurs est intégré sur l'horloge du serveur (en v2, `input` ne part qu'au changement de direction). Contenu et autorité côté serveur : voir [`docs/GAMEPLAY.md`](docs/GAMEPLAY.md).
 
-**Perf 3D.** `ScenePerformancePriority.Intermediate`, shadows 1024 (désactivées si reduced-motion), fog, `powerPreference:high-performance`, `adaptToDeviceRatio`, resize. *Piste* : code-splitting, imports profonds Babylon pour réduire le bundle (~7 Mo actuellement), KTX2/Basis, instancing, LOD, `engine.setHardwareScalingLevel` adaptatif.
+**Perf 3D.** Frustum culling actif (jamais de `scene.performancePriority`), ombres portées pour le décor et le joueur local seulement (taille selon la qualité, coupées en qualité basse), ombres de contact pour les autres entités, effets de combat en réserve fixe (règles et mesures : [`docs/PERF_SYNC.md`](docs/PERF_SYNC.md)), fog, `powerPreference:high-performance`, `adaptToDeviceRatio`, resize. **Imports profonds Babylon** (jamais le barrel `@babylonjs/core`, garde-fou `tests/bundle-imports.test.ts`, convention dans [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md)) : chunk principal 7,4 Mo → 1,8 Mo (1,65 Mo → 0,45 Mo gzip), precache PWA 7 445 Kio → 2 601 Kio. *Piste* : code-splitting, KTX2/Basis, instancing, LOD, `engine.setHardwareScalingLevel` adaptatif.
 
 ## Roadmap (pour un vrai MMORPG)
 
@@ -130,4 +130,4 @@ UNLICENSED (prototype).
 
 - **Code source** : GitHub `stxtxm/mmorpg` (`main`) + **copie source** sur NAS `/home/timo/dev/mmorpg`. **Rien ne tourne en local sur le NAS**, **juste le code** (pas de `node_modules`, `dist`, service `systemd`, port ouvert, `cloudflared`). Credentials Cloudflare hors repo.
 - **Socket (serveur)** : **Cloudflare Worker + Durable Objects** `mmorpg-socket`, code `server/cloudflare/`, **`wss://mmorpg-socket.sitizstorm.workers.dev`**. Déployé `wrangler deploy` (auth CF sur NAS, `~/.config/.wrangler`, **aucun secret dans le repo**). Même protocole que `server/` Node. **Aucun serveur local sur le NAS.**
-- **Frontend** : **GitHub Pages** `https://stxtxm.github.io/mmorpg/` (branche `gh-pages`, `https_enforced`), construit `VITE_WS_URL=wss://mmorpg-socket.sitizstorm.workers.dev`. `wss` + page HTTPS = **pas de mixed content**. Repo `origin` = `https://github.com/stxtxm/mmorpg.git`.
+- **Frontend** : **GitHub Pages** `https://stxtxm.github.io/mmorpg/` (déployé par le workflow `pages.yml` avec `actions/deploy-pages`, `https_enforced`), construit `VITE_WS_URL=wss://mmorpg-socket.sitizstorm.workers.dev`. `wss` + page HTTPS = **pas de mixed content**. Repo `origin` = `https://github.com/stxtxm/mmorpg.git`.

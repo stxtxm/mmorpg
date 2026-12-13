@@ -4,6 +4,7 @@
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
+/** @type {[RegExp, string[]][]} */
 const SUGGESTED_FILES_BY_TYPE = [
   [/mob|sanglier/, ['server/src/mobs.ts', 'server/cloudflare/src/mobs.ts']],
   [/boss/, ['server/src/combat.ts', 'server/src/engine.ts', 'server/cloudflare/src/engine.ts']],
@@ -23,6 +24,7 @@ const CRITICAL_TYPES = new Set([
   'duplicate_player_id', 'duplicate_mob_id', 'server_time_regression',
   'ack_seq_regression', 'self_missing', 'endpoint_unreachable', 'ingame_tick_frozen',
   'ingame_bots_stalled', 'ingame_report_missing',
+  'bot_handler_crash',
 ]);
 
 export function inferSuggestedFiles(type) {
@@ -182,6 +184,8 @@ export function evaluateTriageNeed(summary) {
 export const DAILY_SESSION_MS = 12 * 3600_000;
 /** Attente minimum avant de retenter un triage qui vient d'échouer (pas de tempête de sessions). */
 export const TRIAGE_RETRY_MS = 4 * 3600_000;
+/** Titre d'un run de bots.yml en mode playtest (`run-name` du workflow). */
+export const PLAYTEST_RUN_TITLE = 'Bots (playtest)';
 
 /** Âge du plus récent run de triage validant `match` ; `Infinity` s'il n'y en a aucun. */
 function ageOfLastRun(runs, match, nowMs) {
@@ -194,15 +198,22 @@ function ageOfLastRun(runs, match, nowMs) {
  * pas une anomalie, mais il ne doit pas éteindre le pipeline : les crons GitHub sont
  * souvent abandonnés : seul un triage sur un rapport de playtest (toujours forcé)
  * repousse la session quotidienne. Un triage de collecte peut être court-circuité.
+ * `playtests` = runs de bots.yml : une session plantée (run rouge) n'est pas une session
+ * faite, même si le triage de son rapport a réussi, et une session en cours n'est pas doublée.
  */
-export function decideCollectTrigger({ force, needsAiTriage, reasons = [], runs = [], nowMs = Date.now() }) {
+export function decideCollectTrigger({ force, needsAiTriage, reasons = [], runs = [], playtests = [], nowMs = Date.now() }) {
   if (force) return { trigger: 'triage', force: true, reason: 'forçage manuel' };
   if (needsAiTriage) {
     return { trigger: 'triage', force: false, reason: reasons.length ? `signal détecté (${reasons.join(', ')})` : 'signal détecté' };
   }
 
+  const sessions = playtests.filter((p) => p.displayTitle === PLAYTEST_RUN_TITLE);
+  const crashed = new Set(sessions.filter((p) => p.conclusion === 'failure').map((p) => String(p.databaseId)));
   // Les rapports de playtest portent l’horodatage et le numéro du run, sans suffixe -collect.
-  const playtestRuns = runs.filter((r) => /^AI triage \(\d{4}(-\d{2}){2}T\d{2}(-\d{2}){2}-\d+\)$/.test(r.displayTitle ?? ''));
+  const playtestRuns = runs.filter((r) => {
+    const runId = /^AI triage \(\d{4}(-\d{2}){2}T\d{2}(-\d{2}){2}-(\d+)\)$/.exec(r.displayTitle ?? '')?.[3];
+    return runId !== undefined && !crashed.has(runId);
+  });
   const sinceOk = ageOfLastRun(playtestRuns, (r) => r.conclusion === 'success', nowMs);
   if (sinceOk < DAILY_SESSION_MS) {
     return { trigger: 'none', reason: `rapport sain, dernier triage de playtest réussi il y a ${Math.floor(sinceOk / 3_600_000)} h` };
@@ -210,9 +221,15 @@ export function decideCollectTrigger({ force, needsAiTriage, reasons = [], runs 
   if (runs.some((r) => r.status !== 'completed')) {
     return { trigger: 'none', reason: 'triage déjà en cours' };
   }
-  const sinceAttempt = ageOfLastRun(playtestRuns, (r) => r.conclusion !== 'cancelled', nowMs);
+  if (sessions.some((p) => p.status !== 'completed')) {
+    return { trigger: 'none', reason: 'session de playtest déjà en cours' };
+  }
+  const sinceAttempt = Math.min(
+    ageOfLastRun(playtestRuns, (r) => r.conclusion !== 'cancelled', nowMs),
+    ageOfLastRun(sessions, (p) => p.conclusion !== 'cancelled', nowMs),
+  );
   if (sinceAttempt < TRIAGE_RETRY_MS) {
-    return { trigger: 'none', reason: `rapport sain, dernier essai de triage de playtest il y a ${Math.floor(sinceAttempt / 3_600_000)} h` };
+    return { trigger: 'none', reason: `rapport sain, dernier essai de session de playtest il y a ${Math.floor(sinceAttempt / 3_600_000)} h` };
   }
   return {
     trigger: 'playtest',

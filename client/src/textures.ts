@@ -1,7 +1,12 @@
 // Utilitaires de bruit déterministe et générateur de textures peintes stylisées (DynamicTexture).
 // Aucun asset externe ; les textures partagées sont mises en cache par Scene et libérées avec elle.
 
-import { Scene, DynamicTexture, StandardMaterial, Color3, Texture } from '@babylonjs/core';
+import type { Scene } from '@babylonjs/core/scene';
+import { StandardMaterial } from '@babylonjs/core/Materials/standardMaterial';
+import { DynamicTexture } from '@babylonjs/core/Materials/Textures/dynamicTexture';
+import { Texture } from '@babylonjs/core/Materials/Textures/texture';
+import { Constants } from '@babylonjs/core/Engines/constants';
+import { Color3 } from '@babylonjs/core/Maths/math.color';
 
 export function clamp01(v: number): number {
   return v < 0 ? 0 : v > 1 ? 1 : v;
@@ -450,12 +455,18 @@ export function furPeltTexture(
 /** Étoiles nocturnes de tailles et intensités variées. */
 export function starsTexture(scene: Scene, seed: number): DynamicTexture {
   return cachedTexture(scene, `stars:${seed}`, () => {
-    const size = 512;
+    // Répétée 4 × 2 sur le dôme : un texel couvre ~0,09° (1 à 2 pixels d'écran), les étoiles
+    // restent des points. Sans répétition, chacune s'étalait sur ~40 × 20 pixels.
+    const size = 1024;
     const { tex, ctx } = newCanvasTexture(scene, 'starsTex', size, true);
+    tex.wrapU = Texture.WRAP_ADDRESSMODE;
+    tex.wrapV = Texture.WRAP_ADDRESSMODE;
+    tex.uScale = 4;
+    tex.vScale = 2;
     for (let i = 0; i < 320; i++) {
       const x = hash2(i, 41, seed) * size;
       const y = hash2(i, 42, seed) * size;
-      const r = 0.5 + hash2(i, 43, seed) * 1.7;
+      const r = 0.5 + hash2(i, 43, seed) * 0.6;
       const a = 0.55 + hash2(i, 44, seed) * 0.45;
       const warm = hash2(i, 45, seed);
       ctx.fillStyle = warm > 0.8
@@ -476,11 +487,13 @@ export function skyGradientTexture(scene: Scene, top: Color3, mid: Color3, horiz
   const size = 256;
   const tex = new DynamicTexture('skyGradient', { width: size, height: size }, scene, false);
   const ctx = tex.getContext() as CanvasRenderingContext2D;
+  // Sur le dôme, le bas du canevas est au zénith et son milieu à l'horizon (le haut du canevas
+  // est sous le sol) : zénith profond, horizon clair.
   const g = ctx.createLinearGradient(0, 0, 0, size);
-  g.addColorStop(0, top.toHexString());
-  g.addColorStop(0.45, mid.toHexString());
-  g.addColorStop(0.75, horizon.toHexString());
-  g.addColorStop(1, horizon.toHexString());
+  g.addColorStop(0, horizon.toHexString());
+  g.addColorStop(0.5, horizon.toHexString());
+  g.addColorStop(0.68, mid.toHexString());
+  g.addColorStop(1, top.toHexString());
   ctx.fillStyle = g;
   ctx.fillRect(0, 0, size, size);
   tex.update();
@@ -557,8 +570,10 @@ export function slashArcTexture(scene: Scene, name: string, innerRgb: [number, n
 export function emissivePlaneMaterial(scene: Scene, name: string, tex: DynamicTexture): StandardMaterial {
   const m = new StandardMaterial(name, scene);
   m.emissiveTexture = tex;
-  m.emissiveColor = Color3.White();
+  // Noir : le shader ADDITIONNE emissiveColor et emissiveTexture (blanc + texture = blanc partout).
+  m.emissiveColor = Color3.Black();
   m.opacityTexture = tex;
+  m.alphaMode = Constants.ALPHA_ADD; // de la lumière : elle s'ajoute au décor au lieu de le voiler
   m.diffuseColor = Color3.Black();
   m.specularColor = Color3.Black();
   m.disableLighting = true;

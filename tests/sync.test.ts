@@ -1,7 +1,8 @@
 import { describe, it, expect } from 'vitest';
 import {
   applyMove, clampWorld, facingRot, reconcile, pushSnapshot, sampleSnapshot, interpRenderTime,
-  SPEED, WORLD_RADIUS, type PendingInput, type Snapshot,
+  clockOffset, integrateMove, pushSample, quantizeIntent, reconcileIntents, shouldSendIntent,
+  MAX_UNACKED_MS, SPEED, WORLD_RADIUS, type ClockSample, type IntentEntry, type PendingInput, type Snapshot,
 } from '../client/src/net/sync';
 
 describe('applyMove', () => {
@@ -22,6 +23,29 @@ describe('applyMove', () => {
     expect(applyMove({ x: -WORLD_RADIUS, z: 0 }, -1, 0, 1, SPEED).x).toBe(-WORLD_RADIUS);
     expect(clampWorld(999)).toBe(WORLD_RADIUS);
     expect(clampWorld(-999)).toBe(-WORLD_RADIUS);
+  });
+  it('zone verrouillée : coin saillant contourné, glissement par axe, cible libre atteinte', () => {
+    const locked = (x: number, z: number): boolean => x > 10 && x < 30 && z > 10 && z < 30;
+    const step = Math.SQRT1_2 * SPEED * 0.05;
+    // Coin saillant : les deux axes pris seuls sont libres, la diagonale entre dans la zone -> X seul.
+    const corner = applyMove({ x: 9.9, z: 9.9 }, 1, 1, 0.05, SPEED, WORLD_RADIUS, locked);
+    expect(corner.x).toBeCloseTo(9.9 + step, 9);
+    expect(corner.z).toBe(9.9);
+    // Le long du bord gauche : X bloqué, on glisse en Z.
+    const slideZ = applyMove({ x: 9.9, z: 15 }, 1, 1, 0.05, SPEED, WORLD_RADIUS, locked);
+    expect(slideZ.x).toBe(9.9);
+    expect(slideZ.z).toBeCloseTo(15 + step, 9);
+    // Le long du bord bas : Z bloqué, on glisse en X.
+    const slideX = applyMove({ x: 15, z: 9.9 }, 1, 1, 0.05, SPEED, WORLD_RADIUS, locked);
+    expect(slideX.x).toBeCloseTo(15 + step, 9);
+    expect(slideX.z).toBe(9.9);
+    // Cible libre : on y va, même si une projection par axe tombe dans la zone.
+    const hook = (x: number, z: number): boolean => x > 10 && z < 10;
+    const free = applyMove({ x: 9.9, z: 9.9 }, 1, 1, 0.05, SPEED, WORLD_RADIUS, hook);
+    expect(free.x).toBeCloseTo(9.9 + step, 9);
+    expect(free.z).toBeCloseTo(9.9 + step, 9);
+    // Tout est verrouillé autour : sur place.
+    expect(applyMove({ x: 0, z: 0 }, 1, 1, 0.05, SPEED, WORLD_RADIUS, () => true)).toEqual({ x: 0, z: 0 });
   });
   it('moves screen-up = -z etc when fed correctly (pure)', () => {
     expect(applyMove({ x: 0, z: 0 }, 0, -1, 0.1).z).toBeLessThan(0);
@@ -101,4 +125,103 @@ describe('interpolation distante', () => {
     expect(sampleSnapshot([{ time: 1, x: 3, z: 4, rot: 1 }], 999)).toEqual({ time: 1, x: 3, z: 4, rot: 1 });
   });
   it('interpRenderTime = now - delay', () => expect(interpRenderTime(1000, 100)).toBe(900));
+});
+
+describe('protocole v2 : intention quantifiée et cadence d’envoi', () => {
+  it('32 secteurs d’angle, 4 niveaux de magnitude, les 8 directions du clavier exactes', () => {
+    const seen = new Set<string>();
+    for (let i = 0; i < 3600; i += 1) {
+      const a = (i / 3600) * Math.PI * 2;
+      const q = quantizeIntent(Math.cos(a), Math.sin(a));
+      expect(Math.hypot(q.x, q.z)).toBeCloseTo(1, 2);
+      // Jamais plus d'un demi-secteur (5,625°) d'écart avec la direction voulue.
+      expect(Math.abs(Math.atan2(Math.sin(a) * q.x - Math.cos(a) * q.z, Math.cos(a) * q.x + Math.sin(a) * q.z))).toBeLessThan(Math.PI / 32 + 1e-3);
+      seen.add(`${q.x},${q.z}`);
+    }
+    expect(seen.size).toBe(32);
+    expect(quantizeIntent(1, 0)).toEqual({ x: 1, z: 0 });
+    expect(quantizeIntent(0, -1)).toEqual({ x: 0, z: -1 });
+    expect(quantizeIntent(-Math.SQRT1_2, Math.SQRT1_2)).toEqual({ x: -0.707, z: 0.707 });
+    // Magnitude du stick : < 0,25 arrêt, puis 0,5 / 0,75 / 1.
+    expect([0.2, 0.3, 0.6, 0.7, 0.86, 0.9, 1].map((m) => quantizeIntent(m, 0).x)).toEqual([0, 0.5, 0.5, 0.75, 0.75, 1, 1]);
+    expect(quantizeIntent(Number.NaN, 1)).toEqual({ x: 0, z: 0 });
+  });
+
+  it('envoi seulement au changement, au plus toutes les 100 ms, arrêt immédiat', () => {
+    const east = { x: 1, z: 0 };
+    const north = { x: 0, z: -1 };
+    const still = { x: 0, z: 0 };
+    expect(shouldSendIntent(east, east, 5000, 0)).toBe(false); // direction tenue : rien
+    expect(shouldSendIntent(still, still, 5000, 0)).toBe(false); // à l'arrêt : rien
+    expect(shouldSendIntent(east, north, 1050, 1000)).toBe(false); // changement trop tôt : attend le créneau
+    expect(shouldSendIntent(east, north, 1100, 1000)).toBe(true);
+    expect(shouldSendIntent(east, still, 1001, 1000)).toBe(true); // arrêt : tout de suite
+  });
+});
+
+describe('protocole v2 : réconciliation par historique d’intentions', () => {
+  const at = (seq: number, dx: number, dz: number, t0: number): IntentEntry => ({ seq, dx, dz, t0 });
+
+  it('integrateMove : même trajet que des pas de 50 ms, glissement le long d’une zone verrouillée, durée nulle ou négative sans effet', () => {
+    expect(integrateMove({ x: 0, z: 0 }, 1, 0, 1000).x).toBeCloseTo(SPEED, 9);
+    expect(integrateMove({ x: 0, z: 0 }, 0, 0.5, 130).z).toBeCloseTo(0.13 * SPEED * 0.5, 9);
+    expect(integrateMove({ x: 1, z: 2 }, 1, 0, 0)).toEqual({ x: 1, z: 2 });
+    expect(integrateMove({ x: 1, z: 2 }, 1, 0, -40)).toEqual({ x: 1, z: 2 });
+    // Zone verrouillée x > 10, vue depuis la position de départ de chaque pas : on glisse en Z le long du bord.
+    const slid = integrateMove({ x: 9.9, z: 0 }, 1, 1, 1000, SPEED, WORLD_RADIUS, (fromX, _fromZ, x) => fromX <= 10 && x > 10);
+    expect(slid.x).toBeLessThanOrEqual(10);
+    expect(slid.z).toBeCloseTo(Math.SQRT1_2 * SPEED, 5);
+  });
+
+  it('entrée accusée : seul le reste (durée tenue − ackMs) est rejoué ; les suivantes le sont en entier', () => {
+    // Est depuis t=1000, accusée, appliquée 400 ms par le serveur ; à t=1500 il reste 100 ms à rejouer.
+    const one = reconcileIntents({ x: 10, z: 0 }, 5, 400, [at(4, 0, 1, 0), at(5, 1, 0, 1000)], 1500);
+    expect(one.pos.x).toBeCloseTo(10 + 0.1 * SPEED, 9);
+    expect(one.pos.z).toBe(0);
+    expect(one.history.map((e) => e.seq)).toEqual([5]); // les entrées d'avant l'accusée sont oubliées
+    // Puis nord à t=1400 (pas encore reçue par le serveur) : est pendant (400 − 300) ms, nord pendant 100 ms.
+    const two = reconcileIntents({ x: 10, z: 0 }, 5, 300, [at(5, 1, 0, 1000), at(6, 0, -1, 1400)], 1500);
+    expect(two.pos.x).toBeCloseTo(10 + 0.1 * SPEED, 9);
+    expect(two.pos.z).toBeCloseTo(-0.1 * SPEED, 9);
+    expect(two.history.map((e) => e.seq)).toEqual([5, 6]);
+    // Gigue : le serveur a appliqué plus longtemps que la durée tenue -> rien à rejouer pour cette entrée.
+    expect(reconcileIntents({ x: 10, z: 0 }, 5, 450, [at(5, 1, 0, 1000), at(6, 0, 0, 1400)], 1500).pos).toEqual({ x: 10, z: 0 });
+  });
+
+  it('arrêt accusé : position serveur telle quelle ; historique vide (réapparition) : idem', () => {
+    expect(reconcileIntents({ x: 3, z: 4 }, 9, 5000, [at(9, 0, 0, 100)], 9000)).toEqual({ pos: { x: 3, z: 4 }, history: [at(9, 0, 0, 100)] });
+    expect(reconcileIntents({ x: 0, z: 0 }, 9, 5000, [], 9000)).toEqual({ pos: { x: 0, z: 0 }, history: [] });
+  });
+
+  it('entrée jamais accusée : rejouée au plus 1 s, la prédiction ne s’emballe pas', () => {
+    const r = reconcileIntents({ x: 0, z: 0 }, 3, 0, [at(4, 1, 0, 0)], 60_000);
+    expect(r.pos.x).toBeCloseTo((MAX_UNACKED_MS / 1000) * SPEED, 9);
+    expect(r.history).toHaveLength(1); // la dernière entrée est toujours gardée : elle est encore tenue
+  });
+});
+
+describe('protocole v2 : horloge serveur et « maintien » des entités distantes', () => {
+  it('décalage d’horloge : minimum glissant sur 5 s (le trajet le plus rapide observé)', () => {
+    const samples: ClockSample[] = [];
+    // Horloge client = serveur + 1000 ; latences 80, 50 (la plus rapide), 120.
+    expect(clockOffset(samples, 1080, 0)).toBe(1080);
+    expect(clockOffset(samples, 1150, 100)).toBe(1050);
+    expect(clockOffset(samples, 1320, 200)).toBe(1050);
+    // 5 s plus tard l'échantillon rapide est oublié : le décalage suit la latence du moment.
+    expect(clockOffset(samples, 6200, 5100)).toBe(1100);
+    expect(samples.length).toBeLessThanOrEqual(2);
+  });
+
+  it('maintien : après un silence, l’entité reste sur place puis rejoint le nouvel échantillon en un intervalle', () => {
+    const buf: Snapshot[] = [];
+    pushSample(buf, { time: 1000, x: 0, z: 0, rot: 0 });
+    pushSample(buf, { time: 1100, x: 1, z: 0, rot: 0 }); // intervalle normal : pas de copie
+    expect(buf).toHaveLength(2);
+    pushSample(buf, { time: 6100, x: 2, z: 0, rot: 1 }); // 5 s de silence : copie du dernier à ts − 100 ms
+    expect(buf.map((s) => [s.time, s.x])).toEqual([[1000, 0], [1100, 1], [6000, 1], [6100, 2]]);
+    expect(sampleSnapshot(buf, 3000, 0)?.x).toBe(1); // n'a pas bougé pendant le silence
+    expect(sampleSnapshot(buf, 6050, 0)?.x).toBeCloseTo(1.5, 9);
+    // Pas d'extrapolation en v2 : absente des snapshots suivants, elle ne dépasse pas sa dernière position.
+    expect(sampleSnapshot(buf, 6400, 0)).toMatchObject({ x: 2, rot: 1 });
+  });
 });

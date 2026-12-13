@@ -4,7 +4,7 @@
 export type AbilityId = 'basic' | 'skill' | 'dodge';
 
 export type ClientToServer =
-  // `token` : jeton secret du personnage (persistance ; jamais rediffusé). `v` : réservé au protocole compact, ignoré.
+  // `token` : jeton secret du personnage (persistance ; jamais rediffusé). `v` : version la plus haute parlée par le client (2 = protocole compact, cf. fin de fichier).
   | { t: 'hello'; name: string; token?: string; v?: number }
   | { t: 'input'; dx: number; dz: number; seq: number }
   // `target` (facultatif) : id du monstre visé ; absent = monstre déjà en combat avec moi, sinon le plus proche.
@@ -150,7 +150,7 @@ export interface GameCatalog {
 export type ToastKind = 'quest' | 'loot' | 'level' | 'info' | 'danger' | 'chat';
 
 export type ServerToClient =
-  | { t: 'welcome'; id: string; players: ServerPlayer[]; worldRadius: number; speed: number; serverTime?: number; boss?: ServerBoss | null; catalog?: GameCatalog; me?: PlayerProgress; mobs?: MobView[] }
+  | { t: 'welcome'; id: string; players: ServerPlayer[]; worldRadius: number; speed: number; serverTime?: number; boss?: ServerBoss | null; catalog?: GameCatalog; me?: PlayerProgress; mobs?: MobView[]; v?: number; online?: number }
   | { t: 'join'; player: ServerPlayer }
   | { t: 'leave'; id: string }
   | { t: 'state'; players: ServerPlayer[]; tick: number; serverTime?: number; boss?: ServerBoss | null; mobs?: MobView[] }
@@ -159,4 +159,51 @@ export type ServerToClient =
   | { t: 'progress'; progress: PlayerProgress }
   | { t: 'toast'; kind: ToastKind; text: string }
   | { t: 'chat'; from: string; name: string; text: string; at: number }
-  | { t: 'pong'; ts: number };
+  | { t: 'pong'; ts: number }
+  | SnapshotV2;
+
+// --- Protocole v2 (compact) ----------------------------------------------------
+// Négociation : `hello.v >= 2` → `welcome.v = 2` (champ absent : session v1, messages ci-dessus
+// inchangés). Le `welcome` v2 ne liste que soi dans `players`, sans `mobs`, et ajoute `online`.
+// Une session v2 ne reçoit ni `state`, ni `join`/`leave`, ni `damage` : tout passe par `s`,
+// par client, limité à sa zone d'intérêt et en delta (rien n'est envoyé s'il n'y a rien à dire).
+// Positions arrondies à 0,01 ; rotation à 0,01 rad ; PV entiers, `hp <= 0` = mort.
+
+/** Soi : [x, z, ackSeq, ackMs, hp, maxHp, level, xp, xpToNext, iframesMs, respawnMs]. `ackMs` : durée déjà appliquée par le serveur à l'entrée `ackSeq` ; `xpToNext` = 0 au niveau maximal. */
+export type SelfV2 = [number, number, number, number, number, number, number, number, number, number, number];
+/** Joueur proche : [id, x, z, rot, hp], ou [id, x, z] si seule la position a changé (rot et hp gardent leur valeur). */
+export type PlayerV2 = [string, number, number, number?, number?];
+/** Champs lents d'un joueur : [id, name, level, maxHp, bot(0|1)]. */
+export type PlayerInfoV2 = [string, string, number, number, number];
+/** Monstre proche : [id, x, z, hp, état] (état : index dans MOB_STATES_V2), ou [id, x, z] si seule la position a changé. */
+export type MobV2 = [string, number, number, number?, number?];
+/** Champs lents d'un monstre : [id, type, level, maxHp, flags]. `flags` : champ de bits, 0 aujourd'hui (réservé : 1 = élite). */
+export type MobInfoV2 = [string, string, number, number, number];
+/** Dégât : [attacker, target, amount, crit(0|1), ability, x, z] — ability : index dans DAMAGE_ABILITIES_V2. */
+export type DamageV2 = [string, string, number, number, number, number, number];
+
+/** Tables d'index du protocole v2 : n'ajouter qu'À LA FIN (les index sont sur le fil). */
+export const MOB_STATES_V2 = ['idle', 'chase', 'return'] as const;
+export const DAMAGE_ABILITIES_V2 = ['basic', 'skill', 'dodge', 'boss', 'mob'] as const;
+
+export type SnapshotV2 = {
+  t: 's';
+  /** Horloge serveur (ms). */
+  ts: number;
+  /** Seulement si un champ autre que `ackMs` a changé. */
+  me?: SelfV2;
+  /** Joueurs proches dont l'état a changé depuis le dernier envoi à ce client. */
+  p?: PlayerV2[];
+  /** À l'entrée dans la zone d'intérêt, ou si ces champs changent. */
+  pn?: PlayerInfoV2[];
+  /** Sortis de la zone d'intérêt ou déconnectés. */
+  pg?: string[];
+  m?: MobV2[];
+  mn?: MobInfoV2[];
+  /** Sortis de la zone ou morts (un mort est d'abord envoyé dans `m` avec `hp = 0`). */
+  mg?: string[];
+  /** Dégâts : ceux dont le client est l'attaquant ou la cible dès le tick (20 Hz), ceux des voisins avec le snapshot. */
+  d?: DamageV2[];
+  /** Seulement si le boss est activé sur le serveur. */
+  boss?: ServerBoss | null;
+};

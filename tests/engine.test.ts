@@ -27,7 +27,7 @@ const FRESH = {
   dailies: ['daily-chasse-lisiere', 'daily-recolte-lisiere', 'daily-pli-lisiere'], dailyResetAt: Date.UTC(2023, 10, 15),
 };
 
-function makeWorld(opts: { bots?: number; seed?: number; saved?: unknown; now?: number } = {}) {
+function makeWorld(opts: { bots?: number; seed?: number; saved?: unknown; now?: number; boss?: boolean; mobs?: number } = {}) {
   const inbox = new Map<string, ServerToClient[]>();
   const closed: Array<{ id: string; code: number; reason: string }> = [];
   const host: EngineHost = {
@@ -41,7 +41,7 @@ function makeWorld(opts: { bots?: number; seed?: number; saved?: unknown; now?: 
   let now = opts.now ?? T0;
   let seq = 0;
   const placed = new Set<string>();
-  const engine = new GameEngine(host, { server: 'node', bots: opts.bots ?? 0, bossEnabled: false, rng: seeded(opts.seed ?? 7), now }, opts.saved);
+  const engine = new GameEngine(host, { server: 'node', bots: opts.bots ?? 0, bossEnabled: opts.boss ?? false, rng: seeded(opts.seed ?? 7), now, mobs: opts.mobs }, opts.saved);
   const w = {
     engine, closed, inbox,
     now: () => now,
@@ -49,7 +49,8 @@ function makeWorld(opts: { bots?: number; seed?: number; saved?: unknown; now?: 
     run(seconds: number): void {
       for (let i = 0; i < Math.round(seconds * 20); i += 1) { now += 50; engine.step(now); }
     },
-    join(name: string, key?: string, profile: unknown = null): string { return engine.join({ name, key }, profile, now); },
+    /** `v` = 2 : session en protocole v2 (sinon session héritée v1). */
+    join(name: string, key?: string, profile: unknown = null, v?: number): string { return engine.join({ name, key, v }, profile, now); },
     say(id: string, msg: unknown): void { engine.message(id, typeof msg === 'string' ? msg : JSON.stringify(msg), now); },
     all<T extends ServerToClient['t']>(id: string, t: T): Array<Msg<T>> {
       return (inbox.get(id) ?? []).filter((m): m is Msg<T> => m.t === t);
@@ -74,6 +75,31 @@ function makeWorld(opts: { bots?: number; seed?: number; saved?: unknown; now?: 
     /** Dégâts infligés par `id` à ce monstre depuis le début. */
     dealt(id: string, mobId: string): number {
       return w.all(id, 'damage').flatMap((m) => m.events).filter((e) => e.attacker === id && e.target === mobId).reduce((n, e) => n + e.amount, 0);
+    },
+    /**
+     * Monde vu par un client v2 : ses snapshots `s` appliqués dans l'ordre, comme le fait le client.
+     * Lève si le flux est incohérent (mise à jour ou retrait d'une entité jamais annoncée).
+     */
+    seen(id: string) {
+      const players = new Map<string, { name: string; level: number; maxHp: number; bot: number; x: number; z: number; rot: number; hp: number }>();
+      const mobs = new Map<string, { type: string; level: number; maxHp: number; flags: number; x: number; z: number; hp: number; state: number }>();
+      const known = <T>(map: Map<string, T>, key: string, what: string): T => {
+        const e = map.get(key);
+        if (!e) throw new Error(`${what} ${key} jamais annoncé à ${id}`);
+        return e;
+      };
+      let me: Msg<'s'>['me'];
+      for (const m of w.all(id, 's')) {
+        for (const [pid, name, level, maxHp, bot] of m.pn ?? []) players.set(pid, { x: NaN, z: NaN, rot: 0, hp: 0, ...players.get(pid), name, level, maxHp, bot });
+        // Tuple court [id, x, z] : seule la position a changé.
+        for (const [pid, x, z, rot, hp] of m.p ?? []) Object.assign(known(players, pid, 'joueur'), rot === undefined ? { x, z } : { x, z, rot, hp });
+        for (const pid of m.pg ?? []) { known(players, pid, 'joueur'); players.delete(pid); }
+        for (const [mid, type, level, maxHp, flags] of m.mn ?? []) mobs.set(mid, { x: NaN, z: NaN, hp: 0, state: 0, ...mobs.get(mid), type, level, maxHp, flags });
+        for (const [mid, x, z, hp, state] of m.m ?? []) Object.assign(known(mobs, mid, 'monstre'), hp === undefined ? { x, z } : { x, z, hp, state });
+        for (const mid of m.mg ?? []) { known(mobs, mid, 'monstre'); mobs.delete(mid); }
+        if (m.me) me = m.me;
+      }
+      return { players, mobs, me };
     },
     /** Dernier état public du joueur (après au moins un tick). */
     me(id: string): ServerPlayer {
@@ -192,6 +218,49 @@ describe('moteur : mouvement autoritaire', () => {
     expect(w.me(a).z).toBe(0);
   });
 
+  it('mouvement sur l’horloge : ni 100 entrées par seconde ni la gigue des ticks ne changent la vitesse', () => {
+    const w = makeWorld();
+    const [calm, spam, jitter] = [w.join('Ana'), w.join('Bob'), w.join('Cléa')];
+    const t0 = w.now();
+    const input = (id: string, at: number, seq: number): void => w.engine.message(id, JSON.stringify({ t: 'input', dx: 1, dz: 0, seq }), at);
+    input(calm, t0, 1);
+    input(jitter, t0, 1);
+    // Ticks irréguliers (20 à 140 ms), 2 s au total ; « Bob » envoie une entrée toutes les 10 ms.
+    const gaps = [20, 140, 35, 65, 90, 50];
+    let t = t0;
+    let seq = 0;
+    for (let i = 0; t < t0 + 2000; i += 1) {
+      const next = Math.min(t0 + 2000, t + gaps[i % gaps.length]);
+      for (let at = t; at < next; at += 10) input(spam, at, ++seq);
+      t = next;
+      w.engine.step(t);
+    }
+    // 2 s à 6 u/s = 12 u pour tous, à l'arrondi de diffusion près.
+    for (const id of [calm, spam, jitter]) expect(w.me(id).x).toBeCloseTo(12, 2);
+    expect(seq).toBeGreaterThanOrEqual(200); // ~100 entrées par seconde, sous le rate-limit
+  });
+
+  it('mouvement sur l’horloge : l’ancienne intention vaut jusqu’à la réception de la nouvelle, rattrapage plafonné', () => {
+    const w = makeWorld();
+    const a = w.join('Ana');
+    const t0 = w.now();
+    const input = (at: number, dx: number, dz: number, seq: number): void => w.engine.message(a, JSON.stringify({ t: 'input', dx, dz, seq }), at);
+    input(t0, 1, 0, 1);
+    w.engine.step(t0 + 50);
+    input(t0 + 70, 0, 1, 2); // est pendant 70 ms, puis nord
+    w.engine.step(t0 + 100);
+    expect(w.me(a).x).toBeCloseTo(0.42, 2);
+    expect(w.me(a).z).toBeCloseTo(0.18, 2);
+    // Serveur figé 3 s : un seul rattrapage de 250 ms (1,5 u), pas un bond de 18 u.
+    w.engine.step(t0 + 3100);
+    expect(w.me(a).z).toBeCloseTo(0.18 + 1.5, 2);
+    // Arrêt : plus aucun déplacement, quel que soit le nombre de ticks.
+    input(t0 + 3100, 0, 0, 3);
+    w.engine.step(t0 + 3150);
+    w.engine.step(t0 + 3200);
+    expect(w.me(a).z).toBeCloseTo(0.18 + 1.5, 2);
+  });
+
   it('zone verrouillée infranchissable tant que la précédente n’est pas explorée', () => {
     const w = makeWorld();
     const locked = w.join('Ana');
@@ -205,6 +274,254 @@ describe('moteur : mouvement autoritaire', () => {
     expect(entered(explorer)).toBe(true);
     expect(entered(locked)).toBe(false);
   });
+});
+
+/** Boîte blanche : monde vidé de ses monstres (harde retirée, renforts de la passe de densité coupés). */
+function withoutMobs(w: ReturnType<typeof makeWorld>): void {
+  const engine = w.engine as unknown as { mobs: Mob[]; densityAt: number };
+  engine.mobs = [];
+  engine.densityAt = Number.POSITIVE_INFINITY;
+}
+
+/**
+ * Point de plaine d'un monde sans monstre : on y observe un client v2 sans bruit de fond. Les six
+ * zones couvrent le monde (aucun point n'y est à plus de 53 u d'un monstre) : la harde est retirée.
+ * Les chemins des tests (jusqu'à 60 u vers l'est) restent hors des zones verrouillées.
+ */
+function quietSpot(w: ReturnType<typeof makeWorld>): { x: number; z: number } {
+  withoutMobs(w);
+  return { x: 70, z: 10 };
+}
+
+describe('moteur : protocole v2 (zone d’intérêt, delta, 10 Hz)', () => {
+  it('négociation : welcome v2 (soi seul, `online`, sans mobs) ; v1 et v2 dans le même monde', () => {
+    const w = makeWorld();
+    const old = w.join('Vieux');
+    const neo = w.join('Neo', undefined, null, 2);
+    const welcome = w.last(neo, 'welcome');
+    expect(welcome).toMatchObject({ v: 2, online: 2 });
+    expect(welcome.players.map((p) => p.id)).toEqual([neo]);
+    expect(welcome.mobs).toBeUndefined();
+    expect(welcome.catalog?.quests.length).toBeGreaterThan(0);
+    expect(w.last(old, 'welcome').v).toBeUndefined();
+    const third = w.join('Tiers');
+    w.run(0.5);
+    w.engine.leave(third, w.now());
+    w.run(0.5);
+    // Session v1 : inchangée (join, leave, state complet à chaque tick), et elle voit le joueur v2.
+    expect(w.all(old, 'join').map((m) => m.player.id)).toEqual([neo, third]);
+    expect(w.all(old, 'leave').map((m) => m.id)).toEqual([third]);
+    expect(w.all(old, 'state')).toHaveLength(20);
+    expect(w.last(old, 'state').players.map((p) => p.id).sort()).toEqual([old, neo].sort());
+    // Session v2 : aucun message hérité ; les autres arrivent par `pn`/`p` et partent par `pg`.
+    expect([...new Set(w.inbox.get(neo)!.map((m) => m.t))].sort()).toEqual(['s', 'welcome']);
+    expect(w.all(neo, 's').some((m) => m.pn?.some((e) => e[0] === third))).toBe(true);
+    expect(w.all(neo, 's').some((m) => m.pg?.includes(third))).toBe(true);
+    const seen = w.seen(neo);
+    expect([...seen.players.keys()]).toEqual([old]);
+    expect(seen.players.get(old)).toMatchObject({ name: 'Vieux', level: 1, bot: 0, x: 0, z: 0, hp: 100 });
+    expect(seen.mobs.size).toBeGreaterThan(0);
+    expect(seen.mobs.size).toBeLessThanOrEqual(40);
+    // Champ de drapeaux des monstres présent (aucun défini : 0), pour l'élite du lot gameplay.
+    expect([...seen.mobs.values()].every((m) => m.flags === 0)).toBe(true);
+    // Un `hello.v` inconnu ou absent reste en v1 ; plus grand que 2, le serveur répond 2.
+    expect(w.last(w.join('Futur', undefined, null, 3), 'welcome').v).toBe(2);
+    expect(w.last(w.join('Passé', undefined, null, 1), 'welcome').v).toBeUndefined();
+  });
+
+  it('zone d’intérêt : entrée à 45 u, sortie à 52 u (hystérésis), centrée 16 u devant le joueur', () => {
+    const w = makeWorld();
+    const spot = quietSpot(w);
+    const eye = w.join('Œil', 'cle-oeil', profile(spot), 2);
+    const cz = spot.z - 16; // centre de sa zone d'intérêt
+    const bob = w.join('Bob', 'cle-bob', profile({ x: spot.x - 60, z: cz }));
+    w.run(0.2);
+    expect(w.seen(eye).players.size).toBe(0);
+    w.walk(bob, spot.x - 47, cz);
+    expect(w.seen(eye).players.has(bob)).toBe(false);
+    w.walk(bob, spot.x - 44, cz);
+    w.run(0.1);
+    expect(w.seen(eye).players.get(bob)).toMatchObject({ name: 'Bob', hp: 100 });
+    expect(w.seen(eye).players.get(bob)!.x).toBeCloseTo(spot.x - 44, 0);
+    // Entre 45 et 52 u : toujours suivi (pas de clignotement à la frontière).
+    w.walk(bob, spot.x - 50, cz);
+    w.run(0.1);
+    expect(w.seen(eye).players.get(bob)!.x).toBeCloseTo(spot.x - 50, 0);
+    w.walk(bob, spot.x - 53, cz);
+    w.run(0.1);
+    expect(w.seen(eye).players.has(bob)).toBe(false);
+    // Le disque est décalé vers −Z (la caméra regarde par là) : 55 u devant est vu, 35 u derrière non.
+    const ahead = w.join('Devant', 'cle-devant', profile({ x: spot.x, z: spot.z - 55 }));
+    const behind = w.join('Derrière', 'cle-derriere', profile({ x: spot.x, z: spot.z + 35 }));
+    w.run(0.1);
+    expect(w.seen(eye).players.has(ahead)).toBe(true);
+    expect(w.seen(eye).players.has(behind)).toBe(false);
+  });
+
+  it('delta : entité inchangée jamais renvoyée, champs lents envoyés une fois, client immobile en zone calme = aucun message', () => {
+    const w = makeWorld();
+    const spot = quietSpot(w);
+    const eye = w.join('Œil', 'cle-oeil', profile(spot), 2);
+    const bob = w.join('Bob', 'cle-bob', profile({ x: spot.x - 5, z: spot.z - 10 }));
+    w.run(1);
+    // Un seul message : soi, puis Bob (champs lents + état). Ensuite personne ne bouge : silence.
+    const first = w.all(eye, 's');
+    expect(first).toHaveLength(1);
+    expect(first[0].me).toEqual([spot.x, spot.z, 0, expect.any(Number), 100, 100, 1, 0, expect.any(Number), 0, 0]);
+    expect(first[0].pn).toEqual([[bob, 'Bob', 1, 100, 0]]);
+    expect(first[0].p).toEqual([[bob, spot.x - 5, spot.z - 10, 0, 100]]);
+    expect(Object.keys(first[0]).sort()).toEqual(['me', 'p', 'pn', 't', 'ts']);
+    // Bob marche une demi-seconde : seul son tuple rapide repart, à 10 Hz, jamais ses champs lents ;
+    // complet quand il tourne, réduit à [id, x, z] tant que seule sa position change.
+    w.say(bob, { t: 'input', dx: -1, dz: 0, seq: 1 });
+    w.run(0.5);
+    w.say(bob, { t: 'input', dx: 0, dz: 0, seq: 2 });
+    w.run(0.5);
+    const moves = w.all(eye, 's').slice(1);
+    expect(moves).toHaveLength(5);
+    for (const m of moves) {
+      expect(Object.keys(m).sort()).toEqual(['p', 't', 'ts']);
+      expect(m.p).toHaveLength(1);
+    }
+    expect(moves.map((m) => m.p![0].length)).toEqual([5, 3, 3, 3, 3]);
+    expect(moves.map((m) => m.ts)).toEqual(moves.map((_, i) => moves[0].ts + i * 100));
+    expect(w.seen(eye).players.get(bob)!.x).toBeCloseTo(spot.x - 8, 1);
+    w.run(5);
+    expect(w.all(eye, 's')).toHaveLength(6);
+  });
+
+  it('bloc `me` : envoyé seulement s’il change (hors ackMs), avec la durée déjà appliquée à l’entrée accusée', () => {
+    const w = makeWorld();
+    const spot = quietSpot(w);
+    const eye = w.join('Œil', 'cle-oeil', profile(spot), 2);
+    w.run(0.3);
+    expect(w.all(eye, 's')).toHaveLength(1);
+    w.say(eye, { t: 'input', dx: -1, dz: 0, seq: 7 });
+    w.run(0.5);
+    const moving = w.all(eye, 's').slice(1).map((m) => m.me!);
+    expect(moving).toHaveLength(5);
+    for (const me of moving) {
+      expect(me[2]).toBe(7);
+      // Position = départ + vitesse × durée appliquée à l'entrée 7 : de quoi rejouer le reste côté client.
+      expect(me[0]).toBeCloseTo(spot.x - 6 * (me[3] / 1000), 2);
+    }
+    expect(moving.at(-1)![3]).toBe(500);
+    // Arrêt : un dernier bloc (nouvel accusé), puis plus rien tant que rien ne change.
+    w.say(eye, { t: 'input', dx: 0, dz: 0, seq: 8 });
+    w.run(2);
+    const after = w.all(eye, 's').slice(6);
+    expect(after).toHaveLength(1);
+    expect(after[0].me).toMatchObject({ 0: spot.x - 3, 2: 8 });
+  });
+
+  it('plafond en foule : 48 joueurs suivis, les plus proches d’abord ; un arrivant tout proche remplace le plus lointain', () => {
+    const w = makeWorld();
+    const spot = quietSpot(w);
+    const eye = w.join('Œil', 'cle-oeil', profile(spot), 2);
+    // 60 joueurs alignés à 0,5 u d'intervalle depuis le centre de sa zone d'intérêt.
+    const row = Array.from({ length: 60 }, (_, i) => w.join(`J${i}`, `cle-j${i}`, profile({ x: spot.x - 0.5 * (i + 1), z: spot.z - 16 })));
+    w.run(0.2);
+    expect([...w.seen(eye).players.keys()].sort()).toEqual(row.slice(0, 48).sort());
+    // À peine plus proche que le plus lointain suivi (23,5 u contre 24) : pas de va-et-vient.
+    const meh = w.join('Bof', 'cle-bof', profile({ x: spot.x, z: spot.z - 16 + 23.5 }));
+    // Tout proche : il prend la place du plus lointain en moins d'une seconde.
+    const close = w.join('Proche', 'cle-proche', profile({ x: spot.x, z: spot.z - 16.2 }));
+    w.run(1);
+    const seen = w.seen(eye).players;
+    expect(seen.size).toBe(48);
+    expect(seen.has(close)).toBe(true);
+    expect(seen.has(meh)).toBe(false);
+    expect(seen.has(row[47])).toBe(false);
+    expect(seen.has(row[46])).toBe(true);
+    // Une place se libère : le plus proche des non suivis entre aussitôt.
+    w.engine.leave(row[0], w.now());
+    w.run(0.2);
+    expect(w.seen(eye).players.has(meh)).toBe(true);
+    expect(w.seen(eye).players.size).toBe(48);
+  });
+
+  it('plafond en foule : 40 monstres suivis, les plus proches du centre de la zone d’intérêt d’abord', () => {
+    const w = makeWorld({ mobs: 800 });
+    const scout = w.join('Éclaireur'); // session v1 : reçoit toute la harde
+    const at = w.boar(scout);
+    const eye = w.join('Œil', 'cle-oeil', profile({ x: at.x, z: at.z }), 2);
+    w.run(0.1);
+    const d = (m: { x: number; z: number }): number => Math.hypot(m.x - at.x, m.z - (at.z - 16));
+    const seen = w.seen(eye).mobs;
+    const inRange = w.mobs(scout).filter((m) => d(m) <= 45);
+    expect(inRange.length).toBeGreaterThan(60);
+    expect(seen.size).toBe(40);
+    const farthestSeen = Math.max(...[...seen.values()].map(d));
+    const nearestUnseen = Math.min(...inRange.filter((m) => !seen.has(m.id)).map(d));
+    // Les monstres errent entre l'admission et la lecture : 1 u de marge.
+    expect(farthestSeen).toBeLessThanOrEqual(nearestUnseen + 1);
+  });
+
+  it('champs lents : renvoyés quand ils changent (montée de niveau), et seulement alors', () => {
+    const w = makeWorld();
+    const hunter = w.join('Chasseur', 'cle-c', profile({ xp: 90 }));
+    const boar = w.boar(hunter);
+    const eye = w.join('Œil', 'cle-oeil', profile({ x: boar.x + 8, z: boar.z }), 2);
+    w.walk(hunter, boar.x, boar.z, 2.4);
+    expect(w.seen(eye).players.get(hunter)).toMatchObject({ name: 'Chasseur', level: 1, maxHp: 100 });
+    w.kill(hunter, boar.id); // +20 XP : niveau 2
+    w.run(0.2);
+    expect(w.seen(eye).players.get(hunter)).toMatchObject({ name: 'Chasseur', level: 2, maxHp: 120 });
+    expect(w.all(eye, 's').flatMap((m) => m.pn ?? []).filter((e) => e[0] === hunter)).toHaveLength(2);
+  });
+
+  it('monstre tué : dernier état à 0 PV dans `m` puis retrait par `mg` ; réapparu, il est annoncé de nouveau', () => {
+    const w = makeWorld();
+    const hunter = w.join('Chasseur');
+    const boar = w.boar(hunter);
+    const eye = w.join('Œil', 'cle-oeil', profile({ x: boar.x + 8, z: boar.z }), 2);
+    w.walk(hunter, boar.x, boar.z, 2.4);
+    const { maxHp } = w.last(hunter, 'welcome').catalog!.mobs.find((m) => m.type === 'sanglier')!;
+    expect(w.seen(eye).mobs.get(boar.id)).toMatchObject({ type: 'sanglier', level: 2, maxHp, hp: maxHp });
+    w.kill(hunter, boar.id);
+    w.run(0.1);
+    const death = w.all(eye, 's').find((m) => m.mg?.includes(boar.id))!;
+    expect(death.m?.find((e) => e[0] === boar.id)?.[3]).toBe(0);
+    expect(w.seen(eye).mobs.has(boar.id)).toBe(false);
+    // Dégâts du combat : reçus par le témoin proche, avec l'attaquant, la cible et l'index de capacité.
+    const hits = w.all(eye, 's').flatMap((m) => m.d ?? []);
+    expect(hits.some((d) => d[0] === hunter && d[1] === boar.id && d[2] > 0 && d[4] === 0)).toBe(true);
+    w.run(13); // réapparition du sanglier (12 s)
+    expect(w.seen(eye).mobs.get(boar.id)).toMatchObject({ type: 'sanglier', hp: maxHp, state: 0 });
+  });
+
+  it('dégâts v2 : filtrés par la distance ; les siens dès le tick, ceux des autres (24 au plus) avec le snapshot', () => {
+    const w = makeWorld({ boss: true });
+    withoutMobs(w); // aucun monstre à portée : les coups vont au boss
+    const nearBoss = profile({ x: 31.8 + 5, z: 31.8 }); // à portée du boss (activé pour ce test)
+    const watcher = w.join('Témoin', 'cle-t', nearBoss, 2);
+    const far = w.join('Loin', 'cle-l', profile({ x: -90, z: -90 }), 2);
+    const others = Array.from({ length: 30 }, (_, i) => w.join(`J${i}`, `cle-j${i}`, nearBoss));
+    const last = w.join('Dernier', 'cle-d', nearBoss, 2);
+    for (const id of [...others, last]) w.say(id, { t: 'attack', ability: 'basic' });
+    w.run(0.05); // tick sans snapshot
+    const hitsOf = (id: string) => w.all(id, 's').flatMap((m) => m.d ?? []).filter((d) => d[1] === 'boss');
+    // « Dernier » a 24 coups des autres en attente : le sien part quand même, dès ce tick (20 Hz).
+    expect(hitsOf(last)).toHaveLength(25);
+    expect(hitsOf(last).at(-1)!.slice(0, 2)).toEqual([last, 'boss']);
+    expect(w.all(last, 's').filter((m) => m.d).every((m) => m.me === undefined && m.boss === undefined)).toBe(true);
+    // Le témoin n'est ni attaquant ni cible : ses coups (plafonnés à 24) attendent le snapshot suivant.
+    expect(hitsOf(watcher)).toHaveLength(0);
+    w.run(0.05);
+    expect(hitsOf(watcher)).toHaveLength(24);
+    expect(hitsOf(far)).toHaveLength(0);
+    // Le boss voyage dans les snapshots.
+    expect(w.all(watcher, 's').findLast((m) => m.boss)?.boss).toMatchObject({ id: 'boss-t1' });
+  });
+
+  it('chat des bots : au plus une réplique dans le monde toutes les 20 s', () => {
+    const w = makeWorld({ bots: 40 });
+    const a = w.join('Ana', undefined, null, 2);
+    w.run(240);
+    const lines = w.all(a, 'chat');
+    expect(lines.length).toBeGreaterThan(2);
+    for (let i = 1; i < lines.length; i += 1) expect(lines[i].at - lines[i - 1].at).toBeGreaterThanOrEqual(20_000);
+  }, 60_000);
 });
 
 describe('moteur : combat, quêtes, boutique', () => {
@@ -835,6 +1152,10 @@ describe('moteur : persistance des joueurs', () => {
     // xpToNext = 0 : le client sait que la barre d'XP n'a plus de suite.
     expect(welcome.players.find((p) => p.id === id)).toMatchObject({ level: MAX_LEVEL, xp: 0, xpToNext: 0, hp: 400, maxHp: 400 });
     expect(welcome.me).toMatchObject({ gold: 83_000, items: { 'defense-sanglier': 4447 }, quests });
+    // Même règle pour le `me` compact d'une session v2 : [x, z, ackSeq, ackMs, hp, maxHp, level, xp, xpToNext, …].
+    const v2 = w.join('Bea', 'cle-de-profil-de-bea', profile({ level: MAX_LEVEL }), 2);
+    w.run(0.2); // snapshots v2 à 10 Hz
+    expect(w.last(v2, 's').me?.slice(6, 9)).toEqual([MAX_LEVEL, 0, 0]);
     // Au plafond, l'XP ne s'accumule plus : le profil rendu reste à 0.
     w.run(0.05);
     w.kill(id, w.boar(id).id);
@@ -989,6 +1310,47 @@ describe('moteur : bots habitants et rapport', () => {
       other.run(1);
       expect(other.engine.report(other.now()).balance.lives).toBe(0);
     }
+  });
+
+  it('bots à 20 Hz : chacun décide tous les 4 ticks, et les décisions sont étalées sur les ticks', () => {
+    const w = makeWorld({ bots: 8, seed: 3 });
+    const eye = w.join('Œil');
+    // Un bot ne change de direction (`rot`) qu'à une décision : on relève à quels ticks cela arrive.
+    const phases = new Map<string, Set<number>>();
+    const rot = new Map<string, number>();
+    for (let n = 0; n < 600; n += 1) {
+      w.run(0.05);
+      const state = w.last(eye, 'state');
+      state.players.filter((p) => p.bot).forEach((p, i) => {
+        // Décision du bot de rang i au tick T-1 (le tick diffusé est celui d'après le pas) si (T-1+i) % 4 = 0.
+        if (rot.has(p.id) && rot.get(p.id) !== p.rot) phases.set(p.id, (phases.get(p.id) ?? new Set()).add((state.tick - 1 + i) % 4));
+        rot.set(p.id, p.rot);
+      });
+    }
+    expect(phases.size).toBe(8); // tous ont tourné au moins une fois en 30 s
+    for (const seen of phases.values()) expect([...seen]).toEqual([0]);
+  });
+
+  it('option `mobs` (tests de charge) : la harde est répétée jusqu’à l’effectif visé, identifiants uniques', () => {
+    const w = makeWorld({ mobs: 400 });
+    const ids = w.last(w.join('Ana'), 'welcome').mobs!.map((m) => m.id);
+    expect(ids.length).toBeGreaterThanOrEqual(400);
+    expect(new Set(ids).size).toBe(ids.length);
+  });
+
+  it('pas long : les mobs avancent par sous-pas (pas de saut par-dessus la cible, coups à leur cadence)', () => {
+    const w = makeWorld();
+    const a = w.join('Ana');
+    const boar = w.boar(a);
+    w.walk(a, boar.x, boar.z, 2.4);
+    w.say(a, { t: 'attack', ability: 'basic' }); // le sanglier riposte : il poursuit Ana
+    w.engine.step(w.now(), 2);
+    // En un seul pas de 2 s, il sautait 6,2 u (par-dessus Ana) sans frapper. Par sous-pas : il
+    // s'arrête à portée (1,9 u) et frappe deux fois (7 PV, toutes les 1,3 s).
+    const me = w.me(a);
+    const mob = w.mobs(a).find((m) => m.id === boar.id)!;
+    expect(Math.hypot(mob.x - me.x, mob.z - me.z)).toBeLessThanOrEqual(1.91);
+    expect(me.hp).toBe(100 - 14);
   });
 
   it('régime « bots seuls » (pas de 2 s) : les bots jouent encore, et la sauvegarde du monde les restaure', () => {

@@ -4,19 +4,26 @@
 // fusionnés par matériau pour la perf, lanternes en fer forgé, végétation variée instanciée,
 // eau animée, ciel dégradé + étoiles + astres + nuages + montagnes.
 
-import {
-  Scene,
-  MeshBuilder,
-  PBRMaterial,
-  StandardMaterial,
-  Color3,
-  VertexBuffer,
-  PointLight,
-  Vector3,
-  ShadowGenerator,
-  Mesh,
-  type AbstractMesh,
-} from '@babylonjs/core';
+import type { Scene } from '@babylonjs/core/scene';
+import { VertexBuffer } from '@babylonjs/core/Buffers/buffer';
+import { PointLight } from '@babylonjs/core/Lights/pointLight';
+import type { ShadowGenerator } from '@babylonjs/core/Lights/Shadows/shadowGenerator';
+import { PBRMaterial } from '@babylonjs/core/Materials/PBR/pbrMaterial';
+import { StandardMaterial } from '@babylonjs/core/Materials/standardMaterial';
+import { Color3 } from '@babylonjs/core/Maths/math.color';
+import { Vector3 } from '@babylonjs/core/Maths/math.vector';
+import type { AbstractMesh } from '@babylonjs/core/Meshes/abstractMesh';
+import { Mesh } from '@babylonjs/core/Meshes/mesh';
+import { CreateBox } from '@babylonjs/core/Meshes/Builders/boxBuilder';
+import { CreateCylinder } from '@babylonjs/core/Meshes/Builders/cylinderBuilder';
+import { CreateDisc } from '@babylonjs/core/Meshes/Builders/discBuilder';
+import { CreateGround } from '@babylonjs/core/Meshes/Builders/groundBuilder';
+import { CreateIcoSphere } from '@babylonjs/core/Meshes/Builders/icoSphereBuilder';
+import { CreatePlane } from '@babylonjs/core/Meshes/Builders/planeBuilder';
+import { CreateSphere } from '@babylonjs/core/Meshes/Builders/sphereBuilder';
+import { CreateTorus } from '@babylonjs/core/Meshes/Builders/torusBuilder';
+// Effet de bord requis : sans lui, Mesh.createInstance() lève « InstancedMesh needs to be imported ».
+import '@babylonjs/core/Meshes/instancedMesh';
 import { QUALITY_PRESETS, type Quality } from './settings';
 import type { SkyState } from './daynight';
 import {
@@ -183,7 +190,7 @@ export function buildWoWWorld(scene: Scene, opts: WorldOptions = {}): World {
   const waterLevel = -0.35;
 
   // --- TERRAIN procédural (palette lush Warcraft / Zelda) ---
-  const ground = MeshBuilder.CreateGround('terrain', { width: radius * 2.5, height: radius * 2.5, subdivisions: q.subdivisions }, scene);
+  const ground = CreateGround('terrain', { width: radius * 2.5, height: radius * 2.5, subdivisions: q.subdivisions }, scene);
   const pos = ground.getVerticesData(VertexBuffer.PositionKind)!;
   const colors: number[] = [];
   const grassSun = new Color3(0.38, 0.64, 0.25);
@@ -244,7 +251,7 @@ export function buildWoWWorld(scene: Scene, opts: WorldOptions = {}): World {
   rootMeshes.push(ground);
 
   // --- EAU animée (reflets turquoise stylisés) ---
-  const water = MeshBuilder.CreateGround('water', { width: radius * 3.2, height: radius * 3.2, subdivisions: 1 }, scene);
+  const water = CreateGround('water', { width: radius * 3.2, height: radius * 3.2, subdivisions: 1 }, scene);
   water.position.y = waterLevel;
   const waterMat = new PBRMaterial('waterMat', scene);
   waterMat.albedoColor = new Color3(0.06, 0.32, 0.44);
@@ -267,9 +274,12 @@ export function buildWoWWorld(scene: Scene, opts: WorldOptions = {}): World {
   }
 
   // --- CIEL : dôme dégradé + étoiles + soleil/lune + nuages en grappes ---
-  const sky = MeshBuilder.CreateSphere('sky', { diameter: radius * 9, segments: 24, sideOrientation: 1 }, scene);
+  const sky = CreateSphere('sky', { diameter: radius * 9, segments: 24, sideOrientation: 1 }, scene);
   const skyMat = new StandardMaterial('skyMat', scene);
-  skyMat.emissiveTexture = skyGradientTexture(
+  // Éclairage coupé : le rendu vaut emissiveColor × diffuseTexture. Le dégradé va dans la texture
+  // diffuse, la teinte (jour, crépuscule, nuit) dans l'émissif animé par applySky. Pas de freeze() :
+  // un matériau gelé ne renvoie plus ses couleurs.
+  skyMat.diffuseTexture = skyGradientTexture(
     scene,
     new Color3(0.16, 0.38, 0.76),
     new Color3(0.52, 0.76, 0.94),
@@ -280,27 +290,20 @@ export function buildWoWWorld(scene: Scene, opts: WorldOptions = {}): World {
   skyMat.specularColor = Color3.Black();
   skyMat.disableLighting = true;
   skyMat.backFaceCulling = false;
-  skyMat.freeze();
   sky.material = skyMat;
   sky.infiniteDistance = true;
+  sky.alwaysSelectAsActiveMesh = true; // englobe toujours la caméra : inutile de le tester
   sky.isPickable = false;
   sky.applyFog = false;
   sky.freezeWorldMatrix();
   rootMeshes.push(sky);
 
-  const starTex = starsTexture(scene, seed);
-  const starMat = new StandardMaterial('starMat', scene);
-  starMat.emissiveTexture = starTex;
-  starMat.emissiveColor = Color3.White();
-  starMat.opacityTexture = starTex;
-  starMat.diffuseColor = Color3.Black();
-  starMat.specularColor = Color3.Black();
-  starMat.disableLighting = true;
-  starMat.backFaceCulling = false;
-  starMat.alpha = 0;
-  const stars = MeshBuilder.CreateSphere('stars', { diameter: radius * 8.6, segments: 16, sideOrientation: 1 }, scene);
-  stars.material = starMat;
+  const stars = CreateSphere('stars', { diameter: radius * 8.6, segments: 16, sideOrientation: 1 }, scene);
+  stars.material = emissivePlaneMaterial(scene, 'starMat', starsTexture(scene, seed));
+  stars.visibility = 0;
+  stars.alphaIndex = 0; // dessinées avant les nuages, qui les masquent
   stars.infiniteDistance = true;
+  stars.alwaysSelectAsActiveMesh = true;
   stars.isPickable = false;
   stars.applyFog = false;
   stars.setEnabled(false);
@@ -308,7 +311,7 @@ export function buildWoWWorld(scene: Scene, opts: WorldOptions = {}): World {
   rootMeshes.push(stars);
 
   const sunMat = emissivePlaneMaterial(scene, 'sunMat', radialTexture(scene, 'sunTex', [255, 246, 212], [255, 224, 150, 0]));
-  const sunDisc = MeshBuilder.CreatePlane('sun', { size: radius * 2.8 }, scene);
+  const sunDisc = CreatePlane('sun', { size: radius * 2.8 }, scene);
   sunDisc.material = sunMat;
   sunDisc.position.set(-radius * 1.6, radius * 3.2, -radius * 2.2);
   sunDisc.billboardMode = Mesh.BILLBOARDMODE_ALL;
@@ -317,9 +320,9 @@ export function buildWoWWorld(scene: Scene, opts: WorldOptions = {}): World {
   rootMeshes.push(sunDisc);
 
   const moonMat = emissivePlaneMaterial(scene, 'moonMat', radialTexture(scene, 'moonTex', [236, 242, 255], [190, 210, 255, 0]));
-  moonMat.alpha = 0;
-  const moonDisc = MeshBuilder.CreatePlane('moon', { size: radius * 1.6 }, scene);
+  const moonDisc = CreatePlane('moon', { size: radius * 1.6 }, scene);
   moonDisc.material = moonMat;
+  moonDisc.visibility = 0;
   moonDisc.billboardMode = Mesh.BILLBOARDMODE_ALL;
   moonDisc.isPickable = false;
   moonDisc.applyFog = false;
@@ -438,17 +441,15 @@ export function buildWoWWorld(scene: Scene, opts: WorldOptions = {}): World {
     skyMat.emissiveColor.set(state.skyTint[0], state.skyTint[1], state.skyTint[2]);
 
     stars.setEnabled(state.stars > 0.02);
-    starMat.alpha = state.stars * 0.95;
+    stars.visibility = state.stars * 0.95;
 
-    const far = radius * 4;
-    const sx = -state.sunDirection[0], sy = -state.sunDirection[1], sz = -state.sunDirection[2];
-    sunDisc.setEnabled(state.sunIntensity > 0.12);
-    sunDisc.position.set(sx * far, sy * far, sz * far);
-    sunMat.emissiveColor.set(state.sunColor[0], state.sunColor[1], state.sunColor[2]);
-
-    moonDisc.setEnabled(state.moon > 0.02);
-    moonMat.alpha = state.moon;
-    moonDisc.position.set(-sx * far, -sy * far, -sz * far);
+    // L'astre levé (soleil le jour, lune la nuit) est à l'opposé de la direction de sa lumière.
+    const far = -radius * 4;
+    const moonUp = state.elevation < 0;
+    (moonUp ? moonDisc : sunDisc).position.set(state.sunDirection[0] * far, state.sunDirection[1] * far, state.sunDirection[2] * far);
+    sunDisc.setEnabled(!moonUp && state.sunIntensity > 0.12);
+    moonDisc.setEnabled(state.moonLight > 0.02);
+    moonDisc.visibility = state.moonLight;
 
     const skyLight = 0.2 + 0.8 * state.day;
     cloudMat.emissiveColor.set(
@@ -489,7 +490,7 @@ function buildCloudTemplate(scene: Scene, mat: StandardMaterial): Mesh {
     [0.12, 0.28, -0.15, 0.78],
   ];
   specs.forEach(([x, y, z, d], idx) => {
-    const puff = MeshBuilder.CreateSphere(`cloudPuff${idx}`, { diameter: d, segments: 7 }, scene);
+    const puff = CreateSphere(`cloudPuff${idx}`, { diameter: d, segments: 7 }, scene);
     puff.position.set(x, y, z);
     parts.push(puff);
   });
@@ -500,7 +501,7 @@ function buildCloudTemplate(scene: Scene, mat: StandardMaterial): Mesh {
 }
 
 function buildMountainTemplate(scene: Scene, seed: number): Mesh {
-  const peak = MeshBuilder.CreateCylinder('mountainSrc', {
+  const peak = CreateCylinder('mountainSrc', {
     height: 1,
     diameterTop: 0.12,
     diameterBottom: 1.5,
@@ -570,7 +571,7 @@ function scatterTrees(
   // Tronc de chêne avec racines et 2 branches fourchues
   const oakTrunk = buildBranchedTrunk(scene, 'oakTrunkSrc', barkOak);
   const birchTrunk = buildBranchedTrunk(scene, 'birchTrunkSrc', barkBirch);
-  const pineTrunk = MeshBuilder.CreateCylinder('pineTrunkSrc', { height: 2.5, diameterTop: 0.2, diameterBottom: 0.46, tessellation: 7 }, scene);
+  const pineTrunk = CreateCylinder('pineTrunkSrc', { height: 2.5, diameterTop: 0.2, diameterBottom: 0.46, tessellation: 7 }, scene);
   pineTrunk.position.y = 1.25;
   pineTrunk.bakeCurrentTransformIntoVertices();
   pineTrunk.material = barkOak;
@@ -647,16 +648,16 @@ function scatterTrees(
 }
 
 function buildBranchedTrunk(scene: Scene, name: string, mat: PBRMaterial): Mesh {
-  const main = MeshBuilder.CreateCylinder(`${name}_main`, { height: 2.3, diameterTop: 0.24, diameterBottom: 0.48, tessellation: 7 }, scene);
+  const main = CreateCylinder(`${name}_main`, { height: 2.3, diameterTop: 0.24, diameterBottom: 0.48, tessellation: 7 }, scene);
   main.position.y = 1.15;
-  const b1 = MeshBuilder.CreateCylinder(`${name}_b1`, { height: 1.1, diameterTop: 0.12, diameterBottom: 0.2, tessellation: 6 }, scene);
+  const b1 = CreateCylinder(`${name}_b1`, { height: 1.1, diameterTop: 0.12, diameterBottom: 0.2, tessellation: 6 }, scene);
   b1.position.set(0.32, 2.05, 0.08);
   b1.rotation.z = -0.62;
-  const b2 = MeshBuilder.CreateCylinder(`${name}_b2`, { height: 0.95, diameterTop: 0.11, diameterBottom: 0.18, tessellation: 6 }, scene);
+  const b2 = CreateCylinder(`${name}_b2`, { height: 0.95, diameterTop: 0.11, diameterBottom: 0.18, tessellation: 6 }, scene);
   b2.position.set(-0.28, 1.95, -0.18);
   b2.rotation.z = 0.56;
   b2.rotation.x = 0.35;
-  const rootFlare = MeshBuilder.CreateCylinder(`${name}_root`, { height: 0.45, diameterTop: 0.44, diameterBottom: 0.72, tessellation: 6 }, scene);
+  const rootFlare = CreateCylinder(`${name}_root`, { height: 0.45, diameterTop: 0.44, diameterBottom: 0.72, tessellation: 6 }, scene);
   rootFlare.position.y = 0.22;
   const merged = Mesh.MergeMeshes([main, b1, b2, rootFlare], true, true, undefined, false, false)!;
   merged.name = name;
@@ -675,7 +676,7 @@ function buildClusterCanopy(scene: Scene, name: string, mat: PBRMaterial, seed: 
     [-0.18, 0.28, -0.58, 0.76],
   ];
   specs.forEach(([x, y, z, r], i) => {
-    const puff = MeshBuilder.CreateIcoSphere(`${name}_p${i}`, { radius: r, subdivisions: 2, flat: true }, scene);
+    const puff = CreateIcoSphere(`${name}_p${i}`, { radius: r, subdivisions: 2, flat: true }, scene);
     perturbMeshVertices(puff, 0.28, 2.1, seed + i * 17, false);
     puff.position.set(x, y, z);
     puffs.push(puff);
@@ -696,7 +697,7 @@ function buildPineCanopy(scene: Scene, name: string, mat: PBRMaterial, seed: num
     [2.65, 0.95, 0.52, 1.7],
   ];
   specs.forEach(([y, h, r, rot], i) => {
-    const cone = MeshBuilder.CreateCylinder(`${name}_t${i}`, { height: h, diameterTop: r * 0.12, diameterBottom: r * 2, tessellation: 7 }, scene);
+    const cone = CreateCylinder(`${name}_t${i}`, { height: h, diameterTop: r * 0.12, diameterBottom: r * 2, tessellation: 7 }, scene);
     cone.position.y = y;
     cone.rotation.y = rot;
     cone.bakeCurrentTransformIntoVertices();
@@ -711,7 +712,7 @@ function buildPineCanopy(scene: Scene, name: string, mat: PBRMaterial, seed: num
 }
 
 function scatterRocks(scene: Scene, radius: number, seed: number, count: number, shadows?: ShadowGenerator): AbstractMesh[] {
-  const rock = MeshBuilder.CreateIcoSphere('rockSrc', { radius: 0.55, subdivisions: 2, flat: true }, scene);
+  const rock = CreateIcoSphere('rockSrc', { radius: 0.55, subdivisions: 2, flat: true }, scene);
   perturbMeshVertices(rock, 0.42, 2.4, seed + 222, true);
   const mat = new PBRMaterial('rockMat', scene);
   mat.albedoTexture = stoneBlocksTexture(scene, seed + 2);
@@ -747,7 +748,7 @@ function scatterGrass(scene: Scene, radius: number, seed: number, count: number,
   // Touffe de 3 brins inclinés fusionnés en 1 géométrie instanciée
   const blades: Mesh[] = [];
   for (let b = 0; b < 3; b++) {
-    const bl = MeshBuilder.CreateCylinder(`grassBlade${b}`, { height: 0.48, diameterTop: 0.01, diameterBottom: 0.08, tessellation: 3 }, scene);
+    const bl = CreateCylinder(`grassBlade${b}`, { height: 0.48, diameterTop: 0.01, diameterBottom: 0.08, tessellation: 3 }, scene);
     const a = (b / 3) * Math.PI * 2;
     bl.position.set(Math.cos(a) * 0.08, 0.22, Math.sin(a) * 0.08);
     bl.rotation.z = Math.cos(a) * 0.22;
@@ -803,7 +804,7 @@ function scatterFlowers(scene: Scene, radius: number, seed: number, count: numbe
     const heads: Mesh[] = [];
     for (let k = 0; k < 3; k++) {
       const ang = (k / 3) * Math.PI * 2;
-      const head = MeshBuilder.CreateCylinder(`fl_${c}_${k}`, { height: 0.05, diameterTop: 0.16, diameterBottom: 0.04, tessellation: 5 }, scene);
+      const head = CreateCylinder(`fl_${c}_${k}`, { height: 0.05, diameterTop: 0.16, diameterBottom: 0.04, tessellation: 5 }, scene);
       head.position.set(Math.cos(ang) * 0.11, 0.18 + (k % 2) * 0.04, Math.sin(ang) * 0.11);
       heads.push(head);
     }
@@ -952,19 +953,19 @@ function buildVillage(
   };
 
   // --- PLACE CENTRALE PAVÉE (UVs planaires uniformes, rayon 3.4 sans toucher le puits) ---
-  const plaza = MeshBuilder.CreateDisc('plazaCobble', { radius: 3.4, tessellation: 16 }, scene);
+  const plaza = CreateDisc('plazaCobble', { radius: 3.4, tessellation: 16 }, scene);
   plaza.rotation.x = Math.PI / 2;
   plaza.position.set(0, 0.035, 0);
   plaza.bakeCurrentTransformIntoVertices();
   applyPlanarUV(plaza, 0.48);
   pushPart(cobbleMat, plaza);
 
-  const plazaRim = MeshBuilder.CreateTorus('plazaRim', { diameter: 6.85, thickness: 0.24, tessellation: 24 }, scene);
+  const plazaRim = CreateTorus('plazaRim', { diameter: 6.85, thickness: 0.24, tessellation: 24 }, scene);
   plazaRim.position.set(0, 0.04, 0);
   plazaRim.scaling.y = 0.4;
   pushPart(stoneMat, plazaRim);
 
-  const centerEmblem = MeshBuilder.CreateDisc('plazaCompass', { radius: 1.05, tessellation: 8 }, scene);
+  const centerEmblem = CreateDisc('plazaCompass', { radius: 1.05, tessellation: 8 }, scene);
   centerEmblem.rotation.x = Math.PI / 2;
   centerEmblem.position.set(0, 0.045, 0);
   centerEmblem.bakeCurrentTransformIntoVertices();
@@ -974,7 +975,7 @@ function buildVillage(
   // 4 chemins pavés avec UVs planaires uniformes (aucun étirement)
   for (const [dx, dz] of [[1, 0], [-1, 0], [0, 1], [0, -1]] as const) {
     const roadLen = 12.2;
-    const road = MeshBuilder.CreateGround('road', { width: dx !== 0 ? roadLen : 2.4, height: dz !== 0 ? roadLen : 2.4, subdivisions: 4 }, scene);
+    const road = CreateGround('road', { width: dx !== 0 ? roadLen : 2.4, height: dz !== 0 ? roadLen : 2.4, subdivisions: 4 }, scene);
     road.position.set(dx * (3.2 + roadLen / 2), 0.025, dz * (3.2 + roadLen / 2));
     road.bakeCurrentTransformIntoVertices();
     applyPlanarUV(road, 0.48);
@@ -988,7 +989,7 @@ function buildVillage(
         const jz = (hash2(s + 9, side + dz * 3, seed) - 0.5) * 0.18;
         const cx = dx !== 0 ? dx * dist + jx : side * 1.32 + jx;
         const cz = dz !== 0 ? dz * dist + jz : side * 1.32 + jz;
-        const curb = MeshBuilder.CreateIcoSphere('curb', { radius: 0.2 + hash2(s, side, seed) * 0.08, subdivisions: 1, flat: true }, scene);
+        const curb = CreateIcoSphere('curb', { radius: 0.2 + hash2(s, side, seed) * 0.08, subdivisions: 1, flat: true }, scene);
         curb.position.set(cx, 0.045, cz);
         curb.scaling.set(1.2, 0.42, 0.9);
         curb.rotation.y = hash2(s, side + 5, seed) * Math.PI;
@@ -1012,11 +1013,11 @@ function buildVillage(
     };
 
     // Soubassement en pierre taillée + marches devant la porte
-    pushPart(stoneMat, place(MeshBuilder.CreateBox('plinth', { width: w + 0.26, height: 0.42, depth: d + 0.26 }, scene), 0, 0.21, 0));
-    pushPart(stoneMat, place(MeshBuilder.CreateBox('step', { width: 1.25, height: 0.18, depth: 0.6 }, scene), 0, 0.09, d / 2 + 0.3));
+    pushPart(stoneMat, place(CreateBox('plinth', { width: w + 0.26, height: 0.42, depth: d + 0.26 }, scene), 0, 0.21, 0));
+    pushPart(stoneMat, place(CreateBox('step', { width: 1.25, height: 0.18, depth: 0.6 }, scene), 0, 0.09, d / 2 + 0.3));
 
     // Corps principal enduit
-    pushPart(wallMat, place(MeshBuilder.CreateBox('walls', { width: w, height: h, depth: d }, scene), 0, 0.35 + h / 2, 0));
+    pushPart(wallMat, place(CreateBox('walls', { width: w, height: h, depth: d }, scene), 0, 0.35 + h / 2, 0));
 
     // Colombages verticaux + traverses horizontales + croisillons de façade
     const postCoords: Array<[number, number]> = [
@@ -1024,13 +1025,13 @@ function buildVillage(
       [-w / 2 + 0.1, -d / 2 + 0.05], [w / 2 - 0.1, -d / 2 + 0.05],
     ];
     for (const [bx, bz] of postCoords) {
-      pushPart(darkWoodMat, place(MeshBuilder.CreateBox('post', { width: 0.16, height: h + 0.06, depth: 0.16 }, scene), bx, 0.35 + h / 2, bz));
+      pushPart(darkWoodMat, place(CreateBox('post', { width: 0.16, height: h + 0.06, depth: 0.16 }, scene), bx, 0.35 + h / 2, bz));
     }
     for (const yRatio of [0.32, 0.68, 0.98]) {
-      pushPart(darkWoodMat, place(MeshBuilder.CreateBox('beamF', { width: w + 0.12, height: 0.13, depth: 0.14 }, scene), 0, 0.35 + h * yRatio, d / 2));
-      pushPart(darkWoodMat, place(MeshBuilder.CreateBox('beamB', { width: w + 0.12, height: 0.13, depth: 0.14 }, scene), 0, 0.35 + h * yRatio, -d / 2));
-      pushPart(darkWoodMat, place(MeshBuilder.CreateBox('beamL', { width: 0.14, height: 0.13, depth: d + 0.12 }, scene), -w / 2, 0.35 + h * yRatio, 0));
-      pushPart(darkWoodMat, place(MeshBuilder.CreateBox('beamR', { width: 0.14, height: 0.13, depth: d + 0.12 }, scene), w / 2, 0.35 + h * yRatio, 0));
+      pushPart(darkWoodMat, place(CreateBox('beamF', { width: w + 0.12, height: 0.13, depth: 0.14 }, scene), 0, 0.35 + h * yRatio, d / 2));
+      pushPart(darkWoodMat, place(CreateBox('beamB', { width: w + 0.12, height: 0.13, depth: 0.14 }, scene), 0, 0.35 + h * yRatio, -d / 2));
+      pushPart(darkWoodMat, place(CreateBox('beamL', { width: 0.14, height: 0.13, depth: d + 0.12 }, scene), -w / 2, 0.35 + h * yRatio, 0));
+      pushPart(darkWoodMat, place(CreateBox('beamR', { width: 0.14, height: 0.13, depth: d + 0.12 }, scene), w / 2, 0.35 + h * yRatio, 0));
     }
 
     // Toit à pignon symétrique (2 pans inclinés propres + pignons enduits + faîtage) ou pavillon
@@ -1042,7 +1043,7 @@ function buildVillage(
       const slopeAng = Math.atan2(roofHeight, halfSpan);
       const baseY = 0.35 + h;
       for (const side of [-1, 1]) {
-        const panel = MeshBuilder.CreateBox('roofSlope', { width: roofW, height: 0.14, depth: slopeLen + 0.18 }, scene);
+        const panel = CreateBox('roofSlope', { width: roofW, height: 0.14, depth: slopeLen + 0.18 }, scene);
         place(panel, 0, baseY + roofHeight * 0.5, side * (halfSpan * 0.5), 0, side * slopeAng, 0);
         pushPart(roofMat, panel);
       }
@@ -1052,33 +1053,33 @@ function buildVillage(
         place(gableFill, sx * (w / 2 - 0.12), baseY, 0);
         pushPart(wallMat, gableFill);
       }
-      pushPart(darkWoodMat, place(MeshBuilder.CreateBox('ridge', { width: roofW + 0.22, height: 0.18, depth: 0.18 }, scene), 0, baseY + roofHeight + 0.02, 0));
+      pushPart(darkWoodMat, place(CreateBox('ridge', { width: roofW + 0.22, height: 0.18, depth: 0.18 }, scene), 0, baseY + roofHeight + 0.02, 0));
     } else {
-      const roof = MeshBuilder.CreateCylinder('pyrRoof', { height: roofHeight, diameterBottom: Math.max(w, d) * 1.52, diameterTop: 0.18, tessellation: 4 }, scene);
+      const roof = CreateCylinder('pyrRoof', { height: roofHeight, diameterBottom: Math.max(w, d) * 1.52, diameterTop: 0.18, tessellation: 4 }, scene);
       place(roof, 0, 0.35 + h + roofHeight / 2 - 0.08, 0, Math.PI / 4);
       pushPart(roofMat, roof);
-      pushPart(ironMat, place(MeshBuilder.CreateCylinder('finial', { height: 0.45, diameterTop: 0.02, diameterBottom: 0.1, tessellation: 6 }, scene), 0, 0.35 + h + roofHeight + 0.12, 0));
+      pushPart(ironMat, place(CreateCylinder('finial', { height: 0.45, diameterTop: 0.02, diameterBottom: 0.1, tessellation: 6 }, scene), 0, 0.35 + h + roofHeight + 0.12, 0));
     }
 
     // Cheminée en pierre avec chapeau
-    pushPart(stoneMat, place(MeshBuilder.CreateBox('chimney', { width: 0.52, height: 1.2, depth: 0.52 }, scene), w * 0.28, 0.35 + h + 0.72, -d * 0.22));
-    pushPart(stoneMat, place(MeshBuilder.CreateBox('chimneyCap', { width: 0.68, height: 0.12, depth: 0.68 }, scene), w * 0.28, 0.35 + h + 1.35, -d * 0.22));
+    pushPart(stoneMat, place(CreateBox('chimney', { width: 0.52, height: 1.2, depth: 0.52 }, scene), w * 0.28, 0.35 + h + 0.72, -d * 0.22));
+    pushPart(stoneMat, place(CreateBox('chimneyCap', { width: 0.68, height: 0.12, depth: 0.68 }, scene), w * 0.28, 0.35 + h + 1.35, -d * 0.22));
 
     // Porte en bois épaisse + cadre + pentures de fer
-    pushPart(darkWoodMat, place(MeshBuilder.CreateBox('doorFrame', { width: 1.02, height: 1.72, depth: 0.18 }, scene), 0, 0.35 + 0.86, d / 2 + 0.02));
-    pushPart(woodMat, place(MeshBuilder.CreateBox('door', { width: 0.82, height: 1.62, depth: 0.12 }, scene), 0, 0.35 + 0.81, d / 2 + 0.06));
-    pushPart(ironMat, place(MeshBuilder.CreateBox('doorBand', { width: 0.64, height: 0.07, depth: 0.15 }, scene), 0, 0.35 + 1.15, d / 2 + 0.07));
+    pushPart(darkWoodMat, place(CreateBox('doorFrame', { width: 1.02, height: 1.72, depth: 0.18 }, scene), 0, 0.35 + 0.86, d / 2 + 0.02));
+    pushPart(woodMat, place(CreateBox('door', { width: 0.82, height: 1.62, depth: 0.12 }, scene), 0, 0.35 + 0.81, d / 2 + 0.06));
+    pushPart(ironMat, place(CreateBox('doorBand', { width: 0.64, height: 0.07, depth: 0.15 }, scene), 0, 0.35 + 1.15, d / 2 + 0.07));
 
     // Fenêtres encadrées + volets en bois (matériau dynamique jour/nuit)
     for (const sx of [-1, 1]) {
       const wx = sx * (w * 0.3);
       const wy = 0.35 + h * 0.56;
       const wz = d / 2 + 0.04;
-      pushPart(darkWoodMat, place(MeshBuilder.CreateBox('winFrame', { width: 0.68, height: 0.68, depth: 0.12 }, scene), wx, wy, wz));
+      pushPart(darkWoodMat, place(CreateBox('winFrame', { width: 0.68, height: 0.68, depth: 0.12 }, scene), wx, wy, wz));
       for (const sh of [-0.38, 0.38]) {
-        pushPart(woodMat, place(MeshBuilder.CreateBox('shutter', { width: 0.16, height: 0.62, depth: 0.09 }, scene), wx + sh, wy, wz + 0.02));
+        pushPart(woodMat, place(CreateBox('shutter', { width: 0.16, height: 0.62, depth: 0.09 }, scene), wx + sh, wy, wz + 0.02));
       }
-      const win = MeshBuilder.CreateBox('window', { width: 0.5, height: 0.5, depth: 0.14 }, scene);
+      const win = CreateBox('window', { width: 0.5, height: 0.5, depth: 0.14 }, scene);
       place(win, wx, wy, wz + 0.01);
       win.material = windowMat;
       win.isPickable = false;
@@ -1088,22 +1089,22 @@ function buildVillage(
 
     // Auvent marchand ou porche
     if (spec.awningMat) {
-      const awn = MeshBuilder.CreateBox('awning', { width: w * 0.88, height: 0.08, depth: 1.15 }, scene);
+      const awn = CreateBox('awning', { width: w * 0.88, height: 0.08, depth: 1.15 }, scene);
       place(awn, 0, 0.35 + 1.88, d / 2 + 0.55, 0, 0.24);
       pushPart(spec.awningMat, awn);
       for (const px of [-w * 0.4, w * 0.4]) {
-        pushPart(woodMat, place(MeshBuilder.CreateCylinder('awnPost', { height: 1.8, diameter: 0.11, tessellation: 6 }, scene), px, 0.9, d / 2 + 1.05));
+        pushPart(woodMat, place(CreateCylinder('awnPost', { height: 1.8, diameter: 0.11, tessellation: 6 }, scene), px, 0.9, d / 2 + 1.05));
       }
     }
     if (spec.porch) {
-      pushPart(darkWoodMat, place(MeshBuilder.CreateBox('porchRoof', { width: 1.8, height: 0.14, depth: 1.0 }, scene), 0, 0.35 + 1.95, d / 2 + 0.45, 0, 0.22));
+      pushPart(darkWoodMat, place(CreateBox('porchRoof', { width: 1.8, height: 0.14, depth: 1.0 }, scene), 0, 0.35 + 1.95, d / 2 + 0.45, 0, 0.22));
       for (const px of [-0.78, 0.78]) {
-        pushPart(darkWoodMat, place(MeshBuilder.CreateBox('porchPost', { width: 0.14, height: 1.9, depth: 0.14 }, scene), px, 0.95, d / 2 + 0.88));
+        pushPart(darkWoodMat, place(CreateBox('porchPost', { width: 0.14, height: 1.9, depth: 0.14 }, scene), px, 0.95, d / 2 + 0.88));
       }
     }
     if (spec.bannerMat) {
-      pushPart(darkWoodMat, place(MeshBuilder.CreateCylinder('banPole', { height: 1.2, diameter: 0.08, tessellation: 6 }, scene), 0, 0.35 + h + 0.2, d / 2 + 0.45, 0, Math.PI / 2));
-      pushPart(spec.bannerMat, place(MeshBuilder.CreateBox('banCloth', { width: 0.65, height: 1.1, depth: 0.04 }, scene), 0, 0.35 + h - 0.35, d / 2 + 0.95));
+      pushPart(darkWoodMat, place(CreateCylinder('banPole', { height: 1.2, diameter: 0.08, tessellation: 6 }, scene), 0, 0.35 + h + 0.2, d / 2 + 0.45, 0, Math.PI / 2));
+      pushPart(spec.bannerMat, place(CreateBox('banCloth', { width: 0.65, height: 1.1, depth: 0.04 }, scene), 0, 0.35 + h - 0.35, d / 2 + 0.95));
     }
   };
 
@@ -1123,14 +1124,14 @@ function buildVillage(
   // --- ACCESSOIRES THÉMATIQUES DES QUARTIERS (Forge, Échoppe, Chasse, Puits) ---
   // Puits en pierre avec toit en tuiles, seau suspendu et eau bleue
   const wellX = -2.8, wellZ = -2.6;
-  pushPart(stoneMat, (() => { const m = MeshBuilder.CreateCylinder('wellWall', { height: 0.95, diameter: 1.75, tessellation: 14 }, scene); m.position.set(wellX, 0.47, wellZ); return m; })());
-  pushPart(stoneMat, (() => { const m = MeshBuilder.CreateTorus('wellRim', { diameter: 1.76, thickness: 0.22, tessellation: 14 }, scene); m.position.set(wellX, 0.96, wellZ); m.scaling.y = 0.55; return m; })());
+  pushPart(stoneMat, (() => { const m = CreateCylinder('wellWall', { height: 0.95, diameter: 1.75, tessellation: 14 }, scene); m.position.set(wellX, 0.47, wellZ); return m; })());
+  pushPart(stoneMat, (() => { const m = CreateTorus('wellRim', { diameter: 1.76, thickness: 0.22, tessellation: 14 }, scene); m.position.set(wellX, 0.96, wellZ); m.scaling.y = 0.55; return m; })());
   for (const sx of [-0.76, 0.76]) {
-    pushPart(darkWoodMat, (() => { const m = MeshBuilder.CreateBox('wellPost', { width: 0.14, height: 1.6, depth: 0.14 }, scene); m.position.set(wellX + sx, 1.5, wellZ); return m; })());
+    pushPart(darkWoodMat, (() => { const m = CreateBox('wellPost', { width: 0.14, height: 1.6, depth: 0.14 }, scene); m.position.set(wellX + sx, 1.5, wellZ); return m; })());
   }
-  pushPart(darkWoodMat, (() => { const m = MeshBuilder.CreateCylinder('wellAxle', { height: 1.6, diameter: 0.12, tessellation: 8 }, scene); m.rotation.z = Math.PI / 2; m.position.set(wellX, 1.85, wellZ); return m; })());
-  pushPart(roofRedMat, (() => { const m = MeshBuilder.CreateCylinder('wellRoof', { height: 0.72, diameterBottom: 2.35, diameterTop: 0.1, tessellation: 4 }, scene); m.position.set(wellX, 2.55, wellZ); m.rotation.y = Math.PI / 4; return m; })());
-  const wellWater = MeshBuilder.CreateDisc('wellWater', { radius: 0.68, tessellation: 14 }, scene);
+  pushPart(darkWoodMat, (() => { const m = CreateCylinder('wellAxle', { height: 1.6, diameter: 0.12, tessellation: 8 }, scene); m.rotation.z = Math.PI / 2; m.position.set(wellX, 1.85, wellZ); return m; })());
+  pushPart(roofRedMat, (() => { const m = CreateCylinder('wellRoof', { height: 0.72, diameterBottom: 2.35, diameterTop: 0.1, tessellation: 4 }, scene); m.position.set(wellX, 2.55, wellZ); m.rotation.y = Math.PI / 4; return m; })());
+  const wellWater = CreateDisc('wellWater', { radius: 0.68, tessellation: 14 }, scene);
   wellWater.rotation.x = Math.PI / 2;
   wellWater.position.set(wellX, 0.85, wellZ);
   wellWater.material = waterDiscMat(scene);
@@ -1139,16 +1140,16 @@ function buildVillage(
 
   // Enclume & âtre de Bruni (près de (-5, -6))
   const anvilX = -6.3, anvilZ = -6.5;
-  pushPart(woodMat, (() => { const m = MeshBuilder.CreateCylinder('anvilBlock', { height: 0.55, diameter: 0.58, tessellation: 8 }, scene); m.position.set(anvilX, 0.27, anvilZ); return m; })());
-  pushPart(ironMat, (() => { const m = MeshBuilder.CreateBox('anvilBase', { width: 0.45, height: 0.22, depth: 0.3 }, scene); m.position.set(anvilX, 0.65, anvilZ); return m; })());
-  pushPart(ironMat, (() => { const m = MeshBuilder.CreateBox('anvilTop', { width: 0.72, height: 0.16, depth: 0.28 }, scene); m.position.set(anvilX, 0.82, anvilZ); return m; })());
-  pushPart(stoneMat, (() => { const m = MeshBuilder.CreateBox('forgeHearth', { width: 1.15, height: 0.9, depth: 0.95 }, scene); m.position.set(anvilX - 1.1, 0.45, anvilZ - 0.6); return m; })());
+  pushPart(woodMat, (() => { const m = CreateCylinder('anvilBlock', { height: 0.55, diameter: 0.58, tessellation: 8 }, scene); m.position.set(anvilX, 0.27, anvilZ); return m; })());
+  pushPart(ironMat, (() => { const m = CreateBox('anvilBase', { width: 0.45, height: 0.22, depth: 0.3 }, scene); m.position.set(anvilX, 0.65, anvilZ); return m; })());
+  pushPart(ironMat, (() => { const m = CreateBox('anvilTop', { width: 0.72, height: 0.16, depth: 0.28 }, scene); m.position.set(anvilX, 0.82, anvilZ); return m; })());
+  pushPart(stoneMat, (() => { const m = CreateBox('forgeHearth', { width: 1.15, height: 0.9, depth: 0.95 }, scene); m.position.set(anvilX - 1.1, 0.45, anvilZ - 0.6); return m; })());
   const emberMat = new PBRMaterial('forgeEmberMat', scene);
   emberMat.albedoColor = new Color3(1, 0.42, 0.1);
   emberMat.emissiveColor = new Color3(1, 0.35, 0.06);
   emberMat.roughness = 0.7;
   emberMat.freeze();
-  const embers = MeshBuilder.CreateBox('forgeEmbers', { width: 0.68, height: 0.16, depth: 0.55 }, scene);
+  const embers = CreateBox('forgeEmbers', { width: 0.68, height: 0.16, depth: 0.55 }, scene);
   embers.position.set(anvilX - 1.1, 0.92, anvilZ - 0.6);
   embers.material = emberMat;
   embers.freezeWorldMatrix();
@@ -1156,15 +1157,15 @@ function buildVillage(
 
   // Étal & caisses de Mira (près de (-5.5, 4))
   const stallX = -7.0, stallZ = 5.3;
-  pushPart(woodMat, (() => { const m = MeshBuilder.CreateBox('stallCounter', { width: 1.65, height: 0.85, depth: 0.7 }, scene); m.position.set(stallX, 0.42, stallZ); m.rotation.y = -0.65; return m; })());
-  pushPart(woodMat, (() => { const m = MeshBuilder.CreateBox('crate1', { width: 0.58, height: 0.58, depth: 0.58 }, scene); m.position.set(stallX + 1.15, 0.29, stallZ + 0.55); m.rotation.y = 0.3; return m; })());
-  pushPart(darkWoodMat, (() => { const m = MeshBuilder.CreateCylinder('barrel1', { height: 0.78, diameter: 0.54, tessellation: 10 }, scene); m.position.set(stallX - 1.05, 0.39, stallZ - 0.65); return m; })());
+  pushPart(woodMat, (() => { const m = CreateBox('stallCounter', { width: 1.65, height: 0.85, depth: 0.7 }, scene); m.position.set(stallX, 0.42, stallZ); m.rotation.y = -0.65; return m; })());
+  pushPart(woodMat, (() => { const m = CreateBox('crate1', { width: 0.58, height: 0.58, depth: 0.58 }, scene); m.position.set(stallX + 1.15, 0.29, stallZ + 0.55); m.rotation.y = 0.3; return m; })());
+  pushPart(darkWoodMat, (() => { const m = CreateCylinder('barrel1', { height: 0.78, diameter: 0.54, tessellation: 10 }, scene); m.position.set(stallX - 1.05, 0.39, stallZ - 0.65); return m; })());
   // Fioles colorées sur le comptoir de Mira
   const vialCols = [new Color3(0.95, 0.25, 0.32), new Color3(0.24, 0.68, 0.98), new Color3(0.32, 0.9, 0.48)];
   vialCols.forEach((vc, vi) => {
     const vm = new PBRMaterial(`vialMat${vi}`, scene);
     vm.albedoColor = vc; vm.emissiveColor = vc.scale(0.35); vm.roughness = 0.25; vm.freeze();
-    const vial = MeshBuilder.CreateCylinder(`vial${vi}`, { height: 0.24, diameterTop: 0.08, diameterBottom: 0.14, tessellation: 7 }, scene);
+    const vial = CreateCylinder(`vial${vi}`, { height: 0.24, diameterTop: 0.08, diameterBottom: 0.14, tessellation: 7 }, scene);
     vial.position.set(stallX + (vi - 1) * 0.32, 0.97, stallZ - (vi - 1) * 0.22);
     vial.material = vm;
     vial.freezeWorldMatrix();
@@ -1173,10 +1174,10 @@ function buildVillage(
 
   // Cible d'archerie de Rowan (près de (6, 4.5))
   const tgtX = 7.6, tgtZ = 5.6;
-  pushPart(darkWoodMat, (() => { const m = MeshBuilder.CreateCylinder('targetLegL', { height: 1.45, diameter: 0.09, tessellation: 6 }, scene); m.position.set(tgtX - 0.32, 0.68, tgtZ); m.rotation.z = -0.22; return m; })());
-  pushPart(darkWoodMat, (() => { const m = MeshBuilder.CreateCylinder('targetLegR', { height: 1.45, diameter: 0.09, tessellation: 6 }, scene); m.position.set(tgtX + 0.32, 0.68, tgtZ); m.rotation.z = 0.22; return m; })());
-  pushPart(wallMat, (() => { const m = MeshBuilder.CreateCylinder('targetFace', { height: 0.14, diameter: 0.92, tessellation: 14 }, scene); m.position.set(tgtX, 1.05, tgtZ); m.rotation.x = Math.PI / 2; m.rotation.y = 0.65; return m; })());
-  pushPart(roofRedMat, (() => { const m = MeshBuilder.CreateCylinder('targetRing', { height: 0.16, diameter: 0.5, tessellation: 12 }, scene); m.position.set(tgtX, 1.05, tgtZ); m.rotation.x = Math.PI / 2; m.rotation.y = 0.65; return m; })());
+  pushPart(darkWoodMat, (() => { const m = CreateCylinder('targetLegL', { height: 1.45, diameter: 0.09, tessellation: 6 }, scene); m.position.set(tgtX - 0.32, 0.68, tgtZ); m.rotation.z = -0.22; return m; })());
+  pushPart(darkWoodMat, (() => { const m = CreateCylinder('targetLegR', { height: 1.45, diameter: 0.09, tessellation: 6 }, scene); m.position.set(tgtX + 0.32, 0.68, tgtZ); m.rotation.z = 0.22; return m; })());
+  pushPart(wallMat, (() => { const m = CreateCylinder('targetFace', { height: 0.14, diameter: 0.92, tessellation: 14 }, scene); m.position.set(tgtX, 1.05, tgtZ); m.rotation.x = Math.PI / 2; m.rotation.y = 0.65; return m; })());
+  pushPart(roofRedMat, (() => { const m = CreateCylinder('targetRing', { height: 0.16, diameter: 0.5, tessellation: 12 }, scene); m.position.set(tgtX, 1.05, tgtZ); m.rotation.x = Math.PI / 2; m.rotation.y = 0.65; return m; })());
 
   // --- PALISSADE EN BOIS + PORTAILS DE PIERRE AUX 4 ENTRÉES ---
   const FENCE_SEGMENTS = 24;
@@ -1187,7 +1188,7 @@ function buildVillage(
     // Laisser les 4 avenues ouvertes (piliers de pierre au bord des entrées)
     const onRoad = Math.min(Math.abs(x), Math.abs(z)) < 1.85;
     if (onRoad) continue;
-    const post = MeshBuilder.CreateCylinder(`fencePost${i}`, { height: 1.15, diameterTop: 0.16, diameterBottom: 0.22, tessellation: 6 }, scene);
+    const post = CreateCylinder(`fencePost${i}`, { height: 1.15, diameterTop: 0.16, diameterBottom: 0.22, tessellation: 6 }, scene);
     post.position.set(x, 0.56, z);
     pushPart(darkWoodMat, post);
 
@@ -1197,7 +1198,7 @@ function buildVillage(
     const midA = (a + nextA) / 2;
     const span = Math.hypot(nx - x, nz - z);
     for (const ry of [0.45, 0.86]) {
-      const rail = MeshBuilder.CreateBox(`fenceRail${i}_${ry}`, { width: span + 0.08, height: 0.1, depth: 0.08 }, scene);
+      const rail = CreateBox(`fenceRail${i}_${ry}`, { width: span + 0.08, height: 0.1, depth: 0.08 }, scene);
       rail.position.set((x + nx) / 2, ry, (z + nz) / 2);
       rail.rotation.y = -midA + Math.PI / 2;
       pushPart(woodMat, rail);
@@ -1208,8 +1209,8 @@ function buildVillage(
     for (const side of [-1.75, 1.75]) {
       const px = dx !== 0 ? dx * fenceR : side;
       const pz = dz !== 0 ? dz * fenceR : side;
-      pushPart(stoneMat, (() => { const m = MeshBuilder.CreateBox('gatePillar', { width: 0.65, height: 1.85, depth: 0.65 }, scene); m.position.set(px, 0.92, pz); return m; })());
-      pushPart(stoneMat, (() => { const m = MeshBuilder.CreateBox('gateCap', { width: 0.82, height: 0.18, depth: 0.82 }, scene); m.position.set(px, 1.9, pz); return m; })());
+      pushPart(stoneMat, (() => { const m = CreateBox('gatePillar', { width: 0.65, height: 1.85, depth: 0.65 }, scene); m.position.set(px, 0.92, pz); return m; })());
+      pushPart(stoneMat, (() => { const m = CreateBox('gateCap', { width: 0.82, height: 0.18, depth: 0.82 }, scene); m.position.set(px, 1.9, pz); return m; })());
     }
   }
 
@@ -1236,7 +1237,7 @@ function buildVillage(
   const halos: Mesh[] = [];
 
   const addHalo = (x: number, y: number, z: number, size: number, glint = 0, mat: StandardMaterial = haloMat): void => {
-    const halo = MeshBuilder.CreatePlane(`halo${halos.length}`, { size }, scene);
+    const halo = CreatePlane(`halo${halos.length}`, { size }, scene);
     halo.position.set(x, y, z);
     halo.billboardMode = Mesh.BILLBOARDMODE_ALL;
     halo.material = mat;
@@ -1247,7 +1248,7 @@ function buildVillage(
     meshes.push(halo);
     halos.push(halo);
     if (glint > 0) {
-      const core = MeshBuilder.CreatePlane(`glint${halos.length}`, { size: size * glint }, scene);
+      const core = CreatePlane(`glint${halos.length}`, { size: size * glint }, scene);
       core.position.set(x, y, z);
       core.billboardMode = Mesh.BILLBOARDMODE_ALL;
       core.material = glintMat;
@@ -1284,15 +1285,15 @@ function buildVillage(
   const lampPositions: Array<[number, number, number]> = [[4.3, 4.3, -Math.PI * 0.75], [-4.3, 4.3, Math.PI * 0.75], [4.3, -4.3, -Math.PI * 0.25]];
   lampPositions.forEach(([lx, lz, yaw], i) => {
     const dx = Math.sin(yaw) * 0.45, dz = Math.cos(yaw) * 0.45;
-    const pole = MeshBuilder.CreateCylinder(`lampPole${i}`, { height: 2.45, diameterTop: 0.1, diameterBottom: 0.16, tessellation: 6 }, scene);
+    const pole = CreateCylinder(`lampPole${i}`, { height: 2.45, diameterTop: 0.1, diameterBottom: 0.16, tessellation: 6 }, scene);
     pole.position.set(lx, 1.22, lz); pole.material = ironMat; pole.freezeWorldMatrix();
-    const plinth = MeshBuilder.CreateBox(`lampBase${i}`, { width: 0.36, height: 0.28, depth: 0.36 }, scene);
+    const plinth = CreateBox(`lampBase${i}`, { width: 0.36, height: 0.28, depth: 0.36 }, scene);
     plinth.position.set(lx, 0.14, lz); plinth.material = stoneMat; plinth.freezeWorldMatrix();
-    const arm = MeshBuilder.CreateBox(`lampArm${i}`, { width: 0.08, height: 0.08, depth: 0.52 }, scene);
+    const arm = CreateBox(`lampArm${i}`, { width: 0.08, height: 0.08, depth: 0.52 }, scene);
     arm.position.set(lx + dx * 0.5, 2.38, lz + dz * 0.5); arm.rotation.y = yaw; arm.material = ironMat; arm.freezeWorldMatrix();
-    const cageCap = MeshBuilder.CreateCylinder(`lampCap${i}`, { height: 0.18, diameterTop: 0.04, diameterBottom: 0.36, tessellation: 4 }, scene);
+    const cageCap = CreateCylinder(`lampCap${i}`, { height: 0.18, diameterTop: 0.04, diameterBottom: 0.36, tessellation: 4 }, scene);
     cageCap.position.set(lx + dx, 2.25, lz + dz); cageCap.material = ironMat; cageCap.freezeWorldMatrix();
-    const core = MeshBuilder.CreateCylinder(`lampGlass${i}`, { height: 0.28, diameterTop: 0.22, diameterBottom: 0.16, tessellation: 6 }, scene);
+    const core = CreateCylinder(`lampGlass${i}`, { height: 0.28, diameterTop: 0.22, diameterBottom: 0.16, tessellation: 6 }, scene);
     core.position.set(lx + dx, 2.04, lz + dz); core.material = lanternCoreMat; core.freezeWorldMatrix();
     meshes.push(pole, plinth, arm, cageCap, core);
 
@@ -1309,9 +1310,9 @@ function buildVillage(
   // Braseros de pierre aux portes Nord & Sud
   const torchPositions: Array<[number, number]> = [[2.2, 14.2], [-2.2, -14.2]];
   torchPositions.forEach(([bx, bz], i) => {
-    const bowl = MeshBuilder.CreateCylinder(`brazier${i}`, { height: 0.75, diameterTop: 0.56, diameterBottom: 0.32, tessellation: 8 }, scene);
+    const bowl = CreateCylinder(`brazier${i}`, { height: 0.75, diameterTop: 0.56, diameterBottom: 0.32, tessellation: 8 }, scene);
     bowl.position.set(bx, 0.38, bz); bowl.material = ironMat; bowl.freezeWorldMatrix();
-    const flame = MeshBuilder.CreateCylinder(`brazierFlame${i}`, { height: 0.42, diameterTop: 0.02, diameterBottom: 0.28, tessellation: 5 }, scene);
+    const flame = CreateCylinder(`brazierFlame${i}`, { height: 0.42, diameterTop: 0.02, diameterBottom: 0.28, tessellation: 5 }, scene);
     flame.position.set(bx, 0.92, bz); flame.material = flameMat; flame.isPickable = false;
     meshes.push(bowl, flame);
     flames.push(flame);

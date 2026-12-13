@@ -1,18 +1,21 @@
 name: AI models probe
 
-# Vérifie depuis un runner GitHub quels modèles gratuits répondent vraiment.
-# Déclenchement manuel uniquement ; aucune écriture dans le repo.
+# Vérifie depuis un runner GitHub que chaque modèle des chaînes par défaut (dev, triage, review)
+# existe encore, est toujours gratuit et sait appeler un outil. Lancée par le watchdog quand
+# son dernier run a plus de 24 h (les crons GitHub sont trop souvent abandonnés), ou à la main.
+# Deux jobs : `probe` lance opencode sans aucun jeton ; `report`, seul à pouvoir écrire, ouvre
+# une issue si un modèle est mort, à partir de deux chaînes de texte traitées comme des données.
 on:
   workflow_dispatch:
     inputs:
       models:
-        description: "Modèles à tester (vide = chaîne par défaut)"
+        description: "Modèles à tester (vide = union des chaînes dev, triage et review)"
         required: false
         type: string
       timeout_seconds:
         description: "Timeout par modèle (secondes)"
         required: false
-        default: '45'
+        default: '90'
         type: string
 
 permissions:
@@ -28,35 +31,112 @@ jobs:
     name: test des modèles opencode
     runs-on: ubuntu-latest
     timeout-minutes: 25
+    outputs:
+      dead: ${{ steps.probe.outputs.dead }}
+      candidates: ${{ steps.probe.outputs.candidates }}
     env:
       MODELS: ${{ inputs.models }}
       PROBE_TIMEOUT: ${{ inputs.timeout_seconds }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - uses: ./.github/actions/setup-opencode
-      - name: tester chaque modèle
+      - name: contrôler les catalogues puis sonder chaque modèle
+        id: probe
         run: |
           set -uo pipefail
-          CHAIN=$(OPENCODE_ROLE=dev OPENCODE_MODELS="$MODELS" scripts/ai/run-opencode.sh --list-models)
-          LIMIT=$(( ${PROBE_TIMEOUT%.*} > 0 ? ${PROBE_TIMEOUT%.*} : 240 ))
-          echo '| Modèle | Résultat | Durée | Détail |' >> "$GITHUB_STEP_SUMMARY"
-          echo '|---|---|---|---|' >> "$GITHUB_STEP_SUMMARY"
-          ok=0
-          ko=0
+          CHAIN=${MODELS:-$(for ROLE in dev triage review; do OPENCODE_ROLE=$ROLE OPENCODE_MODELS='' OPENCODE_MODEL='' scripts/ai/run-opencode.sh --list-models; done | sort -u)}
+          case "${PROBE_TIMEOUT:-}" in ''|*[!0-9]*) LIMIT=90 ;; *) LIMIT=$PROBE_TIMEOUT ;; esac
+
+          # 1) Catalogues, sans aucune requête à un modèle : un modèle disparu ou devenu payant est mort.
+          curl -fsS --retry 2 --max-time 30 https://api.kilo.ai/api/gateway/models -o /tmp/kilo.json \
+            || echo "::warning::catalogue Kilo illisible : contrôle de catalogue ignoré pour Kilo."
+          opencode models --standalone > /tmp/oc-models.txt 2>/dev/null || rm -f /tmp/oc-models.txt
+          # shellcheck disable=SC2086  # CHAIN : identifiants de modèles séparés par des espaces
+          GONE=$(node scripts/ai/probe-catalog.mjs dead /tmp/kilo.json /tmp/oc-models.txt $CHAIN || true)
+
+          # 2) Appel d'outil réel. La valeur attendue n'existe que dans l'environnement du shell :
+          #    un modèle qui répond sans lancer l'outil ne peut pas la deviner.
+          export PROBE_NONCE="$RANDOM$RANDOM"
+          cat > /tmp/probe-prompt.md <<'TXT'
+          Exécute `echo SONDE_$PROBE_NONCE` avec l'outil shell, puis réponds uniquement par sa sortie.
+          TXT
+          { echo '| Modèle | Résultat | Durée | Détail |'; echo '|---|---|---|---|'; } >> "$GITHUB_STEP_SUMMARY"
+          OK=0
+          DEAD=""
           for MODEL in $CHAIN; do
-            start=$(date +%s)
-            code=0
-            timeout -k 10 "$LIMIT" opencode run --auto -m "$MODEL" 'Réponds uniquement OK' > /tmp/probe.log 2>&1 < /dev/null || code=$?
-            if [ "$code" -eq 0 ] && grep -aqE '^[[:space:]]*OK[[:space:]]*$' /tmp/probe.log; then
-              state='✅ OK'; ok=$((ok + 1))
-            else
-              state='❌ KO'; ko=$((ko + 1))
+            if grep -qxF -- "$MODEL" <<< "$GONE"; then
+              DEAD="$DEAD $MODEL"
+              echo "| \`$MODEL\` | ❌ absent du catalogue ou plus gratuit | - | - |" >> "$GITHUB_STEP_SUMMARY"
+              echo "$MODEL -> absent du catalogue ou plus gratuit"
+              continue
             fi
-            elapsed=$(( $(date +%s) - start ))
-            detail=$(grep -av '^[[:space:]]*$' /tmp/probe.log | tail -n 1 | cut -c1-160 | tr -d '|' | sed 's/`/\x27/g' || true)
-            detail=${detail:-"aucune sortie (code $code)"}
-            echo "| \`$MODEL\` | $state | ${elapsed}s | $detail |" >> "$GITHUB_STEP_SUMMARY"
-            echo "$MODEL -> $state (${elapsed}s) : $detail"
+            START=$(date +%s)
+            rm -f /tmp/opencode-run.ok.log
+            # run-opencode.sh apporte le timeout, la détection d'inactivité et celle des murs de quota.
+            # GitHub lance `bash -e` : le `|| CODE=$?` empêche un modèle en échec d'arrêter la sonde.
+            CODE=0
+            OUT=$(OPENCODE_MODELS="$MODEL" OPENCODE_ROLE=probe OPENCODE_LIMIT_RETRIES=0 OPENCODE_IDLE_S="$LIMIT" \
+              OPENCODE_TIMEOUT_MIN=$(awk -v s="$LIMIT" 'BEGIN { printf "%.2f", s / 60 }') \
+              scripts/ai/run-opencode.sh /tmp/probe-prompt.md 2>&1) || CODE=$?
+            if [ "$CODE" -eq 0 ] && grep -aqF "SONDE_$PROBE_NONCE" /tmp/opencode-run.ok.log; then
+              STATE='✅ OK'; OK=$((OK + 1))
+            elif grep -q 'limite de quota détectée' <<< "$OUT"; then
+              # Un mur de quota dépend de l'IP du runner : il ne dit rien du modèle.
+              STATE='⏳ quota'
+            else
+              STATE='❌ KO'; DEAD="$DEAD $MODEL"
+            fi
+            ELAPSED=$(( $(date +%s) - START ))
+            DETAIL=$(grep -av '^[[:space:]]*$' /tmp/opencode-run.log 2>/dev/null | tail -n 1 | cut -c1-160 | tr -d '|`' || true)
+            echo "| \`$MODEL\` | $STATE | ${ELAPSED}s | ${DETAIL:-aucune sortie (code $CODE)} |" >> "$GITHUB_STEP_SUMMARY"
+            echo "$MODEL -> $STATE (${ELAPSED}s) : ${DETAIL:-aucune sortie (code $CODE)}"
           done
-          echo "$ok modèle(s) OK, $ko KO"
-          [ "$ok" -ge 1 ] || { echo '::error::aucun modèle gratuit n’a répondu'; exit 1; }
+
+          # shellcheck disable=SC2086
+          CANDIDATES=$(node scripts/ai/probe-catalog.mjs candidates /tmp/kilo.json /tmp/oc-models.txt $CHAIN | paste -sd ',' - || true)
+          {
+            echo "dead=${DEAD# }"
+            echo "candidates=$CANDIDATES"
+          } >> "$GITHUB_OUTPUT"
+          if [ -n "$DEAD" ]; then
+            echo "::error::modèle(s) des chaînes par défaut mort(s) :$DEAD — mettre à jour scripts/ai/run-opencode.sh et opencode.json. Candidats gratuits avec appel d'outil : ${CANDIDATES:-aucun}"
+            exit 1
+          fi
+          [ "$OK" -ge 1 ] || { echo "::error::aucun modèle gratuit n'a répondu (murs de quota sur ce runner)"; exit 1; }
+          echo "$OK modèle(s) OK, aucun modèle mort."
+
+  report:
+    name: issue si un modèle des chaînes est mort
+    needs: probe
+    if: always() && needs.probe.outputs.dead != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      issues: write
+    env:
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      GH_REPO: ${{ github.repository }}
+      DEAD: ${{ needs.probe.outputs.dead }}
+      CANDIDATES: ${{ needs.probe.outputs.candidates }}
+      RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+    steps:
+      - name: ouvrir une issue dédupliquée par son titre
+        run: |
+          set -euo pipefail
+          TITLE='Modèles gratuits : chaîne à mettre à jour'
+          if [ "$(gh issue list --state open --search "\"$TITLE\" in:title" --json number -q 'length')" != "0" ]; then
+            echo "Issue déjà ouverte : rien à créer."
+            exit 0
+          fi
+          # Sorties du job sans jeton : des données. Seuls les caractères d'un identifiant de modèle passent.
+          clean () { printf '%s' "$1" | tr -cd 'A-Za-z0-9 ._:/(),-' | cut -c1-2000; }
+          gh label create ai:candidate --color FBCA04 --description 'Issue candidate AI (triage bots)' --force 2>/dev/null || true
+          # Sans `ai:dev` : la chaîne de modèles est ce qui fait tourner l'auto-dev, un humain la choisit.
+          gh issue create --title "$TITLE" --label ai:candidate --body "La sonde ($RUN_URL) signale des modèles des chaînes par défaut qui ont quitté le catalogue, cessé d'être gratuits ou n'appellent plus d'outil :
+
+          - morts : \`$(clean "$DEAD")\`
+          - candidats gratuits avec appel d'outil : \`$(clean "${CANDIDATES:-aucun}")\`
+
+          À faire : remplacer ces modèles dans \`scripts/ai/run-opencode.sh\` (chaînes par rôle) et \`opencode.json\` ; le test « chaînes par défaut » de \`tests/pipeline.test.ts\` vérifie la cohérence. Le pipeline continue entre-temps grâce aux autres modèles de chaque chaîne."

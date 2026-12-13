@@ -50,9 +50,9 @@ describe('simulation d’équilibrage', () => {
     expect(sum(balance.killsBy)).toBe(kills);
     expect(sum(balance.deathsBy)).toBe(deaths);
     expect(sum(balance.deathsZone)).toBe(deaths);
-    // Temps vivant : les 15 minutes moins 5 s (et une décision) par mort, réparti entre les zones.
+    // Temps vivant : les 15 minutes moins 5 s (et une décision : 200 ms à 20 Hz) par mort, réparti entre les zones.
     expect(balance.ms.total).toBeLessThanOrEqual(15 * 60_000);
-    expect(balance.ms.total).toBeGreaterThanOrEqual(15 * 60_000 - 50 - deaths * 5100);
+    expect(balance.ms.total).toBeGreaterThanOrEqual(15 * 60_000 - 200 - deaths * 5400);
     expect(sum(balance.zoneMs)).toBe(balance.ms.total);
     expect(balance.ms.fight + balance.ms.rest).toBeLessThan(balance.ms.total);
     expect(balance.levelAt.length).toBe(bot.level + 1);

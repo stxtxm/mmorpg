@@ -155,6 +155,11 @@ export function loadSettings(): GameSettings {
   }
 }
 
+/** Des réglages ont-ils déjà été enregistrés ? Alors la qualité a été choisie (menu ou mesure). */
+export function hasSavedSettings(): boolean {
+  try { return localStorage.getItem(KEY) !== null; } catch { return false; }
+}
+
 export function saveSettings(s: GameSettings): void {
   try { localStorage.setItem(KEY, JSON.stringify(s)); } catch { /* quota / mode privé */ }
 }

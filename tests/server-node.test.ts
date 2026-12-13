@@ -4,7 +4,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, 
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { WebSocket, type ClientOptions } from 'ws';
-import { startServer, type ServerOptions } from '../server/src/server';
+import { profileQueue, startServer, type ServerOptions } from '../server/src/server';
 
 // Adaptateur Node : garde-fous réseau et sauvegardes sur disque, avec de vraies sockets
 // sur un port libre choisi par le système (les règles du jeu sont dans tests/engine.test.ts).
@@ -76,6 +76,21 @@ describe('serveur Node : garde-fous réseau', () => {
     legacy.ws.close();
   });
 
+  it('/bots/report et /health : rapport gardé 1 s (une rafale ne recalcule rien), puis rafraîchi', async () => {
+    const { port } = await start();
+    const report = async (): Promise<{ at: number; world: { players: number } }> => (await fetch(`http://127.0.0.1:${port}/bots/report`)).json() as never;
+    const first = await report();
+    expect(first.world.players).toBe(0);
+    await open(port, { name: 'Ana' }).until('welcome');
+    // Dans la seconde : même instantané, alors qu'un joueur vient d'entrer.
+    expect(await report()).toEqual(first);
+    expect(await (await fetch(`http://127.0.0.1:${port}/health`)).json()).toMatchObject({ ok: true, players: 0 });
+    await delay(1050);
+    const later = await report();
+    expect(later.at).toBeGreaterThan(first.at);
+    expect(later.world.players).toBe(1);
+  });
+
   it('pas de hello dans le délai : socket fermée (1008)', async () => {
     const { port } = await start({ helloTimeoutMs: 300 });
     const mute = open(port);
@@ -131,7 +146,7 @@ describe('serveur Node : persistance par jeton', () => {
     for (let i = 0; i < 50 && !existsSync(file); i += 1) await delay(20);
     const saved = JSON.parse(readFileSync(file, 'utf8')) as { v: number; name: string; x: number };
     expect(saved).toMatchObject({ v: 1, name: 'Ana' });
-    expect(saved.x).toBeGreaterThanOrEqual(x);
+    expect(saved.x).toBeGreaterThanOrEqual(x - 0.01); // `state` arrondit à 0,01 ; le profil garde la position exacte
 
     await servers.pop()!.close(); // arrêt propre : le monde est sauvegardé
     expect(JSON.parse(readFileSync(join(dir, 'world.json'), 'utf8'))).toMatchObject({ v: 2, bots: [] });
@@ -148,6 +163,21 @@ describe('serveur Node : persistance par jeton', () => {
     expect(JSON.stringify(b.messages)).not.toContain(TOKEN);
     expect(id).toBe('p1');
     b.ws.close();
+  });
+
+  it('sauvegardes périodiques étalées : quelques profils par tick, jamais un état ancien par-dessus l’état final', () => {
+    const written: Array<[string, unknown]> = [];
+    const q = profileQueue((key, profile) => written.push([key, profile]), 2);
+    for (const key of ['a', 'b', 'c', 'd', 'e']) q.later(key, `${key}1`);
+    q.later('a', 'a2'); // modifié de nouveau avant d'être écrit : seul le dernier état compte
+    q.drain();
+    expect(written).toEqual([['a', 'a2'], ['b', 'b1']]);
+    // Déconnexion de « d » : son état final est écrit tout de suite, l'ancien en attente est abandonné.
+    q.now('d', 'd-final');
+    q.drain();
+    q.drain();
+    q.drain();
+    expect(written).toEqual([['a', 'a2'], ['b', 'b1'], ['d', 'd-final'], ['c', 'c1'], ['e', 'e1']]);
   });
 
   it('même jeton sur une seconde connexion : la première est fermée avec le code 4001', async () => {

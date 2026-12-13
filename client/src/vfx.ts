@@ -1,28 +1,36 @@
 // Effets visuels stylisés légers (sans ParticleSystem lourd) : arcs d'attaque par archétype,
 // ondes de compétence AoE, traînées d'esquive, étincelles d'impact/critique et aura de niveau.
+// Réserve FIXE créée une fois : 10 plans (arcs, anneaux) et 18 instances d'étincelles (un seul
+// draw call). Un coup ne crée ni mesh, ni matériau, ni texture : il recycle l'emplacement qui
+// finit le plus tôt. Fondu par mesh.visibility : material.alpha, au passage par 1, fait relire
+// tous les meshes à tous les matériaux.
 
-import {
-  Scene,
-  MeshBuilder,
-  StandardMaterial,
-  Color3,
-  Mesh,
-} from '@babylonjs/core';
+import type { Scene } from '@babylonjs/core/scene';
+import { StandardMaterial } from '@babylonjs/core/Materials/standardMaterial';
+import { Color3 } from '@babylonjs/core/Maths/math.color';
+import type { AbstractMesh } from '@babylonjs/core/Meshes/abstractMesh';
+import { CreatePlane } from '@babylonjs/core/Meshes/Builders/planeBuilder';
+import { CreatePolyhedron } from '@babylonjs/core/Meshes/Builders/polyhedronBuilder';
+// Effet de bord requis par createInstance (docs/ARCHITECTURE.md, « Imports Babylon.js »).
+import '@babylonjs/core/Meshes/instancedMesh';
 import type { CharacterArchetype } from './character';
 import { emissivePlaneMaterial, ringPulseTexture, slashArcTexture } from './textures';
 
-interface ActiveFx {
-  mesh: Mesh;
-  mat: StandardMaterial;
+interface Fx {
+  mesh: AbstractMesh;
+  spark: boolean;   // étincelle : gravité et réduction d'échelle ; plan : fondu
   born: number;
-  life: number;
-  kind: 'slash' | 'ring' | 'spark' | 'level';
+  end: number;      // fin de vie (ms) ; 0 = libre
+  s0: number;       // échelle au départ et à la fin
+  s1: number;
+  x: number;        // origine
+  y: number;
+  z: number;
+  rotY: number;
+  spin: number;     // rad/s
   vx: number;
   vy: number;
   vz: number;
-  startScale: number;
-  endScale: number;
-  spinRate: number;
 }
 
 export interface VfxSystem {
@@ -30,7 +38,8 @@ export interface VfxSystem {
   spawnDodge(x: number, y: number, z: number): void;
   spawnHit(x: number, y: number, z: number, crit: boolean): void;
   spawnLevelUp(x: number, y: number, z: number): void;
-  update(nowMs: number, reducedMotion: boolean): void;
+  /** `focus` : position du joueur ; les coups portés à plus de MAX_FX_DIST de lui sont ignorés. */
+  update(nowMs: number, reducedMotion: boolean, focus: { x: number; z: number }): void;
   dispose(): void;
 }
 
@@ -42,179 +51,133 @@ const ARCH_COLORS: Record<CharacterArchetype, { inner: [number, number, number];
   mage: { inner: [220, 248, 255], edge: [110, 175, 255] },
 };
 
-const MAX_FX = 28;
+const PLANES = 10;
+const SPARKS = 18;
+/** Le serveur envoie tous les dégâts du monde : au-delà, le coup est hors champ. */
+export const MAX_FX_DIST = 45;
+const GRAVITY = 9.5;
 
 export function createVfxSystem(scene: Scene): VfxSystem {
-  const active: ActiveFx[] = [];
-  const baseMats: StandardMaterial[] = [];
-
   const slashMats = new Map<CharacterArchetype, StandardMaterial>();
   for (const arch of Object.keys(ARCH_COLORS) as CharacterArchetype[]) {
     const c = ARCH_COLORS[arch];
-    const m = emissivePlaneMaterial(scene, `vfxSlash_${arch}`, slashArcTexture(scene, `vfxSlash_${arch}`, c.inner, c.edge));
-    m.alpha = 0.9;
-    slashMats.set(arch, m);
-    baseMats.push(m);
+    slashMats.set(arch, emissivePlaneMaterial(scene, `vfxSlash_${arch}`, slashArcTexture(scene, `vfxSlash_${arch}`, c.inner, c.edge)));
   }
-
   const ringGoldMat = emissivePlaneMaterial(scene, 'vfxRingGold', ringPulseTexture(scene, 'vfxRingGold', [255, 205, 90]));
   const ringSkillMat = emissivePlaneMaterial(scene, 'vfxRingSkill', ringPulseTexture(scene, 'vfxRingSkill', [110, 195, 255]));
   const ringDustMat = emissivePlaneMaterial(scene, 'vfxRingDust', ringPulseTexture(scene, 'vfxRingDust', [215, 225, 235]));
-  const sparkHitMat = new StandardMaterial('vfxSparkHit', scene);
-  sparkHitMat.disableLighting = true; sparkHitMat.emissiveColor = new Color3(1, 0.72, 0.3); sparkHitMat.diffuseColor = Color3.Black();
-  const sparkCritMat = new StandardMaterial('vfxSparkCrit', scene);
-  sparkCritMat.disableLighting = true; sparkCritMat.emissiveColor = new Color3(1, 0.92, 0.42); sparkCritMat.diffuseColor = Color3.Black();
-  baseMats.push(ringGoldMat, ringSkillMat, ringDustMat, sparkHitMat, sparkCritMat);
+  const sparkMat = new StandardMaterial('vfxSpark', scene);
+  sparkMat.disableLighting = true;
+  sparkMat.emissiveColor = new Color3(1, 0.72, 0.3);
+  sparkMat.diffuseColor = Color3.Black();
+  const baseMats = [...slashMats.values(), ringGoldMat, ringSkillMat, ringDustMat, sparkMat];
 
-  const pushFx = (fx: ActiveFx): void => {
-    if (active.length >= MAX_FX) {
-      const old = active.shift()!;
-      old.mesh.dispose(false, false);
-    }
-    active.push(fx);
+  const slot = (mesh: AbstractMesh, spark: boolean): Fx => {
+    mesh.isPickable = false;
+    mesh.setEnabled(false);
+    return { mesh, spark, born: 0, end: 0, s0: 1, s1: 1, x: 0, y: 0, z: 0, rotY: 0, spin: 0, vx: 0, vy: 0, vz: 0 };
+  };
+  const planes: Fx[] = [];
+  for (let i = 0; i < PLANES; i++) {
+    const m = CreatePlane(`fxPlane${i}`, { size: 1 }, scene);
+    m.rotation.x = Math.PI / 2; // à plat sur le sol
+    m.applyFog = false;
+    planes.push(slot(m, false));
+  }
+  const sparkSrc = CreatePolyhedron('fxSpark', { type: 1, size: 1 }, scene);
+  sparkSrc.material = sparkMat;
+  sparkSrc.isPickable = false;
+  sparkSrc.isVisible = false; // seules les instances se dessinent
+  const sparks: Fx[] = [];
+  for (let i = 0; i < SPARKS; i++) sparks.push(slot(sparkSrc.createInstance(`fxSpark${i}`), true));
+
+  let focusX = NaN;
+  let focusZ = NaN;
+  const far = (x: number, z: number): boolean => Math.hypot(x - focusX, z - focusZ) > MAX_FX_DIST;
+
+  const pose = (fx: Fx, now: number): void => {
+    const t = (now - fx.born) / 1000;
+    const p = Math.min(1, (now - fx.born) / (fx.end - fx.born));
+    fx.mesh.scaling.setAll(fx.s0 + (fx.s1 - fx.s0) * p);
+    fx.mesh.rotation.y = fx.rotY + fx.spin * t;
+    fx.mesh.position.set(fx.x + fx.vx * t, fx.y + fx.vy * t - (fx.spark ? GRAVITY * t * t : 0), fx.z + fx.vz * t);
+    if (!fx.spark) fx.mesh.visibility = (1 - p) * 0.92;
   };
 
-  const cloneMat = (src: StandardMaterial, alpha = 0.95): StandardMaterial => {
-    // Pour faire varier alpha indépendamment sans cloner la texture
-    const m = src.clone(`${src.name}_inst_${Math.random().toString(36).slice(2, 6)}`);
-    m.alpha = alpha;
-    return m;
+  // Emplacement libre (fin 0) ou, réserve pleine, celui qui finit le plus tôt : un effet long
+  // (aura de niveau) n'est pas coupé par une rafale d'effets courts.
+  const launch = (
+    pool: Fx[], life: number, x: number, y: number, z: number, s0: number, s1: number,
+    rotY = 0, spin = 0, vx = 0, vy = 0, vz = 0,
+  ): Fx => {
+    const fx = pool.reduce((a, b) => (b.end < a.end ? b : a));
+    const now = performance.now();
+    fx.born = now; fx.end = now + life;
+    fx.x = x; fx.y = y; fx.z = z; fx.s0 = s0; fx.s1 = s1;
+    fx.rotY = rotY; fx.spin = spin; fx.vx = vx; fx.vy = vy; fx.vz = vz;
+    pose(fx, now);
+    fx.mesh.setEnabled(true);
+    return fx;
+  };
+  const tick = (pool: Fx[], nowMs: number, reducedMotion: boolean): void => {
+    for (const fx of pool) {
+      if (fx.end === 0) continue;
+      if (nowMs >= fx.end || reducedMotion) {
+        fx.end = 0;
+        fx.mesh.setEnabled(false);
+      } else {
+        pose(fx, nowMs);
+      }
+    }
+  };
+  const plane = (mat: StandardMaterial, life: number, x: number, y: number, z: number, s0: number, s1: number, rotY = 0, spin = 0, vy = 0): void => {
+    launch(planes, life, x, y, z, s0, s1, rotY, spin, 0, vy).mesh.material = mat;
   };
 
   return {
     spawnSlash(x, y, z, rotY, arch, skill = false) {
-      const now = performance.now();
-      const mat = cloneMat(slashMats.get(arch) ?? slashMats.get('warrior')!, 0.92);
-      const plane = MeshBuilder.CreatePlane('fxSlash', { size: skill ? 3.8 : 2.1 }, scene);
-      plane.rotation.x = Math.PI / 2;
-      plane.rotation.y = rotY - 0.5;
-      plane.position.set(x + Math.sin(rotY) * (skill ? 0.2 : 0.75), y + 1.0, z + Math.cos(rotY) * (skill ? 0.2 : 0.75));
-      plane.material = mat;
-      plane.isPickable = false;
-      plane.applyFog = false;
-      pushFx({
-        mesh: plane, mat, born: now, life: skill ? 360 : 210,
-        kind: 'slash', vx: 0, vy: 0, vz: 0,
-        startScale: skill ? 0.75 : 0.7, endScale: skill ? 1.35 : 1.15,
-        spinRate: skill ? 11 : 7.5,
-      });
-
-      if (skill) {
-        const rMat = cloneMat(ringSkillMat, 0.85);
-        const ring = MeshBuilder.CreatePlane('fxSkillRing', { size: 1 }, scene);
-        ring.rotation.x = Math.PI / 2;
-        ring.position.set(x, y + 0.14, z);
-        ring.material = rMat;
-        ring.isPickable = false;
-        ring.applyFog = false;
-        pushFx({
-          mesh: ring, mat: rMat, born: now, life: 420,
-          kind: 'ring', vx: 0, vy: 0, vz: 0,
-          startScale: 1.0, endScale: 4.8, spinRate: 0,
-        });
-      }
+      if (far(x, z)) return;
+      const size = skill ? 3.8 : 2.1;
+      const ahead = skill ? 0.2 : 0.75;
+      plane(slashMats.get(arch) ?? slashMats.get('warrior')!, skill ? 360 : 210,
+        x + Math.sin(rotY) * ahead, y + 1.0, z + Math.cos(rotY) * ahead,
+        size * (skill ? 0.75 : 0.7), size * (skill ? 1.35 : 1.15), rotY - 0.5, skill ? 11 : 7.5);
+      if (skill) plane(ringSkillMat, 420, x, y + 0.14, z, 1.0, 4.8);
     },
 
     spawnDodge(x, y, z) {
-      const now = performance.now();
-      const mat = cloneMat(ringDustMat, 0.72);
-      const ring = MeshBuilder.CreatePlane('fxDodge', { size: 1 }, scene);
-      ring.rotation.x = Math.PI / 2;
-      ring.position.set(x, y + 0.12, z);
-      ring.material = mat;
-      ring.isPickable = false;
-      ring.applyFog = false;
-      pushFx({
-        mesh: ring, mat, born: now, life: 320,
-        kind: 'ring', vx: 0, vy: 0, vz: 0,
-        startScale: 0.55, endScale: 2.4, spinRate: 0,
-      });
+      if (far(x, z)) return;
+      plane(ringDustMat, 320, x, y + 0.12, z, 0.55, 2.4);
     },
 
     spawnHit(x, y, z, crit) {
-      const now = performance.now();
+      if (far(x, z)) return;
       const count = crit ? 6 : 4;
-      const base = crit ? sparkCritMat : sparkHitMat;
+      const size = crit ? 0.12 : 0.08;
       for (let i = 0; i < count; i++) {
         const a = (i / count) * Math.PI * 2 + Math.random() * 0.6;
         const speed = (crit ? 4.2 : 2.6) + Math.random() * 1.4;
-        const spMat = cloneMat(base, 1);
-        const sp = MeshBuilder.CreatePolyhedron('fxSpark', { type: 1, size: crit ? 0.12 : 0.08 }, scene);
-        sp.position.set(x, y + 0.9, z);
-        sp.material = spMat;
-        sp.isPickable = false;
-        pushFx({
-          mesh: sp, mat: spMat, born: now, life: crit ? 320 : 220,
-          kind: 'spark',
-          vx: Math.cos(a) * speed, vy: 2.2 + Math.random() * 1.8, vz: Math.sin(a) * speed,
-          startScale: 1, endScale: 0.1, spinRate: 6,
-        });
+        launch(sparks, crit ? 320 : 220, x, y + 0.9, z, size, size * 0.1, 0, 6,
+          Math.cos(a) * speed, 2.2 + Math.random() * 1.8, Math.sin(a) * speed);
       }
-      if (crit) {
-        const rMat = cloneMat(ringGoldMat, 0.92);
-        const ring = MeshBuilder.CreatePlane('fxCritRing', { size: 1 }, scene);
-        ring.rotation.x = Math.PI / 2;
-        ring.position.set(x, y + 0.25, z);
-        ring.material = rMat;
-        ring.isPickable = false;
-        ring.applyFog = false;
-        pushFx({
-          mesh: ring, mat: rMat, born: now, life: 340,
-          kind: 'ring', vx: 0, vy: 0, vz: 0,
-          startScale: 0.6, endScale: 2.6, spinRate: 0,
-        });
-      }
+      if (crit) plane(ringGoldMat, 340, x, y + 0.25, z, 0.6, 2.6);
     },
 
     spawnLevelUp(x, y, z) {
-      const now = performance.now();
-      for (let i = 0; i < 2; i++) {
-        const rMat = cloneMat(ringGoldMat, 0.95);
-        const ring = MeshBuilder.CreatePlane('fxLevel', { size: 1 }, scene);
-        ring.rotation.x = Math.PI / 2;
-        ring.position.set(x, y + 0.15 + i * 0.45, z);
-        ring.material = rMat;
-        ring.isPickable = false;
-        ring.applyFog = false;
-        pushFx({
-          mesh: ring, mat: rMat, born: now, life: 750,
-          kind: 'level', vx: 0, vy: 2.2 + i * 0.8, vz: 0,
-          startScale: 1.1, endScale: 3.4, spinRate: 0,
-        });
-      }
+      if (far(x, z)) return;
+      for (let i = 0; i < 2; i++) plane(ringGoldMat, 750, x, y + 0.15 + i * 0.45, z, 1.1, 3.4, 0, 0, 2.2 + i * 0.8);
     },
 
-    update(nowMs, reducedMotion) {
-      for (let i = active.length - 1; i >= 0; i--) {
-        const fx = active[i];
-        const age = nowMs - fx.born;
-        if (age >= fx.life || reducedMotion) {
-          fx.mesh.dispose(false, false);
-          fx.mat.dispose(false, false);
-          active.splice(i, 1);
-          continue;
-        }
-        const p = age / fx.life;
-        const s = fx.startScale + (fx.endScale - fx.startScale) * p;
-        fx.mesh.scaling.setAll(s);
-        fx.mat.alpha = (1 - p) * 0.92;
-        if (fx.spinRate !== 0) fx.mesh.rotation.y += fx.spinRate * 0.016;
-        if (fx.kind === 'spark') {
-          fx.mesh.position.x += fx.vx * 0.016;
-          fx.mesh.position.y += (fx.vy - 9.5 * p * 0.5) * 0.016;
-          fx.mesh.position.z += fx.vz * 0.016;
-        } else if (fx.kind === 'level') {
-          fx.mesh.position.y += fx.vy * 0.016;
-        }
-      }
+    update(nowMs, reducedMotion, focus) {
+      focusX = focus.x;
+      focusZ = focus.z;
+      tick(planes, nowMs, reducedMotion);
+      tick(sparks, nowMs, reducedMotion);
     },
 
     dispose() {
-      for (const fx of active) {
-        fx.mesh.dispose(false, false);
-        fx.mat.dispose(false, false);
-      }
-      active.length = 0;
+      for (const fx of [...planes, ...sparks]) fx.mesh.dispose(false, false);
+      sparkSrc.dispose(false, false);
       for (const m of baseMats) m.dispose(false, false);
     },
   };

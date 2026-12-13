@@ -28,6 +28,19 @@ describe('parité movement client / serveur Node / Cloudflare', () => {
     expect(a.x).toBeCloseTo(b.x, 9); expect(a.z).toBeCloseTo(b.z, 9);
     expect(a.x).toBeCloseTo(d.x, 9); expect(a.z).toBeCloseTo(d.z, 9);
   });
+  // Zone verrouillée [10,30]² : coin saillant en diagonale, axe X bloqué, axe Z bloqué, cible libre.
+  const inSquare = (x: number, z: number): boolean => x > 10 && x < 30 && z > 10 && z < 30;
+  it.each([
+    { pos: { x: 9.9, z: 9.9 }, dx: 1, dz: 1 },
+    { pos: { x: 9.9, z: 15 }, dx: 1, dz: 1 },
+    { pos: { x: 15, z: 9.9 }, dx: 1, dz: 1 },
+    { pos: { x: 9.9, z: 9.9 }, dx: -1, dz: 1 },
+  ])('applyMove identique avec zone verrouillée %#', (c) => {
+    const a = clientApplyMove(c.pos, c.dx, c.dz, 0.05, CS, CR, inSquare);
+    expect(nodeApplyMove(c.pos, c.dx, c.dz, 0.05, NS, NR, inSquare)).toEqual(a);
+    expect(cfApplyMove(c.pos, c.dx, c.dz, 0.05, FS, FR, inSquare)).toEqual(a);
+    expect(inSquare(a.x, a.z)).toBe(false);
+  });
 });
 
 import * as clientZones from '../client/src/zones';

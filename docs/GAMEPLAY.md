@@ -29,7 +29,7 @@ gauche de l'écran) et `+Z` au **sud** (en bas).
 | Lisière de Clairière | 1 à 3 | à l'ouest du village | 18 sangliers des bois, le Vieux Solitaire |
 | Bois des Ombres | 4 à 7 | au nord-est | 12 loups gris, 8 ours bruns, Croc-Noir |
 | Landes de Brume | 6 à 9 | à l'est | 10 loups de brume, 6 ours bruns, Œil-Pâle |
-| Falaises du Sud | 8 à 10 | au sud | 8 harfangs, 8 ours des falaises, le Patriarche |
+| Falaises du Sud | 8 à 10 | au sud-est | 8 harfangs, 8 ours des falaises, le Patriarche |
 | Marais du Couchant | 10 à 13 | au sud-ouest | 14 vipères des roseaux, 10 tortues des vases, la Vieille Écaille |
 | Crêtes de Givre | 13 à 16 | au nord-ouest | 14 lynx des neiges, 10 cerfs de givre, Griffe-Blanche |
 
@@ -46,7 +46,8 @@ gauche de l'écran) et `+Z` au **sud** (en bas).
 
 - Touche **M** (ou bouton 🗺 en haut à droite sur mobile). Elle montre les zones (hachurées quand
   verrouillées, surlignée quand c'est la vôtre), le village, les PNJ (losanges), les monstres
-  vivants (points rouges) et votre position (point blanc).
+  vivants **proches de vous** (points rouges : le serveur n'envoie que les créatures de votre
+  voisinage, ~50 unités) et votre position (point blanc).
 - Sous la carte : la zone où vous êtes (en direct) et une fiche par zone (niveaux, monstres, quêtes).
 
 ## Contrôles

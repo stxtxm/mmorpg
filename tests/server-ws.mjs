@@ -3,14 +3,16 @@
 //   apparition au CENTRE du village, catalogue serveur, quête acceptée, mob tué,
 //   progression de quête kill, quête fedex rendue (or gagné), chat, boss absent
 //   (désactivé volontairement — décision propriétaire du 2026-12-12).
-// Ce premier scénario joue un client HÉRITÉ (hello sans jeton). Il est suivi du scénario
-// « jeton » : reconnexion avec le même jeton → progression restaurée, une session par jeton.
+// Ce premier scénario joue un client HÉRITÉ (hello sans jeton, protocole v1). Il est suivi du
+// scénario « jeton » (reconnexion avec le même jeton → progression restaurée, une session par
+// jeton), puis du scénario « v2 » (hello.v = 2 : snapshots `s` par zone d'intérêt, à côté d'un
+// client v1 toujours servi à l'ancienne).
 // Usage : node server/dist/index.js & ; node tests/server-ws.mjs   (ou npm run test:server)
 import { randomBytes } from 'node:crypto';
 import { WebSocket } from 'ws';
 
 const URL = process.env.WS_URL ?? 'ws://127.0.0.1:2567';
-const ws = new WebSocket(URL);
+const ws = /** @type {WebSocket & { _iv?: NodeJS.Timeout }} */ (new WebSocket(URL));
 const timeout = setTimeout(() => {
   console.error(`TIMEOUT (phase=${phase})`);
   process.exit(2);
@@ -87,7 +89,70 @@ function fail(msg) {
 function succeed() {
   try { clearInterval(ws._iv); ws.close(); } catch { /* noop */ }
   console.log(`OK serveur WS ; id=${id} ackSeq=${lastAck} ; ${detail}`);
-  tokenScenario().then(() => { clearTimeout(timeout); process.exit(0); }, (e) => fail(`scénario jeton : ${e?.message ?? e}`));
+  tokenScenario().then(v2Scenario).then(() => { clearTimeout(timeout); process.exit(0); }, (e) => fail(`scénario ${phase} : ${e?.message ?? e}`));
+}
+
+// Scénario v2 : `hello.v = 2` → `welcome.v = 2` (soi seul, `online`, pas de mobs), puis seulement
+// des `s`. Un client v1 connecté en même temps garde `state`/`join`/`leave` ; chacun voit l'autre.
+async function v2Scenario() {
+  phase = 'v2';
+  const open = (hello) => new Promise((resolve) => {
+    const s = new WebSocket(URL);
+    const api = { s, messages: [] };
+    s.on('error', (e) => fail(`ERR v2 ${e.message}`));
+    s.on('open', () => s.send(JSON.stringify({ t: 'hello', ...hello })));
+    s.on('message', (d) => {
+      const m = JSON.parse(d.toString());
+      api.messages.push(m);
+      if (m.t === 'welcome') { api.welcome = m; resolve(api); }
+    });
+  });
+  const until = async (find, what) => {
+    for (let i = 0; i < 400; i += 1) {
+      const found = find();
+      if (found) return found;
+      await new Promise((r) => setTimeout(r, 25));
+    }
+    return fail(`v2 : ${what}`);
+  };
+  const snaps = (c) => c.messages.filter((m) => m.t === 's');
+
+  const neo = await open({ name: 'Neo', v: 2 });
+  const old = await open({ name: 'Vieux' });
+  if (neo.welcome.v !== 2) fail('v2 : welcome sans v = 2');
+  if (neo.welcome.players.length !== 1 || neo.welcome.players[0].id !== neo.welcome.id) fail('v2 : welcome doit ne lister que soi');
+  if (typeof neo.welcome.online !== 'number' || neo.welcome.mobs !== undefined || !neo.welcome.catalog) fail('v2 : welcome attendu avec online et catalogue, sans mobs');
+  if (old.welcome.v !== undefined) fail('v1 : welcome ne doit pas porter v');
+  if (!old.welcome.players.some((p) => p.id === neo.welcome.id)) fail('v1 : le joueur v2 doit figurer dans son welcome');
+
+  // Neo voit Vieux (champs lents puis état) et les monstres proches du village.
+  await until(() => snaps(neo).some((m) => m.pn?.some((e) => e[0] === old.welcome.id && e[1] === 'Vieux')), 'joueur v1 jamais annoncé (pn)');
+  await until(() => snaps(neo).some((m) => m.mn?.length > 0 && m.m?.length > 0), 'aucun monstre proche annoncé (mn/m)');
+  const start = await until(() => snaps(neo).find((m) => m.me)?.me, 'aucun bloc me');
+
+  // Il marche ~1 s vers l'est : 6 u/s sur l'horloge du serveur, accusé par `me` (ackSeq, ackMs).
+  const before = snaps(neo).length;
+  const t0 = Date.now();
+  neo.s.send(JSON.stringify({ t: 'input', dx: 1, dz: 0, seq: 1 }));
+  await new Promise((r) => setTimeout(r, 1000));
+  const walked = (Date.now() - t0) / 1000;
+  neo.s.send(JSON.stringify({ t: 'input', dx: 0, dz: 0, seq: 2 }));
+  const end = await until(() => snaps(neo).findLast((m) => m.me?.[2] === 2)?.me, 'arrêt jamais accusé');
+  const dist = end[0] - start[0];
+  if (Math.abs(dist - 6 * walked) > 1.2) fail(`v2 : ${dist.toFixed(2)} u parcourues en ${walked.toFixed(2)} s (6 u/s attendu)`);
+  const moving = snaps(neo).slice(before).filter((m) => m.me?.[2] === 1);
+  if (moving.length < 5 || moving.length > 12 * walked + 2) fail(`v2 : ${moving.length} blocs me en ${walked.toFixed(2)} s (10 Hz attendu)`);
+  if (moving.some((m) => Math.abs(m.me[0] - start[0] - 6 * (m.me[3] / 1000)) > 0.02)) fail('v2 : ackMs incohérent avec la position');
+  // Le client v1 le voit bouger dans `state`.
+  await until(() => old.messages.findLast((m) => m.t === 'state')?.players.find((p) => p.id === neo.welcome.id)?.x > start[0] + 3, 'v1 ne voit pas bouger le joueur v2');
+
+  old.s.close();
+  await until(() => snaps(neo).some((m) => m.pg?.includes(old.welcome.id)), 'départ du joueur v1 jamais signalé (pg)');
+  const types = [...new Set(neo.messages.map((m) => m.t))].sort().join(',');
+  if (types !== 's,welcome') fail(`v2 : messages inattendus (${types})`);
+  if (snaps(neo).some((m, i, all) => typeof m.ts !== 'number' || (i > 0 && m.ts < all[i - 1].ts))) fail('v2 : ts absent ou non croissant');
+  neo.s.close();
+  console.log(`OK v2 ; welcome v=2 (online ${neo.welcome.online}) ; ${dist.toFixed(2)} u en ${walked.toFixed(2)} s ; ${moving.length} blocs me ; ${snaps(neo).length} messages s et aucun message hérité ; v1 et v2 se voient`);
 }
 
 // Scénario jeton : le serveur rattache la progression au jeton envoyé dans `hello` ; elle revient
@@ -97,7 +162,7 @@ async function tokenScenario() {
   const token = randomBytes(16).toString('base64url');
   const session = () => new Promise((resolve) => {
     const s = new WebSocket(URL);
-    const api = { s, onMessage: () => {}, closed: new Promise((r) => s.on('close', (code) => r(code))) };
+    const api = { s, onMessage: (_m) => {}, closed: new Promise((r) => s.on('close', (code) => r(code))) };
     s.on('error', (e) => fail(`ERR jeton ${e.message}`));
     s.on('open', () => s.send(JSON.stringify({ t: 'hello', name: 'Jeton', token })));
     s.on('message', (d) => {

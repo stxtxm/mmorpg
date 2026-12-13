@@ -44,12 +44,13 @@ export const MIN_MS = 1500;
 /**
  * Recommande une qualité à partir d'une mesure RÉELLE sur l'appareil.
  * On regarde le FPS moyen ET le p95 : un FPS moyen correct avec des à-coups
- * ne mérite pas la qualité haute.
+ * ne mérite pas la qualité haute. Sans mesure exploitable, on garde `current` :
+ * rendre « moyenne » faisait MONTER la qualité d'une machine trop lente pour être mesurée.
  */
-export function recommendQuality(sample: PerfSample): Quality {
+export function recommendQuality(sample: PerfSample, current: Quality): Quality {
   // Peu de frames ne veut PAS dire « pas de données » : sur 3 s, 6 frames = ~2 fps -> basse.
   // C'est la DURÉE couverte qui dit si la mesure est exploitable.
-  if (sample.frames === 0 || sample.totalMs < MIN_MS) return 'medium';
+  if (sample.frames === 0 || sample.totalMs < MIN_MS) return current;
   if (sample.avgFps >= FPS_HIGH && sample.p95Ms <= P95_HIGH_MS) return 'high';
   if (sample.avgFps >= FPS_MEDIUM && sample.p95Ms <= P95_MEDIUM_MS) return 'medium';
   return 'low';
