@@ -58,6 +58,11 @@ export interface EngineOptions {
   now: number;
   /** Tests de charge : nombre de monstres visé (la harde de base est répétée jusqu'à l'atteindre). */
   mobs?: number;
+  /**
+   * À 20 Hz, un bot décide tous les N ticks (défaut BOT_DECIDE_TICKS, qui ménage le CPU en jeu). La
+   * simulation d'équilibrage passe 1 : ses bots de référence frappent dès la recharge, comme un joueur.
+   */
+  botDecideTicks?: number;
 }
 
 /** `hello` validé. `v` : version la plus haute parlée par le client (>= 2 : session en protocole v2). */
@@ -602,7 +607,7 @@ export class GameEngine {
     for (let s = 0; s < subSteps; s += 1) {
       // Le temps simulé avance par sous-pas (cooldowns des bots, cadence des mobs).
       const simNow = now + s * subDt * 1000;
-      this.runBots(simNow, subSteps === 1 ? BOT_DECIDE_TICKS : s % decideEvery === 0 ? 1 : 0);
+      this.runBots(simNow, subSteps === 1 ? (this.opts.botDecideTicks ?? BOT_DECIDE_TICKS) : s % decideEvery === 0 ? 1 : 0);
       // Un bot tué par un mob au milieu d'un pas long ne bouge plus.
       for (const p of movers) if (p.brain && p.deadUntil <= 0) this.move(p, subDt);
       this.dailyPass(simNow);

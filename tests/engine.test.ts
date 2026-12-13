@@ -27,7 +27,7 @@ const FRESH = {
   dailies: ['daily-chasse-lisiere', 'daily-recolte-lisiere', 'daily-pli-lisiere'], dailyResetAt: Date.UTC(2023, 10, 15),
 };
 
-function makeWorld(opts: { bots?: number; seed?: number; saved?: unknown; now?: number; boss?: boolean; mobs?: number } = {}) {
+function makeWorld(opts: { bots?: number; seed?: number; saved?: unknown; now?: number; boss?: boolean; mobs?: number; decide?: number } = {}) {
   const inbox = new Map<string, ServerToClient[]>();
   const closed: Array<{ id: string; code: number; reason: string }> = [];
   const host: EngineHost = {
@@ -41,7 +41,7 @@ function makeWorld(opts: { bots?: number; seed?: number; saved?: unknown; now?: 
   let now = opts.now ?? T0;
   let seq = 0;
   const placed = new Set<string>();
-  const engine = new GameEngine(host, { server: 'node', bots: opts.bots ?? 0, bossEnabled: opts.boss ?? false, rng: seeded(opts.seed ?? 7), now, mobs: opts.mobs }, opts.saved);
+  const engine = new GameEngine(host, { server: 'node', bots: opts.bots ?? 0, bossEnabled: opts.boss ?? false, rng: seeded(opts.seed ?? 7), now, mobs: opts.mobs, botDecideTicks: opts.decide }, opts.saved);
   const w = {
     engine, closed, inbox,
     now: () => now,
@@ -1312,8 +1312,11 @@ describe('moteur : bots habitants et rapport', () => {
     }
   });
 
-  it('bots à 20 Hz : chacun décide tous les 4 ticks, et les décisions sont étalées sur les ticks', () => {
-    const w = makeWorld({ bots: 8, seed: 3 });
+  it.each([
+    [4, 'chacun décide tous les 4 ticks, et les décisions sont étalées sur les ticks'],
+    [1, 'avec `botDecideTicks: 1` (simulation d’équilibrage), à chaque tick'],
+  ])('bots à 20 Hz, cadence %i : %s', (every) => {
+    const w = makeWorld({ bots: 8, seed: 3, decide: every === 4 ? undefined : every });
     const eye = w.join('Œil');
     // Un bot ne change de direction (`rot`) qu'à une décision : on relève à quels ticks cela arrive.
     const phases = new Map<string, Set<number>>();
@@ -1328,7 +1331,8 @@ describe('moteur : bots habitants et rapport', () => {
       });
     }
     expect(phases.size).toBe(8); // tous ont tourné au moins une fois en 30 s
-    for (const seen of phases.values()) expect([...seen]).toEqual([0]);
+    if (every === 4) for (const seen of phases.values()) expect([...seen]).toEqual([0]);
+    else expect(new Set([...phases.values()].flatMap((seen) => [...seen])).size).toBe(4); // plus seulement un tick sur 4
   });
 
   it('option `mobs` (tests de charge) : la harde est répétée jusqu’à l’effectif visé, identifiants uniques', () => {

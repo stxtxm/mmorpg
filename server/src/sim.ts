@@ -77,6 +77,8 @@ export function simulate(o: SimOptions): SimResult {
   for (let k = 0; k < o.worlds; k += 1) {
     const engine = new GameEngine({ send() {} }, {
       server: 'node', bots: o.stagger > 0 ? Math.min(1, o.bots) : o.bots, bossEnabled: false, rng: seeded(o.seed * 1000 + k), now: T0,
+      // Décision à chaque pas : en jeu (une tous les 4 ticks), une attaque attend jusqu'à 200 ms après la recharge.
+      botDecideTicks: 1,
     });
     let present = o.stagger > 0 ? Math.min(1, o.bots) : o.bots;
     for (let now = T0 + STEP_MS; now <= end; now += STEP_MS) {

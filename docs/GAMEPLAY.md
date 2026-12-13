@@ -241,7 +241,10 @@ futur : quête ordinaire = 18 % de `xpToNext(niveau requis)`, quête d'élite = 
 
 L'équilibrage se mesure **hors production**, par simulation : `npm run sim` (`server/src/sim.ts`) joue le
 **vrai moteur** (`GameEngine`, mêmes règles qu'en jeu) avec ses bots de référence, à pas fixe de 50 ms,
-horloge et hasard semés, sans réseau. Les fourchettes, et pour chacune **la** constante à bouger et son pas,
+horloge et hasard semés, sans réseau. Ses bots décident à chaque pas, comme un joueur qui frappe dès la
+recharge ; en jeu, ils ne décident qu'un tick sur quatre pour ménager le CPU (docs/ARCHITECTURE.md), ce qui
+allonge leurs combats de 10 à 20 % : mesurée ainsi, la simulation sortait 11 indicateurs de leur fourchette.
+Les fourchettes, et pour chacune **la** constante à bouger et son pas,
 sont dans `scripts/bots/balance-targets.json` : un indicateur hors fourchette se corrige en bougeant UNE
 constante d'UN pas, jamais la politique du bot. Le champ `balance` de `/bots/report` donne les mêmes
 indicateurs en production, mais ils n'y jugent rien (trois bots, peu d'heures, pas de 2 s sans humain).
