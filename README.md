@@ -4,6 +4,12 @@ MMORPG navigateur **3D**, style **WoW mais plus simple & accessible** (moins de 
 
 > **Statut honnête.** Ceci est un **MMO-lite jouable**, pas un MMORPG complet : le squelette multijoueur temps réel + PWA est vérifié, et une **première boucle RPG** existe (village, PNJ, quêtes, mobs, inventaire, or, bots habitants). La progression est sauvegardée côté serveur (jeton de personnage, sans compte). Comptes, anti-triche, groupes/guilde et scaling restent à faire : voir [Roadmap](#roadmap) et [`docs/GAMEPLAY.md`](docs/GAMEPLAY.md).
 
+## Reprendre le développement
+
+- **Agents** : lire [`AGENTS.md`](AGENTS.md) (règles du dépôt), puis [`docs/REPRISE.md`](docs/REPRISE.md) (PR ouvertes, ordre et méthode de fusion, travaux restants, exigences du propriétaire).
+- **Machine locale (NAS ou PC)** : `git clone https://github.com/stxtxm/mmorpg.git && cd mmorpg && npm ci && npm run ci`, puis [Lancer](#lancer). Héberger le serveur de jeu chez soi (Docker, Cloudflare Tunnel) : [`docs/HEBERGEMENT.md`](docs/HEBERGEMENT.md).
+- **Production** : rien à lancer à la main. Une fusion dans `master` redéploie GitHub Pages (client) et le Worker Cloudflare (socket) : [`docs/DEPLOY.md`](docs/DEPLOY.md).
+
 ## Stack
 
 - **Client** : TypeScript + **Babylon.js** (`@babylonjs/core` en **imports profonds** tree-shakés, rendu PBR, WebGL2/WebGPU, perf, LOD/instancing ready) + **Vite**.
@@ -50,7 +56,7 @@ npm run start -w server   # node server/dist/index.js  (PORT=2567)
 - Déplacer : **Z Q S D** (AZERTY, France) ou **flèches**. (WASD retiré.) Matching `event.key` (AZERTY-safe), remappable.
 - Compétence : **Espace** / **Entrée** (attaque de base) · **E** (compétence) · **F** (esquive).
 - Vie du village : **T** parler au PNJ le plus proche · **J** journal de quêtes / sac · **C** chat.
-- Focus clavier visible ; zoom navigateur **non** bloqué.
+- Focus clavier visible ; avec le focus sur un bouton (Tab), **Espace** et **Entrée** l'activent au lieu d'attaquer ; zoom navigateur **non** bloqué.
 
 **Mobile tactile** (PWA, `touch-action:none` sur le canvas seul) :
 
@@ -110,7 +116,7 @@ Déplacement : `dx,dz` normalisés, `SPEED=6`, `WORLD_RADIUS=100`, tick 20 Hz ; 
 - Serveur WS démarré + client test : `welcome`, `state`, déplacement & orientation ✓.
 - **Reconnexion auto** (handshake 10 s, backoff 1→8 s, `hello` rejoué) ; repli solo **explicite et temporaire** si le socket est injoignable.
 - **Menu en jeu** (Échap / ☰) : retour à la sélection de personnages, qualité/ombres/halos/vignette, distance caméra, animations réduites, **cycle jour/nuit**, remap clavier, infos live (FPS, ping, joueurs, position, boss, moment de la journée). Réglages persistés en `localStorage`.
-- **Combat** : `Espace` attaque · `E` compétence · `F` esquive (boutons tactiles + cooldowns dans le HUD) ; PV du joueur, dégâts flottants et **journal de combat** (5 derniers coups dans le HUD, historique complet dans le menu → Infos : auteur, cible, montant, capacité, critiques). Serveur autoritaire.
+- **Combat** : `Espace` attaque · `E` compétence · `F` esquive (boutons tactiles + cooldowns dans le HUD) ; PV du joueur, dégâts flottants et **journal de combat** (les 5 derniers coups portés ou subis par le joueur dans le HUD sur bureau, leur historique dans le menu → Infos : auteur, cible, montant, capacité, critiques). Serveur autoritaire.
 - **Boss** : attaques **télégraphiées** — zone au sol annoncée 0,75 s avant l'impact, résolue par le serveur (être dans la zone et pas en esquive au moment fatal). On évite au timing avec `F` ou en sortant de la zone, au lieu de seulement fuir. **Désactivé pour l'instant** (`BOSS_ENABLED=false`, Node et Cloudflare, décision du propriétaire) : le code reste dans le moteur, testé, prêt à être réactivé.
 - **Village & RPG** : apparition **au centre du village**, 11 PNJ (5 au village, un avant-poste par zone) avec marqueurs de quête, 27 quêtes (livraison, chasse, collecte, élites) et 3 **contrats du jour**, dialogue PNJ, sac, or, boutiques (potions à délai, revente du butin), **équipement à paliers** (arme et armure, en or et en butin), chat. Progression jusqu'au **niveau 16** (fin du contenu), PV max accrus, régénération hors combat. Règles et chiffres : [`docs/GAMEPLAY.md`](docs/GAMEPLAY.md).
 - **Monstres** : seize types répartis sur six zones, **passifs tant qu'on ne les attaque pas**, élites compris. Seules exceptions, les deux prédateurs des zones de fin, qui attaquent à vue ce qui bouge : la vipère des roseaux (Marais du Couchant) et le lynx des neiges (Crêtes de Givre). Les loups, les harfangs et les lynx répondent en meute à une attaque. Riposte bornée (laisse), jamais dans le village, butin et réapparition. Serveur autoritaire, partagé entre joueurs.
@@ -128,6 +134,6 @@ UNLICENSED (prototype).
 
 ## Déploiement réel (appliqué)
 
-- **Code source** : GitHub `stxtxm/mmorpg` (`main`) + **copie source** sur NAS `/home/timo/dev/mmorpg`. **Rien ne tourne en local sur le NAS**, **juste le code** (pas de `node_modules`, `dist`, service `systemd`, port ouvert, `cloudflared`). Credentials Cloudflare hors repo.
-- **Socket (serveur)** : **Cloudflare Worker + Durable Objects** `mmorpg-socket`, code `server/cloudflare/`, **`wss://mmorpg-socket.sitizstorm.workers.dev`**. Déployé `wrangler deploy` (auth CF sur NAS, `~/.config/.wrangler`, **aucun secret dans le repo**). Même protocole que `server/` Node. **Aucun serveur local sur le NAS.**
+- **Code source** : GitHub `stxtxm/mmorpg` (`master`, PR obligatoire) + **copie source** sur NAS `/home/timo/dev/mmorpg`. **Rien ne tourne en local sur le NAS**, **juste le code** (pas de `node_modules`, `dist`, service `systemd`, port ouvert, `cloudflared`). Credentials Cloudflare hors repo.
+- **Socket (serveur)** : **Cloudflare Worker + Durable Objects** `mmorpg-socket`, code `server/cloudflare/`, **`wss://mmorpg-socket.sitizstorm.workers.dev`**. Déployé automatiquement par `deploy-cloudflare.yml` après chaque fusion dans `master` (secret de dépôt `CLOUDFLARE_API_TOKEN`), ou à la main par `wrangler deploy` (auth CF locale, `~/.config/.wrangler`, **aucun secret dans le repo**). Même protocole que `server/` Node. **Aucun serveur local sur le NAS.**
 - **Frontend** : **GitHub Pages** `https://stxtxm.github.io/mmorpg/` (déployé par le workflow `pages.yml` avec `actions/deploy-pages`, `https_enforced`), construit `VITE_WS_URL=wss://mmorpg-socket.sitizstorm.workers.dev`. `wss` + page HTTPS = **pas de mixed content**. Repo `origin` = `https://github.com/stxtxm/mmorpg.git`.
