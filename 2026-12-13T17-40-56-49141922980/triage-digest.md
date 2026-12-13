@@ -1,0 +1,14 @@
+# Digest Triage — 2026-12-13T17-40-56-49141922980
+- Mode: `local` | Statut: `ok` | Besoin triage IA: **OUI** (mode=local)
+- Couverture OK: mobsVisible, questAccepted, questDone, mobKilled, skillUsed, dodgeUsed, shopBought, damageTaken, potionUsed, itemSold, gearUpgraded, dailyAccepted, pingMeasured, inGameBots, ok | Manquante: bossEngaged
+- Serveur `node`: uptime 902s, tick 17919, joueurs 3, bots 3, mobs 112, boss désactivé
+- Boss **volontairement désactivé** (décision propriétaire) : couverture `boss*` manquante attendue, ne pas reproposer l'activation.
+- Perf tick (temps mur, charge de la machine comprise): avg 0.28ms, max 2.98ms, lents 0, CPU 0.58 ms/tick, pic joueurs 7, WS invalides 0
+- Équilibrage, indicatif (3 bot(s) de référence, 0.75 h-bot ; seule la simulation juge, docs/GAMEPLAY.md): 16691.4 XP/h, 491.16 kills/h, 0 morts/h, niveau 10 en — h, 0 renaissance(s), 0 blocage(s)
+- Économie/Combat: 369 kills, 0 morts, 354 compétences, 37 esquives, 3 achats, 846 or (croc-de-loup max ×17)
+
+## Anomalies: aucune (0)
+
+## Équilibrage : simulation du vrai moteur (seule elle juge)
+- Scénario `solo` : tous les indicateurs mesurés sont dans leur fourchette.
+- Scénario `foule` : tous les indicateurs mesurés sont dans leur fourchette.
