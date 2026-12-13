@@ -336,28 +336,34 @@ export function buildWoWWorld(scene: Scene, opts: WorldOptions = {}): World {
     });
   }
 
-  // Montagnes sculptées à l'horizon avec sommets enneigés (vertex colors)
+  // Montagnes sculptées à l'horizon avec sommets enneigés (vertex colors), sous 25° d'élévation vue du centre
+  // pour laisser l'horizon visible aux zooms proches, puis une seconde ligne de crête plus loin et plus basse
+  // que le brouillard éclaircit (même gabarit : aucun draw call de plus). Pas de freeze() : applySky anime
+  // l'émissive, et un matériau gelé ne la transmettrait plus.
   const mountainMat = new StandardMaterial('mountainMat', scene);
   mountainMat.diffuseColor = Color3.White();
   mountainMat.emissiveColor = new Color3(0.2, 0.25, 0.35);
   mountainMat.specularColor = Color3.Black();
-  mountainMat.freeze();
   const mountainSrc = buildMountainTemplate(scene, seed);
   mountainSrc.material = mountainMat;
   mountainSrc.isVisible = false;
   rootMeshes.push(mountainSrc);
 
-  for (let i = 0; i < q.mountains; i++) {
-    const a = (i / q.mountains) * Math.PI * 2 + hash2(i, 9, seed) * 0.24;
-    const d = radius * (2.05 + hash2(i, 10, seed) * 0.95);
-    const h = radius * (0.55 + hash2(i, 11, seed) * 0.72);
-    const m = mountainSrc.createInstance(`mountain${i}`);
-    m.position.set(Math.cos(a) * d, -2, Math.sin(a) * d);
-    m.scaling.set(h * (1.2 + hash2(i, 14, seed) * 0.5), h, h * (1.1 + hash2(i, 15, seed) * 0.4));
-    m.rotation.y = hash2(i, 12, seed) * Math.PI * 2;
-    m.isPickable = false;
-    m.freezeWorldMatrix();
-    rootMeshes.push(m);
+  for (let ridge = 0; ridge < 2; ridge++) {
+    const o = ridge * 20;
+    for (let i = 0; i < q.mountains; i++) {
+      const a = ((i + ridge * 0.5) / q.mountains) * Math.PI * 2 + hash2(i, 9 + o, seed) * 0.24;
+      const d = radius * (ridge === 0 ? 2.05 + hash2(i, 10, seed) * 0.95 : 2.75 + hash2(i, 30, seed) * 0.45);
+      const h = d * (ridge === 0 ? 0.2 + hash2(i, 11, seed) * 0.24 : 0.11 + hash2(i, 31, seed) * 0.1);
+      const wide = ridge === 0 ? 1 : 1.8;
+      const m = mountainSrc.createInstance(`mountain${ridge}_${i}`);
+      m.position.set(Math.cos(a) * d, -2, Math.sin(a) * d);
+      m.scaling.set(h * (1.2 + hash2(i, 14 + o, seed) * 0.5) * wide, h, h * (1.1 + hash2(i, 15 + o, seed) * 0.4) * wide);
+      m.rotation.y = hash2(i, 12 + o, seed) * Math.PI * 2;
+      m.isPickable = false;
+      m.freezeWorldMatrix();
+      rootMeshes.push(m);
+    }
   }
 
   // --- CHEMINS organiques + PLACE PAVÉE ---
