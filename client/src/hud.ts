@@ -12,6 +12,9 @@ import { pointInPolygon } from './zones';
 
 const STYLE_ID = 'hud-styles';
 const ABILITY_ORDER: AbilityId[] = ['basic', 'skill', 'dodge'];
+/** Boutons de la barre d'action : les trois capacités, puis la potion rapide. */
+type ActionId = AbilityId | 'potion';
+const ACTION_ORDER: ActionId[] = [...ABILITY_ORDER, 'potion'];
 
 
 export interface HudOptions {
@@ -19,6 +22,7 @@ export interface HudOptions {
   onMenu?: () => void;
   onJournal?: () => void;
   onMap?: () => void;
+  onPotion?: () => void;
 }
 
 export type ConnectionState = 'connecting' | 'online' | 'offline';
@@ -125,6 +129,17 @@ export function untilReset(ms: number): string {
   return min >= 60 ? `${Math.floor(min / 60)} h ${String(min % 60).padStart(2, '0')}` : `${min} min`;
 }
 
+/** Potion à boire : parmi celles du sac, le soin le plus proche des PV manquants (le plus petit à égalité). */
+export function pickPotion(items: Readonly<Record<string, number>>, heals: Readonly<Record<string, number>>, missing: number): string | null {
+  let best: string | null = null;
+  for (const [id, heal] of Object.entries(heals)) {
+    if ((items[id] ?? 0) <= 0) continue;
+    const d = best === null ? -1 : Math.abs(heal - missing) - Math.abs(heals[best] - missing);
+    if (d < 0 || (d === 0 && heal < heals[best!])) best = id;
+  }
+  return best;
+}
+
 /** Carte du monde : données statiques fixées à l'ouverture (zones, repères). */
 export interface MapMob { type: string; name: string; level: number; }
 export interface MapZone { id: string; name: string; description: string; levelMin: number; levelMax: number; poly: Array<[number, number]>; from?: string; mobs: MapMob[]; }
@@ -193,7 +208,7 @@ const focusKey = (el: Element): string =>
   [...el.attributes].filter((a) => a.name.startsWith('data-') && a.name !== 'data-armed').map((a) => `[${a.name}="${CSS.escape(a.value)}"]`).join('');
 
 const SIGILS: Record<AbilityId, string> = { basic: '⚔', skill: '✦', dodge: '⇢' };
-const DEFAULT_KEYS: Record<AbilityId, string> = { basic: 'Espace', skill: 'E', dodge: 'F' };
+const DEFAULT_KEYS: Record<ActionId, string> = { basic: 'Espace', skill: 'E', dodge: 'F', potion: 'R' };
 
 export class Hud {
   private statusEl: HTMLElement;
@@ -210,11 +225,14 @@ export class Hud {
   private xpFill: HTMLElement;
   private levelEl: HTMLElement;
   private xpNumEl: HTMLElement;
-  private cdEls: Partial<Record<AbilityId, HTMLElement>> = {};
-  private btns: Partial<Record<AbilityId, HTMLButtonElement>> = {};
-  private keyEls: Partial<Record<AbilityId, HTMLElement>> = {};
+  private cdEls: Partial<Record<ActionId, HTMLElement>> = {};
+  private btns: Partial<Record<ActionId, HTMLButtonElement>> = {};
+  private keyEls: Partial<Record<ActionId, HTMLElement>> = {};
   private lastPaint = 0;
-  private lastCd: Partial<Record<AbilityId, number>> = {};
+  private lastCd: Partial<Record<ActionId, number>> = {};
+  /** Potion rapide : dernier état reçu (setPotion) ; le voile de délai est peint avec ceux des capacités. */
+  private potion = { count: -1, wait: 0, total: 1, sec: -1 };
+  private potionQty: HTMLElement;
   private lastKoSec = -1;
   private opts: HudOptions;
   private mount: HTMLElement;
@@ -304,6 +322,12 @@ export class Hud {
               <span class="key">${DEFAULT_KEYS[id]}</span>
               <span class="cd" aria-hidden="true" data-cd="${id}"></span>
             </button>`).join('')}
+          <button type="button" class="ability" data-ability="potion" aria-label="Boire une potion : aucune en sac" aria-disabled="true">
+            <span class="sigil" aria-hidden="true">🧪</span>
+            <span class="qty" aria-hidden="true">×0</span>
+            <span class="key">${DEFAULT_KEYS.potion}</span>
+            <span class="cd" aria-hidden="true" data-cd="potion"></span>
+          </button>
         </div>
 
         <div class="touch">
@@ -366,18 +390,20 @@ export class Hud {
       if (this.chatCloseEl.offsetParent) this.closeChat();
     });
 
-    for (const id of ABILITY_ORDER) {
+    for (const id of ACTION_ORDER) {
       const btn = mount.querySelector<HTMLButtonElement>(`[data-ability="${id}"]`)!;
       this.btns[id] = btn;
       this.cdEls[id] = btn.querySelector<HTMLElement>('.cd')!;
       this.keyEls[id] = btn.querySelector<HTMLElement>('.key')!;
+      const act = (): void => { if (id === 'potion') this.opts.onPotion?.(); else input.queueTouchAbility(id); };
       btn.addEventListener('pointerdown', (e) => {
         e.preventDefault();
-        input.queueTouchAbility(id);
+        act();
       });
       // Activation sans pointeur (Espace ou Entrée au focus, lecteur d'écran) : `detail` vaut 0.
-      btn.addEventListener('click', (e) => { if (e.detail === 0) input.queueTouchAbility(id); });
+      btn.addEventListener('click', (e) => { if (e.detail === 0) act(); });
     }
+    this.potionQty = this.btns.potion!.querySelector<HTMLElement>('.qty')!;
 
     this.wireJoystick(mount.querySelector<HTMLElement>('#joystick')!, mount.querySelector<HTMLElement>('#stick')!, input);
   }
@@ -432,36 +458,69 @@ export class Hud {
     if (now - this.lastPaint < 50) return;
     this.lastPaint = now;
     for (const id of ABILITY_ORDER) {
-      const ms = Math.max(0, remaining[id]);
-      const last = this.lastCd[id];
-      // Ne repeint que si ça bouge vraiment (et toujours quand le cooldown retombe à 0).
-      const needs = ms === 0 ? (last ?? 0) !== 0 : last === undefined || Math.abs(last - ms) >= 90;
-      if (!needs) continue;
-      this.lastCd[id] = ms;
-      const total = ABILITIES[id].cooldownMs || 1;
-      const pct = Math.min(100, (ms / total) * 100);
-      const cd = this.cdEls[id];
-      if (cd) {
-        cd.style.height = `${pct}%`;
-        cd.textContent = ms > 120 ? (ms / 1000).toFixed(1) : '';
-      }
-      this.btns[id]?.setAttribute('aria-disabled', ms > 0 ? 'true' : 'false');
+      if (this.paintCd(id, remaining[id], ABILITIES[id].cooldownMs)) this.btns[id]?.setAttribute('aria-disabled', remaining[id] > 0 ? 'true' : 'false');
+    }
+    this.paintCd('potion', this.potion.wait, this.potion.total);
+  }
+
+  /** Voile de délai d'un bouton d'action : hauteur = part restante, secondes dedans. Faux si rien n'a bougé. */
+  private paintCd(id: ActionId, remainingMs: number, totalMs: number): boolean {
+    const ms = Math.max(0, remainingMs);
+    const last = this.lastCd[id];
+    // Ne repeint que si ça bouge vraiment (et toujours quand le délai retombe à 0).
+    if (ms === 0 ? (last ?? 0) === 0 : last !== undefined && Math.abs(last - ms) < 90) return false;
+    this.lastCd[id] = ms;
+    const pct = Math.min(100, (ms / (totalMs || 1)) * 100);
+    const cd = this.cdEls[id];
+    if (cd) {
+      cd.style.height = `${pct}%`;
+      // Sous le quart de la hauteur, une ligne de chiffres n'y tient plus : retirée plutôt que coupée.
+      cd.textContent = ms > 120 && pct >= 25 ? (ms / 1000).toFixed(1) : '';
+    }
+    return true;
+  }
+
+  /**
+   * Potion rapide : `count` potions en sac, `waitMs` avant la prochaine (délai commun de `totalMs`).
+   * Sans potion ou pendant le délai, le bouton est grisé ; « Utiliser » du sac suit le même délai.
+   */
+  setPotion(count: number, waitMs: number, totalMs: number): void {
+    const wait = Math.max(0, waitMs);
+    const sec = Math.ceil(wait / 1000);
+    const btn = this.btns.potion!;
+    if (count !== this.potion.count) {
+      this.potionQty.textContent = `×${count}`;
+      btn.setAttribute('aria-label', count > 0 ? `Boire une potion (${count} en sac)` : 'Boire une potion : aucune en sac');
+    }
+    if (count !== this.potion.count || sec !== this.potion.sec) {
+      btn.setAttribute('aria-disabled', String(count === 0 || sec > 0));
+      this.paintBagWait(sec);
+    }
+    this.potion = { count, wait, total: totalMs, sec };
+  }
+
+  /** « Utiliser » du sac pendant le délai des potions : grisé, raison écrite à côté. */
+  private paintBagWait(sec: number): void {
+    for (const b of this.modalEl.querySelectorAll<HTMLElement>('[data-use]')) {
+      b.setAttribute('aria-disabled', String(sec > 0));
+      if (b.nextElementSibling) b.nextElementSibling.textContent = sec > 0 ? `Prête dans ${sec} s` : '';
     }
   }
 
   /** Libellés de touches affichés sur les boutons (mis à jour après remap). */
   setAbilityKeys(labels: Record<AbilityId, string>): void {
-    for (const id of ABILITY_ORDER) {
+    const km = this.input.keymap;
+    const all: Record<ActionId, string> = { ...labels, potion: keyLabel(km.potion.slice(0, 1)) };
+    for (const id of ACTION_ORDER) {
       const el = this.keyEls[id];
-      if (el) el.textContent = labels[id] ?? DEFAULT_KEYS[id];
+      if (el) el.textContent = all[id] ?? DEFAULT_KEYS[id];
       const label = el?.textContent ?? '';
       // aria-keyshortcuts attend un nom de touche (« Space »), pas le libellé traduit affiché.
       this.btns[id]?.setAttribute('aria-keyshortcuts', label === 'Espace' ? 'Space' : label);
     }
     // Rappel clavier (bureau large) écrit depuis le keymap : il suit les touches réassignées.
-    const km = this.input.keymap;
     const k = (a: KeyAction): string => escapeText(keyLabel(km[a].slice(0, 1)));
-    const acts: Array<[KeyAction, string]> = [['action', 'attaque'], ['skill', 'compétence'], ['dodge', 'esquive'], ['interact', 'parler'], ['journal', 'journal'], ['chat', 'chat'], ['map', 'carte']];
+    const acts: Array<[KeyAction, string]> = [['action', 'attaque'], ['skill', 'compétence'], ['dodge', 'esquive'], ['potion', 'potion'], ['interact', 'parler'], ['journal', 'journal'], ['chat', 'chat'], ['map', 'carte']];
     this.mount.querySelector('#hud-hint')!.innerHTML = `${k('forward')} ${k('left')} ${k('back')} ${k('right')}${km.forward.includes('ArrowUp') ? ' / flèches' : ''}`
       + acts.map(([a, label]) => ` · <b>${k(a)}</b> ${label}`).join('') + ' · <b>Échap</b> menu';
   }
@@ -703,8 +762,10 @@ export class Hud {
       backOpen(this.backModal);
     }
     this.modalEl.hidden = false;
-    if (this.modalMode === 'journal' && this.lastJournal) this.modalEl.innerHTML = this.journalHtml(this.lastJournal);
-    else if (this.modalMode === 'npc' && this.lastNpc) this.modalEl.innerHTML = this.npcHtml(this.lastNpc);
+    if (this.modalMode === 'journal' && this.lastJournal) {
+      this.modalEl.innerHTML = this.journalHtml(this.lastJournal);
+      this.paintBagWait(this.potion.sec);
+    } else if (this.modalMode === 'npc' && this.lastNpc) this.modalEl.innerHTML = this.npcHtml(this.lastNpc);
     else if (this.modalMode === 'map' && this.mapData) {
       this.modalEl.innerHTML = this.mapHtml(this.mapData);
       this.applyMapLive();
@@ -839,7 +900,7 @@ export class Hud {
         <div class="inv-item">
           <span class="ico" aria-hidden="true">${escapeText(it.icon)}</span>
           <div class="txt"><b>${escapeText(it.name)} ×${it.count}</b><small>${escapeText(it.description)}</small></div>
-          ${it.usable ? `<button type="button" class="btn primary" data-use="${escapeText(it.id)}">Utiliser</button>` : ''}
+          ${it.usable ? `<div class="act"><button type="button" class="btn primary" data-use="${escapeText(it.id)}">Utiliser</button><small class="why"></small></div>` : ''}
         </div>`).join('')
       : '<div class="empty">Sac vide. Les sangliers lâchent parfois des défenses et des potions.</div>';
     return `

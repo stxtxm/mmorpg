@@ -146,6 +146,7 @@ const ACTION_LABELS: Record<KeyAction, string> = {
   action: 'Attaque',
   skill: 'Compétence',
   dodge: 'Esquive',
+  potion: 'Potion',
   interact: 'Parler',
   journal: 'Journal',
   chat: 'Chat',
@@ -338,7 +339,7 @@ export class Menu {
       </fieldset>
       <fieldset>
         <legend>Rappel</legend>
-        <p class="note">ZQSD (AZERTY) / flèches pour bouger · Espace attaque · E compétence · F esquive · T parler aux habitants · J journal · C chat · joystick + boutons sur mobile.</p>
+        <p class="note">ZQSD (AZERTY) / flèches pour bouger · Espace attaque · E compétence · F esquive · R potion · T parler aux habitants · J journal · C chat · joystick + boutons sur mobile.</p>
       </fieldset>`;
   }
 

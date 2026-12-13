@@ -154,17 +154,19 @@ export const HUD_CSS = `
 #hud .ability[data-ability="basic"]{border-color:#e9dcc2}
 #hud .ability[data-ability="skill"]{border-color:#7aa7ff}
 #hud .ability[data-ability="dodge"]{border-color:#8fd6a6}
+#hud .ability[data-ability="potion"]{border-color:#f09cc0}
 #hud .ability:hover{box-shadow:0 8px 22px rgba(0,0,0,.5),inset 0 0 0 3px rgba(255,255,255,.1)}
 #hud .ability:active{transform:scale(.95)}
 #hud .ability .sigil{font-size:22px;line-height:1;filter:drop-shadow(0 1px 3px rgba(0,0,0,.6))}
 #hud .ability .key{
   margin-top:2px;font-size:11px;letter-spacing:.03em;text-transform:uppercase;opacity:.72;
 }
+#hud .ability .qty{font-size:11px;font-weight:800;line-height:1.1;font-variant-numeric:tabular-nums} /* potions en sac */
 #hud .ability .cd{
   position:absolute;left:0;right:0;bottom:0;height:0%;overflow:hidden;
   background:rgba(4,8,18,.82);color:var(--gold);
   display:flex;align-items:center;justify-content:center;
-  font-size:13px;font-weight:800;font-variant-numeric:tabular-nums;pointer-events:none;
+  font-size:13px;font-weight:800;line-height:1;font-variant-numeric:tabular-nums;pointer-events:none;
 }
 #hud .ability[aria-disabled="true"]{filter:saturate(.55) brightness(.92)}
 
@@ -462,7 +464,8 @@ export const HUD_CSS = `
 #hud .inv-item b{display:block;font-size:13px}
 #hud .inv-item small{display:block;margin-top:1px;font-size:12px;line-height:1.35;opacity:.72}
 #hud .inv-item .act{flex:none;display:grid;gap:3px;justify-items:end}
-#hud .sheet .why{display:block;font-size:12px;line-height:1.35;color:#ffd98a;opacity:1} /* raison d'un bouton grisé (achat, forge) */
+#hud .sheet .why{display:block;font-size:12px;line-height:1.35;color:#ffd98a;opacity:1} /* raison d'un bouton grisé (achat, forge, potion) */
+#hud .sheet .why:empty{display:none}
 #hud .empty{padding:10px;text-align:center;font-size:12px;opacity:.72}
 
 /* =====================================================================
@@ -507,6 +510,8 @@ export const HUD_CSS = `
   #hud .ability .key{display:none}
   #hud .ability[data-ability="basic"]{width:84px;height:84px}
   #hud .ability[data-ability="basic"] .sigil{font-size:29px}
+  /* Potion à gauche de l'attaque (38 px du joystick à 360 px) : en haut de la colonne, elle toucherait « Parler ». */
+  #hud .ability[data-ability="potion"]{position:absolute;right:calc(100% + 10px);bottom:0}
 
   /* Bouton contextuel au-dessus de la colonne d'actions, jamais sur le joystick ni sur les
      vitaux (dont le haut est à 271 px du bas) : 284 px. */
@@ -596,6 +601,7 @@ export const HUD_CSS = `
   #hud .abilities{flex-direction:row-reverse;align-items:flex-end;gap:8px}
   #hud .ability{width:62px;height:62px}
   #hud .ability[data-ability="basic"]{width:70px;height:70px}
+  #hud .ability[data-ability="potion"]{position:relative;right:auto} /* rangée : à la suite de l'esquive, 20 px sous « Parler » */
   /* « Parler » reste à droite, juste au-dessus de la rangée (84 px de haut). */
   #hud .interact{bottom:calc(env(safe-area-inset-bottom) + 96px);max-width:240px}
 }

@@ -21,7 +21,7 @@ import { DynamicTexture } from '@babylonjs/core/Materials/Textures/dynamicTextur
 import { DefaultRenderingPipeline } from '@babylonjs/core/PostProcesses/RenderPipeline/Pipelines/defaultRenderingPipeline';
 
 import { InputManager } from './input';
-import { Hud, forgeSlot, untilReset, type JournalView, type MapData, type MapLive, type NpcDialogView, type QuestFullView, type TrackedQuest } from './hud';
+import { Hud, forgeSlot, pickPotion, untilReset, type JournalView, type MapData, type MapLive, type NpcDialogView, type QuestFullView, type TrackedQuest } from './hud';
 import { Launch } from './launch';
 import { Menu } from './menu';
 import { summarizeFrames, recommendQuality, describeSample, qualityLabel, shouldRemeasure, adaptiveDowngrade, MEASURE_MS } from './perf';
@@ -307,6 +307,7 @@ async function enterWorld(design: CharacterDesign, name: string, token: string):
     onMenu: () => menu?.toggle(),
     onJournal: () => toggleJournal(),
     onMap: () => toggleMap(),
+    onPotion: () => drinkPotion(),
   });
   hud.bindChat((text) => send({ t: 'chat', text }));
 
@@ -594,6 +595,7 @@ function onFrame(): void {
     if (input.consumeUi('map')) toggleMap();
     if (hud.isMapOpen && now - lastMapPaint > 200) { lastMapPaint = now; hud.refreshMap(mapLive()); }
     if (input.consumeUi('interact') && !blocked) interactNearest();
+    if (input.consumeUi('potion') && !blocked) drinkPotion();
   }
 
   // Compétences : Espace / E / F (clavier) ou boutons tactiles -> intention envoyée au serveur autoritaire.
@@ -606,6 +608,7 @@ function onFrame(): void {
     skill: Math.max(0, cooldowns.skill - now),
     dodge: Math.max(0, cooldowns.dodge - now),
   });
+  hud.setPotion(potionCount(), potionWaitMs(), catalog?.potionCooldownMs ?? 0);
 
   if (online && protoV2) {
     // v2 : l'intention quantifiée ne part qu'à son changement (10 fois/s au plus, arrêt immédiat) ;
@@ -1517,7 +1520,7 @@ function journalView(): JournalView {
     .filter(([, count]) => count > 0)
     .map(([id, count]) => {
       const d = itemDef(id);
-      return { id, name: d?.name ?? id, icon: d?.icon ?? '•', description: d?.description ?? '', count, usable: id === 'potion-soin' };
+      return { id, name: d?.name ?? id, icon: d?.icon ?? '•', description: d?.description ?? '', count, usable: (d?.heal ?? 0) > 0 };
     });
   return { gold: myGold, active, completed, items };
 }
@@ -1640,6 +1643,20 @@ function openNpc(npcId: string): void {
 
 /** Heure serveur estimée (ms) : horloge client moins le décalage suivi (welcome, puis chaque snapshot v2). */
 const serverNow = (): number => performance.now() - clockDelta;
+const potionWaitMs = (): number => Math.max(0, (myProgress?.potionReadyAt ?? 0) - serverNow());
+function potionCount(): number {
+  let n = 0;
+  for (const id in myItems) if (itemDef(id)?.heal) n += myItems[id];
+  return n;
+}
+
+/** Potion rapide (touche R ou bouton) : rien ne part sans potion ni pendant le délai, le bouton grisé le dit. */
+function drinkPotion(): void {
+  const heals: Record<string, number> = {};
+  for (const i of catalog?.items ?? []) if (i.heal) heals[i.id] = i.heal;
+  const item = pickPotion(myItems, heals, myMaxHp - myHp);
+  if (item && potionWaitMs() === 0) send({ t: 'use', item });
+}
 
 function interactNearest(): void {
   const near = nearestNpc();

@@ -12,9 +12,9 @@ import type { AbilityId } from './combat';
 
 export type MoveInput = { x: number; z: number }; // -1..1, normalisé (x=écran-droite, z=écran-bas)
 
-export type KeyAction = 'forward' | 'back' | 'left' | 'right' | 'action' | 'skill' | 'dodge' | 'interact' | 'journal' | 'chat' | 'map';
+export type KeyAction = 'forward' | 'back' | 'left' | 'right' | 'action' | 'skill' | 'dodge' | 'potion' | 'interact' | 'journal' | 'chat' | 'map';
 
-type UiAction = 'interact' | 'journal' | 'chat' | 'map';
+type UiAction = 'potion' | 'interact' | 'journal' | 'chat' | 'map';
 
 // Remapping-ready : lettres (event.key) + codes (event.code) pour touches sans lettre, insensible à la casse.
 export type Keymap = Record<KeyAction, string[]>;
@@ -28,6 +28,7 @@ export const DEFAULT_KEYMAP: Keymap = {
   action: ['Space', 'Enter', ' ', 'space', 'enter'], // attaque de base
   skill: ['e'],   // compétence (cooldown long)
   dodge: ['f'],   // esquive (i-frames)
+  potion: ['r'],  // potion rapide (même place en AZERTY et en QWERTY, à côté de E et F)
   interact: ['t'], // parler au PNJ le plus proche
   journal: ['j'],  // journal de quêtes / sac
   chat: ['c'],     // chat
@@ -168,7 +169,7 @@ export class InputManager {
       for (const action of ['action', 'skill', 'dodge'] as const) {
         if (this.matches(action, e.code, e.key)) this.queueAbility(ABILITY_BY_ACTION[action]);
       }
-      for (const ui of ['interact', 'journal', 'chat', 'map'] as const) {
+      for (const ui of ['potion', 'interact', 'journal', 'chat', 'map'] as const) {
         if (this.matches(ui, e.code, e.key)) this.queuedUi.add(ui);
       }
     }
@@ -250,7 +251,7 @@ export class InputManager {
     this.queuedUi.clear();
   }
 
-  /** Consomme une action d'UI (parler / journal / chat) si elle a été demandée. */
+  /** Consomme une action d'UI (potion / parler / journal / chat / carte) si elle a été demandée. */
   consumeUi(action: UiAction): boolean {
     if (!this.queuedUi.has(action)) return false;
     this.queuedUi.delete(action);

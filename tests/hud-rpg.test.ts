@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
-import { forgeSlot, gearBonus, untilReset } from '../client/src/hud';
-import { GEAR, ITEMS, SELL, upgradeGear } from '../server/src/gameplay';
+import { forgeSlot, gearBonus, pickPotion, untilReset } from '../client/src/hud';
+import { GEAR, ITEMS, POTIONS, SELL, upgradeGear } from '../server/src/gameplay';
 
 const name = (id: string): string => ITEMS[id]?.name ?? id;
 
@@ -60,5 +60,20 @@ describe('contrats du jour : délai avant les suivants', () => {
     expect(untilReset(12 * 60_000)).toBe('12 min');
     expect(untilReset(30_000)).toBe('1 min');
     expect(untilReset(-5_000)).toBe('1 min'); // minuit passé, nouvelle offre pas encore reçue
+  });
+});
+
+describe('potion rapide : laquelle boire', () => {
+  const both = { 'potion-soin': 2, 'potion-majeure': 1 };
+
+  it('le soin le plus proche des PV manquants, le plus petit à égalité', () => {
+    expect(pickPotion(both, POTIONS, 30)).toBe('potion-soin');
+    expect(pickPotion(both, POTIONS, 100)).toBe('potion-majeure');
+    expect(pickPotion(both, POTIONS, 80)).toBe('potion-soin'); // 40 de chaque côté
+  });
+
+  it('seulement parmi celles du sac', () => {
+    expect(pickPotion({ 'potion-majeure': 1 }, POTIONS, 10)).toBe('potion-majeure');
+    expect(pickPotion({ 'potion-soin': 0, 'defense-sanglier': 5 }, POTIONS, 50)).toBeNull();
   });
 });
