@@ -37,9 +37,15 @@ import { createVfxSystem, type VfxSystem } from './vfx';
 import { QUALITY_PRESETS, hardwareScaling, loadSettings, saveSettings, sanitizeSettings, type GameSettings, loadPlayerProgress, savePlayerProgress } from './settings';
 import { ABILITIES, type AbilityId } from './combat';
 import { skyStateAt, DAY_CYCLE_SECONDS } from './daynight';
-import type { ClientToServer, GameCatalog, MobView, PlayerProgress, QuestStateView, ServerBoss, ServerPlayer, ServerToClient } from './protocol';
+import {
+  DAMAGE_ABILITIES_V2, MOB_STATES_V2,
+  type ClientToServer, type DamageEvent, type GameCatalog, type MobView, type PlayerProgress, type QuestStateView,
+  type SelfV2, type ServerBoss, type ServerPlayer, type ServerToClient,
+} from './protocol';
 import {
   applyMove, reconcile, pushSnapshot, sampleSnapshot, interpRenderTime, type PendingInput, type Snapshot,
+  clockOffset, integrateMove, pushSample, quantizeIntent, reconcileIntents, shouldSendIntent,
+  INTERP_DELAY_V2_MS, SNAP_DISTANCE, type ClockSample, type IntentEntry,
 } from './net/sync';
 import { lockedAtFrom } from './zones';
 import { registerSW } from 'virtual:pwa-register';
@@ -67,7 +73,9 @@ const SEND_HZ = 30;
 const MAX_PENDING = 120;
 const HANDSHAKE_TIMEOUT_MS = 20_000; // cold start Durable Object + réseau mobile : peut dépasser 1,5 s
 const MAX_RETRY_DELAY_MS = 8_000;
-const PING_INTERVAL_MS = 4_000;
+// 1 Hz, même direction tenue (v2 : aucun `input` ne part alors) : sur Cloudflare, chaque message
+// entrant recharge le budget CPU du Durable Object. Ne pas descendre sous 1 Hz.
+const PING_INTERVAL_MS = 1_000;
 
 const canvas = document.getElementById('renderCanvas') as HTMLCanvasElement;
 const hudMount = document.getElementById('hud-root') as HTMLElement;
@@ -174,6 +182,20 @@ let lastSend = 0;
 let lastInputMoving = false;
 let predicted = { x: 0, z: 0 };
 let pending: PendingInput[] = [];
+// Protocole v2 (welcome.v = 2) : intention envoyée au changement, snapshots `s` par zone d'intérêt.
+let protoV2 = false;
+/** Dernière intention ENVOYÉE (celle que le serveur intègre) et historique pour la réconciliation. */
+let sentIntent = { x: 0, z: 0 };
+let intents: IntentEntry[] = [];
+/** Instant (horloge client) jusqu'auquel `predicted` est intégrée. */
+let predictedAt = 0;
+/** Horloge client − horloge serveur (minimum glissant), et horodatage du dernier snapshot reçu. */
+let clockSamples: ClockSample[] = [];
+let clockDelta = 0;
+let lastTs = 0;
+/** Ce que les snapshots ont annoncé dans la zone d'intérêt (champs lents + dernier état). */
+const playersV2 = new Map<string, ServerPlayer>();
+const mobsV2 = new Map<string, MobView>();
 let prevTime = performance.now();
 let pingMs = -1;
 let attempts = 0;
@@ -528,6 +550,7 @@ function leaveWorld(): void {
   engine = null;
   selfId = null;
   pending = [];
+  resetV2(false);
   myHp = 100; myMaxHp = 100; myLevel = 1; myXp = 0; myXpToNext = 100; isDead = false;
   combatLog = [];
   cooldowns.basic = 0; cooldowns.skill = 0; cooldowns.dodge = 0;
@@ -575,7 +598,22 @@ function onFrame(): void {
     dodge: Math.max(0, cooldowns.dodge - now),
   });
 
-  if (online) {
+  if (online && protoV2) {
+    // v2 : l'intention quantifiée ne part qu'à son changement (10 fois/s au plus, arrêt immédiat) ;
+    // la prédiction applique la dernière intention envoyée, comme le serveur.
+    const want = quantizeIntent(move.x, move.z);
+    if (shouldSendIntent(sentIntent, want, now, lastSend)) {
+      advancePrediction(now);
+      sentIntent = want;
+      lastSend = now;
+      seq += 1;
+      intents.push({ seq, dx: want.x, dz: want.z, t0: now });
+      if (intents.length > MAX_PENDING) intents.shift();
+      send({ t: 'input', dx: want.x, dz: want.z, seq });
+    }
+    advancePrediction(now);
+  } else if (online) {
+    // compat v1 : à supprimer quand plus aucun serveur v1 n'est déployé
     if ((moving || lastInputMoving) && now - lastSend > 1000 / SEND_HZ) {
       const sendDt = lastSend === 0 ? 1 / SEND_HZ : Math.min((now - lastSend) / 1000, 0.1);
       lastSend = now;
@@ -593,21 +631,24 @@ function onFrame(): void {
     predicted = applyMove(predicted, move.x, move.z, dt, SPEED_DEFAULT, worldRadius, (x, z) => isLockedAtFrom(predicted.x, predicted.z, x, z));
   }
 
-  if (moving) {
-    const len = Math.hypot(move.x, move.z) || 1;
-    self.targetRot = Math.atan2(move.x / len, move.z / len);
-  }
+  // v2 : le personnage suit l'intention envoyée (ce que le serveur applique), pas l'entrée brute.
+  const heading = online && protoV2 ? sentIntent : move;
+  const walking = Math.hypot(heading.x, heading.z) > 0.001;
+  if (walking) self.targetRot = Math.atan2(heading.x, heading.z);
   self.targetPos.set(predicted.x, groundY(predicted.x, predicted.z), predicted.z);
   smoothActor(self, dt, 14);
   self.dead = isDead;
-  self.moving = moving;
+  self.moving = walking;
   updateActorAnim(self, dt, now);
 
-  const renderTime = interpRenderTime(now);
+  // v2 : échantillons horodatés par le serveur, rendus 150 ms en arrière et sans extrapolation
+  // (une entité absente d'un snapshot n'a pas bougé).
+  const v2 = online && protoV2;
+  const renderTime = v2 ? now - clockDelta - INTERP_DELAY_V2_MS : interpRenderTime(now);
   spawnPendingRemote();
   for (const [, a] of remotes) {
     if (a.buf) {
-      const s = sampleSnapshot(a.buf, renderTime);
+      const s = sampleSnapshot(a.buf, renderTime, v2 ? 0 : undefined);
       if (s) {
         const moveD = a.lastX !== undefined && a.lastZ !== undefined ? Math.hypot(s.x - a.lastX, s.z - a.lastZ) : 0;
         a.moving = dt > 0 ? (moveD / dt) > 0.25 : false;
@@ -886,7 +927,7 @@ function connect(): void {
 
   socket.addEventListener('open', () => {
     if (ws !== socket) return;
-    send({ t: 'hello', name: selfName, token: selfToken });
+    send({ t: 'hello', name: selfName, token: selfToken, v: 2 });
     pingMs = -1;
   });
 
@@ -961,6 +1002,8 @@ function onServerMessage(raw: string): void {
       attempts = 0;
       lastInputMoving = false;
       selfId = msg.id;
+      // Le serveur a accepté le protocole v2 ; sinon (ancien serveur) on reste sur le chemin v1.
+      resetV2(msg.v === 2);
       if (msg.worldRadius > 0 && msg.worldRadius !== worldRadius) {
         worldRadius = msg.worldRadius;
         terrainSamplerRadius = worldRadius;
@@ -988,20 +1031,16 @@ function onServerMessage(raw: string): void {
       const ids = new Set(msg.players.map((p) => p.id));
       for (const [id, a] of remotes) if (!ids.has(id)) { a.char.dispose(); remotes.delete(id); }
       for (const id of pendingRemotes.keys()) if (!ids.has(id)) pendingRemotes.delete(id);
+      const count = msg.online ?? msg.players.length;
       hud?.setStatus(COARSE_POINTER
-        ? `En ligne — ${msg.players.length} joueur(s)`
-        : `En ligne — ${msg.players.length} joueur(s). ZQSD / flèches pour bouger, Échap pour le menu.`, 'online');
+        ? `En ligne — ${count} joueur(s)`
+        : `En ligne — ${count} joueur(s). ZQSD / flèches pour bouger, Échap pour le menu.`, 'online');
       if (msg.boss) applyBoss(msg.boss);
       startPing();
       break;
     }
     case 'join': upsertRemote(msg.player); break;
-    case 'leave': {
-      pendingRemotes.delete(msg.id);
-      const a = remotes.get(msg.id);
-      if (a) { a.char.dispose(); remotes.delete(msg.id); }
-      break;
-    }
+    case 'leave': removeRemote(msg.id); break;
     case 'state': {
       const now = performance.now();
       let selfAck = -1;
@@ -1016,33 +1055,7 @@ function onServerMessage(raw: string): void {
           predicted = r.pos;
           pending = r.pending;
         }
-        // PV : le serveur est la seule vérité. Les nombres de dégâts viennent de `damage`.
-        const hp = me.hp ?? myHp;
-        const maxHp = me.maxHp ?? myMaxHp;
-        const level = me.level ?? myLevel;
-        const xp = me.xp ?? myXp;
-        const xpToNext = me.xpToNext ?? myXpToNext;
-        // Mort / réapparition : info autoritaire du serveur.
-        const dead = me.dead ?? false;
-        if (dead !== isDead) {
-          isDead = dead;
-          if (!dead) {
-            // Réapparu : on recale la prédiction sur la position serveur et on purge l'attente.
-            predicted = { x: me.x, z: me.z };
-            pending = [];
-            self?.root.position.set(me.x, groundY(me.x, me.z), me.z);
-            hud?.setStatus('De retour en jeu.', online ? 'online' : 'offline');
-          }
-        }
-        hud?.setDead(dead ? (me.respawnIn ?? 0) : null);
-        if (!serverDamageSeen && hp < myHp) {
-          spawnWorldFloat(new Vector3(predicted.x, 2.6, predicted.z), `-${Math.round(myHp - hp)}`, 'hurt');
-          hud?.flashHurt();
-        }
-        if (hp !== myHp || maxHp !== myMaxHp || level !== myLevel || xp !== myXp || xpToNext !== myXpToNext) {
-          myHp = hp; myMaxHp = maxHp; myLevel = level; myXp = xp; myXpToNext = xpToNext;
-          hud?.setVitals(myHp, myMaxHp, myLevel, myXp, myXpToNext);
-        }
+        applySelfState(me);
       }
 
       const prevBossHp = bossInfo?.hp ?? null;
@@ -1057,67 +1070,52 @@ function onServerMessage(raw: string): void {
       }
       break;
     }
-    case 'damage': {
-      // Le serveur dit QUI frappe QUI, combien, et si c'est un critique : plus d'estimation côté client.
-      serverDamageSeen = true;
+    case 'damage': showDamage(msg.events); break;
+    case 's': {
       const now = performance.now();
-      for (const e of msg.events) {
-        // Journal de combat : une ligne par coup (HUD + historique du menu).
-        const entry: CombatLogEntry = {
-          at: Date.now(),
-          attacker: actorName(e.attacker),
-          target: actorName(e.target),
-          amount: e.amount,
-          crit: e.crit,
-          ability: e.ability,
-        };
-        combatLog = addEntry(combatLog, entry);
-        hud?.pushCombatLine(formatEntry(entry), e.target === selfId ? 'in' : e.crit ? 'crit' : 'out');
-
-        if (e.attacker === 'mob' || e.ability === 'mob') {
-          mobSystem?.triggerAttack(e.attacker);
-        } else {
-          const att = remotes.get(e.attacker);
-          if (att && (e.ability === 'basic' || e.ability === 'skill')) {
-            const dx = e.x - att.root.position.x, dz = e.z - att.root.position.z;
-            if (Math.hypot(dx, dz) > 0.1) att.targetRot = Math.atan2(dx, dz);
-            const dur = e.ability === 'skill' ? 420 : 280;
-            triggerActorAction(att, e.ability === 'skill' ? 'skill' : 'attack', dur, now);
-            vfxSystem?.spawnSlash(
-              att.root.position.x,
-              att.root.position.y,
-              att.root.position.z,
-              att.targetRot,
-              resolveArchetype(att.char.design),
-              e.ability === 'skill',
-            );
-          }
-        }
-
-        if (e.target === 'boss') {
-          spawnWorldFloat(new Vector3(e.x, 5.2, e.z), e.crit ? `${e.amount} CRIT` : `-${e.amount}`, e.crit ? 'crit' : 'hit');
-          bossFlashUntil = Math.max(bossFlashUntil, now + (e.crit ? 220 : 140));
-          vfxSystem?.spawnHit(e.x, groundY(e.x, e.z) + 1.4, e.z, e.crit);
-        } else if (e.target === selfId) {
-          spawnWorldFloat(new Vector3(predicted.x, groundY(predicted.x, predicted.z) + 2.6, predicted.z), `-${e.amount}`, 'hurt');
-          hud?.flashHurt();
-          if (self && !isDead) triggerActorAction(self, 'hurt', 220, now);
-          vfxSystem?.spawnHit(predicted.x, groundY(predicted.x, predicted.z), predicted.z, e.crit);
-        } else if (mobSystem?.positionOf(e.target)) {
-          // Coup porté à un mob : nombre flottant au-dessus de lui + flash du modèle + étincelles.
-          const pos = mobSystem.positionOf(e.target)!;
-          spawnWorldFloat(pos.add(new Vector3(0, 1.9, 0)), e.crit ? `${e.amount} CRIT` : `-${e.amount}`, e.crit ? 'crit' : 'hit');
-          mobSystem.flash(e.target);
-          vfxSystem?.spawnHit(pos.x, pos.y, pos.z, e.crit);
-        } else {
-          // Dégâts subis par un autre joueur : visible au-dessus de sa position autoritaire.
-          const other = remotes.get(e.target);
-          const pos = other ? other.root.position : new Vector3(e.x, groundY(e.x, e.z), e.z);
-          if (other && !other.dead) triggerActorAction(other, 'hurt', 220, now);
-          spawnWorldFloat(pos.add(new Vector3(0, 2.6, 0)), `-${e.amount}`, 'hurt');
-          vfxSystem?.spawnHit(pos.x, pos.y, pos.z, e.crit);
-        }
+      clockDelta = clockOffset(clockSamples, now, msg.ts);
+      lastTs = msg.ts;
+      for (const [id, name, level, maxHp, bot] of msg.pn ?? []) {
+        playersV2.set(id, { x: 0, z: 0, rot: 0, hp: maxHp, ...playersV2.get(id), id, name, level, maxHp, bot: bot === 1 });
       }
+      // Dégâts avant les états, comme en v1 : la cible d'un coup fatal est encore affichée.
+      if (msg.d) {
+        showDamage(msg.d.map(([attacker, target, amount, crit, ability, x, z]) => (
+          { attacker, target, amount, crit: crit === 1, ability: DAMAGE_ABILITIES_V2[ability] ?? 'basic', x, z })));
+      }
+      for (const [id, x, z, rot, hp] of msg.p ?? []) {
+        const p = playersV2.get(id);
+        if (!p) continue;
+        p.x = x;
+        p.z = z;
+        // Tuple court [id, x, z] : seule la position a changé.
+        if (rot !== undefined && hp !== undefined) { p.rot = rot; p.hp = hp; p.dead = hp <= 0; }
+        upsertRemote(p, msg.ts);
+      }
+      for (const id of msg.pg ?? []) { playersV2.delete(id); removeRemote(id); }
+
+      for (const [id, type, level, maxHp] of msg.mn ?? []) {
+        mobsV2.set(id, { x: 0, z: 0, hp: maxHp, state: 'idle', ...mobsV2.get(id), id, type, level, maxHp });
+      }
+      for (const [id, x, z, hp, state] of msg.m ?? []) {
+        const m = mobsV2.get(id);
+        if (!m) continue;
+        m.x = x;
+        m.z = z;
+        if (hp !== undefined && state !== undefined) { m.hp = hp; m.state = MOB_STATES_V2[state] ?? 'idle'; }
+      }
+      for (const id of msg.mg ?? []) {
+        // Sorti du champ sans être mort : masqué tout de suite (absent de `sync`, il jouerait sa mort).
+        if ((mobsV2.get(id)?.hp ?? 0) > 0) mobSystem?.hide(id);
+        mobsV2.delete(id);
+      }
+      if (msg.mn || msg.m || msg.mg) {
+        lastMobs = [...mobsV2.values()];
+        mobSystem?.sync(lastMobs);
+      }
+
+      if (msg.me) applySelfV2(msg.me, now);
+      if (msg.boss !== undefined) applyBoss(msg.boss);
       break;
     }
     case 'progress': applyProgress(msg.progress); break;
@@ -1146,12 +1144,152 @@ function onServerMessage(raw: string): void {
   }
 }
 
+/** PV, niveau, mort et réapparition du joueur : le serveur est la seule vérité (`state` v1 ou bloc `me` v2). */
+function applySelfState(me: ServerPlayer): void {
+  // PV : le serveur est la seule vérité. Les nombres de dégâts viennent de `damage`.
+  const hp = me.hp ?? myHp;
+  const maxHp = me.maxHp ?? myMaxHp;
+  const level = me.level ?? myLevel;
+  const xp = me.xp ?? myXp;
+  const xpToNext = me.xpToNext ?? myXpToNext;
+  // Mort / réapparition : info autoritaire du serveur.
+  const dead = me.dead ?? false;
+  if (dead !== isDead) {
+    isDead = dead;
+    if (!dead) {
+      // Réapparu : on recale la prédiction sur la position serveur et on purge l'attente.
+      predicted = { x: me.x, z: me.z };
+      pending = [];
+      self?.root.position.set(me.x, groundY(me.x, me.z), me.z);
+      hud?.setStatus('De retour en jeu.', online ? 'online' : 'offline');
+    }
+  }
+  hud?.setDead(dead ? (me.respawnIn ?? 0) : null);
+  if (!serverDamageSeen && hp < myHp) {
+    spawnWorldFloat(new Vector3(predicted.x, 2.6, predicted.z), `-${Math.round(myHp - hp)}`, 'hurt');
+    hud?.flashHurt();
+  }
+  if (hp !== myHp || maxHp !== myMaxHp || level !== myLevel || xp !== myXp || xpToNext !== myXpToNext) {
+    myHp = hp; myMaxHp = maxHp; myLevel = level; myXp = xp; myXpToNext = xpToNext;
+    hud?.setVitals(myHp, myMaxHp, myLevel, myXp, myXpToNext);
+  }
+}
+
+/** v2 : avance la position prédite jusqu'à `now` avec la dernière intention envoyée. */
+function advancePrediction(now: number): void {
+  // Au-delà de 250 ms (onglet en arrière-plan), le prochain bloc `me` recale la position.
+  predicted = integrateMove(predicted, sentIntent.x, sentIntent.z, Math.min(now - predictedAt, 250), SPEED_DEFAULT, worldRadius, isLockedAtFrom);
+  predictedAt = now;
+}
+
+/** v2 : bloc `me` d'un snapshot — position autoritaire, entrée accusée et durée déjà appliquée par le serveur. */
+function applySelfV2(me: SelfV2, now: number): void {
+  const [x, z, ackSeq, ackMs, hp, maxHp, level, xp, xpToNext, , respawnIn] = me;
+  const dead = hp <= 0;
+  // Mort ou réapparition : le serveur a remis la direction à zéro. Historique vidé ; si une
+  // touche est encore tenue, l'image suivante renvoie une entrée.
+  if (dead !== isDead) { intents = []; sentIntent = { x: 0, z: 0 }; }
+  advancePrediction(now);
+  const r = reconcileIntents({ x, z }, ackSeq, ackMs, intents, now, SPEED_DEFAULT, worldRadius, isLockedAtFrom);
+  intents = r.history;
+  // Écart trop grand pour être lissé (réapparition) : l'affichage est recalé d'un coup.
+  if (Math.hypot(r.pos.x - predicted.x, r.pos.z - predicted.z) > SNAP_DISTANCE) {
+    self?.root.position.set(r.pos.x, groundY(r.pos.x, r.pos.z), r.pos.z);
+  }
+  predicted = r.pos;
+  applySelfState({ id: selfId ?? '', name: selfName, x: r.pos.x, z: r.pos.z, rot: 0, hp, maxHp, level, xp, xpToNext, dead, respawnIn });
+}
+
+/** (Ré)initialise l'état du protocole v2 à chaque `welcome` : rien de l'ancienne session ne vaut plus. */
+function resetV2(enabled: boolean): void {
+  // Les acteurs distants d'une session v2 portent des échantillons en heure serveur : la session
+  // suivante (v2 : ré-annoncés par les snapshots ; v1 : heure client) repart sans eux.
+  if (protoV2) { for (const id of [...remotes.keys()]) removeRemote(id); pendingRemotes.clear(); }
+  protoV2 = enabled;
+  sentIntent = { x: 0, z: 0 };
+  intents = [];
+  predictedAt = performance.now();
+  lastSend = 0;
+  clockSamples = [];
+  playersV2.clear();
+  mobsV2.clear();
+  if (!enabled) return;
+  // Le monde arrive par les snapshots : les monstres connus sont masqués en attendant d'être ré-annoncés.
+  for (const m of lastMobs) mobSystem?.hide(m.id);
+  lastMobs = [];
+  serverDamageSeen = true; // un serveur v2 envoie toujours les dégâts (`d`)
+}
+
+/** Affiche des dégâts décidés par le serveur (`damage` v1 ou champ `d` v2) : journal, nombres flottants, animations. */
+function showDamage(events: DamageEvent[]): void {
+  // Le serveur dit QUI frappe QUI, combien, et si c'est un critique : plus d'estimation côté client.
+  serverDamageSeen = true;
+  const now = performance.now();
+  for (const e of events) {
+    // Journal de combat : une ligne par coup (HUD + historique du menu).
+    const entry: CombatLogEntry = {
+      at: Date.now(),
+      attacker: actorName(e.attacker),
+      target: actorName(e.target),
+      amount: e.amount,
+      crit: e.crit,
+      ability: e.ability,
+    };
+    combatLog = addEntry(combatLog, entry);
+    hud?.pushCombatLine(formatEntry(entry), e.target === selfId ? 'in' : e.crit ? 'crit' : 'out');
+
+    if (e.attacker === 'mob' || e.ability === 'mob') {
+      mobSystem?.triggerAttack(e.attacker);
+    } else {
+      const att = remotes.get(e.attacker);
+      if (att && (e.ability === 'basic' || e.ability === 'skill')) {
+        const dx = e.x - att.root.position.x, dz = e.z - att.root.position.z;
+        if (Math.hypot(dx, dz) > 0.1) att.targetRot = Math.atan2(dx, dz);
+        const dur = e.ability === 'skill' ? 420 : 280;
+        triggerActorAction(att, e.ability === 'skill' ? 'skill' : 'attack', dur, now);
+        vfxSystem?.spawnSlash(
+          att.root.position.x,
+          att.root.position.y,
+          att.root.position.z,
+          att.targetRot,
+          resolveArchetype(att.char.design),
+          e.ability === 'skill',
+        );
+      }
+    }
+
+    if (e.target === 'boss') {
+      spawnWorldFloat(new Vector3(e.x, 5.2, e.z), e.crit ? `${e.amount} CRIT` : `-${e.amount}`, e.crit ? 'crit' : 'hit');
+      bossFlashUntil = Math.max(bossFlashUntil, now + (e.crit ? 220 : 140));
+      vfxSystem?.spawnHit(e.x, groundY(e.x, e.z) + 1.4, e.z, e.crit);
+    } else if (e.target === selfId) {
+      spawnWorldFloat(new Vector3(predicted.x, groundY(predicted.x, predicted.z) + 2.6, predicted.z), `-${e.amount}`, 'hurt');
+      hud?.flashHurt();
+      if (self && !isDead) triggerActorAction(self, 'hurt', 220, now);
+      vfxSystem?.spawnHit(predicted.x, groundY(predicted.x, predicted.z), predicted.z, e.crit);
+    } else if (mobSystem?.positionOf(e.target)) {
+      // Coup porté à un mob : nombre flottant au-dessus de lui + flash du modèle + étincelles.
+      const pos = mobSystem.positionOf(e.target)!;
+      spawnWorldFloat(pos.add(new Vector3(0, 1.9, 0)), e.crit ? `${e.amount} CRIT` : `-${e.amount}`, e.crit ? 'crit' : 'hit');
+      mobSystem.flash(e.target);
+      vfxSystem?.spawnHit(pos.x, pos.y, pos.z, e.crit);
+    } else {
+      // Dégâts subis par un autre joueur : visible au-dessus de sa position autoritaire.
+      const other = remotes.get(e.target);
+      const pos = other ? other.root.position : new Vector3(e.x, groundY(e.x, e.z), e.z);
+      if (other && !other.dead) triggerActorAction(other, 'hurt', 220, now);
+      spawnWorldFloat(pos.add(new Vector3(0, 2.6, 0)), `-${e.amount}`, 'hurt');
+      vfxSystem?.spawnHit(pos.x, pos.y, pos.z, e.crit);
+    }
+  }
+}
+
 /** Nom lisible d'un acteur (soi, boss, mob, autre joueur) pour le journal de combat. */
 function actorName(id: string): string {
   if (id === selfId) return 'Toi';
   if (id === 'boss') return 'Boss';
   if (lastMobs.some((m) => m.id === id)) return mobName(id);
-  return remotes.get(id)?.name ?? id.slice(0, 6);
+  return remotes.get(id)?.name ?? playersV2.get(id)?.name ?? id.slice(0, 6);
 }
 
 function upsertRemote(p: ServerPlayer, now = performance.now()): void {
@@ -1163,7 +1301,14 @@ function upsertRemote(p: ServerPlayer, now = performance.now()): void {
   }
   a.name = p.name;
   a.dead = Boolean(p.dead);
-  if (a.buf) pushSnapshot(a.buf, { time: now, x: p.x, z: p.z, rot: p.rot });
+  // v2 : `now` est l'horodatage serveur du snapshot, et un silence vaut « n'a pas bougé ».
+  if (a.buf) (protoV2 ? pushSample : pushSnapshot)(a.buf, { time: now, x: p.x, z: p.z, rot: p.rot });
+}
+
+function removeRemote(id: string): void {
+  pendingRemotes.delete(id);
+  const a = remotes.get(id);
+  if (a) { a.char.dispose(); remotes.delete(id); }
 }
 
 function spawnPendingRemote(): void {
@@ -1192,7 +1337,7 @@ function spawnPendingRemote(): void {
     lastZ: p.z,
   };
   remotes.set(p.id, actor);
-  if (actor.buf) pushSnapshot(actor.buf, { time: performance.now(), x: p.x, z: p.z, rot: p.rot });
+  if (actor.buf) pushSnapshot(actor.buf, { time: protoV2 ? lastTs : performance.now(), x: p.x, z: p.z, rot: p.rot });
 }
 
 /** Étiquette de nom lisible au-dessus d'un personnage distant (bot = teinte distincte). */
@@ -1488,7 +1633,7 @@ function mapData(): MapData | null {
   };
 }
 
-/** Positions vivantes : joueur et monstres vivants. */
+/** Positions vivantes : joueur et monstres vivants (v2 : ceux de la zone d'intérêt, les seuls que le serveur envoie). */
 function mapLive(): MapLive {
   return {
     player: { x: predicted.x, z: predicted.z },

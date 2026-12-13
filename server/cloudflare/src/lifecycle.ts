@@ -76,13 +76,28 @@ export function legacyWorldSave(bots: unknown, startedAt: unknown, now: number):
   };
 }
 
-/** Heure UTC du passage du cron qui relance le pipeline GitHub (une fois par jour). */
-export const DAILY_PING_HOUR_UTC = 5;
+/**
+ * Vrai si ce passage du cron horaire doit relancer le pipeline GitHub : 4 fois par jour
+ * (05, 11, 17 et 23 h UTC). GitHub abandonne souvent ses propres runs planifiés sous charge ;
+ * ces rappels garantissent des sessions de triage tous les jours.
+ */
+export function isPipelinePingTime(scheduledTime: number): boolean {
+  return new Date(scheduledTime).getUTCHours() % 6 === 5;
+}
 
 /**
- * Vrai si ce passage du cron doit relancer le pipeline GitHub. GitHub abandonne souvent
- * ses propres runs planifiés sous charge ; ce rappel garantit une session de triage par jour.
+ * Jauge du quota gratuit : ESTIMATION tenue par l'adaptateur pour le jour UTC `day`
+ * (AAAA-MM-JJ). `requests` : alarmes, messages WebSocket entrants bruts et requêtes HTTP reçus
+ * par le Durable Object ; `writes` : clés `put` et `setAlarm`. Cloudflare reste la référence
+ * (son tableau de bord) : la jauge ignore le ratio de facturation des messages WebSocket et
+ * perd au plus une minute de comptage si le DO est recréé.
  */
-export function isDailyPingTime(scheduledTime: number): boolean {
-  return new Date(scheduledTime).getUTCHours() === DAILY_PING_HOUR_UTC;
+export interface QuotaGauge { day: string; requests: number; writes: number; }
+
+/** Ajoute à la jauge, qui repart de zéro au changement de jour UTC (ou si elle est illisible). */
+export function countQuota(gauge: unknown, now: number, requests: number, writes: number): QuotaGauge {
+  const day = new Date(now).toISOString().slice(0, 10);
+  const g = gauge && typeof gauge === 'object' ? (gauge as Partial<QuotaGauge>) : {};
+  const kept = (v: unknown): number => (g.day === day && typeof v === 'number' && Number.isFinite(v) && v > 0 ? v : 0);
+  return { day, requests: kept(g.requests) + requests, writes: kept(g.writes) + writes };
 }

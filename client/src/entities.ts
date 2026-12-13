@@ -21,6 +21,8 @@ export type GroundY = (x: number, z: number) => number;
 // ---------------------------------------------------------------------------
 export interface MobSystem {
   sync(mobs: MobView[]): void;
+  /** Monstre sorti du champ (protocole v2) : masqué tout de suite, sans animation de mort. */
+  hide(id: string): void;
   update(dt: number, nowMs: number): void;
   nearest(x: number, z: number, maxDist?: number): { id: string; x: number; z: number; dist: number } | null;
   positionOf(id: string): Vector3 | null;
@@ -216,8 +218,19 @@ export function createMobSystem(scene: Scene, groundY: GroundY, shadows?: Shadow
     return best;
   };
 
+  const hide = (id: string): void => {
+    pendingSpawns.delete(id);
+    const actor = actors.get(id);
+    if (!actor || actor.dead) return;
+    actor.dead = true;
+    actor.state = 'dead';
+    actor.deadSince = -Infinity; // mort « depuis toujours » : pas d'animation, `sync` le réaffichera s'il revient
+    actor.root.setEnabled(false);
+  };
+
   return {
     sync,
+    hide,
     update,
     nearest,
     positionOf: (id) => { const a = actors.get(id); return a && !a.dead ? a.root.position.clone() : null; },

@@ -2,14 +2,14 @@ import { describe, it, expect } from 'vitest';
 import {
   BOTS_SIM_MS,
   BOTS_TICK_HZ,
-  DAILY_PING_HOUR_UTC,
   HELLO_TIMEOUT_MS,
   HUMAN_TICK_HZ,
   MAX_PLAYERS,
   SAVE_EVERY_MS,
   WATCHDOG_MS,
+  countQuota,
   helloExpired,
-  isDailyPingTime,
+  isPipelinePingTime,
   isWorldLive,
   legacyWorldSave,
   nextAlarmDelayMs,
@@ -139,11 +139,27 @@ describe('cycle de vie Durable Object', () => {
     expect(acc).toBeGreaterThanOrEqual(STUCK_TELEPORT_MS);
   });
 
-  it('le cron ne relance le pipeline GitHub qu’un seul passage par jour', () => {
+  it('le cron relance le pipeline GitHub 4 fois par jour (heure UTC % 6 === 5)', () => {
     const pingingHours = Array.from({ length: 24 }, (_, hour) => hour)
-      .filter((hour) => isDailyPingTime(Date.UTC(2026, 11, 11, hour, 22)));
-    expect(pingingHours).toEqual([DAILY_PING_HOUR_UTC]);
-    expect(DAILY_PING_HOUR_UTC).toBeGreaterThanOrEqual(0);
-    expect(DAILY_PING_HOUR_UTC).toBeLessThan(24);
+      .filter((hour) => isPipelinePingTime(Date.UTC(2026, 11, 11, hour, 22)));
+    expect(pingingHours).toEqual([5, 11, 17, 23]);
+  });
+
+  it('jauge du quota : cumul dans le jour UTC, remise à zéro au changement de jour, jauge illisible ignorée', () => {
+    const day1 = Date.UTC(2026, 11, 12, 23, 59, 58);
+    let g = countQuota(null, day1, 1, 1);
+    expect(g).toEqual({ day: '2026-12-12', requests: 1, writes: 1 });
+    g = countQuota(g, day1 + 1000, 3, 0);
+    expect(g).toEqual({ day: '2026-12-12', requests: 4, writes: 1 });
+    // Minuit UTC : les compteurs repartent de zéro.
+    g = countQuota(g, day1 + 3000, 1, 2);
+    expect(g).toEqual({ day: '2026-12-13', requests: 1, writes: 2 });
+    // Relecture du stockage : un comptage nul garde la jauge du jour, une jauge corrompue repart de zéro.
+    expect(countQuota(g, day1 + 4000, 0, 0)).toEqual(g);
+    expect(countQuota({ day: '2026-12-13', requests: 'x', writes: -5 }, day1 + 4000, 2, 0)).toEqual({ day: '2026-12-13', requests: 2, writes: 0 });
+    expect(countQuota('n’importe quoi', day1, 0, 0)).toEqual({ day: '2026-12-12', requests: 0, writes: 0 });
+    // Régime « bots seuls » : une journée d'alarmes reste sous le quota gratuit (100 000).
+    const perDay = 86_400 * BOTS_TICK_HZ;
+    expect(countQuota(null, day1, perDay, perDay + 86_400_000 / SAVE_EVERY_MS).writes).toBeLessThan(50_000);
   });
 });
