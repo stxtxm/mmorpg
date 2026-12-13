@@ -12,12 +12,14 @@
 // worldRadius reçu du serveur via welcome (défaut 100, miroir de server/src/movement.ts).
 // Mobs : rayon euclidien ≤ 97 (MOB_WORLD_RADIUS, miroir de server/src/mobs.ts).
 import { spawn } from 'node:child_process';
-import { appendFileSync, existsSync, mkdirSync, writeFileSync } from 'node:fs';
+import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { basename, dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { WebSocket } from 'ws';
-import { buildTriageDigest, evaluateTriageNeed, normalizeAnomalies } from './triage-helper.mjs';
-import { DEFAULT_WORLD_RADIUS, isMobOutOfBounds, playerOutOfBoundsAxes, resolveWorldRadius } from './world-bounds.mjs';
+import { buildTriageDigest, evaluateTriageNeed, judgeTickSignal, normalizeAnomalies } from './triage-helper.mjs';
+import {
+  DEFAULT_WORLD_RADIUS, isMobOutOfBounds, playerOutOfBoundsAxes, resolveWorldRadius, xpToNextMismatch, zoneAt,
+} from './world-bounds.mjs';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..');
 const PORT = Number(process.env.PORT ?? 2567);
@@ -81,7 +83,7 @@ const bossDefeatedBotState = new Map(); // botName -> { initialLevel, initialXp,
 const BOSS_XP_ANOMALY_THRESHOLD = 10; // après N boss, quelqu'un devrait avoir level-up
 
 let lastServerTime = null;
-function checkState(msg, botName, worldRadius = DEFAULT_WORLD_RADIUS) {
+function checkState(msg, botName, worldRadius = DEFAULT_WORLD_RADIUS, maxLevel = undefined) {
   const ctx = { bot: botName, tick: msg.tick };
   // worldRadius du bot (reçu via welcome, défaut 100 = miroir de movement.ts).
   const radius = resolveWorldRadius(worldRadius);
@@ -103,6 +105,8 @@ function checkState(msg, botName, worldRadius = DEFAULT_WORLD_RADIUS) {
     if (p.dead === true && p.hp !== 0) anomaly('dead_with_hp', `joueur ${p.id} mort avec ${p.hp} PV`, { ...ctx, player: p.id });
     if (p.dead === false && (p.respawnIn ?? 0) > 0) anomaly('alive_with_respawn', `joueur ${p.id} vivant avec respawnIn ${p.respawnIn}`, { ...ctx, player: p.id });
     if (!Number.isFinite(p.rot)) anomaly('rot_nan', `joueur ${p.id} rot non finie`, { ...ctx, player: p.id });
+    // `xpToNext` = 0 : niveau maximal, pas une progression bloquée.
+    if (xpToNextMismatch(p, maxLevel)) anomaly('xp_to_next_invalid', `joueur ${p.id} niveau ${p.level} xpToNext ${p.xpToNext} (maximum ${maxLevel})`, { ...ctx, player: p.id });
   }
   for (const m of msg.mobs ?? []) {
     const r = Math.hypot(m.x, m.z);
@@ -158,6 +162,7 @@ class Bot {
     this.nextQuestAt = 0;
     this.nextPotionAt = 0;
     this.nextShopAt = 0;
+    this.nextUpgradeAt = 0;
     this.nextPingAt = Date.now() + 1000 + index * 300;
     this.nextChatAt = Date.now() + 4000 + index * 3000;
     this.lastPos = null;
@@ -166,7 +171,7 @@ class Bot {
     this.stats = {
       kills: 0, questsAccepted: 0, questsDone: 0, deaths: 0, respawns: 0, potions: 0, shopBuys: 0,
       damageDealt: 0, damageTaken: 0, distance: 0, casts: { basic: 0, skill: 0, dodge: 0 }, reconnects: 0,
-      wsErrors: 0,
+      wsErrors: 0, sold: 0, upgrades: 0,
     };
     this.wasDead = false;
     this.questDoneIds = new Set();
@@ -218,7 +223,8 @@ class Bot {
 
   send(msg) { if (this.ws && this.ws.readyState === WebSocket.OPEN) this.ws.send(JSON.stringify(msg)); }
 
-  cast(ability, now) {
+  /** `target` : monstre visé (le serveur le préfère à sa règle par défaut s'il est à portée). */
+  cast(ability, now, target = undefined) {
     const cd = ability === 'skill' ? 4200 : ability === 'dodge' ? 1600 : 520;
     if (now < this.readyAt[ability]) return false;
     if (ability === 'dodge') {
@@ -237,16 +243,21 @@ class Bot {
       }
     }
     this.readyAt[ability] = now + cd;
-    this.send({ t: 'attack', ability });
+    this.send({ t: 'attack', ability, target });
     this.stats.casts[ability] += 1;
     return true;
   }
 
   nearestMob() {
     if (!this.me || this.mobs.length === 0) return null;
+    const level = this.me.level ?? 1;
+    const elites = new Set((this.catalog?.mobs ?? []).filter((t) => t.elite).map((t) => t.type));
     let best = null, bestD = Infinity;
     for (const m of this.mobs) {
       if (m.state === 'dead' || m.hp <= 0) continue;
+      // Comme le bot de référence (bots.ts) : ni élite, ni monstre de plus d'un niveau au-dessus,
+      // ni monstre d'une zone verrouillée (le serveur arrête le bot à la frontière).
+      if (elites.has(m.type) || (m.level ?? 1) > level + 1 || !this.reachable(zoneAt(this.catalog?.zones, m.x, m.z))) continue;
       const d = Math.hypot(m.x - this.me.x, m.z - this.me.z);
       if (d < bestD) { bestD = d; best = m; }
     }
@@ -255,6 +266,30 @@ class Bot {
 
   questView(id) {
     return (this.progress?.quests ?? []).find((q) => q.id === id);
+  }
+
+  /** Zone accessible : plaine ou village (null), ou zone déverrouillée (`unlocked` absent : ancien serveur, tout ouvert). */
+  reachable(zone) {
+    const unlocked = this.progress?.unlocked;
+    return !zone || !unlocked || unlocked.includes(zone);
+  }
+
+  /** Butin revendable au-delà de la réserve : matériaux des prochains paliers d'équipement et objets des quêtes en cours. */
+  surplusLoot(defs) {
+    const items = this.progress?.items ?? {};
+    /** @type {Record<string, number>} */
+    const keep = {};
+    const gear = this.catalog?.gear;
+    for (const slot of ['weapon', 'armor']) {
+      for (const m of gear?.[slot]?.[this.progress?.gear?.[slot] ?? 0]?.mats ?? []) keep[m.id] = (keep[m.id] ?? 0) + m.count;
+    }
+    for (const st of this.progress?.quests ?? []) {
+      if (st.completedAt !== undefined) continue;
+      for (const o of defs.find((q) => q.id === st.id)?.objectives ?? []) if (o.kind !== 'kill') keep[o.target] = (keep[o.target] ?? 0) + o.count;
+    }
+    return (this.catalog?.items ?? [])
+      .filter((it) => it.sell && !it.heal && (items[it.id] ?? 0) > (keep[it.id] ?? 0))
+      .map((it) => ({ item: it.id, count: items[it.id] - (keep[it.id] ?? 0) }));
   }
 
   /** Objectif courant : rendre > accepter > chasser. */
@@ -267,7 +302,8 @@ class Bot {
     // Survie : potion, sinon repli vers le centre du village (zone sûre).
     if (hpRatio < 0.45) {
       if ((this.progress?.items?.['potion-soin'] ?? 0) > 0 && now >= this.nextPotionAt) {
-        this.nextPotionAt = now + 2500;
+        // Délai commun des potions (catalogue, 15 s) : avec 2,5 s, les potions refusées par le serveur étaient comptées bues.
+        this.nextPotionAt = now + (this.catalog.potionCooldownMs ?? 2500) + 250;
         this.send({ t: 'use', item: 'potion-soin' });
         this.stats.potions += 1;
       } else {
@@ -275,11 +311,14 @@ class Bot {
       }
     }
 
-    const npcs = this.catalog.npcs ?? [];
+    // PNJ des zones verrouillées écartés : le bot pousserait sans fin contre la frontière.
+    const npcs = (this.catalog.npcs ?? []).filter((n) => this.reachable(n.zone));
     const active = (this.progress?.quests ?? []).filter((q) => q.completedAt === undefined);
+    // Quêtes et contrats du jour (ceux de `progress.dailies` sont acceptables aujourd'hui).
+    const defs = [...(this.catalog.quests ?? []), ...(this.catalog.dailies ?? [])];
     // 1) Quête prête à rendre.
     for (const st of active) {
-      const def = this.catalog.quests.find((q) => q.id === st.id);
+      const def = defs.find((q) => q.id === st.id);
       if (!def) continue;
       const objectivesDone = def.objectives.every((o, i) => (o.kind === 'kill' ? (st.progress[i] ?? 0) : (this.progress.items?.[o.target] ?? 0)) >= o.count);
       if (!objectivesDone) continue;
@@ -291,8 +330,9 @@ class Bot {
       }
       return { move: dirTo(me, npc) };
     }
-    // 2) Quête disponible à accepter.
-    for (const def of this.catalog.quests ?? []) {
+    // 2) Quête ou contrat du jour disponible à accepter.
+    const offered = new Set(this.progress?.dailies ?? []);
+    for (const def of [...(this.catalog.quests ?? []), ...(this.catalog.dailies ?? []).filter((q) => offered.has(q.id))]) {
       if ((this.progress?.quests ?? []).some((q) => q.id === def.id)) continue;
       if ((def.requires ?? []).some((r) => !(this.progress?.quests ?? []).some((q) => q.id === r && q.completedAt !== undefined))) continue;
       if ((def.minLevel ?? 1) > (me.level ?? 1)) continue;
@@ -304,15 +344,38 @@ class Bot {
       }
       return { move: dirTo(me, npc) };
     }
-    // 2bis) Achat boutique (exerce l'endpoint shop quand potion basse et or >= 12).
-    if ((this.progress?.items?.['potion-soin'] ?? 0) < 2 && (this.progress?.gold ?? 0) >= 12 && now >= this.nextShopAt) {
-      const shop = (this.catalog.shops ?? []).find((s) => s.items?.some((it) => it.item === 'potion-soin' && (this.progress?.gold ?? 0) >= it.price));
+    // 2bis) Amélioration chez la forgeronne dès qu'un palier est à portée (niveau, or, matériaux).
+    const gear = this.catalog.gear;
+    const slot = gear && ['weapon', 'armor'].find((s) => {
+      const next = gear[s][this.progress?.gear?.[s] ?? 0];
+      return next && (me.level ?? 1) >= next.minLevel && (this.progress?.gold ?? 0) >= next.gold
+        && next.mats.every((m) => (this.progress?.items?.[m.id] ?? 0) >= m.count);
+    });
+    const smith = slot ? npcs.find((n) => n.id === gear.npc) : null;
+    if (smith && now >= this.nextUpgradeAt) {
+      if (Math.hypot(smith.x - me.x, smith.z - me.z) < 3.4) {
+        this.nextUpgradeAt = now + 1500;
+        this.send({ t: 'shop', action: 'upgrade', slot, npc: smith.id });
+        return { move: { dx: 0, dz: 0 } };
+      }
+      return { move: dirTo(me, smith) };
+    }
+    // 2ter) Boutique : potions quand il en reste moins de 2 (or >= 12), revente du butin en surplus.
+    const surplus = this.surplusLoot(defs);
+    const potionsLow = (this.progress?.items?.['potion-soin'] ?? 0) < 2 && (this.progress?.gold ?? 0) >= 12;
+    // Pas d'aller-retour au village pour un objet : la revente seule attend 5 exemplaires en trop.
+    const selling = surplus.reduce((n, it) => n + it.count, 0) >= 5;
+    if ((potionsLow || selling) && now >= this.nextShopAt) {
+      const shop = (this.catalog.shops ?? []).find((s) => s.items?.some((it) => it.item === 'potion-soin'));
       const npc = shop ? npcs.find((n) => n.id === shop.npc) : null;
       if (npc) {
         if (Math.hypot(npc.x - me.x, npc.z - me.z) < 3.4) {
           this.nextShopAt = now + 20_000;
-          this.send({ t: 'shop', item: 'potion-soin', npc: npc.id });
-          this.stats.shopBuys += 1;
+          for (const s of surplus) this.send({ t: 'shop', action: 'sell', item: s.item, count: s.count, npc: npc.id });
+          if (potionsLow) {
+            this.send({ t: 'shop', item: 'potion-soin', npc: npc.id });
+            this.stats.shopBuys += 1;
+          }
           return { move: { dx: 0, dz: 0 } };
         }
         return { move: dirTo(me, npc) };
@@ -335,8 +398,8 @@ class Bot {
     const { mob, dist } = near;
     if (dist > 2.4) return { move: dirTo(me, mob) };
     if (hpRatio < 0.6 && now >= this.nextDodgeGlobalAt) this.cast('dodge', now);
-    if (now >= this.readyAt.skill) this.cast('skill', now);
-    else this.cast('basic', now);
+    if (now >= this.readyAt.skill) this.cast('skill', now, mob.id);
+    else this.cast('basic', now, mob.id);
     return { move: { dx: 0, dz: 0 } };
   }
 
@@ -389,6 +452,8 @@ class Bot {
     if (m.t === 'toast') {
       if (m.text.includes('Quête acceptée')) this.stats.questsAccepted += 1;
       if (m.text.includes('vaincu')) this.stats.kills += 1;
+      if (m.text.startsWith('Vendu')) this.stats.sold += 1;
+      if (m.text.startsWith('Équipement amélioré')) this.stats.upgrades += 1;
       return;
     }
     if (m.t === 'pong') {
@@ -485,7 +550,7 @@ class Bot {
     }
     if (m.t !== 'state') return;
 
-    checkState(m, this.name, this.worldRadius);
+    checkState(m, this.name, this.worldRadius, this.catalog?.maxLevel);
     const self = m.players.find((p) => p.id === this.id);
     if (!self) { anomaly('self_missing', 'joueur absent de state.players', { bot: this.name, tick: m.tick }); return; }
     if (!this.spawnChecked) {
@@ -531,6 +596,14 @@ const bots = [];
 const startedAt = Date.now();
 
 function killServer() { try { srv?.kill('SIGTERM'); } catch { /* noop */ } }
+
+/** Secondes CPU (utilisateur + système) du serveur lancé par la session ; null s'il est distant ou sans /proc. */
+function serverCpuSec() {
+  try {
+    const f = readFileSync(`/proc/${srv.pid}/stat`, 'utf8').split(') ')[1].split(' ');
+    return (Number(f[11]) + Number(f[12])) / 100;
+  } catch { return null; }
+}
 process.on('exit', killServer);
 process.on('SIGINT', () => { killServer(); process.exit(130); });
 // Sans ce gestionnaire, le processus mourait avant le `finally` : aucun rapport, aucune pile.
@@ -620,6 +693,10 @@ try {
     if (EXTERNAL && (inGame.bots ?? []).length === 0) anomaly('ingame_bots_absent', 'aucun bot habitant dans le rapport du serveur externe');
   }
 
+  // Temps CPU du serveur par tick, depuis son lancement : insensible à la charge de la machine.
+  const cpuSec = srv && !srvExited ? serverCpuSec() : null;
+  const serverCpuMsPerTick = cpuSec !== null && (inGame?.tick ?? 0) > 0 ? Math.round((cpuSec * 1000 / inGame.tick) * 100) / 100 : null;
+
   const allPings = bots.flatMap((b) => b.pingSamples);
   const coverage = {
     mobsVisible: bots.some((b) => b.sawMobs),
@@ -627,10 +704,13 @@ try {
     questDone: bots.some((b) => b.stats.questsDone > 0),
     mobKilled: bots.some((b) => b.stats.kills > 0),
     skillUsed: bots.some((b) => b.stats.casts.skill > 0),
-    dodgeUsed: inGame?.coverage?.dodgeUsed ?? bots.some((b) => b.stats.casts.dodge > 0),
+    dodgeUsed: bots.some((b) => b.stats.casts.dodge > 0) || Boolean(inGame?.coverage?.dodgeUsed),
     shopBought: bots.some((b) => b.stats.shopBuys > 0) || Boolean(inGame?.coverage?.shopUsed),
     damageTaken: bots.some((b) => b.stats.damageTaken > 0),
-    potionUsed: inGame?.coverage?.potionUsed ?? bots.some((b) => b.stats.potions > 0),
+    potionUsed: bots.some((b) => b.stats.potions > 0) || Boolean(inGame?.coverage?.potionUsed),
+    itemSold: bots.some((b) => b.stats.sold > 0),
+    gearUpgraded: bots.some((b) => b.stats.upgrades > 0),
+    dailyAccepted: bots.some((b) => (b.progress?.quests ?? []).some((q) => (b.catalog?.dailies ?? []).some((d) => d.id === q.id))),
     pingMeasured: allPings.length > 0,
     bossEngaged: Boolean(inGame?.coverage?.bossEngaged),
     inGameBots: (inGame?.bots ?? []).length > 0,
@@ -672,7 +752,10 @@ try {
       combat: inGame.combat,
       economy: inGame.economy,
       coverage: inGame.coverage,
-      signals: inGame.signals ?? [],
+      // Le moteur juge ses ticks en temps mur ; la session les rejuge en temps CPU (triage-helper).
+      signals: judgeTickSignal(inGame.signals ?? [], serverCpuMsPerTick),
+      serverCpuMsPerTick,
+      balance: inGame.balance,
       anomalyCount: (inGame.anomalies ?? []).length,
       bots: inGame.bots,
       anomalies: inGame.anomalies,

@@ -149,7 +149,7 @@ describe('serveur Node : persistance par jeton', () => {
     expect(saved.x).toBeGreaterThanOrEqual(x - 0.01); // `state` arrondit à 0,01 ; le profil garde la position exacte
 
     await servers.pop()!.close(); // arrêt propre : le monde est sauvegardé
-    expect(JSON.parse(readFileSync(join(dir, 'world.json'), 'utf8'))).toMatchObject({ v: 1, bots: [] });
+    expect(JSON.parse(readFileSync(join(dir, 'world.json'), 'utf8'))).toMatchObject({ v: 2, bots: [] });
     // Ni le jeton ni un fichier temporaire ne traînent sur le disque.
     const files = [join(dir, 'world.json'), ...readdirSync(join(dir, 'players')).map((f) => join(dir, 'players', f))];
     expect(files.map((f) => f.slice(dir.length + 1)).sort()).toEqual([`players/${sha256(TOKEN)}.json`, 'world.json']);

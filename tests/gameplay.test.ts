@@ -2,8 +2,8 @@ import { describe, it, expect } from 'vitest';
 import * as node from '../server/src/gameplay';
 import * as cf from '../server/cloudflare/src/gameplay';
 import * as mobs from '../server/src/mobs';
-import { maxHpForLevel as nodeMaxHp } from '../server/src/combat';
-import { maxHpForLevel as cfMaxHp } from '../server/cloudflare/src/combat';
+import { ARMOR_HP, WEAPON_BONUS, deathFee, groupXpBonus, killShares, maxHpForLevel as nodeMaxHp, minShare, rollHit } from '../server/src/combat';
+import * as cfCombat from '../server/cloudflare/src/combat';
 import { pointInPolygon } from '../server/src/zones';
 import { WORLD_RADIUS } from '../server/src/movement';
 
@@ -75,6 +75,90 @@ describe('contenu RPG (village, objets, PNJ, quêtes)', () => {
           expect(drop, `${q.id} -> ${o.target} (butin de zone)`).toBe(true);
         }
       }
+    }
+  });
+
+  it('géométrie : contours simples, zones disjointes, hors du village, dans le disque où vivent les monstres', () => {
+    type P = readonly [number, number];
+    const side = (p: P, q: P, r: P): number => Math.sign((q[0] - p[0]) * (r[1] - p[1]) - (q[1] - p[1]) * (r[0] - p[0]));
+    const cross = (a: P, b: P, c: P, d: P): boolean => side(a, b, c) !== side(a, b, d) && side(c, d, a) !== side(c, d, b);
+    for (const z of node.ZONES) {
+      const n = z.poly.length;
+      for (const [x, zz] of z.poly) expect(Math.hypot(x, zz), `${z.id} : sommet (${x}, ${zz})`).toBeLessThanOrEqual(mobs.MOB_WORLD_RADIUS);
+      for (let i = 0; i < n; i++) {
+        for (let j = i + 2; j < n; j++) {
+          if (i === 0 && j === n - 1) continue; // arêtes voisines
+          expect(cross(z.poly[i], z.poly[(i + 1) % n], z.poly[j], z.poly[(j + 1) % n]), `${z.id} : arêtes ${i} et ${j} croisées`).toBe(false);
+        }
+      }
+      // Aucune arête ne coupe celle d'une autre zone, aucun sommet n'est dans une autre zone.
+      for (const o of node.ZONES) {
+        if (o === z) continue;
+        for (const pt of z.poly) expect(pointInPolygon(pt[0], pt[1], o.poly), `${z.id} empiète sur ${o.id}`).toBe(false);
+        for (let i = 0; i < n; i++) {
+          for (let j = 0; j < o.poly.length; j++) {
+            expect(cross(z.poly[i], z.poly[(i + 1) % n], o.poly[j], o.poly[(j + 1) % o.poly.length]), `${z.id} croise ${o.id}`).toBe(false);
+          }
+        }
+      }
+    }
+    // Balayage au pas de 1 u : jamais deux zones au même point, jamais de zone dans le village.
+    let overlaps = 0;
+    let inVillage = 0;
+    for (let x = -WORLD_RADIUS; x <= WORLD_RADIUS; x++) {
+      for (let zz = -WORLD_RADIUS; zz <= WORLD_RADIUS; zz++) {
+        const inside = node.ZONES.filter((z) => pointInPolygon(x, zz, z.poly)).length;
+        if (inside > 1) overlaps += 1;
+        if (inside > 0 && Math.hypot(x, zz) < node.VILLAGE_SAFE_RADIUS) inVillage += 1;
+      }
+    }
+    expect({ overlaps, inVillage }).toEqual({ overlaps: 0, inVillage: 0 });
+  });
+
+  it('points cardinaux : +X est à l’ouest et +Z au sud ; aucune description de zone ne contredit la carte', () => {
+    for (const z of node.ZONES) {
+      const cx = z.poly.reduce((s, p) => s + p[0], 0) / z.poly.length;
+      const cz = z.poly.reduce((s, p) => s + p[1], 0) / z.poly.length;
+      const words = `${z.name} ${z.description}`.toLowerCase().split(/[^a-zàâéèêîôûç]+/);
+      if (words.includes('ouest') || words.includes('couchant')) expect(cx, `${z.id} : ouest`).toBeGreaterThan(0);
+      if (words.includes('est') || words.includes('levant')) expect(cx, `${z.id} : est`).toBeLessThan(0);
+      if (words.includes('nord')) expect(cz, `${z.id} : nord`).toBeLessThan(0);
+      if (words.includes('sud')) expect(cz, `${z.id} : sud`).toBeGreaterThan(0);
+    }
+    expect(node.zoneById('marais')!.name).toBe('Marais du Couchant');
+  });
+
+  it('PNJ espacés d’au moins 3 u ; toute boutique, tout butin désigne un objet connu', () => {
+    for (const a of node.NPCS) {
+      for (const b of node.NPCS) {
+        if (a.id < b.id) expect(Math.hypot(a.x - b.x, a.z - b.z), `${a.id} / ${b.id}`).toBeGreaterThanOrEqual(3);
+      }
+    }
+    for (const [npc, list] of Object.entries(node.SHOPS)) {
+      expect(node.npcById(npc), npc).toBeDefined();
+      for (const e of list) expect(node.ITEMS[e.item], e.item).toBeDefined();
+    }
+    for (const t of Object.values(mobs.MOB_TYPES)) {
+      for (const d of t.drops) expect(node.ITEMS[d.item], `${t.type} lâche ${d.item}`).toBeDefined();
+    }
+    // Un objet à remettre est fourni à l'acceptation ; un objet à récolter ne l'est jamais.
+    for (const q of node.QUESTS) {
+      for (const o of q.objectives) {
+        const given = (q.startItems ?? []).some((s) => s.id === o.target && s.count >= o.count);
+        if (o.kind === 'deliver') expect(given, `${q.id} : ${o.target} à remettre mais non fourni`).toBe(true);
+        if (o.kind === 'collect') expect(given, `${q.id} : ${o.target} fourni alors qu’il se récolte`).toBe(false);
+      }
+    }
+  });
+
+  it('chaînes de quêtes : prérequis sans cycle, niveau requis jamais décroissant', () => {
+    const depth = (id: string, seen: string[] = []): number => {
+      expect(seen, `cycle : ${[...seen, id].join(' → ')}`).not.toContain(id);
+      return 1 + Math.max(0, ...(node.questById(id)!.requires ?? []).map((r) => depth(r, [...seen, id])));
+    };
+    for (const q of node.QUESTS) {
+      expect(depth(q.id), q.id).toBeGreaterThan(0);
+      for (const r of q.requires ?? []) expect(node.questById(r)!.minLevel ?? 1, `${q.id} après ${r}`).toBeLessThanOrEqual(q.minLevel ?? 1);
     }
   });
 
@@ -184,6 +268,127 @@ describe('cycle des quêtes', () => {
   });
 });
 
+describe('combat à plusieurs : partage par contribution', () => {
+  const rng = (v: number) => () => v;
+
+  it('bonus de groupe (+20 % par contributeur, +60 % au plus) et part minimale (10 %, 0,5 / n en foule)', () => {
+    expect([1, 2, 3, 4, 5, 20].map(groupXpBonus)).toEqual([1, 1.2, 1.4, 1.6, 1.6, 1.6]);
+    expect([1, 2, 5, 10, 20].map(minShare)).toEqual([0.1, 0.1, 0.1, 0.05, 0.025]);
+  });
+
+  it('seul : toute l’XP, tout l’or, le butin, sans tirage', () => {
+    let draws = 0;
+    expect(killShares({ p1: 120 }, 3, () => { draws += 1; return 0.5; })).toEqual([{ id: 'p1', xp: 1, gold: 3, loot: true }]);
+    expect(draws).toBe(0);
+    expect(killShares({}, 3, rng(0.5))).toEqual([]);
+    expect(killShares({ p1: 0 }, 3, rng(0.5))).toEqual([]);
+  });
+
+  it('à deux : XP à la part des dégâts × 1,2, or au prorata sans en créer, butin à un seul', () => {
+    const shares = killShares({ p1: 90, p2: 30 }, 7, rng(0.8));
+    expect(shares).toEqual([
+      { id: 'p1', xp: 0.75 * 1.2, gold: 5, loot: false },
+      { id: 'p2', xp: 0.25 * 1.2, gold: 2, loot: true }, // tirage 0,8 × 120 = 96 > 90 : le second
+    ]);
+    expect(killShares({ p1: 90, p2: 30 }, 7, rng(0.1)).map((s) => s.loot)).toEqual([true, false]);
+    for (const gold of [0, 1, 2, 7, 13, 66]) {
+      const split = killShares({ a: 50, b: 30, c: 20, d: 17 }, gold, rng(0.3));
+      expect(split.reduce((n, s) => n + s.gold, 0), `or ${gold}`).toBe(gold);
+      expect(split.filter((s) => s.loot).length).toBe(1);
+      expect(split.every((s) => Number.isInteger(s.gold) && s.gold >= 0)).toBe(true);
+    }
+  });
+
+  it('un coup isolé ne rapporte rien ; à vingt sur un monstre, personne n’est exclu', () => {
+    // 5 % des dégâts à deux : sous les 10 %, donc rien, et le bonus de groupe ne compte pas le passager.
+    expect(killShares({ p1: 114, p2: 6 }, 4, rng(0.99))).toEqual([{ id: 'p1', xp: 1, gold: 4, loot: true }]);
+    const crowd = Object.fromEntries(Array.from({ length: 20 }, (_, i) => [`p${i}`, 5]));
+    const split = killShares(crowd, 40, rng(0.5));
+    expect(split.length).toBe(20);
+    expect(split.every((s) => Math.abs(s.xp - 0.05 * 1.6) < 1e-12 && s.gold === 2)).toBe(true);
+    expect(cfCombat.killShares({ p1: 90, p2: 30 }, 7, rng(0.8))).toEqual(killShares({ p1: 90, p2: 30 }, 7, rng(0.8)));
+  });
+});
+
+describe('contrats du jour', () => {
+  const ALL = node.ZONES.map((z) => z.id);
+  const DAY = node.dayIndex(Date.UTC(2027, 0, 4, 12));
+  const at = (h: number): number => Date.UTC(2027, 0, 4, h);
+
+  it('réserve : trois genres par zone, dans QUESTS, donnés par Edda, récompenses croissantes', () => {
+    expect(node.DAILY_QUESTS.length).toBe(3 * node.ZONES.length);
+    for (const q of node.DAILY_QUESTS) {
+      expect(node.questById(q.id), q.id).toBe(q);
+      expect(q).toMatchObject({ daily: true, giver: 'npc-crieuse' });
+      expect(q.objectives.length, q.id).toBe(1);
+      expect(q.maxLevel!, q.id).toBeGreaterThanOrEqual(q.minLevel!);
+      expect(q.rewards.xp % 5, q.id).toBe(0);
+    }
+    for (const z of node.ZONES) {
+      expect(node.DAILY_QUESTS.filter((q) => q.zone === z.id).map((q) => q.objectives[0].kind), z.id).toEqual(['kill', 'collect', 'deliver']);
+    }
+    const hunts = node.DAILY_QUESTS.filter((q) => q.objectives[0].kind === 'kill').map((q) => q.rewards);
+    expect(hunts.map((r) => r.xp)).toEqual([30, 200, 390, 650, 970, 1570]);
+    expect(hunts.map((r) => r.gold)).toEqual([22, 40, 52, 64, 76, 94]);
+    expect(cf.DAILY_QUESTS).toEqual(node.DAILY_QUESTS);
+  });
+
+  it('trois offres à tout niveau de 1 à 16, une par genre, toujours dans la tranche et dans une zone ouverte', () => {
+    for (let level = 1; level <= 16; level += 1) {
+      for (let d = DAY; d < DAY + 7; d += 1) {
+        const offers = node.dailyOffers(level, d, ALL, []);
+        expect(offers.map((q) => q.objectives[0].kind), `niveau ${level}`).toEqual(['kill', 'collect', 'deliver']);
+        for (const q of offers) expect(q.minLevel! <= level && level <= q.maxLevel!, `${q.id} au niveau ${level}`).toBe(true);
+        expect(cf.dailyOffers(level, d, ALL, []).map((q) => q.id)).toEqual(offers.map((q) => q.id));
+      }
+    }
+    // Zone de la tranche pas encore déverrouillée : jamais proposée (contrat infaisable).
+    expect(node.dailyOffers(5, DAY, ['lisiere'], [])).toEqual([]);
+    expect(node.dailyOffers(4, DAY, ['lisiere'], []).map((q) => q.zone)).toEqual(['lisiere', 'lisiere', 'lisiere']);
+    // La rotation change l'offre d'un jour à l'autre quand la tranche couvre deux zones.
+    expect(node.dailyOffers(4, DAY, ALL, []).map((q) => q.id)).not.toEqual(node.dailyOffers(4, DAY + 1, ALL, []).map((q) => q.id));
+  });
+
+  it('un genre par jour : pris ou terminé aujourd’hui, il n’est plus proposé, même après un changement de tranche', () => {
+    const taken: node.QuestState[] = [{ id: 'daily-chasse-lisiere', progress: [3], acceptedAt: at(10) }];
+    expect(node.dailyOffers(2, DAY, ['lisiere'], taken).map((q) => q.id)).toEqual(['daily-recolte-lisiere', 'daily-pli-lisiere']);
+    expect(node.dailyOffers(5, DAY, ALL, taken).map((q) => q.objectives[0].kind)).toEqual(['collect', 'deliver']);
+    const done = [{ ...taken[0], completedAt: at(11) }];
+    expect(node.dailyOffers(2, DAY, ['lisiere'], done).map((q) => q.id)).toEqual(['daily-recolte-lisiere', 'daily-pli-lisiere']);
+    // Le lendemain, le contrat de la veille ne bloque plus rien.
+    expect(node.dailyOffers(2, DAY + 1, ['lisiere'], taken).length).toBe(3);
+    // canAcceptQuest : un contrat ne s'accepte que s'il figure dans l'offre fournie.
+    const def = node.questById('daily-chasse-lisiere')!;
+    expect(node.canAcceptQuest(def, [], 2)).toEqual({ ok: false, reason: 'Ce contrat n’est pas proposé aujourd’hui.' });
+    expect(node.canAcceptQuest(def, [], 2, node.dailyOffers(2, DAY, ['lisiere'], []))).toEqual({ ok: true });
+    expect(node.canAcceptQuest(def, done, 2, node.dailyOffers(2, DAY, ['lisiere'], done)).reason).toBe('Quête déjà terminée.');
+    expect(node.questOffers('npc-crieuse', [], 2)).toEqual([]);
+  });
+
+  it('bascule à minuit UTC, en millisecondes', () => {
+    expect(node.dayIndex(Date.UTC(2027, 0, 4, 23, 59, 59, 999)) + 1).toBe(node.dayIndex(Date.UTC(2027, 0, 5, 0, 0, 0)));
+    expect(node.dayIndex(at(0))).toBe(node.dayIndex(at(23)));
+    expect(node.DAY_MS).toBe(24 * 3600 * 1000);
+  });
+
+  it('purge : même jour, rien ne change ; lendemain, contrats et pli retirés, quêtes ordinaires intactes', () => {
+    const quests: node.QuestState[] = [
+      { id: 'daily-chasse-lisiere', progress: [3], acceptedAt: at(10) },
+      { id: 'daily-pli-lisiere', progress: [0], acceptedAt: at(10) },
+      { id: 'q-sangliers', progress: [1], acceptedAt: at(10) },
+    ];
+    const items = { 'pli-scelle': 1, 'croc-de-loup': 2 };
+    expect(node.purgeDailies(quests, items, DAY)).toEqual({ quests, items });
+    expect(node.purgeDailies(quests, items, DAY + 1)).toEqual({ quests: [quests[2]], items: { 'croc-de-loup': 2 } });
+    // Pli déjà remis : le contrat terminé part, rien d'autre n'est retiré du sac.
+    const delivered = [{ ...quests[1], completedAt: at(11) }];
+    expect(node.purgeDailies(delivered, { 'croc-de-loup': 2 }, DAY + 1)).toEqual({ quests: [], items: { 'croc-de-loup': 2 } });
+    expect(quests.length).toBe(3); // entrées non modifiées
+    expect(items).toEqual({ 'pli-scelle': 1, 'croc-de-loup': 2 });
+    expect(cf.purgeDailies(quests, items, DAY + 1)).toEqual(node.purgeDailies(quests, items, DAY + 1));
+  });
+});
+
 describe('boutique & potions', () => {
   it('achat : or, objet, refus si pauvre ou objet inconnu', () => {
     const ok = node.buyItem('npc-marchande', 'potion-soin', 20, {});
@@ -212,7 +417,99 @@ describe('boutique & potions', () => {
     expect(nodeMaxHp(1)).toBe(100);
     expect(nodeMaxHp(2)).toBeGreaterThan(nodeMaxHp(1));
     expect(nodeMaxHp(0)).toBe(nodeMaxHp(1)); // borné
-    expect(cfMaxHp(7)).toBe(nodeMaxHp(7));
+    expect(cfCombat.maxHpForLevel(7)).toBe(nodeMaxHp(7));
+  });
+
+  it('revente : prix de rachat, quantité bornée, marchand obligatoire, entrées hostiles refusées', () => {
+    const items = { 'croc-de-loup': 5, 'lettre-du-maire': 1 };
+    expect(node.sellItem('npc-marchande', 'croc-de-loup', 2, 10, items)).toMatchObject({ ok: true, gold: 12, sold: 2, items: { 'croc-de-loup': 3, 'lettre-du-maire': 1 } });
+    expect(node.sellItem('npc-marchande', 'croc-de-loup', undefined, 10, items)).toMatchObject({ ok: true, gold: 11, sold: 1 });
+    const all = node.sellItem('npc-marchande', 'croc-de-loup', 999, 10, items);
+    expect(all).toMatchObject({ ok: true, gold: 15, sold: 5 });
+    expect(all.items).toEqual({ 'lettre-du-maire': 1 });
+    for (const [npc, item, count] of [
+      ['npc-maire', 'croc-de-loup', 1], ['npc-inconnu', 'croc-de-loup', 1], ['__proto__', 'croc-de-loup', 1],
+      ['npc-marchande', 'lettre-du-maire', 1], ['npc-marchande', 'inconnu', 1], ['npc-marchande', 'toString', 1],
+      ['npc-marchande', 'potion-soin', 1], ['npc-marchande', 'croc-de-loup', 0], ['npc-marchande', 'croc-de-loup', -3],
+      ['npc-marchande', 'croc-de-loup', 0.9], ['npc-marchande', 'croc-de-loup', Infinity], ['npc-marchande', 'croc-de-loup', '2'],
+    ] as const) {
+      const r = node.sellItem(npc, item, count, 10, items);
+      expect(r, `${npc} ${item} ${count}`).toMatchObject({ ok: false, gold: 10, sold: 0, items });
+      expect(r.reason).toBeTruthy();
+    }
+  });
+
+  it('pas de boucle à or : tout prix de rachat est sous le prix d’achat, les objets de quête sont invendables', () => {
+    for (const [id, price] of Object.entries(node.SELL)) {
+      expect(node.ITEMS[id], id).toBeDefined();
+      expect(price, id).toBeGreaterThan(0);
+      expect(Number.isInteger(price), id).toBe(true);
+    }
+    for (const entries of Object.values(node.SHOPS)) {
+      for (const e of entries) expect(node.SELL[e.item] ?? 0, e.item).toBeLessThan(e.price);
+    }
+    const questItems = node.QUESTS.flatMap((q) => [...(q.startItems ?? []), ...q.objectives.filter((o) => o.kind === 'deliver').map((o) => ({ id: o.target }))]);
+    for (const it of questItems) expect(node.SELL[it.id], it.id).toBeUndefined();
+    expect(cf.SELL).toEqual(node.SELL);
+  });
+
+  it('équipement : paliers ordonnés, matériaux connus et lâchés par des monstres du niveau du palier', () => {
+    expect(node.npcById(node.GEAR_NPC)).toBeDefined();
+    expect(cf.GEAR).toEqual(node.GEAR);
+    for (const slot of ['weapon', 'armor'] as const) {
+      const tiers = node.GEAR[slot];
+      expect(tiers.length, slot).toBeLessThan(ARMOR_HP.length);
+      tiers.forEach((g, i) => {
+        expect(g.tier, g.name).toBe(i + 1);
+        expect(g.bonus, g.name).toBe(slot === 'weapon' ? WEAPON_BONUS[g.tier] : ARMOR_HP[g.tier]);
+        if (i > 0) {
+          expect(g.minLevel, g.name).toBeGreaterThan(tiers[i - 1].minLevel);
+          expect(g.gold, g.name).toBeGreaterThan(tiers[i - 1].gold);
+          expect(g.bonus, g.name).toBeGreaterThan(tiers[i - 1].bonus);
+        }
+        for (const m of g.mats) {
+          expect(node.ITEMS[m.id], `${g.name} : ${m.id}`).toBeDefined();
+          expect(m.count).toBeGreaterThan(0);
+          // Le matériau tombe d'un monstre que le joueur peut affronter à ce palier.
+          const droppers = Object.values(mobs.MOB_TYPES).filter((t) => t.drops.some((d) => d.item === m.id));
+          expect(droppers.some((t) => t.level <= g.minLevel + 1), `${g.name} : ${m.id}`).toBe(true);
+        }
+      });
+    }
+    expect(node.nextGear('weapon', 0)?.name).toBe('Épieu à défenses');
+    expect(node.nextGear('armor', node.GEAR.armor.length)).toBeNull();
+  });
+
+  it('upgradeGear : niveau, or, matériaux ; consomme exactement le prix ; refus sans effet', () => {
+    const gear = { weapon: 0, armor: 0 };
+    const items = { 'defense-sanglier': 8, 'croc-de-loup': 20 };
+    const ok = node.upgradeGear('armor', gear, 2, 50, items);
+    expect(ok).toMatchObject({ ok: true, gear: { weapon: 0, armor: 1 }, gold: 10, items: { 'defense-sanglier': 2, 'croc-de-loup': 20 } });
+    expect(gear).toEqual({ weapon: 0, armor: 0 }); // entrées non modifiées
+    expect(items).toEqual({ 'defense-sanglier': 8, 'croc-de-loup': 20 });
+    expect(node.upgradeGear('armor', gear, 1, 50, items)).toEqual({ ok: false, reason: 'Niveau 2 requis.' });
+    expect(node.upgradeGear('armor', gear, 2, 39, items)).toEqual({ ok: false, reason: 'Il te faut 40 or.' });
+    expect(node.upgradeGear('armor', gear, 2, 50, { 'defense-sanglier': 5 })).toEqual({ ok: false, reason: 'Il te faut 6 × Défense de sanglier.' });
+    expect(node.upgradeGear('weapon', { weapon: 1, armor: 0 }, 5, 219, items)).toEqual({ ok: false, reason: 'Il te faut 220 or.' });
+    expect(node.upgradeGear('weapon', { weapon: 1, armor: 0 }, 5, 220, items)).toMatchObject({ ok: true, gear: { weapon: 2, armor: 0 }, gold: 0, items: { 'defense-sanglier': 8 } });
+    expect(node.upgradeGear('weapon', { weapon: node.GEAR.weapon.length, armor: 0 }, 16, 1e6, items)).toEqual({ ok: false, reason: 'Équipement au maximum.' });
+    for (const slot of [undefined, null, 'casque', '__proto__', 'constructor', 0]) {
+      expect(node.upgradeGear(slot, gear, 16, 1e6, items), String(slot)).toEqual({ ok: false, reason: 'Équipement inconnu.' });
+    }
+  });
+
+  it('bonus d’équipement et frais de réapparition (formules)', () => {
+    expect(ARMOR_HP).toEqual([0, 20, 45, 75, 110, 150]);
+    expect(WEAPON_BONUS).toEqual([0, 0.1, 0.2, 0.3, 0.4, 0.5]);
+    expect(nodeMaxHp(5, 2)).toBe(180 + 45);
+    expect(nodeMaxHp(5, 99)).toBe(180); // palier inconnu : aucun bonus, aucun NaN
+    expect(rollHit('basic', 1, 2, 0.99).amount).toBe(10);
+    expect(rollHit('basic', 1, 2, 0.99, 5).amount).toBe(15);
+    expect(rollHit('skill', 1, 2, 0, 2)).toEqual({ amount: Math.round(22 * 1.2 * 1.6), crit: true });
+    expect(rollHit('basic', 1, 2, 0.99, 99).amount).toBe(10);
+    expect(cfCombat.rollHit('skill', 9, 9, 0.5, 3)).toEqual(rollHit('skill', 9, 9, 0.5, 3));
+    expect([[0, 5], [9, 1], [99, 1], [100, 1], [150, 1], [5000, 3], [83_000, 16], [-50, 3]].map(([g, l]) => deathFee(g, l))).toEqual([0, 0, 9, 10, 10, 30, 160, 0]);
+    expect(cfCombat.deathFee(5000, 3)).toBe(30);
   });
 
   it('Node / Cloudflare : mêmes résultats sur les opérations de quête', () => {

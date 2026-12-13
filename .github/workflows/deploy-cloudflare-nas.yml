@@ -5,10 +5,10 @@ name: Deploy Cloudflare socket (NAS self-hosted)
 # ⚠️ UNIQUEMENT MANUEL (workflow_dispatch) : le runner `nas` n'existe pas en permanence
 # (cf. AGENTS.md « rien ne tourne sur le NAS »). Déclenché sur push, le job restait
 # en file 24 h puis était annulé -> CI rouge. Pour auto-déployer après merge :
-#   - soit enregistrer un runner self-hosted label `nas` (docs/DEPLOY_AUTO.md),
+#   - soit enregistrer un runner self-hosted label `nas` (docs/DEPLOY.md § « NAS ou PC »),
 #   - soit mettre CLOUDFLARE_API_TOKEN + CLOUDFLARE_ACCOUNT_ID en secrets
 #     (utilisé par deploy-cloudflare.yml).
-# Cf. docs/DEPLOY_AUTO.md.
+# Cf. docs/DEPLOY.md § « NAS ou PC ».
 
 on:
   workflow_dispatch:

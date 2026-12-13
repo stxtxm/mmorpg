@@ -2,7 +2,7 @@
 // Module PUR (aucune dépendance DOM/Babylon) : testé par vitest.
 // IMPORTANT : server/cloudflare/src/gameplay.ts doit rester IDENTIQUE (test de parité).
 
-import { awardXp } from './combat.js';
+import { ARMOR_HP, WEAPON_BONUS, awardXp, xpToNext } from './combat.js';
 
 /** Centre du village : point d'apparition (et de réapparition) de tous les joueurs. */
 export const VILLAGE_CENTER = { x: 0, z: 0 } as const;
@@ -12,6 +12,10 @@ export const VILLAGE_SAFE_RADIUS = 16;
 export const NPC_TALK_RANGE = 4;
 /** Potion de soin : PV rendus. */
 export const POTION_HEAL = 40;
+/** PV rendus par potion. */
+export const POTIONS: Record<string, number> = { 'potion-soin': POTION_HEAL, 'potion-majeure': 120 };
+/** Délai commun de réutilisation des potions : sans lui, une potion annule un combat. */
+export const POTION_COOLDOWN_MS = 15_000;
 /** Nombre maximum de quêtes actives simultanément. */
 export const MAX_ACTIVE_QUESTS = 6;
 
@@ -41,28 +45,43 @@ export const ZONES: ZoneDef[] = [
     id: 'lisiere', name: 'Lisière de Clairière', description: 'Prairies et sous-bois proches du village. Sangliers paisibles.',
     levelMin: 1, levelMax: 3,
     poly: [[12.9, -27.7], [18, -23], [21.9, -17.8], [25.2, -12.3], [28, -6.5], [30, 0], [30.5, 7], [28.7, 14], [24.7, 20], [19, 24.3], [12.5, 26.7], [8, 17.2], [11.7, 15], [14.8, 12], [17.1, 8.3], [18.5, 4.3], [19, 0], [18.5, -4.3], [17.1, -8.3], [14.8, -12], [11.7, -15], [8, -17.2]],
-    spawns: [{ type: 'sanglier', count: 18 }],
+    spawns: [{ type: 'sanglier', count: 18 }, { type: 'vieux-solitaire', count: 1 }],
   },
   {
     id: 'bois-sombres', name: 'Bois des Ombres', description: 'Forêt dense et froide. Loups en meute et ours solitaires.',
     levelMin: 4, levelMax: 7,
     poly: [[-25.3, -50], [-28.1, -40.1], [-35.3, -33.3], [-43, -28.3], [-52, -28.2], [-60.8, -28.9], [-71.4, -30.6], [-76.2, -40], [-73.3, -50], [-72.4, -58.5], [-69.2, -67.2], [-61.4, -72.7], [-52, -76.2], [-42.4, -73.2], [-37.5, -64.5], [-31.8, -58.4]],
     from: 'lisiere',
-    spawns: [{ type: 'loup-gris', count: 12 }, { type: 'ours-brun', count: 8 }],
+    spawns: [{ type: 'loup-gris', count: 12 }, { type: 'ours-brun', count: 8 }, { type: 'croc-noir', count: 1 }],
   },
   {
     id: 'landes', name: 'Landes de Brume', description: 'Bruyères ouvertes et brouillard bas. Des loups de brume y rôdent, plus grands et plus rapides que ceux du bois.',
     levelMin: 6, levelMax: 9,
     poly: [[-42.8, -2], [-46.4, 9.4], [-55.5, 16.2], [-65.1, 19.5], [-75.1, 20.4], [-84.9, 16.7], [-91.5, 8.4], [-94.2, -2], [-93, -13.1], [-86.2, -22.4], [-75.3, -25.3], [-65.3, -22.6], [-56.8, -18.6], [-47.9, -12.6]],
     from: 'bois-sombres',
-    spawns: [{ type: 'loup-de-brume', count: 10 }, { type: 'ours-brun', count: 6 }],
+    spawns: [{ type: 'loup-de-brume', count: 10 }, { type: 'ours-brun', count: 6 }, { type: 'oeil-pale', count: 1 }],
   },
   {
-    id: 'falaises', name: 'Falaises du Sud', description: 'Roches battues par le vent, survolées par les harfangs. Les vieux ours y ont leur repaire.',
+    id: 'falaises', name: 'Falaises du Sud', description: 'Roches battues par le vent, survolées par les harfangs : qui en frappe un voit fondre les autres. Les vieux ours y ont leur repaire.',
     levelMin: 8, levelMax: 10,
     poly: [[-29, 44], [-30.9, 53.9], [-39.9, 58], [-48, 61], [-57.4, 60.3], [-62.9, 52.6], [-67, 44], [-65.1, 34.1], [-56.1, 30], [-48, 27], [-38.6, 27.7], [-33.1, 35.4]],
     from: 'landes',
-    spawns: [{ type: 'harfang', count: 8 }, { type: 'ours-des-falaises', count: 8 }],
+    spawns: [{ type: 'harfang', count: 8 }, { type: 'ours-des-falaises', count: 8 }, { type: 'patriarche', count: 1 }],
+  },
+  // Points cardinaux : +X est à l'OUEST et +Z au SUD (carte et vue 3D, cf. client/src/input.ts).
+  {
+    id: 'marais', name: 'Marais du Couchant', description: 'Tourbières noyées et roseaux hauts, au sud-ouest. Les vipères y chassent à vue ; les tortues des vases ne bougent que pour mordre.',
+    levelMin: 10, levelMax: 13,
+    poly: [[34, 34], [44, 30], [56, 31], [68, 35], [78, 42], [80, 50], [74, 58], [68, 66], [58, 73], [47, 79], [36, 82], [26, 80], [19, 72], [17, 62], [20, 52], [25, 42]],
+    from: 'falaises',
+    spawns: [{ type: 'vipere-des-roseaux', count: 14 }, { type: 'tortue-des-vases', count: 10 }, { type: 'vieille-ecaille', count: 1 }],
+  },
+  {
+    id: 'cretes', name: 'Crêtes de Givre', description: 'Hauts plateaux du nord-ouest battus par un vent glacé. Les lynx des neiges y guettent, les grands cerfs y règnent.',
+    levelMin: 13, levelMax: 16,
+    poly: [[30, -38], [40, -33], [52, -32], [64, -35], [75, -41], [82, -48], [76, -57], [70, -64], [60, -72], [49, -79], [38, -83], [27, -82], [18, -76], [14, -66], [15, -55], [21, -45]],
+    from: 'marais',
+    spawns: [{ type: 'lynx-des-neiges', count: 14 }, { type: 'cerf-de-givre', count: 10 }, { type: 'griffe-blanche', count: 1 }],
   },
 ];
 
@@ -89,6 +108,10 @@ export const ITEMS: Record<string, ItemDef> = {
     id: 'potion-soin', name: 'Potion de soin', icon: '🧪',
     description: `Rend ${POTION_HEAL} PV. À utiliser quand tu es blessé.`,
   },
+  'potion-majeure': {
+    id: 'potion-majeure', name: 'Grande potion de soin', icon: '⚗️',
+    description: `Rend ${POTIONS['potion-majeure']} PV. Même délai que la potion de soin.`,
+  },
   'lame-du-village': {
     id: 'lame-du-village', name: 'Lame du village', icon: '🗡️',
     description: 'Une lame forgée par Bruni, à remettre au maire Aldric.',
@@ -108,6 +131,30 @@ export const ITEMS: Record<string, ItemDef> = {
   'griffe-d-ours': {
     id: 'griffe-d-ours', name: 'Griffe d\'ours des falaises', icon: '🐻',
     description: 'Une griffe épaisse, trophée des vieux ours qui hantent les rochers.',
+  },
+  'ecaille-de-vipere': {
+    id: 'ecaille-de-vipere', name: 'Écaille de vipère', icon: '🐍',
+    description: 'Une écaille souple et coupante, prélevée dans les roseaux du Marais du Couchant.',
+  },
+  'plaque-de-carapace': {
+    id: 'plaque-de-carapace', name: 'Plaque de carapace', icon: '🐢',
+    description: 'Un éclat de carapace de tortue des vases, plus dur que le fer du village.',
+  },
+  'fourrure-de-givre': {
+    id: 'fourrure-de-givre', name: 'Fourrure de givre', icon: '❄️',
+    description: 'Un pelage blanc de lynx des neiges, encore froid au toucher.',
+  },
+  'bois-de-cerf': {
+    id: 'bois-de-cerf', name: 'Bois de cerf givré', icon: '🦌',
+    description: 'Un andouiller couvert de givre qui ne fond pas, tombé des Crêtes.',
+  },
+  'pli-scelle': {
+    id: 'pli-scelle', name: 'Pli scellé', icon: '✉️',
+    description: 'Un pli cacheté par Edda la crieuse, à remettre en main propre aujourd’hui.',
+  },
+  'rapport-du-veilleur': {
+    id: 'rapport-du-veilleur', name: 'Rapport du veilleur', icon: '🧾',
+    description: 'Le rapport de Halvard sur les Crêtes de Givre, pour le maire Aldric.',
   },
 };
 
@@ -144,6 +191,10 @@ export const NPCS: NpcDef[] = [
     greeting: 'Apporte-moi des défenses de sanglier et je te forgerai de belles lames.',
   },
   {
+    id: 'npc-crieuse', name: 'Edda la crieuse', role: 'Crieuse publique', x: 5.5, z: -6,
+    greeting: 'Oyez ! Trois contrats par jour, payés rubis sur l’ongle. Reviens demain : il y en aura d’autres.',
+  },
+  {
     id: 'npc-eclaireur', name: 'Perrin l’éclaireur', role: 'Éclaireur', x: 19, z: 0,
     zone: 'lisiere',
     greeting: 'Tu tiens la lisière, maintenant. Les sangliers sont nerveux ; reste au vent et frappe avant qu’ils ne chargent.',
@@ -162,6 +213,16 @@ export const NPCS: NpcDef[] = [
     id: 'npc-guetteur', name: 'Cael la guetteuse', role: 'Guetteuse', x: -48, z: 44,
     zone: 'falaises',
     greeting: 'Le vent porte des plumes et des cris, par ici. Les harfangs attaquent en piqué ; garde une arme prête et le dos au rocher.',
+  },
+  {
+    id: 'npc-passeuse', name: 'Maëlle la passeuse', role: 'Passeuse', x: 31, z: 45,
+    zone: 'marais',
+    greeting: 'Ici, la terre ferme ne l’est jamais longtemps. Suis mes piquets, et ne tends pas la main vers ce qui siffle.',
+  },
+  {
+    id: 'npc-veilleur', name: 'Halvard le veilleur', role: 'Veilleur', x: 26, z: -50,
+    zone: 'cretes',
+    greeting: 'Le givre ne pardonne pas les pas pressés. Les lynx te verront bien avant que tu ne les voies ; garde de quoi te soigner.',
   },
 ];
 
@@ -196,6 +257,10 @@ export interface QuestDef {
   requires?: string[]; // quêtes à avoir TERMINÉES
   minLevel?: number;
   zone?: string;      // zone de chasse (obligatoire si la quête tue des mobs)
+  /** Contrat du jour : proposé par `dailyOffers`, purgé au changement de jour UTC. */
+  daily?: true;
+  /** Contrat du jour : niveau au-delà duquel il n'est plus proposé. */
+  maxLevel?: number;
 }
 
 export interface QuestState {
@@ -204,6 +269,45 @@ export interface QuestState {
   acceptedAt: number;
   completedAt?: number;
 }
+
+// --- Contrats du jour -------------------------------------------------------
+// Des quêtes ordinaires marquées `daily` : mêmes règles, même état, même journal. Trois genres
+// (chasse, récolte, pli à porter) = les trois genres d'objectif ; un contrat par genre et par jour.
+export const DAY_MS = 86_400_000;
+/** Jour UTC d'un instant en millisecondes. Un contrat appartient au jour de son `acceptedAt`. */
+export function dayIndex(nowMs: number): number { return Math.floor(nowMs / DAY_MS); }
+
+const r5 = (v: number): number => Math.round(v / 5) * 5;
+
+/** Réserve des contrats : trois par zone, récompenses indexées sur le niveau `lvl` de la zone. */
+export const DAILY_QUESTS: QuestDef[] = [
+  { zone: 'lisiere', min: 1, max: 4, lvl: 2, mob: 'sanglier', mobs: 'sangliers', drop: 'defense-sanglier', drops: 'défenses de sanglier', npc: 'npc-eclaireur', who: 'Perrin' },
+  { zone: 'bois-sombres', min: 4, max: 7, lvl: 5, mob: 'loup-gris', mobs: 'loups gris', drop: 'croc-de-loup', drops: 'crocs de loup', npc: 'npc-garde', who: 'Tomas' },
+  { zone: 'landes', min: 6, max: 9, lvl: 7, mob: 'loup-de-brume', mobs: 'loups de brume', drop: 'essence-de-brume', drops: 'essences de brume', npc: 'npc-ermite', who: 'Ysolde' },
+  { zone: 'falaises', min: 8, max: 11, lvl: 9, mob: 'harfang', mobs: 'harfangs', drop: 'plume-de-harfang', drops: 'plumes de harfang', npc: 'npc-guetteur', who: 'Cael' },
+  { zone: 'marais', min: 10, max: 13, lvl: 11, mob: 'vipere-des-roseaux', mobs: 'vipères des roseaux', drop: 'plaque-de-carapace', drops: 'plaques de carapace', npc: 'npc-passeuse', who: 'Maëlle' },
+  { zone: 'cretes', min: 13, max: 16, lvl: 14, mob: 'lynx-des-neiges', mobs: 'lynx des neiges', drop: 'bois-de-cerf', drops: 'bois de cerf givré', npc: 'npc-veilleur', who: 'Halvard' },
+].flatMap((z): QuestDef[] => {
+  const xp = r5(0.08 * xpToNext(z.lvl));
+  const gold = 10 + 6 * z.lvl;
+  const base = { daily: true as const, giver: 'npc-crieuse', zone: z.zone, minLevel: z.min, maxLevel: z.max };
+  return [
+    {
+      ...base, id: `daily-chasse-${z.zone}`, title: `Contrat : ${z.mobs}`, summary: `Edda paie pour 8 ${z.mobs} abattus aujourd’hui.`, turnIn: 'npc-crieuse',
+      objectives: [{ kind: 'kill', target: z.mob, count: 8, label: `Vaincre des ${z.mobs}` }], rewards: { xp, gold },
+    },
+    {
+      ...base, id: `daily-recolte-${z.zone}`, title: `Contrat : ${z.drops}`, summary: `Le village manque de ${z.drops}. Edda en prend 5 au prix fort.`, turnIn: 'npc-crieuse',
+      objectives: [{ kind: 'collect', target: z.drop, count: 5, label: `Récupérer des ${z.drops}` }], rewards: { xp, gold },
+    },
+    {
+      ...base, id: `daily-pli-${z.zone}`, title: `Pli pour ${z.who}`, summary: `Edda a un pli scellé pour ${z.who}. À remettre en main propre, aujourd’hui.`, turnIn: z.npc,
+      startItems: [{ id: 'pli-scelle', count: 1 }],
+      objectives: [{ kind: 'deliver', target: 'pli-scelle', count: 1, label: `Remettre le pli à ${z.who}` }],
+      rewards: { xp: r5(xp / 2), gold, items: [{ id: z.lvl >= 9 ? 'potion-majeure' : 'potion-soin', count: 1 }] },
+    },
+  ];
+});
 
 export const QUESTS: QuestDef[] = [
   {
@@ -266,7 +370,7 @@ export const QUESTS: QuestDef[] = [
     objectives: [
       { kind: 'kill', target: 'loup-gris', count: 6, label: 'Vaincre des loups gris' },
     ],
-    rewards: { xp: 200, gold: 20 },
+    rewards: { xp: 290, gold: 20 },
   },
   {
     id: 'q-crocs',
@@ -279,7 +383,7 @@ export const QUESTS: QuestDef[] = [
     objectives: [
       { kind: 'collect', target: 'croc-de-loup', count: 5, label: 'Récupérer des crocs de loup' },
     ],
-    rewards: { xp: 170, gold: 22 },
+    rewards: { xp: 290, gold: 22 },
   },
   {
     id: 'q-ours',
@@ -293,7 +397,7 @@ export const QUESTS: QuestDef[] = [
     objectives: [
       { kind: 'kill', target: 'ours-brun', count: 4, label: 'Vaincre des ours bruns' },
     ],
-    rewards: { xp: 320, gold: 35, items: [{ id: 'potion-soin', count: 2 }] },
+    rewards: { xp: 650, gold: 35, items: [{ id: 'potion-soin', count: 2 }] },
   },
   {
     id: 'q-brume',
@@ -307,7 +411,7 @@ export const QUESTS: QuestDef[] = [
     objectives: [
       { kind: 'kill', target: 'loup-de-brume', count: 6, label: 'Vaincre des loups de brume' },
     ],
-    rewards: { xp: 380, gold: 40, items: [{ id: 'potion-soin', count: 1 }] },
+    rewards: { xp: 650, gold: 40, items: [{ id: 'potion-soin', count: 1 }] },
   },
   {
     id: 'q-essence',
@@ -316,12 +420,12 @@ export const QUESTS: QuestDef[] = [
     giver: 'npc-ermite',
     turnIn: 'npc-ermite',
     zone: 'landes',
-    minLevel: 6,
+    minLevel: 7,
     requires: ['q-brume'],
     objectives: [
       { kind: 'collect', target: 'essence-de-brume', count: 4, label: 'Récupérer des essences de brume' },
     ],
-    rewards: { xp: 300, gold: 32 },
+    rewards: { xp: 880, gold: 32 },
   },
   {
     id: 'q-harfangs',
@@ -335,7 +439,7 @@ export const QUESTS: QuestDef[] = [
     objectives: [
       { kind: 'kill', target: 'harfang', count: 5, label: 'Vaincre des harfangs' },
     ],
-    rewards: { xp: 460, gold: 45, items: [{ id: 'potion-soin', count: 1 }] },
+    rewards: { xp: 1150, gold: 45, items: [{ id: 'potion-soin', count: 1 }] },
   },
   {
     id: 'q-falaises',
@@ -349,86 +453,112 @@ export const QUESTS: QuestDef[] = [
     objectives: [
       { kind: 'kill', target: 'ours-des-falaises', count: 4, label: 'Vaincre des ours des falaises' },
     ],
-    rewards: { xp: 560, gold: 60, items: [{ id: 'potion-soin', count: 2 }] },
+    rewards: { xp: 1460, gold: 60, items: [{ id: 'potion-soin', count: 2 }] },
   },
-];
-
-// --- Quêtes quotidiennes --------------------------------------------------------
-/** Quêtes quotidiennes disponibles (3 propositions, objectives simples, récompenses fixes). */
-export const DAILY_QUESTS: QuestDef[] = [
+  // --- Lisière (1-3) : Perrin l'éclaireur
   {
-    id: 'daily-kill-3-sanglier',
-    title: 'Tuer 3 sangliers',
-    summary: 'Vanquissez 3 sangliers des bois pour le compte du village.',
-    giver: 'npc-chasseur',
-    turnIn: 'npc-chasseur',
-    zone: 'lisiere',
-    objectives: [
-      { kind: 'kill', target: 'sanglier', count: 3, label: 'Vaincre 3 sangliers' },
-    ],
-    rewards: { xp: 60, gold: 12 },
+    id: 'q-eclaireur', title: 'Tenir la lisière', summary: 'Perrin l’éclaireur veut une lisière dégagée avant la nuit. Éclaircis encore la harde.',
+    giver: 'npc-eclaireur', turnIn: 'npc-eclaireur', zone: 'lisiere', minLevel: 2, requires: ['q-sangliers'],
+    objectives: [{ kind: 'kill', target: 'sanglier', count: 10, label: 'Vaincre des sangliers' }],
+    rewards: { xp: 150, gold: 15, items: [{ id: 'potion-soin', count: 1 }] },
   },
   {
-    id: 'daily-kill-3-loup',
-    title: 'Chasser 3 loups gris',
-    summary: 'Tomas veut qu’on éclaircisse la meute des Bois des Ombres.',
-    giver: 'npc-garde',
-    turnIn: 'npc-garde',
-    zone: 'bois-sombres',
-    minLevel: 4,
-    objectives: [
-      { kind: 'kill', target: 'loup-gris', count: 3, label: 'Vaincre 3 loups gris' },
-    ],
-    rewards: { xp: 110, gold: 18 },
+    id: 'q-solitaire', title: 'Le Vieux Solitaire', summary: 'Un vieux mâle balafré retourne la lisière chaque nuit. Perrin te prévient : celui-là ne tombe pas en trois coups.',
+    giver: 'npc-eclaireur', turnIn: 'npc-eclaireur', zone: 'lisiere', minLevel: 3, requires: ['q-eclaireur'],
+    objectives: [{ kind: 'kill', target: 'vieux-solitaire', count: 1, label: 'Vaincre le Vieux Solitaire' }],
+    rewards: { xp: 270, gold: 30, items: [{ id: 'potion-soin', count: 2 }] },
+  },
+  // --- Bois des Ombres (4-7)
+  {
+    id: 'q-sentiers', title: 'Sentiers sûrs', summary: 'Les bûcherons n’osent plus entrer dans le bois. Tomas veut des sentiers praticables : loups et ours doivent reculer.',
+    giver: 'npc-garde', turnIn: 'npc-garde', zone: 'bois-sombres', minLevel: 5, requires: ['q-loups'],
+    objectives: [{ kind: 'kill', target: 'loup-gris', count: 8, label: 'Vaincre des loups gris' }, { kind: 'kill', target: 'ours-brun', count: 3, label: 'Vaincre des ours bruns' }],
+    rewards: { xp: 450, gold: 30 },
   },
   {
-    id: 'daily-kill-3-loup-brume',
-    title: 'Chasser 3 loups de brume',
-    summary: 'Ysolde signale des loups de brume de plus en plus hardis.',
-    giver: 'npc-ermite',
-    turnIn: 'npc-ermite',
-    zone: 'landes',
-    minLevel: 6,
-    objectives: [
-      { kind: 'kill', target: 'loup-de-brume', count: 3, label: 'Vaincre 3 loups de brume' },
-    ],
-    rewards: { xp: 150, gold: 22 },
+    id: 'q-alpha', title: 'Croc-Noir', summary: 'La meute obéit à un alpha au pelage noir. Tant qu’il vit, les loups reviendront. Tomas conseille de ne pas y aller seul.',
+    giver: 'npc-garde', turnIn: 'npc-garde', zone: 'bois-sombres', minLevel: 6, requires: ['q-sentiers'],
+    objectives: [{ kind: 'kill', target: 'croc-noir', count: 1, label: 'Vaincre Croc-Noir' }],
+    rewards: { xp: 1080, gold: 60, items: [{ id: 'potion-soin', count: 2 }] },
+  },
+  // --- Landes de Brume (6-9)
+  {
+    id: 'q-veillee', title: 'La veillée d’Ysolde', summary: 'Ysolde veut passer une nuit sans hurlement. Repousse les loups de brume et les ours qui rôdent autour de son feu.',
+    giver: 'npc-ermite', turnIn: 'npc-ermite', zone: 'landes', minLevel: 7, requires: ['q-brume'],
+    objectives: [{ kind: 'kill', target: 'loup-de-brume', count: 8, label: 'Vaincre des loups de brume' }, { kind: 'kill', target: 'ours-brun', count: 4, label: 'Vaincre des ours bruns' }],
+    rewards: { xp: 880, gold: 45, items: [{ id: 'potion-soin', count: 1 }] },
+  },
+  // --- Falaises du Sud (8-10)
+  {
+    id: 'q-plumes', title: 'Des plumes pour les flèches', summary: 'Cael empenne ses flèches avec des plumes de harfang. Elle en manque toujours.',
+    giver: 'npc-guetteur', turnIn: 'npc-guetteur', zone: 'falaises', minLevel: 8, requires: ['q-harfangs'],
+    objectives: [{ kind: 'collect', target: 'plume-de-harfang', count: 6, label: 'Récupérer des plumes de harfang' }],
+    rewards: { xp: 1150, gold: 45 },
   },
   {
-    id: 'daily-kill-2-harfang',
-    title: 'Écarter 2 harfangs',
-    summary: 'Cael veut sécuriser la crête avant la prochaine tempête.',
-    giver: 'npc-guetteur',
-    turnIn: 'npc-guetteur',
-    zone: 'falaises',
-    minLevel: 8,
-    objectives: [
-      { kind: 'kill', target: 'harfang', count: 2, label: 'Vaincre 2 harfangs' },
-    ],
-    rewards: { xp: 190, gold: 28 },
+    id: 'q-patriarche', title: 'Le Patriarche', summary: 'Le plus vieux des ours des falaises tient le col. Cael veut le passage libre vers l’ouest avant l’hiver.',
+    giver: 'npc-guetteur', turnIn: 'npc-guetteur', zone: 'falaises', minLevel: 9, requires: ['q-falaises'],
+    objectives: [{ kind: 'kill', target: 'patriarche', count: 1, label: 'Vaincre le Patriarche des falaises' }],
+    rewards: { xp: 2430, gold: 100, items: [{ id: 'potion-majeure', count: 2 }] },
+  },
+  // --- Marais du Couchant (10-13) : chaîne de Maëlle
+  {
+    id: 'q-sifflantes', title: 'Les eaux qui sifflent', summary: 'Maëlle ne peut plus planter ses piquets : les vipères des roseaux attaquent tout ce qui bouge. Dégage le gué.',
+    giver: 'npc-passeuse', turnIn: 'npc-passeuse', zone: 'marais', minLevel: 10, requires: ['q-falaises'],
+    objectives: [{ kind: 'kill', target: 'vipere-des-roseaux', count: 8, label: 'Vaincre des vipères des roseaux' }],
+    rewards: { xp: 1800, gold: 70, items: [{ id: 'potion-majeure', count: 1 }] },
   },
   {
-    id: 'daily-collect-1-defense',
-    title: 'Récupérer une défense',
-    summary: 'Apportez une défense de sanglier à Bruni la forgeronne.',
-    giver: 'npc-forgeron',
-    turnIn: 'npc-forgeron',
-    objectives: [
-      { kind: 'collect', target: 'defense-sanglier', count: 1, label: 'Récupérer une défense de sanglier' },
-    ],
-    rewards: { xp: 50, gold: 10, items: [{ id: 'potion-soin', count: 1 }] },
+    id: 'q-ecailles', title: 'Peaux de vipère', summary: 'Les écailles de vipère font des cordages qui ne pourrissent pas. Maëlle en veut pour son bac.',
+    giver: 'npc-passeuse', turnIn: 'npc-passeuse', zone: 'marais', minLevel: 10, requires: ['q-sifflantes'],
+    objectives: [{ kind: 'collect', target: 'ecaille-de-vipere', count: 6, label: 'Récupérer des écailles de vipère' }],
+    rewards: { xp: 1800, gold: 70 },
   },
   {
-    id: 'daily-deliver-letter',
-    title: 'Remettre un message',
-    summary: 'Remettez un message au maire Aldric.',
-    giver: 'npc-maire',
-    turnIn: 'npc-maire',
-    objectives: [
-      { kind: 'deliver', target: 'lettre-du-maire', count: 1, label: 'Remettre la lettre au maire' },
-    ],
-    rewards: { xp: 70, gold: 15 },
+    id: 'q-dos-de-pierre', title: 'Les dos de pierre', summary: 'Ce que tu prends pour des rochers, ce sont des tortues des vases. Elles ont coulé deux barques ce mois-ci.',
+    giver: 'npc-passeuse', turnIn: 'npc-passeuse', zone: 'marais', minLevel: 11, requires: ['q-sifflantes'],
+    objectives: [{ kind: 'kill', target: 'tortue-des-vases', count: 6, label: 'Vaincre des tortues des vases' }],
+    rewards: { xp: 2180, gold: 85, items: [{ id: 'potion-majeure', count: 1 }] },
   },
+  {
+    id: 'q-vieille-ecaille', title: 'La Vieille Écaille', summary: 'Au cœur du marais dort une tortue plus vieille que le village. Maëlle veut traverser sans la réveiller ; il est trop tard pour ça.',
+    giver: 'npc-passeuse', turnIn: 'npc-passeuse', zone: 'marais', minLevel: 12, requires: ['q-dos-de-pierre'],
+    objectives: [{ kind: 'kill', target: 'vieille-ecaille', count: 1, label: 'Vaincre la Vieille Écaille' }],
+    rewards: { xp: 4320, gold: 150, items: [{ id: 'potion-majeure', count: 2 }] },
+  },
+  // --- Crêtes de Givre (13-16) : chaîne de Halvard
+  {
+    id: 'q-ombres-blanches', title: 'Ombres blanches', summary: 'Halvard a perdu trois chèvres et un éclaireur. Les lynx des neiges chassent jusque sous sa tour.',
+    giver: 'npc-veilleur', turnIn: 'npc-veilleur', zone: 'cretes', minLevel: 13, requires: ['q-vieille-ecaille'],
+    objectives: [{ kind: 'kill', target: 'lynx-des-neiges', count: 8, label: 'Vaincre des lynx des neiges' }],
+    rewards: { xp: 3040, gold: 100, items: [{ id: 'potion-majeure', count: 1 }] },
+  },
+  {
+    id: 'q-fourrures', title: 'Fourrures pour l’hiver', summary: 'La garnison grelotte. Rapporte des fourrures de givre : rien d’autre ne tient chaud là-haut.',
+    giver: 'npc-veilleur', turnIn: 'npc-veilleur', zone: 'cretes', minLevel: 13, requires: ['q-ombres-blanches'],
+    objectives: [{ kind: 'collect', target: 'fourrure-de-givre', count: 6, label: 'Récupérer des fourrures de givre' }],
+    rewards: { xp: 3040, gold: 100 },
+  },
+  {
+    id: 'q-seigneurs', title: 'Les seigneurs des crêtes', summary: 'Les cerfs de givre chargent quiconque approche du col. Halvard veut le passage ouvert.',
+    giver: 'npc-veilleur', turnIn: 'npc-veilleur', zone: 'cretes', minLevel: 14, requires: ['q-ombres-blanches'],
+    objectives: [{ kind: 'kill', target: 'cerf-de-givre', count: 6, label: 'Vaincre des cerfs de givre' }],
+    rewards: { xp: 3530, gold: 115, items: [{ id: 'potion-majeure', count: 1 }] },
+  },
+  {
+    id: 'q-griffe-blanche', title: 'Griffe-Blanche', summary: 'Une femelle lynx grande comme un poney règne sur la crête. Halvard ne dort plus. Va, et reviens.',
+    giver: 'npc-veilleur', turnIn: 'npc-veilleur', zone: 'cretes', minLevel: 15, requires: ['q-seigneurs'],
+    objectives: [{ kind: 'kill', target: 'griffe-blanche', count: 1, label: 'Vaincre Griffe-Blanche' }],
+    rewards: { xp: 6750, gold: 200, items: [{ id: 'potion-majeure', count: 3 }] },
+  },
+  {
+    id: 'q-rapport', title: 'Le rapport du veilleur', summary: 'Les crêtes sont tenues. Halvard te confie son rapport pour le maire Aldric.',
+    giver: 'npc-veilleur', turnIn: 'npc-maire', minLevel: 15, requires: ['q-griffe-blanche'],
+    startItems: [{ id: 'rapport-du-veilleur', count: 1 }],
+    objectives: [{ kind: 'deliver', target: 'rapport-du-veilleur', count: 1, label: 'Remettre le rapport au maire' }],
+    rewards: { xp: 2250, gold: 150 },
+  },
+  ...DAILY_QUESTS,
 ];
 
 export function questById(id: string): QuestDef | undefined { return QUESTS.find((q) => q.id === id); }
@@ -476,16 +606,59 @@ export function questReady(def: QuestDef, state: QuestState | undefined, items: 
   return def.objectives.every((o, i) => progress[i] >= o.count);
 }
 
-/** Peut-on accepter cette quête ? Raison lisible sinon (affichée dans l'UI). */
+/**
+ * Les contrats proposés ce jour-là : au plus UN par genre d'objectif, donc trois par jour. Rotation
+ * quotidienne parmi les zones de la tranche de niveau du joueur ET déjà déverrouillées (jamais de
+ * contrat infaisable). Un genre déjà pris aujourd'hui (en cours ou terminé) n'est plus proposé,
+ * même si le joueur change de tranche de niveau dans la journée. Déterministe : aucun état serveur.
+ */
+export function dailyOffers(level: number, day: number, unlocked: readonly string[], quests: readonly QuestState[]): QuestDef[] {
+  const taken = new Set<string>();
+  for (const q of quests) {
+    const def = questById(q.id);
+    if (def?.daily && dayIndex(q.acceptedAt) === day) taken.add(def.objectives[0].kind);
+  }
+  return (['kill', 'collect', 'deliver'] as const).flatMap((kind, k) => {
+    if (taken.has(kind)) return [];
+    const pool = DAILY_QUESTS.filter((q) => q.objectives[0].kind === kind && q.minLevel! <= level && level <= q.maxLevel! && unlocked.includes(q.zone!));
+    return pool.length > 0 ? [pool[Math.abs(day + k) % pool.length]] : [];
+  });
+}
+
+/**
+ * Changement de jour : retire les contrats d'un autre jour, terminés ou non, et le pli non remis.
+ * Les quêtes ordinaires ne sont pas touchées.
+ */
+export function purgeDailies(
+  quests: readonly QuestState[],
+  items: Readonly<Record<string, number>>,
+  day: number,
+): { quests: QuestState[]; items: Record<string, number> } {
+  let nextItems = { ...items };
+  const kept = quests.filter((q) => {
+    const def = questById(q.id);
+    if (!def?.daily || dayIndex(q.acceptedAt) === day) return true;
+    if (!isQuestCompleted(q)) for (const it of def.startItems ?? []) nextItems = removeItem(nextItems, it.id, it.count);
+    return false;
+  });
+  return { quests: kept, items: nextItems };
+}
+
+/**
+ * Peut-on accepter cette quête ? Raison lisible sinon (affichée dans l'UI). Un contrat du jour
+ * doit en plus figurer dans `offers` (le résultat de `dailyOffers` pour ce joueur, aujourd'hui).
+ */
 export function canAcceptQuest(
   def: QuestDef,
   quests: readonly QuestState[],
   level: number,
+  offers: readonly QuestDef[] = [],
 ): { ok: boolean; reason?: string } {
   const existing = activeQuest(quests, def.id);
   if (existing) {
     return { ok: false, reason: isQuestCompleted(existing) ? 'Quête déjà terminée.' : 'Quête déjà en cours.' };
   }
+  if (def.daily && !offers.includes(def)) return { ok: false, reason: 'Ce contrat n’est pas proposé aujourd’hui.' };
   if ((def.minLevel ?? 1) > level) return { ok: false, reason: `Niveau ${def.minLevel} requis.` };
   for (const req of def.requires ?? []) {
     if (!hasCompleted(quests, req)) {
@@ -588,104 +761,6 @@ export function questsInProgressAt(npcId: string, quests: readonly QuestState[])
     && (() => { const s = activeQuest(quests, q.id); return s !== undefined && !isQuestCompleted(s); })());
 }
 
-// --- Quêtes quotidiennes ------------------------------------------------------
-/** Obtient les quêtes quotidiennes accessibles au joueur de given level.
- *  Si une nouvelle journée commence (minuit UTC depuis le dernier reset),
- *  retourne de nouvelles quêtes. Sinon, retourne les quêtes déjà assignées
- *  (non terminées) pour la journée en cours.
- */
-export function getDailyQuests(
-  level: number,
-  now: number,
-  quests: readonly QuestState[],
-): QuestDef[] {
-  // Déterminer la date du dernier reset (basée sur la date UTC du now)
-  const today = new Date(now * 1000).toISOString().split('T')[0]; // AAAA-MM-JJ au format UTC
-
-  // Trouver les quêtes quotidiennes déjà acceptées par ce joueur
-  const dailyAccepted = quests.filter((q) => q.id.startsWith('daily-'));
-
-  // Si aucune quête quotidienne n'a été acceptée, on considère qu'on doit en proposer de nouvelles
-  if (dailyAccepted.length === 0) {
-    return DAILY_QUESTS.filter((q) => (q.minLevel ?? 1) <= level);
-  }
-
-  // Trouver la date du dernier reset (la plus vieille acceptedAt parmi les daily quests)
-  let lastResetDate = today;
-  for (const q of dailyAccepted) {
-    const acceptedDate = new Date(q.acceptedAt * 1000).toISOString().split('T')[0];
-    if (acceptedDate < lastResetDate) {
-      lastResetDate = acceptedDate;
-    }
-  }
-
-  // Si on est passé minuit UTC depuis le reset, proposer de nouvelles quêtes
-  if (lastResetDate < today) {
-    return DAILY_QUESTS.filter((q) => (q.minLevel ?? 1) <= level);
-  }
-
-  // Sinon, retourner les quêtes quotidiennes déjà assignées mais non terminées
-  return DAILY_QUESTS.filter((q) => {
-    const accepted = dailyAccepted.find((s) => s.id === q.id);
-    if (!accepted) return true; // pas encore acceptée (cas défensif)
-    const acceptedDate = new Date(accepted.acceptedAt * 1000).toISOString().split('T')[0];
-    return acceptedDate === today; // même jour, pas terminée
-  });
-}
-
-/** Vérifie si le joueur peut accepter une quête quotidienne.
- *  Vérifie qu'il n'en a pas déjà une active et que le niveau est suffisant.
- */
-export function canAcceptDailyQuest(
-  def: QuestDef,
-  quests: readonly QuestState[],
-  level: number,
-): { ok: boolean; reason?: string } {
-  const existing = activeQuest(quests, def.id);
-  if (existing) {
-    return { ok: false, reason: isQuestCompleted(existing) ? 'Quête déjà terminée.' : 'Quête déjà en cours.' };
-  }
-  if ((def.minLevel ?? 1) > level) return { ok: false, reason: `Niveau ${def.minLevel} requis.` };
-  const active = quests.filter((q) => !isQuestCompleted(q) && q.id.startsWith('daily-')).length;
-  // Limite : max 1 quête quotidienne active à la fois par joueur
-  if (active >= 1) return { ok: false, reason: 'Vous avez déjà une quête quotidienne active.' };
-  return { ok: true };
-}
-
-/** Accepte une quête quotidienne : ajoute l'état + tracking du reset. */
-export function acceptDailyQuest(
-  quests: readonly QuestState[],
-  def: QuestDef,
-  items: Readonly<Record<string, number>>,
-  now: number,
-): { quests: QuestState[]; items: Record<string, number> } {
-  let nextItems = { ...items };
-  for (const it of def.startItems ?? []) nextItems = addItem(nextItems, it.id, it.count);
-  const state: QuestState = { id: def.id, progress: def.objectives.map(() => 0), acceptedAt: now };
-  return {
-    quests: [...quests.filter((q) => q.id !== def.id || isQuestCompleted(q)), state],
-    items: nextItems,
-  };
-}
-
-/** Incrémente les objectifs « kill » des quêtes quotidiennes actives. */
-export function recordDailyKill(
-  quests: readonly QuestState[],
-  mobType: string,
-): { quests: QuestState[]; touched: string[] } {
-  return recordKill(quests, mobType);
-}
-
-/** Valide une quête quotidienne : consomme les objets des objectifs collect/deliver et la marque terminée. */
-export function turnInDailyQuest(
-  quests: readonly QuestState[],
-  def: QuestDef,
-  items: Readonly<Record<string, number>>,
-  now: number,
-): { quests: QuestState[]; items: Record<string, number> } {
-  return turnInQuest(quests, def, items, now);
-}
-
 // --- Boutique & consommables ----------------------------------------------
 export interface ShopEntry { item: string; price: number; }
 
@@ -693,10 +768,15 @@ export interface ShopEntry { item: string; price: number; }
 export const SHOPS: Record<string, ShopEntry[]> = {
   'npc-marchande': [
     { item: 'potion-soin', price: 12 },
+    { item: 'potion-majeure', price: 40 },
+  ],
+  'npc-passeuse': [
+    { item: 'potion-soin', price: 12 },
+    { item: 'potion-majeure', price: 40 },
   ],
 };
 
-export function shopFor(npcId: string): ShopEntry[] { return SHOPS[npcId] ?? []; }
+export function shopFor(npcId: string): ShopEntry[] { return Object.hasOwn(SHOPS, npcId) ? SHOPS[npcId] : []; }
 
 export function buyItem(
   npcId: string,
@@ -710,14 +790,108 @@ export function buyItem(
   return { ok: true, gold: gold - entry.price, items: addItem(items, itemId, 1) };
 }
 
-/** Utilise une potion de soin (serveur autoritaire) : rend POTION_HEAL PV sans dépasser le max. */
+/**
+ * Prix de rachat par TOUT marchand (absent = invendable : objets de quête). Toujours sous le prix
+ * d'achat : acheter puis revendre perd de l'or.
+ */
+export const SELL: Record<string, number> = {
+  'defense-sanglier': 1, 'croc-de-loup': 1, 'essence-de-brume': 2, 'plume-de-harfang': 2, 'griffe-d-ours': 2,
+  'ecaille-de-vipere': 3, 'plaque-de-carapace': 3, 'fourrure-de-givre': 4, 'bois-de-cerf': 4,
+  'potion-soin': 4, 'potion-majeure': 13,
+};
+
+/** Revend `count` exemplaires (borné à ce que le joueur possède) à un PNJ qui tient boutique. */
+export function sellItem(
+  npcId: string,
+  itemId: unknown,
+  count: unknown,
+  gold: number,
+  items: Readonly<Record<string, number>>,
+): { ok: boolean; gold: number; items: Record<string, number>; sold: number; reason?: string } {
+  const no = (reason: string) => ({ ok: false, gold, items: { ...items }, sold: 0, reason });
+  if (shopFor(npcId).length === 0) return no('Ce personnage n’achète rien.');
+  if (typeof itemId !== 'string' || !Object.hasOwn(SELL, itemId)) return no('Cet objet ne se vend pas.');
+  const wanted = count === undefined ? 1 : typeof count === 'number' && Number.isFinite(count) ? Math.floor(count) : 0;
+  if (wanted < 1) return no('Quantité invalide.');
+  const sold = Math.min(wanted, countItem(items, itemId));
+  if (sold < 1) return no('Tu n’en as pas.');
+  return { ok: true, gold: gold + sold * SELL[itemId], items: removeItem(items, itemId, sold), sold };
+}
+
+// --- Équipement -------------------------------------------------------------
+// Deux emplacements, des paliers améliorés DANS L'ORDRE chez la forgeronne, payés en or et en
+// butin de la zone du palier. Pas d'objet équipable : deux entiers dans le profil.
+export type GearSlot = 'weapon' | 'armor';
+export interface Gear { weapon: number; armor: number; }
+export interface GearTier {
+  tier: number;
+  name: string;
+  minLevel: number;
+  gold: number;
+  mats: Array<{ id: string; count: number }>;
+  /** Arme : part de dégâts ajoutée (0.1 = +10 %). Armure : PV max ajoutés. */
+  bonus: number;
+}
+
+export const GEAR_NPC = 'npc-forgeron';
+
+export const GEAR: Record<GearSlot, GearTier[]> = {
+  weapon: [
+    { tier: 1, name: 'Épieu à défenses', minLevel: 2, gold: 40, mats: [{ id: 'defense-sanglier', count: 6 }] },
+    { tier: 2, name: 'Lame à crocs', minLevel: 5, gold: 220, mats: [{ id: 'croc-de-loup', count: 20 }] },
+    { tier: 3, name: 'Lame de brume', minLevel: 8, gold: 600, mats: [{ id: 'essence-de-brume', count: 15 }, { id: 'griffe-d-ours', count: 8 }] },
+    { tier: 4, name: 'Dard des tourbières', minLevel: 11, gold: 1500, mats: [{ id: 'ecaille-de-vipere', count: 30 }, { id: 'plaque-de-carapace', count: 12 }] },
+    { tier: 5, name: 'Ramure de givre', minLevel: 14, gold: 2600, mats: [{ id: 'bois-de-cerf', count: 30 }, { id: 'fourrure-de-givre', count: 15 }] },
+  ].map((g) => ({ ...g, bonus: WEAPON_BONUS[g.tier] })),
+  armor: [
+    { tier: 1, name: 'Gilet de cuir de sanglier', minLevel: 2, gold: 40, mats: [{ id: 'defense-sanglier', count: 6 }] },
+    { tier: 2, name: 'Brigandine de loup', minLevel: 5, gold: 220, mats: [{ id: 'croc-de-loup', count: 20 }] },
+    { tier: 3, name: 'Manteau de plumes', minLevel: 8, gold: 600, mats: [{ id: 'plume-de-harfang', count: 15 }, { id: 'griffe-d-ours', count: 8 }] },
+    { tier: 4, name: 'Cuirasse d’écailles', minLevel: 11, gold: 1500, mats: [{ id: 'plaque-de-carapace', count: 30 }, { id: 'ecaille-de-vipere', count: 12 }] },
+    { tier: 5, name: 'Pelisse de givre', minLevel: 14, gold: 2600, mats: [{ id: 'fourrure-de-givre', count: 30 }, { id: 'bois-de-cerf', count: 15 }] },
+  ].map((g) => ({ ...g, bonus: ARMOR_HP[g.tier] })),
+};
+
+/** Prochain palier d'un emplacement (`tier` = palier actuel, 0 = rien), ou null au maximum. */
+export function nextGear(slot: GearSlot, tier: number): GearTier | null { return GEAR[slot][tier] ?? null; }
+
+/** Améliore un emplacement d'un palier : niveau, or et matériaux vérifiés, puis consommés. */
+export function upgradeGear(
+  slot: unknown,
+  gear: Readonly<Gear>,
+  level: number,
+  gold: number,
+  items: Readonly<Record<string, number>>,
+): { ok: false; reason: string } | { ok: true; gear: Gear; gold: number; items: Record<string, number>; tier: GearTier } {
+  if (slot !== 'weapon' && slot !== 'armor') return { ok: false, reason: 'Équipement inconnu.' };
+  const next = nextGear(slot, gear[slot]);
+  if (!next) return { ok: false, reason: 'Équipement au maximum.' };
+  if (level < next.minLevel) return { ok: false, reason: `Niveau ${next.minLevel} requis.` };
+  if (gold < next.gold) return { ok: false, reason: `Il te faut ${next.gold} or.` };
+  for (const m of next.mats) {
+    if (countItem(items, m.id) < m.count) return { ok: false, reason: `Il te faut ${m.count} × ${ITEMS[m.id]?.name ?? m.id}.` };
+  }
+  let left: Record<string, number> = { ...items };
+  for (const m of next.mats) left = removeItem(left, m.id, m.count);
+  return { ok: true, gear: { ...gear, [slot]: next.tier }, gold: gold - next.gold, items: left, tier: next };
+}
+
+/**
+ * Boit une potion (serveur autoritaire) : rend POTIONS[item] PV sans dépasser le max.
+ * `waitMs` = reste du délai commun aux potions (≤ 0 : prête). `item` vient du client.
+ */
 export function usePotion(
   hp: number,
   maxHp: number,
   items: Readonly<Record<string, number>>,
+  item: unknown = 'potion-soin',
+  waitMs = 0,
 ): { ok: boolean; hp: number; items: Record<string, number>; healed: number; reason?: string } {
-  if (countItem(items, 'potion-soin') <= 0) return { ok: false, hp, items: { ...items }, healed: 0, reason: 'Aucune potion de soin.' };
-  if (hp >= maxHp) return { ok: false, hp, items: { ...items }, healed: 0, reason: 'PV déjà au maximum.' };
-  const healed = Math.min(POTION_HEAL, maxHp - hp);
-  return { ok: true, hp: hp + healed, items: removeItem(items, 'potion-soin', 1), healed };
+  const no = (reason: string) => ({ ok: false, hp, items: { ...items }, healed: 0, reason });
+  if (typeof item !== 'string' || !Object.hasOwn(POTIONS, item)) return no('Objet inutilisable.');
+  if (countItem(items, item) <= 0) return no(`Aucune ${ITEMS[item].name.toLowerCase()}.`);
+  if (hp >= maxHp) return no('PV déjà au maximum.');
+  if (waitMs > 0) return no(`Potion prête dans ${Math.ceil(waitMs / 1000)} s.`);
+  const healed = Math.min(POTIONS[item], maxHp - hp);
+  return { ok: true, hp: hp + healed, items: removeItem(items, item, 1), healed };
 }

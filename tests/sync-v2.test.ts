@@ -153,14 +153,14 @@ describe('prédiction v2 face au moteur', () => {
   });
 
   it('mort puis réapparition : historique vidé, recalage d’un coup au village, la touche encore tenue repart', () => {
-    // Un sanglier loin du village : le joueur (5 PV) l'attaque, la riposte le tue.
+    // Un sanglier loin du village : le joueur (1 PV, la régénération en rend 6 par seconde) l'attaque, la riposte le tue.
     const r = play({
       seconds: 9, up: () => 40, down: () => 60,
       // Immobile pour le combat ; la touche « est » est enfoncée pendant la mort et le reste.
       keys: (t) => (t < 1500 ? STILL : t < 8000 ? { x: 1, z: 0 } : STILL),
       start: (mobs) => {
         const boar = mobs.filter((m) => m.type === 'sanglier' && Math.hypot(m.x, m.z) > 23)[0];
-        return { x: boar.x - 1.5, z: boar.z, hp: 5 };
+        return { x: boar.x - 1.5, z: boar.z, hp: 1 };
       },
       also: (t) => (t === 320 ? '{"t":"attack","ability":"basic"}' : null),
     });
