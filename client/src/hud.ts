@@ -7,10 +7,14 @@ import { backClose, backOpen, keyLabel } from './input';
 import { ABILITIES, type AbilityId } from './combat';
 import { HUD_LOG_LINES } from './combatlog';
 import { HUD_CSS } from './hud-styles';
+import type { GearTierView } from './protocol';
 import { pointInPolygon } from './zones';
 
 const STYLE_ID = 'hud-styles';
 const ABILITY_ORDER: AbilityId[] = ['basic', 'skill', 'dodge'];
+/** Boutons de la barre d'action : les trois capacités, puis la potion rapide. */
+type ActionId = AbilityId | 'potion';
+const ACTION_ORDER: ActionId[] = [...ABILITY_ORDER, 'potion'];
 
 
 export interface HudOptions {
@@ -18,6 +22,7 @@ export interface HudOptions {
   onMenu?: () => void;
   onJournal?: () => void;
   onMap?: () => void;
+  onPotion?: () => void;
 }
 
 export type ConnectionState = 'connecting' | 'online' | 'offline';
@@ -37,6 +42,8 @@ export interface QuestFullView {
   objectives: Array<{ label: string; have: number; need: number }>;
   rewards: string;
   ready: boolean;
+  /** Ligne de plus sous le résumé (contrat du jour : zone et niveau maximal). */
+  note?: string;
 }
 
 export interface JournalItemView { id: string; name: string; icon: string; description: string; count: number; usable: boolean; }
@@ -60,12 +67,77 @@ export interface NpcDialogView {
   turnIns: QuestFullView[];
   inProgress: QuestFullView[];
   shop: Array<{ item: string; name: string; description: string; price: number; canAfford: boolean; icon?: string }>;
+  /** Revente (marchands) : objets du sac que le marchand rachète, `price` à l'unité. */
+  sell: Array<{ item: string; name: string; icon: string; count: number; price: number }>;
+  /** Forge (forgeronne) : arme puis armure. */
+  forge?: ForgeSlotView[];
+  /** Contrats du jour (crieuse) : ceux acceptables aujourd'hui et le délai avant les suivants (« 5 h 12 »). */
+  contracts?: { offers: QuestFullView[]; resetIn: string };
 }
 
 export interface NpcHandlers {
   onAccept(id: string): void;
   onTurnIn(id: string): void;
   onBuy(item: string): void;
+  onSell(item: string, count: number): void;
+  onUpgrade(slot: 'weapon' | 'armor'): void;
+}
+
+/** Un emplacement d'équipement chez la forgeronne. */
+export interface ForgeSlotView {
+  slot: 'weapon' | 'armor';
+  /** Paliers possédés (0 = rien) et nombre de paliers. */
+  tier: number;
+  max: number;
+  current: GearTierView | null;
+  /** null : palier maximal. */
+  next: GearTierView | null;
+  /** Coût du palier suivant, possédés / requis : niveau, or, puis chaque matériau. */
+  cost: Array<{ label: string; have: number; need: number }>;
+  /** Raison du refus, la première que le serveur opposerait (niveau, or, matériaux) ; vide = possible. */
+  why: string;
+}
+
+/** État d'un emplacement chez la forgeronne, d'après le catalogue (`tiers`) et la progression du joueur. */
+export function forgeSlot(
+  slot: 'weapon' | 'armor',
+  tiers: readonly GearTierView[],
+  tier: number,
+  level: number,
+  gold: number,
+  items: Readonly<Record<string, number>>,
+  itemName: (id: string) => string,
+): ForgeSlotView {
+  const next = tiers[tier] ?? null;
+  const cost = next
+    ? [{ label: 'Niveau', have: level, need: next.minLevel }, { label: 'Or', have: gold, need: next.gold },
+      ...next.mats.map((m) => ({ label: itemName(m.id), have: items[m.id] ?? 0, need: m.count }))]
+    : [];
+  const i = cost.findIndex((c) => c.have < c.need);
+  const why = i < 0 ? '' : i === 0 ? `Niveau ${cost[0].need} requis`
+    : `Il te manque ${cost[i].need - cost[i].have}${i === 1 ? ' or' : ` × ${cost[i].label}`}`;
+  return { slot, tier, max: tiers.length, current: tiers[tier - 1] ?? null, next, cost, why };
+}
+
+/** Bonus d'un palier : part de dégâts pour l'arme, PV pour l'armure. */
+export const gearBonus = (slot: 'weapon' | 'armor', bonus: number): string =>
+  slot === 'weapon' ? `+${Math.round(bonus * 100)} % de dégâts` : `+${bonus} PV`;
+
+/** Délai avant les contrats suivants : « 5 h 12 », « 12 min » (minute entamée comptée, 1 min au moins). */
+export function untilReset(ms: number): string {
+  const min = Math.max(1, Math.ceil(ms / 60_000));
+  return min >= 60 ? `${Math.floor(min / 60)} h ${String(min % 60).padStart(2, '0')}` : `${min} min`;
+}
+
+/** Potion à boire : parmi celles du sac, le soin le plus proche des PV manquants (le plus petit à égalité). */
+export function pickPotion(items: Readonly<Record<string, number>>, heals: Readonly<Record<string, number>>, missing: number): string | null {
+  let best: string | null = null;
+  for (const [id, heal] of Object.entries(heals)) {
+    if ((items[id] ?? 0) <= 0) continue;
+    const d = best === null ? -1 : Math.abs(heal - missing) - Math.abs(heals[best] - missing);
+    if (d < 0 || (d === 0 && heal < heals[best!])) best = id;
+  }
+  return best;
 }
 
 /** Carte du monde : données statiques fixées à l'ouverture (zones, repères). */
@@ -136,7 +208,7 @@ const focusKey = (el: Element): string =>
   [...el.attributes].filter((a) => a.name.startsWith('data-') && a.name !== 'data-armed').map((a) => `[${a.name}="${CSS.escape(a.value)}"]`).join('');
 
 const SIGILS: Record<AbilityId, string> = { basic: '⚔', skill: '✦', dodge: '⇢' };
-const DEFAULT_KEYS: Record<AbilityId, string> = { basic: 'Espace', skill: 'E', dodge: 'F' };
+const DEFAULT_KEYS: Record<ActionId, string> = { basic: 'Espace', skill: 'E', dodge: 'F', potion: 'R' };
 
 export class Hud {
   private statusEl: HTMLElement;
@@ -153,11 +225,14 @@ export class Hud {
   private xpFill: HTMLElement;
   private levelEl: HTMLElement;
   private xpNumEl: HTMLElement;
-  private cdEls: Partial<Record<AbilityId, HTMLElement>> = {};
-  private btns: Partial<Record<AbilityId, HTMLButtonElement>> = {};
-  private keyEls: Partial<Record<AbilityId, HTMLElement>> = {};
+  private cdEls: Partial<Record<ActionId, HTMLElement>> = {};
+  private btns: Partial<Record<ActionId, HTMLButtonElement>> = {};
+  private keyEls: Partial<Record<ActionId, HTMLElement>> = {};
   private lastPaint = 0;
-  private lastCd: Partial<Record<AbilityId, number>> = {};
+  private lastCd: Partial<Record<ActionId, number>> = {};
+  /** Potion rapide : dernier état reçu (setPotion) ; le voile de délai est peint avec ceux des capacités. */
+  private potion = { count: -1, wait: 0, total: 1, sec: -1 };
+  private potionQty: HTMLElement;
   private lastKoSec = -1;
   private opts: HudOptions;
   private mount: HTMLElement;
@@ -247,6 +322,12 @@ export class Hud {
               <span class="key">${DEFAULT_KEYS[id]}</span>
               <span class="cd" aria-hidden="true" data-cd="${id}"></span>
             </button>`).join('')}
+          <button type="button" class="ability" data-ability="potion" aria-label="Boire une potion : aucune en sac" aria-disabled="true">
+            <span class="sigil" aria-hidden="true">🧪</span>
+            <span class="qty" aria-hidden="true">×0</span>
+            <span class="key">${DEFAULT_KEYS.potion}</span>
+            <span class="cd" aria-hidden="true" data-cd="potion"></span>
+          </button>
         </div>
 
         <div class="touch">
@@ -309,18 +390,20 @@ export class Hud {
       if (this.chatCloseEl.offsetParent) this.closeChat();
     });
 
-    for (const id of ABILITY_ORDER) {
+    for (const id of ACTION_ORDER) {
       const btn = mount.querySelector<HTMLButtonElement>(`[data-ability="${id}"]`)!;
       this.btns[id] = btn;
       this.cdEls[id] = btn.querySelector<HTMLElement>('.cd')!;
       this.keyEls[id] = btn.querySelector<HTMLElement>('.key')!;
+      const act = (): void => { if (id === 'potion') this.opts.onPotion?.(); else input.queueTouchAbility(id); };
       btn.addEventListener('pointerdown', (e) => {
         e.preventDefault();
-        input.queueTouchAbility(id);
+        act();
       });
       // Activation sans pointeur (Espace ou Entrée au focus, lecteur d'écran) : `detail` vaut 0.
-      btn.addEventListener('click', (e) => { if (e.detail === 0) input.queueTouchAbility(id); });
+      btn.addEventListener('click', (e) => { if (e.detail === 0) act(); });
     }
+    this.potionQty = this.btns.potion!.querySelector<HTMLElement>('.qty')!;
 
     this.wireJoystick(mount.querySelector<HTMLElement>('#joystick')!, mount.querySelector<HTMLElement>('#stick')!, input);
   }
@@ -349,9 +432,9 @@ export class Hud {
     this.hpFill.dataset.low = hp / max <= 0.3 ? 'true' : 'false';
     this.hpNum.textContent = `${Math.max(0, Math.round(hp))} / ${Math.round(max)}`;
     this.levelEl.textContent = `Niv. ${level}`;
-    this.xpNumEl.textContent = xpToNext && xpToNext > 0
-      ? `${Math.max(0, Math.round(xp ?? 0))} / ${Math.round(xpToNext)} XP`
-      : '';
+    this.xpNumEl.textContent = xpToNext === 0 ? 'Niveau max' // le serveur envoie 0 au niveau maximal, et seulement là
+      : xpToNext && xpToNext > 0 ? `${Math.max(0, Math.round(xp ?? 0))} / ${Math.round(xpToNext)} XP`
+        : '';
     if (xpToNext && xpToNext > 0) {
       const pct = Math.max(0, Math.min(100, ((xp ?? 0) / xpToNext) * 100));
       this.xpBar.hidden = false;
@@ -375,36 +458,69 @@ export class Hud {
     if (now - this.lastPaint < 50) return;
     this.lastPaint = now;
     for (const id of ABILITY_ORDER) {
-      const ms = Math.max(0, remaining[id]);
-      const last = this.lastCd[id];
-      // Ne repeint que si ça bouge vraiment (et toujours quand le cooldown retombe à 0).
-      const needs = ms === 0 ? (last ?? 0) !== 0 : last === undefined || Math.abs(last - ms) >= 90;
-      if (!needs) continue;
-      this.lastCd[id] = ms;
-      const total = ABILITIES[id].cooldownMs || 1;
-      const pct = Math.min(100, (ms / total) * 100);
-      const cd = this.cdEls[id];
-      if (cd) {
-        cd.style.height = `${pct}%`;
-        cd.textContent = ms > 120 ? (ms / 1000).toFixed(1) : '';
-      }
-      this.btns[id]?.setAttribute('aria-disabled', ms > 0 ? 'true' : 'false');
+      if (this.paintCd(id, remaining[id], ABILITIES[id].cooldownMs)) this.btns[id]?.setAttribute('aria-disabled', remaining[id] > 0 ? 'true' : 'false');
+    }
+    this.paintCd('potion', this.potion.wait, this.potion.total);
+  }
+
+  /** Voile de délai d'un bouton d'action : hauteur = part restante, secondes dedans. Faux si rien n'a bougé. */
+  private paintCd(id: ActionId, remainingMs: number, totalMs: number): boolean {
+    const ms = Math.max(0, remainingMs);
+    const last = this.lastCd[id];
+    // Ne repeint que si ça bouge vraiment (et toujours quand le délai retombe à 0).
+    if (ms === 0 ? (last ?? 0) === 0 : last !== undefined && Math.abs(last - ms) < 90) return false;
+    this.lastCd[id] = ms;
+    const pct = Math.min(100, (ms / (totalMs || 1)) * 100);
+    const cd = this.cdEls[id];
+    if (cd) {
+      cd.style.height = `${pct}%`;
+      // Sous le quart de la hauteur, une ligne de chiffres n'y tient plus : retirée plutôt que coupée.
+      cd.textContent = ms > 120 && pct >= 25 ? (ms / 1000).toFixed(1) : '';
+    }
+    return true;
+  }
+
+  /**
+   * Potion rapide : `count` potions en sac, `waitMs` avant la prochaine (délai commun de `totalMs`).
+   * Sans potion ou pendant le délai, le bouton est grisé ; « Utiliser » du sac suit le même délai.
+   */
+  setPotion(count: number, waitMs: number, totalMs: number): void {
+    const wait = Math.max(0, waitMs);
+    const sec = Math.ceil(wait / 1000);
+    const btn = this.btns.potion!;
+    if (count !== this.potion.count) {
+      this.potionQty.textContent = `×${count}`;
+      btn.setAttribute('aria-label', count > 0 ? `Boire une potion (${count} en sac)` : 'Boire une potion : aucune en sac');
+    }
+    if (count !== this.potion.count || sec !== this.potion.sec) {
+      btn.setAttribute('aria-disabled', String(count === 0 || sec > 0));
+      this.paintBagWait(sec);
+    }
+    this.potion = { count, wait, total: totalMs, sec };
+  }
+
+  /** « Utiliser » du sac pendant le délai des potions : grisé, raison écrite à côté. */
+  private paintBagWait(sec: number): void {
+    for (const b of this.modalEl.querySelectorAll<HTMLElement>('[data-use]')) {
+      b.setAttribute('aria-disabled', String(sec > 0));
+      if (b.nextElementSibling) b.nextElementSibling.textContent = sec > 0 ? `Prête dans ${sec} s` : '';
     }
   }
 
   /** Libellés de touches affichés sur les boutons (mis à jour après remap). */
   setAbilityKeys(labels: Record<AbilityId, string>): void {
-    for (const id of ABILITY_ORDER) {
+    const km = this.input.keymap;
+    const all: Record<ActionId, string> = { ...labels, potion: keyLabel(km.potion.slice(0, 1)) };
+    for (const id of ACTION_ORDER) {
       const el = this.keyEls[id];
-      if (el) el.textContent = labels[id] ?? DEFAULT_KEYS[id];
+      if (el) el.textContent = all[id] ?? DEFAULT_KEYS[id];
       const label = el?.textContent ?? '';
       // aria-keyshortcuts attend un nom de touche (« Space »), pas le libellé traduit affiché.
       this.btns[id]?.setAttribute('aria-keyshortcuts', label === 'Espace' ? 'Space' : label);
     }
     // Rappel clavier (bureau large) écrit depuis le keymap : il suit les touches réassignées.
-    const km = this.input.keymap;
     const k = (a: KeyAction): string => escapeText(keyLabel(km[a].slice(0, 1)));
-    const acts: Array<[KeyAction, string]> = [['action', 'attaque'], ['skill', 'compétence'], ['dodge', 'esquive'], ['interact', 'parler'], ['journal', 'journal'], ['chat', 'chat'], ['map', 'carte']];
+    const acts: Array<[KeyAction, string]> = [['action', 'attaque'], ['skill', 'compétence'], ['dodge', 'esquive'], ['potion', 'potion'], ['interact', 'parler'], ['journal', 'journal'], ['chat', 'chat'], ['map', 'carte']];
     this.mount.querySelector('#hud-hint')!.innerHTML = `${k('forward')} ${k('left')} ${k('back')} ${k('right')}${km.forward.includes('ArrowUp') ? ' / flèches' : ''}`
       + acts.map(([a, label]) => ` · <b>${k(a)}</b> ${label}`).join('') + ' · <b>Échap</b> menu';
   }
@@ -646,8 +762,10 @@ export class Hud {
       backOpen(this.backModal);
     }
     this.modalEl.hidden = false;
-    if (this.modalMode === 'journal' && this.lastJournal) this.modalEl.innerHTML = this.journalHtml(this.lastJournal);
-    else if (this.modalMode === 'npc' && this.lastNpc) this.modalEl.innerHTML = this.npcHtml(this.lastNpc);
+    if (this.modalMode === 'journal' && this.lastJournal) {
+      this.modalEl.innerHTML = this.journalHtml(this.lastJournal);
+      this.paintBagWait(this.potion.sec);
+    } else if (this.modalMode === 'npc' && this.lastNpc) this.modalEl.innerHTML = this.npcHtml(this.lastNpc);
     else if (this.modalMode === 'map' && this.mapData) {
       this.modalEl.innerHTML = this.mapHtml(this.mapData);
       this.applyMapLive();
@@ -744,11 +862,11 @@ export class Hud {
       </div>`;
   }
 
-  private questCardHtml(q: QuestFullView, action: 'accept' | 'turnin' | 'abandon' | null): string {
+  private questCardHtml(q: QuestFullView, action: 'accept' | 'turnin' | 'abandon' | null, acceptLabel = 'Accepter la quête'): string {
     const objectives = q.objectives.map((o) => `
       <div class="obj" data-done="${o.have >= o.need}"><span>${escapeText(o.label)}</span><span>${o.have}/${o.need}</span></div>`).join('');
     const btn = action === 'accept'
-      ? `<button type="button" class="btn primary" data-accept="${escapeText(q.id)}">Accepter la quête</button>`
+      ? `<button type="button" class="btn primary" data-accept="${escapeText(q.id)}">${acceptLabel}</button>`
       : action === 'turnin'
         ? `<button type="button" class="btn primary" data-turnin="${escapeText(q.id)}">Remettre la quête</button>`
         : action === 'abandon'
@@ -758,6 +876,7 @@ export class Hud {
       <article class="qcard" data-ready="${q.ready}">
         <h3>${escapeText(q.title)}</h3>
         <p>${escapeText(q.summary)}</p>
+        ${q.note ? `<p>${escapeText(q.note)}</p>` : ''}
         ${objectives}
         <div class="reward">Récompense : ${escapeText(q.rewards)}</div>
         ${q.giverName ? `<p>Donneur : ${escapeText(q.giverName)} · À rendre à : ${escapeText(q.turnInName)}</p>` : ''}
@@ -781,7 +900,7 @@ export class Hud {
         <div class="inv-item">
           <span class="ico" aria-hidden="true">${escapeText(it.icon)}</span>
           <div class="txt"><b>${escapeText(it.name)} ×${it.count}</b><small>${escapeText(it.description)}</small></div>
-          ${it.usable ? `<button type="button" class="btn primary" data-use="${escapeText(it.id)}">Utiliser</button>` : ''}
+          ${it.usable ? `<div class="act"><button type="button" class="btn primary" data-use="${escapeText(it.id)}">Utiliser</button><small class="why"></small></div>` : ''}
         </div>`).join('')
       : '<div class="empty">Sac vide. Les sangliers lâchent parfois des défenses et des potions.</div>';
     return `
@@ -814,15 +933,51 @@ export class Hud {
         </div>`;
       }).join('')
       : '';
+    const resale = v.shop.length > 0
+      ? `<h3 class="section-title">Revente</h3>` + (v.sell.map((s) => `
+        <div class="inv-item">
+          <span class="ico" aria-hidden="true">${escapeText(s.icon)}</span>
+          <div class="txt"><b>${escapeText(s.name)} ×${s.count}</b><small>Rachat : ${s.price} or pièce</small></div>
+          <div class="act">
+            <button type="button" class="btn" data-sell="${escapeText(s.item)}" data-count="1" aria-label="Vendre 1 ${escapeText(s.name)} pour ${s.price} or">Vendre 1</button>
+            ${s.count > 1 ? `<button type="button" class="btn" data-sell="${escapeText(s.item)}" data-count="${s.count}" data-confirm="Confirmer" aria-label="Tout vendre : ${s.count} × ${escapeText(s.name)} pour ${s.count * s.price} or">Tout vendre (${s.count})</button>` : ''}
+          </div>
+        </div>`).join('') || '<div class="empty">Rien à revendre : le butin des monstres se revend ici.</div>')
+      : '';
+    const forge = v.forge ? `<h3 class="section-title">Forge</h3>` + v.forge.map((f) => this.forgeHtml(f)).join('') : '';
+    // shortcut: délai figé à l'ouverture (re-rendu à chaque `progress`) ; un minuteur s'il doit défiler feuille ouverte.
+    const contracts = v.contracts
+      ? `<h3 class="section-title">Contrats du jour</h3><p class="section-note">Nouveaux contrats dans ${v.contracts.resetIn}.</p>`
+        + (v.contracts.offers.map((q) => this.questCardHtml(q, 'accept', 'Accepter le contrat')).join('') || '<div class="empty">Aucun contrat à prendre aujourd\'hui.</div>')
+      : '';
+    const all = turnIns + offers + contracts + ongoing + shop + resale + forge;
     return `
       <div class="sheet" role="dialog" aria-modal="true" aria-label="Dialogue avec ${escapeText(v.npc.name)}">
         <header><h2>${escapeText(v.npc.name)} <span class="sub">${escapeText(v.npc.role)} · ${this.gold} or</span></h2><button type="button" class="close" aria-label="Fermer">✕</button></header>
         <div class="body">
           <p>« ${escapeText(v.greeting)} »</p>
-          ${turnIns}${offers}${ongoing}${shop}
-          ${turnIns + offers + ongoing + shop === '' ? '<div class="empty">Rien à faire ici pour le moment.</div>' : ''}
+          ${all || '<div class="empty">Rien à faire ici pour le moment.</div>'}
         </div>
       </div>`;
+  }
+
+  /** Carte d'un emplacement chez la forgeronne : palier actuel, suivant, coût possédé / requis, « Améliorer ». */
+  private forgeHtml(f: ForgeSlotView): string {
+    const tier = (t: GearTierView): string => `${escapeText(t.name)} · ${gearBonus(f.slot, t.bonus)}`;
+    const body = !f.next
+      ? `<p>Palier maximal${f.current ? ` : ${tier(f.current)}` : ''}</p>`
+      : `<p>Actuelle : ${f.current ? tier(f.current) : 'aucune'}</p>
+        <p>Suivante : ${tier(f.next)}</p>
+        ${f.cost.map((c) => `<div class="obj" data-done="${c.have >= c.need}"><span>${escapeText(c.label)}</span><span>${c.have}/${c.need}</span></div>`).join('')}
+        <div class="actions">
+          <button type="button" class="btn primary" data-upgrade="${f.slot}" aria-disabled="${f.why !== ''}" aria-label="Améliorer ${f.slot === 'weapon' ? 'l\'arme' : 'l\'armure'} : ${escapeText(f.next.name)}${f.why ? ` — ${escapeText(f.why)}` : ''}">Améliorer</button>
+          ${f.why ? `<small class="why">${escapeText(f.why)}</small>` : ''}
+        </div>`;
+    return `
+      <article class="qcard">
+        <h3>${f.slot === 'weapon' ? 'Arme' : 'Armure'} · palier ${f.tier} sur ${f.max}</h3>
+        ${body}
+      </article>`;
   }
 
   /** Clics d'une feuille, délégués : fond et ✕ ferment, les boutons data-* agissent. */
@@ -835,9 +990,11 @@ export class Hud {
     // Confirmation par second appui (data-confirm) : le premier arme le bouton et change son libellé 4 s.
     if (d.confirm && d.armed !== 'true') {
       const label = b.textContent;
+      const aria = b.getAttribute('aria-label'); // sinon le lecteur d'écran n'entend pas que le bouton attend un second appui
       d.armed = 'true';
       b.textContent = d.confirm;
-      window.setTimeout(() => { d.armed = 'false'; b.textContent = label; }, 4000);
+      if (aria) b.setAttribute('aria-label', `${d.confirm} : ${aria}`);
+      window.setTimeout(() => { d.armed = 'false'; b.textContent = label; if (aria) b.setAttribute('aria-label', aria); }, 4000);
       return;
     }
     if (d.jtab) { this.journalTab = d.jtab === 'bag' ? 'bag' : 'quests'; this.renderModal(); }
@@ -846,6 +1003,8 @@ export class Hud {
     else if (d.accept) this.npcHandlers?.onAccept(d.accept);
     else if (d.turnin) this.npcHandlers?.onTurnIn(d.turnin);
     else if (d.buy) this.npcHandlers?.onBuy(d.buy);
+    else if (d.sell) this.npcHandlers?.onSell(d.sell, Number(d.count) || 1);
+    else if (d.upgrade === 'weapon' || d.upgrade === 'armor') this.npcHandlers?.onUpgrade(d.upgrade);
   }
 
   dispose(): void {

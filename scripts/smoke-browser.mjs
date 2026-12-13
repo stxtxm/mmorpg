@@ -2,8 +2,8 @@
 // Démarre le serveur de jeu + `vite preview`, charge le client, entre dans le monde,
 // vérifie le HUD, ouvre le journal, la carte et le chat, déplace le joueur vers le maire et accepte une quête.
 // Échoue si une exception JS non attrapée est levée pendant le parcours, ou si la mise en page
-// est fautive à une étape : deux blocs du HUD qui se recouvrent, une cible interactive de moins
-// de 44 px, un texte de bouton coupé (bureau, MOBILE=1 et MOBILE=landscape).
+// est fautive à une étape : deux blocs du HUD (boutons d'action comptés un par un) qui se recouvrent,
+// une cible interactive de moins de 44 px, un texte de bouton coupé (bureau, MOBILE=1 et MOBILE=landscape).
 // Borné de partout (watchdog global, timeouts CDP/fetch, `process.exit` explicite) :
 // un smoke qui pend ne doit jamais retenir le job CI — cf. run #179 bloqué > 2 h.
 //
@@ -262,9 +262,11 @@ async function auditLayout(name) {
     const out = { vw, vh, scrollW: document.documentElement.scrollWidth, scrollH: document.documentElement.scrollHeight, horizontalOverflow: document.documentElement.scrollWidth > vw + 1, overlaps: [], smallTargets: [], cutText: [], offscreen: [], tinyText: [] };
     const visible = (el) => { const s = getComputedStyle(el); const r = el.getBoundingClientRect(); return s.display !== 'none' && s.visibility !== 'hidden' && r.width > 0 && r.height > 0; };
     const nameOf = (el) => el.id || (typeof el.className === 'string' && el.className) || el.tagName;
-    // 1) Blocs du HUD : chaque enfant direct (sauf les couches plein écran) et le joystick.
-    const blocks = [...document.querySelectorAll('#hud > :not(.floats):not(.hurt):not(.modal):not(.touch), #hud .joystick')].filter(visible);
+    // 1) Blocs du HUD : chaque enfant direct (sauf les couches plein écran), le joystick et chaque bouton
+    //    d'action (en portrait, la potion sort de la colonne des capacités, à gauche de l'attaque).
+    const blocks = [...document.querySelectorAll('#hud > :not(.floats):not(.hurt):not(.modal):not(.touch), #hud .joystick, #hud .ability')].filter(visible);
     for (let i = 0; i < blocks.length; i++) for (let j = i + 1; j < blocks.length; j++) {
+      if (blocks[i].contains(blocks[j])) continue; // un bouton dans sa propre barre
       const a = blocks[i].getBoundingClientRect(), b = blocks[j].getBoundingClientRect();
       const w = Math.min(a.right, b.right) - Math.max(a.left, b.left), h = Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top);
       if (w > 1 && h > 1) out.overlaps.push(nameOf(blocks[i]) + ' × ' + nameOf(blocks[j]) + ' ' + Math.round(w) + 'x' + Math.round(h));
@@ -338,6 +340,12 @@ await delay(1200);
 }
 await shot('02-hud');
 await auditLayout('hud');
+{
+  // Potion rapide : quatrième bouton d'action, nommé, avec sa touche ; grisé sans potion (nouveau personnage).
+  const p = await evalJs(`(() => { const b = document.querySelector('#hud .ability[data-ability="potion"]'); return b && { label: b.getAttribute('aria-label'), keys: b.getAttribute('aria-keyshortcuts'), disabled: b.getAttribute('aria-disabled') }; })()`);
+  console.log(`  potion rapide : ${JSON.stringify(p)}`);
+  if (!p?.label || !p.keys) errors.push(`bouton de potion absent, sans nom ou sans touche : ${JSON.stringify(p)}`);
+}
 
 step('journal de quêtes');
 await evalJs(`document.querySelector('#btn-quests').click(), true`);

@@ -21,7 +21,7 @@ import { DynamicTexture } from '@babylonjs/core/Materials/Textures/dynamicTextur
 import { DefaultRenderingPipeline } from '@babylonjs/core/PostProcesses/RenderPipeline/Pipelines/defaultRenderingPipeline';
 
 import { InputManager } from './input';
-import { Hud, type JournalView, type MapData, type MapLive, type NpcDialogView, type QuestFullView, type TrackedQuest } from './hud';
+import { Hud, forgeSlot, pickPotion, untilReset, type JournalView, type MapData, type MapLive, type NpcDialogView, type QuestFullView, type TrackedQuest } from './hud';
 import { Launch } from './launch';
 import { Menu } from './menu';
 import { summarizeFrames, recommendQuality, describeSample, qualityLabel, shouldRemeasure, adaptiveDowngrade, MEASURE_MS } from './perf';
@@ -235,6 +235,8 @@ let catalog: GameCatalog | null = null;
 let myGold = 0;
 let myItems: Record<string, number> = {};
 let myQuests: QuestStateView[] = [];
+/** Dernière progression reçue : équipement, contrats du jour, délai de potion (heures serveur). */
+let myProgress: PlayerProgress | null = null;
 let lastMobs: MobView[] = [];
 let currentNpcId: string | null = null;
 let lastPromptAt = 0;
@@ -308,6 +310,7 @@ async function enterWorld(design: CharacterDesign, name: string, token: string):
     onMenu: () => menu?.toggle(),
     onJournal: () => toggleJournal(),
     onMap: () => toggleMap(),
+    onPotion: () => drinkPotion(),
   });
   hud.bindChat((text) => send({ t: 'chat', text }));
 
@@ -540,7 +543,7 @@ function leaveWorld(): void {
   bossInfo = null;
   mobSystem?.dispose(); mobSystem = null;
   npcSystem?.dispose(); npcSystem = null;
-  catalog = null; myGold = 0; myItems = {}; myQuests = []; lastMobs = []; currentNpcId = null;
+  catalog = null; myGold = 0; myItems = {}; myQuests = []; myProgress = null; lastMobs = []; currentNpcId = null;
   world?.dispose();
   world = null;
   pipeline?.dispose();
@@ -591,6 +594,7 @@ function onFrame(): void {
     if (input.consumeUi('map')) toggleMap();
     if (hud.isMapOpen && now - lastMapPaint > 200) { lastMapPaint = now; hud.refreshMap(mapLive()); }
     if (input.consumeUi('interact') && !blocked) interactNearest();
+    if (input.consumeUi('potion') && !blocked) drinkPotion();
   }
 
   // Compétences : Espace / E / F (clavier) ou boutons tactiles -> intention envoyée au serveur autoritaire.
@@ -603,6 +607,7 @@ function onFrame(): void {
     skill: Math.max(0, cooldowns.skill - now),
     dodge: Math.max(0, cooldowns.dodge - now),
   });
+  hud.setPotion(potionCount(), potionWaitMs(), catalog?.potionCooldownMs ?? 0);
 
   if (online && protoV2) {
     // v2 : l'intention quantifiée ne part qu'à son changement (10 fois/s au plus, arrêt immédiat) ;
@@ -1008,6 +1013,8 @@ function onServerMessage(raw: string): void {
       selfId = msg.id;
       // Le serveur a accepté le protocole v2 ; sinon (ancien serveur) on reste sur le chemin v1.
       resetV2(msg.v === 2);
+      // Premier échantillon d'horloge (délai de potion, contrats) avant le premier snapshot.
+      if (msg.serverTime) clockDelta = clockOffset(clockSamples, performance.now(), msg.serverTime);
       if (msg.worldRadius > 0 && msg.worldRadius !== worldRadius) {
         worldRadius = msg.worldRadius;
       }
@@ -1456,7 +1463,7 @@ function resetRpgSystems(): void {
   npcSystem?.dispose(); npcSystem = null;
 }
 
-function questDef(id: string) { return catalog?.quests.find((q) => q.id === id); }
+function questDef(id: string) { return catalog?.quests.find((q) => q.id === id) ?? catalog?.dailies?.find((q) => q.id === id); }
 function itemDef(id: string) { return catalog?.items.find((i) => i.id === id); }
 function npcDef(id: string) { return catalog?.npcs.find((n) => n.id === id); }
 
@@ -1490,6 +1497,7 @@ function questViewFrom(def: NonNullable<ReturnType<typeof questDef>>, state?: Qu
     objectives: objectives.map((o, i) => (def.objectives[i].kind === 'deliver' && state?.completedAt === undefined ? { ...o, have: 0 } : o)),
     rewards: rewardText(def),
     ready: state !== undefined && state.completedAt === undefined && objectives.every((o) => o.have >= o.need),
+    note: def.maxLevel ? `${catalog?.zones.find((z) => z.id === def.zone)?.name ?? def.zone} · jusqu'au niveau ${def.maxLevel}` : undefined,
   };
 }
 
@@ -1504,7 +1512,7 @@ function journalView(): JournalView {
     .filter(([, count]) => count > 0)
     .map(([id, count]) => {
       const d = itemDef(id);
-      return { id, name: d?.name ?? id, icon: d?.icon ?? '•', description: d?.description ?? '', count, usable: id === 'potion-soin' };
+      return { id, name: d?.name ?? id, icon: d?.icon ?? '•', description: d?.description ?? '', count, usable: (d?.heal ?? 0) > 0 };
     });
   return { gold: myGold, active, completed, items };
 }
@@ -1531,10 +1539,23 @@ function npcDialogView(npcId: string): NpcDialogView | null {
     price: e.price,
     canAfford: myGold >= e.price,
   }));
+  // Tout marchand rachète ce qui a un prix de revente.
+  const sell = shop.length === 0 ? [] : Object.entries(myItems).flatMap(([id, count]) => {
+    const d = itemDef(id);
+    return count > 0 && d?.sell ? [{ item: id, name: d.name, icon: d.icon, count, price: d.sell }] : [];
+  });
+  const gear = catalog?.gear?.npc === npcId ? catalog.gear : undefined;
+  const forge = gear && (['weapon', 'armor'] as const).map((slot) =>
+    forgeSlot(slot, gear[slot], myProgress?.gear?.[slot] ?? 0, myLevel, myGold, myItems, (id) => itemDef(id)?.name ?? id));
+  const daily = (catalog?.dailies ?? []).filter((d) => d.giver === npcId);
+  const contracts = daily.length === 0 ? undefined : {
+    offers: daily.filter((d) => myProgress?.dailies?.includes(d.id)).map((d) => questViewFrom(d)),
+    resetIn: untilReset((myProgress?.dailyResetAt ?? 0) - serverNow()),
+  };
   return {
     npc: { id: npc.id, name: npc.name, role: npc.role },
     greeting: npc.greeting,
-    offers, turnIns, inProgress, shop,
+    offers, turnIns, inProgress, shop, sell, forge, contracts,
   };
 }
 
@@ -1562,7 +1583,8 @@ function updateQuestUi(): void {
     const offer = catalog.quests.some((d) => d.giver === npc.id
       && !myQuests.some((q) => q.id === d.id)
       && (d.requires ?? []).every((r) => myQuests.some((q) => q.id === r && q.completedAt !== undefined))
-      && (d.minLevel ?? 1) <= myLevel);
+      && (d.minLevel ?? 1) <= myLevel)
+      || (catalog.dailies ?? []).some((d) => d.giver === npc.id && (myProgress?.dailies ?? []).includes(d.id));
     markers[npc.id] = turnIn ? 'turnin' : offer ? 'available' : 'none';
   }
   npcSystem?.setMarkers(markers);
@@ -1575,6 +1597,7 @@ const isLockedAtFrom = (fromX: number, fromZ: number, x: number, z: number): boo
   unlockedZoneIds && catalog ? lockedAtFrom(catalog.zones, unlockedZoneIds, fromX, fromZ)(x, z) : false;
 
 function applyProgress(progress: PlayerProgress): void {
+  myProgress = progress;
   if (progress.unlocked) unlockedZoneIds = progress.unlocked;
   myGold = progress.gold;
   myItems = progress.items;
@@ -1605,7 +1628,26 @@ function openNpc(npcId: string): void {
     onAccept: (id) => send({ t: 'quest', action: 'accept', id, npc: npcId }),
     onTurnIn: (id) => send({ t: 'quest', action: 'turnin', id, npc: npcId }),
     onBuy: (item) => send({ t: 'shop', action: 'buy', item, npc: npcId }),
+    onSell: (item, count) => send({ t: 'shop', action: 'sell', item, count, npc: npcId }),
+    onUpgrade: (slot) => send({ t: 'shop', action: 'upgrade', slot }),
   });
+}
+
+/** Heure serveur estimée (ms) : horloge client moins le décalage suivi (welcome, puis chaque snapshot v2). */
+const serverNow = (): number => performance.now() - clockDelta;
+const potionWaitMs = (): number => Math.max(0, (myProgress?.potionReadyAt ?? 0) - serverNow());
+function potionCount(): number {
+  let n = 0;
+  for (const id in myItems) if (itemDef(id)?.heal) n += myItems[id];
+  return n;
+}
+
+/** Potion rapide (touche R ou bouton) : rien ne part sans potion ni pendant le délai, le bouton grisé le dit. */
+function drinkPotion(): void {
+  const heals: Record<string, number> = {};
+  for (const i of catalog?.items ?? []) if (i.heal) heals[i.id] = i.heal;
+  const item = pickPotion(myItems, heals, myMaxHp - myHp);
+  if (item && potionWaitMs() === 0) send({ t: 'use', item });
 }
 
 function interactNearest(): void {

@@ -8,6 +8,17 @@ describe('libellés de touches', () => {
     expect(keyLabel(DEFAULT_KEYMAP.skill)).toBe('E');
   });
 
+  it('aucune touche par défaut partagée entre deux actions (potion comprise)', () => {
+    const owner = new Map<string, string>();
+    for (const [action, keys] of Object.entries(DEFAULT_KEYMAP)) {
+      for (const k of new Set(keys.map((x) => x.toLowerCase()))) {
+        expect(owner.get(k), `« ${k} » : ${owner.get(k)} et ${action}`).toBeUndefined();
+        owner.set(k, action);
+      }
+    }
+    expect(owner.get('r')).toBe('potion');
+  });
+
   it('garde lisible une touche réassignée (lettre, espace, code physique)', () => {
     expect(keyLabel(['a'])).toBe('A');
     expect(keyLabel([' '])).toBe('Espace');
