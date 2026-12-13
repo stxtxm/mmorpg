@@ -1,9 +1,19 @@
 // Feuille de style du HUD (injectée par hud.ts).
-// Un seul jeu de tokens (couleurs, rayons, ombres) et des règles par FORM FACTOR :
-//  - desktop (pointeur fin) : statut haut-centre, vitaux bas-gauche, compétences bas-droite ;
-//  - mobile (pointeur grossier) : barre haute compacte, vitaux au-dessus du joystick,
-//    colonne d'actions au pouce droit, chat en panneau bas, aucune info uniquement par la couleur.
-// Cibles tactiles >= 44px, texte >= 11px, rien hors écran (vérifié par scripts/smoke-browser.mjs).
+// Un seul jeu de tokens (couleurs, rayons, ombres) ; la base décrit le bureau (vitaux bas-gauche,
+// compétences bas-droite, fil de chat, suivi), puis trois axes indépendants l'adaptent :
+// tactile (joystick, actions au pouce), étroit (feuilles basses, chat en panneau), bas (paysage).
+// Aucune information portée uniquement par la couleur.
+// Cibles >= 44 px, texte >= 11 px. scripts/smoke-browser.mjs échoue si deux blocs se recouvrent,
+// si une cible fait moins de 44 px ou si un texte de bouton est coupé.
+
+/** Mouvement réduit : mêmes règles pour la préférence du système et pour le réglage du menu. */
+const reduced = (hud: string): string => `
+  ${hud} .ability:active,${hud} .corner button:active,${hud} .interact:active{transform:none}
+  ${hud} .float{animation-duration:.5s}
+  ${hud} .toast{animation:none}
+  ${hud} .status::before,${hud} .hp-fill{animation:none}
+  ${hud} .hurt{display:none} /* pas de flash rouge plein écran : barre de vie, nombre et journal le disent */
+`;
 
 export const HUD_CSS = `
 #hud{
@@ -27,14 +37,16 @@ export const HUD_CSS = `
 #hud button:focus-visible,#hud input:focus-visible{outline:3px solid var(--gold);outline-offset:2px}
 
 /* ---------------- Barre de statut / connexion ---------------- */
+/* État de connexion seulement, à gauche, deux lignes au plus : les boutons de coin
+   occupent 260 px à droite (5 boutons), d'où la réserve de 278 px. */
 #hud .status{
-  position:absolute;top:max(10px,env(safe-area-inset-top));left:50%;transform:translateX(-50%);
+  position:absolute;top:max(10px,env(safe-area-inset-top));left:max(10px,env(safe-area-inset-left));
   display:flex;align-items:center;gap:9px;
-  max-width:min(560px,max(220px,calc(100vw - 440px)));
-  padding:7px 14px;border-radius:999px;
+  max-width:calc(100vw - 278px);
+  padding:7px 14px;border-radius:13px;
   background:var(--bg);border:1px solid var(--line);
   box-shadow:0 8px 26px rgba(0,0,0,.4);backdrop-filter:blur(10px);
-  font-size:13px;text-align:center;
+  font-size:13px;
 }
 #hud .status::before{
   content:"";flex:none;width:8px;height:8px;border-radius:50%;
@@ -45,7 +57,7 @@ export const HUD_CSS = `
 #hud .status[data-state="offline"]{border-color:rgba(240,163,60,.5)}
 #hud .status[data-state="offline"]::before{background:#f0a33c;color:#f0a33c}
 #hud .status[data-state="connecting"]::before{background:var(--blue);color:var(--blue);animation:hudPulse 1.2s ease-in-out infinite}
-#hud #hud-status-text{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#hud #hud-status-text{min-width:0;overflow:hidden;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2}
 #hud .status button{
   pointer-events:auto;flex:none;min-height:36px;padding:5px 12px;border-radius:999px;
   border:1px solid rgba(240,163,60,.7);background:rgba(120,80,12,.5);color:#ffe6b8;
@@ -54,12 +66,18 @@ export const HUD_CSS = `
 #hud .status button[hidden]{display:none}
 
 /* ---------------- FPS (optionnel) ---------------- */
+/* Bord gauche à mi-hauteur : libre sur tous les gabarits (statut, chat et vitaux tiennent le haut et le bas). */
 #hud .fps{
-  position:absolute;top:max(12px,calc(env(safe-area-inset-top) + 2px));left:max(12px,env(safe-area-inset-left));
+  position:absolute;top:50%;left:max(12px,env(safe-area-inset-left));transform:translateY(-50%);
   padding:4px 9px;border-radius:10px;background:var(--bg);border:1px solid var(--line);
   font-size:12px;font-variant-numeric:tabular-nums;color:var(--dim);
 }
 #hud .fps[hidden]{display:none}
+/* Bureau large : pastille centrée sur une ligne (2 × 268 px réservés aux boutons de coin), FPS en haut à gauche. */
+@media (pointer:fine) and (min-width:1080px){
+  #hud .status{left:50%;transform:translateX(-50%);max-width:min(560px,calc(100vw - 536px));border-radius:999px;text-align:center}
+  #hud .fps{top:max(12px,calc(env(safe-area-inset-top) + 2px));transform:none}
+}
 
 /* ---------------- Boutons de coin (journal / chat / menu) ---------------- */
 #hud .corner{
@@ -76,12 +94,12 @@ export const HUD_CSS = `
 }
 #hud .corner button:hover{background:rgba(255,255,255,.13);border-color:rgba(255,255,255,.14)}
 #hud .corner button:active{transform:scale(.94)}
-#hud #hud-quest-badge{
+#hud #hud-quest-badge,#hud #hud-chat-badge{
   position:absolute;top:-2px;right:-2px;min-width:18px;height:18px;padding:0 4px;border-radius:9px;
   background:#e8590c;border:2px solid #0a0f1c;color:#fff;font-size:11px;font-weight:800;
   display:flex;align-items:center;justify-content:center;
 }
-#hud #hud-quest-badge:empty{display:none}
+#hud #hud-quest-badge:empty,#hud #hud-chat-badge:empty{display:none}
 
 /* ---------------- Vitaux (PV / XP / or) ---------------- */
 #hud .vitals{
@@ -136,17 +154,19 @@ export const HUD_CSS = `
 #hud .ability[data-ability="basic"]{border-color:#e9dcc2}
 #hud .ability[data-ability="skill"]{border-color:#7aa7ff}
 #hud .ability[data-ability="dodge"]{border-color:#8fd6a6}
+#hud .ability[data-ability="potion"]{border-color:#f09cc0}
 #hud .ability:hover{box-shadow:0 8px 22px rgba(0,0,0,.5),inset 0 0 0 3px rgba(255,255,255,.1)}
 #hud .ability:active{transform:scale(.95)}
 #hud .ability .sigil{font-size:22px;line-height:1;filter:drop-shadow(0 1px 3px rgba(0,0,0,.6))}
 #hud .ability .key{
   margin-top:2px;font-size:11px;letter-spacing:.03em;text-transform:uppercase;opacity:.72;
 }
+#hud .ability .qty{font-size:11px;font-weight:800;line-height:1.1;font-variant-numeric:tabular-nums} /* potions en sac */
 #hud .ability .cd{
   position:absolute;left:0;right:0;bottom:0;height:0%;overflow:hidden;
   background:rgba(4,8,18,.82);color:var(--gold);
   display:flex;align-items:center;justify-content:center;
-  font-size:13px;font-weight:800;font-variant-numeric:tabular-nums;pointer-events:none;
+  font-size:13px;font-weight:800;line-height:1;font-variant-numeric:tabular-nums;pointer-events:none;
 }
 #hud .ability[aria-disabled="true"]{filter:saturate(.55) brightness(.92)}
 
@@ -154,7 +174,9 @@ export const HUD_CSS = `
 #hud .floats{position:absolute;inset:0;overflow:hidden;pointer-events:none}
 #hud .float{
   position:absolute;transform:translate(-50%,-50%);white-space:nowrap;
-  font-weight:900;font-size:20px;text-shadow:0 2px 6px rgba(0,0,0,.9);
+  font-weight:900;font-size:20px;
+  /* Contour sombre net (quatre ombres dures) puis halo : lisible sur l'herbe claire comme sur la pierre. */
+  text-shadow:1px 1px 0 #0b1020,-1px 1px 0 #0b1020,1px -1px 0 #0b1020,-1px -1px 0 #0b1020,0 2px 6px rgba(0,0,0,.9);
   animation:floatUp .95s ease-out forwards;
 }
 #hud .float[data-kind="hit"]{color:#ffe08a}
@@ -180,12 +202,14 @@ export const HUD_CSS = `
 #hud .log{
   position:absolute;right:max(14px,env(safe-area-inset-right));
   bottom:max(96px,calc(env(safe-area-inset-bottom) + 88px));
-  width:min(270px,54vw);display:flex;flex-direction:column;gap:3px;align-items:flex-end;
+  width:min(340px,30vw);display:flex;flex-direction:column;gap:3px;align-items:flex-end; /* 30vw : libre des vitaux dès 600 px */
   font-size:12px;line-height:1.35;text-align:right;pointer-events:none;
 }
+/* « Parler » (bas centre) s'affiche au village, loin des combats : le journal s'efface (historique dans le menu). */
+#hud:has(.interact[data-on="true"]) .log{display:none}
 #hud .log .line{
   max-width:100%;padding:2px 8px;border-radius:7px;background:rgba(8,12,24,.62);
-  border-right:3px solid transparent;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;
+  border-right:3px solid transparent;overflow-wrap:anywhere; /* une ligne longue passe à la ligne, jamais coupée */
 }
 #hud .log .line[data-kind="out"]{border-right-color:#ffd24d}
 #hud .log .line[data-kind="in"]{border-right-color:var(--red);color:#ffd9d2}
@@ -240,9 +264,9 @@ export const HUD_CSS = `
 
 /* ---------------- Notifications ---------------- */
 #hud .toasts{
-  position:absolute;top:max(58px,calc(env(safe-area-inset-top) + 50px));left:50%;transform:translateX(-50%);
+  position:absolute;top:max(70px,calc(env(safe-area-inset-top) + 62px));left:50%;transform:translateX(-50%);
   display:flex;flex-direction:column;gap:6px;align-items:center;
-  max-width:min(520px,92vw);pointer-events:none;
+  max-width:min(520px,calc(100vw - 2*min(340px,30vw) - 52px));pointer-events:none; /* colonne du centre, entre le fil de chat et le suivi */
 }
 #hud .toast{
   padding:7px 13px;border-radius:10px;text-align:center;font-size:13px;line-height:1.3;
@@ -259,7 +283,7 @@ export const HUD_CSS = `
 /* ---------------- Bouton contextuel (parler) ---------------- */
 #hud .interact{
   pointer-events:auto;position:absolute;left:50%;transform:translateX(-50%);
-  bottom:max(104px,calc(env(safe-area-inset-bottom) + 96px));display:none;
+  bottom:max(122px,calc(env(safe-area-inset-bottom) + 114px));display:none; /* au-dessus des vitaux (100 px + 14), même quand une fenêtre étroite les rapproche */
   min-height:48px;padding:10px 20px;border-radius:999px;cursor:pointer;
   border:2px solid rgba(247,200,90,.85);color:#fff;font-size:14px;font-weight:800;
   background:linear-gradient(180deg,rgba(72,52,10,.94),rgba(30,22,4,.94));
@@ -271,15 +295,20 @@ export const HUD_CSS = `
 /* ---------------- Chat ---------------- */
 #hud .chat{
   position:absolute;left:max(12px,env(safe-area-inset-left));
-  top:max(46px,calc(env(safe-area-inset-top) + 38px));
-  width:min(340px,46vw);display:flex;flex-direction:column;gap:5px;pointer-events:none;
+  top:max(64px,calc(env(safe-area-inset-top) + 56px)); /* sous une pastille de statut de deux lignes */
+  width:min(340px,30vw);display:flex;flex-direction:column;gap:5px;pointer-events:none;
 }
-#hud .chat-feed{display:flex;flex-direction:column;gap:3px;max-height:100px;overflow:hidden;font-size:12px}
+/* 30 lignes gardées ; fermé : les dernières, deux lignes par message au plus ; ouvert : tout, défilable. */
+#hud .chat-feed{max-height:100px;overflow:hidden;font-size:12px}
 #hud .chat-line{
-  padding:3px 9px;border-radius:8px;background:rgba(8,12,24,.62);
-  border:1px solid rgba(255,255,255,.08);
-  white-space:nowrap;overflow:hidden;text-overflow:ellipsis;
+  /* Marge verticale portée par l'interligne : un rembourrage laisserait dépasser le haut de la 3e ligne coupée. */
+  padding:0 9px;line-height:20px;border-radius:8px;background:rgba(8,12,24,.62);
+  border:1px solid rgba(255,255,255,.08);overflow-wrap:anywhere;
+  overflow:hidden;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;
 }
+#hud .chat-line + .chat-line{margin-top:3px}
+#hud .chat[data-open="true"] .chat-feed{max-height:124px;overflow:auto;overscroll-behavior:contain;pointer-events:auto}
+#hud .chat[data-open="true"] .chat-line{display:block}
 #hud .chat-line b{color:#ffd24d;font-weight:800}
 #hud .chat-line[data-self="true"] b{color:#7ad0ff}
 #hud .chat-input{
@@ -294,7 +323,8 @@ export const HUD_CSS = `
 /* ---------------- Modale journal / dialogue PNJ ---------------- */
 #hud .modal{
   position:fixed;inset:0;z-index:30;display:flex;align-items:center;justify-content:center;
-  padding:16px;pointer-events:auto;
+  padding:max(16px,env(safe-area-inset-top)) max(16px,env(safe-area-inset-right)) max(16px,env(safe-area-inset-bottom)) max(16px,env(safe-area-inset-left));
+  pointer-events:auto;
   background:radial-gradient(120% 100% at 50% 0%,rgba(8,12,24,.7),rgba(2,4,10,.88));
   backdrop-filter:blur(3px);
 }
@@ -317,9 +347,9 @@ export const HUD_CSS = `
   border:1px solid rgba(255,255,255,.22);background:rgba(255,255,255,.06);color:#fff;font-size:18px;
 }
 #hud .sheet .close:hover{background:rgba(255,255,255,.14)}
-#hud .sheet .tabs{display:flex;gap:8px;padding:12px 16px 0}
+#hud .sheet .tabs{display:flex;gap:8px;padding:12px 16px 6px;overflow-x:auto;scrollbar-width:none} /* au-delà de trois onglets : défilement */
 #hud .sheet .tabs button{
-  min-height:44px;padding:8px 18px;border-radius:999px;cursor:pointer;font-size:14px;
+  flex:none;min-height:44px;padding:8px 18px;border-radius:999px;cursor:pointer;font-size:14px;
   border:1px solid rgba(255,255,255,.18);background:rgba(255,255,255,.05);color:#fff;
 }
 #hud .sheet .tabs button[aria-pressed="true"]{
@@ -337,8 +367,9 @@ export const HUD_CSS = `
 #hud .map-title{display:flex;flex-direction:column;gap:2px;min-width:0}
 #hud .map-title h2{font-size:17px}
 #hud .map-title .sub{font-size:12px;font-weight:400;opacity:.72;color:var(--gold)}
+#hud .map-fig{position:relative;align-self:center;width:min(100%,64vh,560px)}
 #hud .map-svg{
-  display:block;align-self:center;width:min(100%,64vh,560px);height:auto;aspect-ratio:1;border-radius:16px;
+  display:block;width:100%;height:auto;aspect-ratio:1;border-radius:16px;
   background:radial-gradient(circle at 50% 50%,rgba(40,70,60,.5),rgba(8,12,24,.92));
   border:1px solid rgba(150,180,255,.2);
 }
@@ -353,9 +384,16 @@ export const HUD_CSS = `
 #hud .map-zone[data-locked="true"]{fill:url(#map-locked);stroke:rgba(255,255,255,.3);stroke-dasharray:1.6 1.2}
 #hud .map-zone[data-current="true"]{stroke:#ffe08a;stroke-width:1.1;filter:drop-shadow(0 0 2px rgba(255,224,138,.7))}
 #hud .map-village{fill:rgba(240,200,90,.22);stroke:#f0c85a;stroke-width:.65}
-#hud .map-label{fill:#fff;font-size:7px;font-weight:700;text-anchor:middle;paint-order:stroke;stroke:#0b1020;stroke-width:1.6px;stroke-linejoin:round}
-#hud .map-label-sub{font-size:5.2px;font-weight:600;opacity:.9}
-#hud .map-small{font-size:5.2px;opacity:.9}
+/* Étiquettes (nom de zone, niveaux, « Village », nord) : HTML par-dessus le dessin, taille en pixels. */
+#hud .map-tag,#hud .map-north{
+  position:absolute;color:#fff;font-size:11px;font-weight:600;line-height:1.2;text-align:center;pointer-events:none;
+  text-shadow:1px 1px 0 #0b1020,-1px 1px 0 #0b1020,1px -1px 0 #0b1020,-1px -1px 0 #0b1020,0 0 4px #0b1020;
+}
+#hud .map-tag{transform:translate(-50%,-50%);max-width:76px}
+#hud .map-tag b{display:block;font-size:12px;font-weight:800;text-wrap:balance}
+#hud .map-tag .lv{white-space:nowrap} /* « niv. 6–9 » jamais coupé après le tiret */
+#hud .map-north{top:8px;right:10px;display:grid;justify-items:center;font-size:12px;font-weight:800}
+#hud .map-north::before{content:"▲";font-size:9px}
 #hud .map-npc{fill:#f0c85a;stroke:#2a1e04;stroke-width:.35}
 #hud .map-mob{fill:#ff6b5a;stroke:#2a0606;stroke-width:.35}
 #hud .map-player{fill:#fff;stroke:#0b1020;stroke-width:.8}
@@ -366,6 +404,13 @@ export const HUD_CSS = `
 #hud .map-list{margin:0;padding:0;list-style:none;display:grid;gap:6px;font-size:13px}
 #hud .map-list li{padding:8px 10px;border-radius:12px;background:rgba(255,255,255,.045);border:1px solid rgba(255,255,255,.1)}
 #hud .map-zones{grid-template-columns:repeat(auto-fit,minmax(248px,1fr));align-items:start}
+/* Feuille d'au moins 720 px de large (fenêtre de 752 px) : carte à gauche, toujours en vue ; listes à droite. */
+@media (min-width:752px){
+  #hud .map-sheet .body{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:10px 18px;align-items:start}
+  #hud .map-sheet .body > *{grid-column:2}
+  /* align-self:start : le center de la colonne unique centrerait ici la carte sur la hauteur des six lignes. */
+  #hud .map-sheet .map-fig{grid-column:1;grid-row:1 / span 6;position:sticky;top:0;justify-self:center;align-self:start}
+}
 #hud .map-zones li{display:grid;gap:4px;padding:10px 12px;border-radius:14px}
 #hud .map-zones li[data-locked="true"]{
   background:repeating-linear-gradient(135deg,rgba(255,255,255,.03) 0 6px,rgba(255,255,255,.065) 6px 12px);
@@ -395,7 +440,7 @@ export const HUD_CSS = `
 }
 #hud .qcard .obj[data-done="true"]{color:#9be7a8}
 #hud .qcard .reward{font-size:12px;font-weight:700;color:var(--gold)}
-#hud .qcard .actions{display:flex;gap:8px;flex-wrap:wrap}
+#hud .qcard .actions{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
 #hud .sheet .btn{
   min-height:44px;padding:8px 16px;border-radius:12px;cursor:pointer;font-size:14px;
   border:1px solid rgba(255,255,255,.22);background:rgba(255,255,255,.07);color:#fff;
@@ -405,7 +450,11 @@ export const HUD_CSS = `
   background:linear-gradient(180deg,#3aa85c,#237a41);border-color:#3fb96a;font-weight:800;
 }
 #hud .sheet .btn.buy{background:linear-gradient(180deg,#8a6414,#5e440c);border-color:#b98a22}
-#hud .sheet .btn:disabled{opacity:.45;cursor:not-allowed}
+#hud .sheet .btn[aria-disabled="true"]{opacity:.45;cursor:not-allowed}
+/* Bouton à confirmation (data-confirm), armé par un premier appui : le libellé change, pas seulement la couleur. */
+#hud .sheet .btn[data-armed="true"]{background:linear-gradient(180deg,#b3382c,#7d241b);border-color:#e0594b;font-weight:800}
+#hud .sheet .section-title{margin:6px 0 0;font-size:13px;opacity:.8}
+#hud .sheet .section-note{margin:-4px 0 0;font-size:12px;opacity:.8}
 #hud .inv-item{
   display:flex;align-items:center;gap:10px;padding:9px 11px;border-radius:14px;
   background:rgba(255,255,255,.035);border:1px solid rgba(255,255,255,.11);
@@ -413,31 +462,37 @@ export const HUD_CSS = `
 #hud .inv-item .ico{flex:none;font-size:22px}
 #hud .inv-item .txt{flex:1;min-width:0}
 #hud .inv-item b{display:block;font-size:13px}
-#hud .inv-item small{display:block;margin-top:1px;font-size:11px;line-height:1.35;opacity:.72}
+#hud .inv-item small{display:block;margin-top:1px;font-size:12px;line-height:1.35;opacity:.72}
+#hud .inv-item .act{flex:none;display:grid;gap:3px;justify-items:end}
+#hud .sheet .why{display:block;font-size:12px;line-height:1.35;color:#ffd98a;opacity:1} /* raison d'un bouton grisé (achat, forge, potion) */
+#hud .sheet .why:empty{display:none}
 #hud .empty{padding:10px;text-align:center;font-size:12px;opacity:.72}
 
 /* =====================================================================
-   MOBILE (pointer:coarse) — Pixel 9a : 412 × 915 CSS, DPR 2.625, safe areas
+   Trois axes indépendants (une règle ne dépend que de ce qu'elle mesure) :
+     tactile (pointer:coarse)   : joystick, boutons d'action au pouce droit, vitaux au-dessus du joystick ;
+     étroit  (max-width:599px)  : feuilles basses pleine largeur, suivi d'une ligne, chat en panneau ;
+     bas     (max-height:500px) : chat en panneau, pas de suivi ; sur tactile, vitaux en haut et rangée d'actions.
+   Une tablette (tactile, ni étroite ni basse) garde donc le fil de chat, le suivi et les feuilles centrées.
    ===================================================================== */
 @media (pointer:coarse){
   #hud{font-size:13px}
   #hud .hint{display:none}
   #hud .touch{display:block}
 
-  /* Statut compact à gauche, boutons à droite : jamais de chevauchement. */
+  /* Les 4 boutons de coin occupent 211 px à droite : réserve de 229 px (marge gauche et écart compris). */
   #hud .status{
-    left:max(10px,env(safe-area-inset-left));right:auto;transform:none;text-align:left;
-    max-width:calc(100vw - 176px);padding:6px 12px;border-radius:13px;font-size:12px;
+    max-width:min(360px,calc(100vw - 229px - env(safe-area-inset-left) - env(safe-area-inset-right)));
+    padding:6px 12px;font-size:12px;
   }
   #hud .status button{min-height:44px;padding:6px 12px}
-  #hud .fps{top:max(58px,calc(env(safe-area-inset-top) + 50px));font-size:11px}
   #hud #btn-fullscreen{display:none} /* PWA plein écran : inutile sur mobile */
 
   /* Vitaux empilés juste au-dessus du joystick. */
   #hud .vitals{
     left:max(12px,env(safe-area-inset-left));
     bottom:max(178px,calc(env(safe-area-inset-bottom) + 170px));
-    width:min(238px,58vw);padding:8px 11px 9px;border-radius:14px;
+    padding:8px 11px 9px;border-radius:14px;
   }
   #hud .vitals .who{margin-bottom:5px}
   #hud #hud-level,#hud #hud-hp-num,#hud .gold{font-size:11px}
@@ -455,49 +510,40 @@ export const HUD_CSS = `
   #hud .ability .key{display:none}
   #hud .ability[data-ability="basic"]{width:84px;height:84px}
   #hud .ability[data-ability="basic"] .sigil{font-size:29px}
+  /* Potion à gauche de l'attaque (38 px du joystick à 360 px) : en haut de la colonne, elle toucherait « Parler ». */
+  #hud .ability[data-ability="potion"]{position:absolute;right:calc(100% + 10px);bottom:0}
 
-  /* Bouton contextuel au-dessus de la colonne d'actions, jamais sur le joystick. */
+  /* Bouton contextuel au-dessus de la colonne d'actions, jamais sur le joystick ni sur les
+     vitaux (dont le haut est à 271 px du bas) : 284 px. */
   #hud .interact{
     left:auto;right:max(12px,env(safe-area-inset-right));transform:none;
-    bottom:calc(env(safe-area-inset-bottom) + 262px);
+    bottom:calc(env(safe-area-inset-bottom) + 284px);
     max-width:min(62vw,230px);min-height:48px;padding:10px 16px;font-size:13px;
   }
   #hud .interact:active{transform:scale(.97)}
+  #hud .toast{font-size:12px;padding:6px 10px}
+}
 
-  #hud .tracker{display:none}
+/* ---------------- Étroit : moins de 600 px de large ---------------- */
+@media (max-width:599px){
+  #hud .vitals{width:min(238px,58vw)}
 
-  /* Notifications sous la barre haute, pleine largeur utile. */
-  #hud .toasts{
-    left:50%;right:auto;transform:translateX(-50%);align-items:center;
-    top:max(60px,calc(env(safe-area-inset-top) + 52px));
-    max-width:calc(100vw - 24px);
+  /* Suivi réduit à une ligne sous les boutons de coin : premier objectif de la première quête
+     (titres et autres quêtes sont dans le journal). Les notifications passent dessous. */
+  #hud .tracker{
+    top:max(70px,calc(env(safe-area-inset-top) + 62px));right:max(10px,env(safe-area-inset-right));
+    width:auto;max-width:calc(100vw - 20px);
   }
-  #hud .toast{font-size:12px;padding:6px 10px;text-align:center}
+  #hud .tracker .tq:not(:first-child),#hud .tracker .tq b,#hud .tracker .tq span:not(:first-of-type){display:none}
+  #hud .tracker .tq{padding:4px 9px}
+  #hud .tracker .tq span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  #hud .toasts{top:max(106px,calc(env(safe-area-inset-top) + 98px));max-width:calc(100vw - 24px)}
 
-  /* Chat : panneau ouvrable en bas (le fil ne pollue plus l'écran). */
-  #hud .chat{
-    display:none;position:absolute;left:max(10px,env(safe-area-inset-left));
-    right:max(10px,env(safe-area-inset-right));top:auto;
-    bottom:calc(env(safe-area-inset-bottom) + 10px);width:auto;
-    padding:9px;border-radius:16px;gap:7px;
-    background:var(--bg-strong);border:1px solid var(--line);
-    box-shadow:0 18px 44px rgba(0,0,0,.55);backdrop-filter:blur(12px);
-  }
-  #hud .chat[data-open="true"]{display:flex}
-  #hud .chat[data-open="true"] .chat-feed{max-height:124px;overflow:auto;font-size:12px;display:flex;flex-direction:column}
-  #hud .chat[data-open="true"] .chat-close{
-    display:flex;align-items:center;justify-content:center;
-    position:absolute;top:-14px;right:-4px;width:44px;height:44px;border-radius:50%;
-    border:1px solid rgba(255,255,255,.25);background:#1b2440;color:#fff;font-size:16px;cursor:pointer;
-    box-shadow:0 6px 16px rgba(0,0,0,.5);
-  }
-  #hud .chat-input{border-radius:12px}
-
-  /* Feuille modale en bottom-sheet, poignée visible, contenu scrollable. */
+  /* Feuille basse pleine largeur, poignée visible, contenu défilant, encoches respectées. */
   #hud .modal{align-items:flex-end;padding:0}
   #hud .sheet{
-    width:100%;min-height:min(52vh,520px);max-height:88vh;border-radius:22px 22px 0 0;
-    border-bottom:none;padding-bottom:env(safe-area-inset-bottom);
+    width:100%;min-height:min(52vh,520px);max-height:88vh;border-radius:22px 22px 0 0;border-bottom:none;
+    padding:0 env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
   }
   #hud .sheet::before{
     content:"";display:block;width:44px;height:5px;margin:8px auto 0;border-radius:999px;
@@ -507,7 +553,43 @@ export const HUD_CSS = `
   #hud .sheet .body{padding-bottom:max(20px,env(safe-area-inset-bottom))}
 }
 
-/* Paysage mobile : peu de hauteur -> vitaux en haut à gauche, actions en rangée. */
+/* ---------------- Étroit ou bas : le fil de chat devient un panneau ---------------- */
+@media (max-width:599px),(max-height:500px){
+  /* Fermé : rien à l'écran, les non-lus sont comptés sur le bouton 💬. */
+  #hud .chat{
+    display:none;left:max(10px,env(safe-area-inset-left));
+    right:max(10px,env(safe-area-inset-right));top:auto;
+    bottom:calc(env(safe-area-inset-bottom) + 10px);width:auto;
+    padding:9px;border-radius:16px;gap:7px;
+    background:var(--bg-strong);border:1px solid var(--line);
+    box-shadow:0 18px 44px rgba(0,0,0,.55);backdrop-filter:blur(12px);
+  }
+  /* Ouvert : le panneau prend les touchers (✕, fil défilable) et reste sous les vitaux (fil de 88 px) ;
+     ce qui se peignait par-dessus (joystick, capacités, « Parler », journal de combat) est retiré
+     le temps de la saisie. Sans écran tactile, les vitaux sont en bas à gauche : retirés aussi. */
+  #hud .chat[data-open="true"]{display:flex;pointer-events:auto}
+  #hud .chat[data-open="true"] .chat-feed{max-height:88px}
+  #hud:has(.chat[data-open="true"]) :is(.touch,.abilities,.interact,.log){display:none}
+  @media not all and (pointer:coarse){#hud:has(.chat[data-open="true"]) .vitals{display:none}} /* souris, clavier seul (pointer:none) */
+  #hud .chat[data-open="true"] .chat-close{
+    display:flex;align-items:center;justify-content:center;
+    position:absolute;top:-52px;right:0;width:44px;height:44px;border-radius:50%; /* au-dessus du panneau : ne couvre aucun message */
+    border:1px solid rgba(255,255,255,.25);background:#1b2440;color:#fff;font-size:16px;cursor:pointer;
+    box-shadow:0 6px 16px rgba(0,0,0,.5);
+  }
+}
+
+/* ---------------- Bas : 500 px de haut ou moins ---------------- */
+@media (max-height:500px){
+  /* Pas la place pour le suivi (il est dans le journal) ; notifications à droite, sous les boutons. */
+  #hud .tracker{display:none}
+  #hud .toasts{
+    top:max(70px,calc(env(safe-area-inset-top) + 62px));max-width:min(56vw,340px);
+    right:max(10px,env(safe-area-inset-right));left:auto;transform:none;align-items:flex-end;
+  }
+  #hud .toast{text-align:right}
+}
+/* Téléphone en paysage : vitaux en haut à gauche sous le statut, actions en rangée. */
 @media (pointer:coarse) and (max-height:500px){
   #hud .vitals{
     bottom:auto;top:max(58px,calc(env(safe-area-inset-top) + 50px));
@@ -515,34 +597,25 @@ export const HUD_CSS = `
   }
   #hud .joystick{width:118px;height:118px}
   #hud .joystick .stick{width:54px;height:54px;margin:-27px 0 0 -27px}
-  #hud .abilities{flex-direction:row;align-items:flex-end;gap:8px}
+  /* Rangée inversée : l'attaque, la plus utilisée, est dans le coin, sous le pouce. */
+  #hud .abilities{flex-direction:row-reverse;align-items:flex-end;gap:8px}
   #hud .ability{width:62px;height:62px}
   #hud .ability[data-ability="basic"]{width:70px;height:70px}
-  #hud .interact{
-    left:50%;right:auto;transform:translateX(-50%);
-    bottom:calc(env(safe-area-inset-bottom) + 84px);max-width:240px;
-  }
-  #hud .interact:active{transform:translateX(-50%) scale(.97)}
-  #hud .toasts{top:max(54px,calc(env(safe-area-inset-top) + 46px));max-width:min(56vw,340px);right:max(10px,env(safe-area-inset-right));left:auto;transform:none;align-items:flex-end}
-  #hud .toast{text-align:right}
+  #hud .ability[data-ability="potion"]{position:relative;right:auto} /* rangée : à la suite de l'esquive, 20 px sous « Parler » */
+  /* « Parler » reste à droite, juste au-dessus de la rangée (84 px de haut). */
+  #hud .interact{bottom:calc(env(safe-area-inset-bottom) + 96px);max-width:240px}
 }
 
 @media (max-width:400px){
-  #hud .status{max-width:calc(100vw - 168px);font-size:11px}
+  #hud .status{font-size:11px}
   #hud .vitals{width:min(224px,60vw)}
   #hud .ability{width:62px;height:62px}
   #hud .ability[data-ability="basic"]{width:76px;height:76px}
-  #hud .interact{bottom:calc(env(safe-area-inset-bottom) + 240px)}
   #hud .sheet header h2{font-size:15px}
 }
 
 @keyframes hudPulse{0%,100%{opacity:.35}50%{opacity:1}}
 @keyframes hudLowAlert{0%,100%{filter:brightness(1)}50%{filter:brightness(1.35)}}
 
-@media (prefers-reduced-motion:reduce){
-  #hud .ability:active,#hud .corner button:active,#hud .interact:active{transform:none}
-  #hud .float{animation-duration:.5s}
-  #hud .toast{animation:none}
-  #hud .status::before,#hud .hp-fill{animation:none}
-}
-`;
+@media (prefers-reduced-motion:reduce){${reduced('#hud')}}
+${reduced('#hud[data-reduced-motion="true"]')}`;

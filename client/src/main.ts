@@ -21,12 +21,13 @@ import { DynamicTexture } from '@babylonjs/core/Materials/Textures/dynamicTextur
 import { DefaultRenderingPipeline } from '@babylonjs/core/PostProcesses/RenderPipeline/Pipelines/defaultRenderingPipeline';
 
 import { InputManager } from './input';
-import { Hud, type JournalView, type MapData, type MapLive, type NpcDialogView, type QuestFullView, type TrackedQuest } from './hud';
+import { Hud, forgeSlot, pickPotion, untilReset, type JournalView, type MapData, type MapLive, type NpcDialogView, type QuestFullView, type TrackedQuest } from './hud';
 import { Launch } from './launch';
 import { Menu } from './menu';
 import { summarizeFrames, recommendQuality, describeSample, qualityLabel, shouldRemeasure, adaptiveDowngrade, MEASURE_MS } from './perf';
 import { addEntry, formatEntry, recentEntries, type CombatLogEntry } from './combatlog';
-import { buildWoWWorld, createTerrainSampler, type World } from './world';
+import { buildWoWWorld, type World } from './world';
+import { cameraOffsetFor } from './camera';
 import { addContactShadow, createMobSystem, createNpcSystem, type MobSystem, type NpcSystem, type MarkerState } from './entities';
 import {
   createCharacter, parseDesign, designForAdventurer, resolveArchetype,
@@ -49,6 +50,7 @@ import {
 } from './net/sync';
 import { lockedAtFrom } from './zones';
 import { registerSW } from 'virtual:pwa-register';
+import { installChunkReload } from './chunk-reload';
 
 // PWA : enregistrement via virtual:pwa-register (injectRegister désactivé dans vite.config).
 // registerType 'autoUpdate' -> reload auto quand un nouveau SW prend la main (corrige le
@@ -66,6 +68,7 @@ registerSW({
     window.setInterval(check, 30 * 60 * 1000);
   },
 });
+installChunkReload();
 
 const WORLD_RADIUS_DEFAULT = 100;
 const SPEED_DEFAULT = 6;
@@ -232,6 +235,8 @@ let catalog: GameCatalog | null = null;
 let myGold = 0;
 let myItems: Record<string, number> = {};
 let myQuests: QuestStateView[] = [];
+/** Dernière progression reçue : équipement, contrats du jour, délai de potion (heures serveur). */
+let myProgress: PlayerProgress | null = null;
 let lastMobs: MobView[] = [];
 let currentNpcId: string | null = null;
 let lastPromptAt = 0;
@@ -305,6 +310,7 @@ async function enterWorld(design: CharacterDesign, name: string, token: string):
     onMenu: () => menu?.toggle(),
     onJournal: () => toggleJournal(),
     onMap: () => toggleMap(),
+    onPotion: () => drinkPotion(),
   });
   hud.bindChat((text) => send({ t: 'chat', text }));
 
@@ -481,13 +487,9 @@ function buildWorld(): void {
 }
 
 function cameraOffset(): Vector3 {
-  // ~38° d'inclinaison : on voit le sol, les bâtiments ET l'horizon (plus « WoW » que la vue à plat).
-  const d = settings.cameraDistance;
-  // En portrait (téléphone tenu droit), le champ horizontal est très étroit : on recule
-  // un peu la caméra pour garder le village et les ennemis dans le cadre.
-  const aspect = window.innerWidth / Math.max(1, window.innerHeight);
-  const portrait = aspect < 0.85 ? 1 + Math.min(0.35, (0.85 - aspect) * 0.6) : 1;
-  return new Vector3(0, d * 0.62 * portrait, d * 0.78 * portrait);
+  // Plongée fonction du zoom (camera.ts) : horizon visible de près, plus de sol en reculant.
+  const o = cameraOffsetFor(settings.cameraDistance, window.innerWidth / Math.max(1, window.innerHeight));
+  return new Vector3(0, o.y, o.z);
 }
 
 function applySettings(next: GameSettings, rebuild = true): void {
@@ -541,7 +543,7 @@ function leaveWorld(): void {
   bossInfo = null;
   mobSystem?.dispose(); mobSystem = null;
   npcSystem?.dispose(); npcSystem = null;
-  catalog = null; myGold = 0; myItems = {}; myQuests = []; lastMobs = []; currentNpcId = null;
+  catalog = null; myGold = 0; myItems = {}; myQuests = []; myProgress = null; lastMobs = []; currentNpcId = null;
   world?.dispose();
   world = null;
   pipeline?.dispose();
@@ -592,6 +594,7 @@ function onFrame(): void {
     if (input.consumeUi('map')) toggleMap();
     if (hud.isMapOpen && now - lastMapPaint > 200) { lastMapPaint = now; hud.refreshMap(mapLive()); }
     if (input.consumeUi('interact') && !blocked) interactNearest();
+    if (input.consumeUi('potion') && !blocked) drinkPotion();
   }
 
   // Compétences : Espace / E / F (clavier) ou boutons tactiles -> intention envoyée au serveur autoritaire.
@@ -604,6 +607,7 @@ function onFrame(): void {
     skill: Math.max(0, cooldowns.skill - now),
     dodge: Math.max(0, cooldowns.dodge - now),
   });
+  hud.setPotion(potionCount(), potionWaitMs(), catalog?.potionCooldownMs ?? 0);
 
   if (online && protoV2) {
     // v2 : l'intention quantifiée ne part qu'à son changement (10 fois/s au plus, arrêt immédiat) ;
@@ -715,8 +719,6 @@ function onFrame(): void {
 
 const FRAME_WINDOW_MS = 3000;
 const frameBuf: Array<{ t: number; ms: number }> = [];
-let terrainSamplerRadius = WORLD_RADIUS_DEFAULT;
-let terrainSampler = createTerrainSampler(1337, terrainSamplerRadius);
 
 // ---------------------------------------------------------------------------
 // Mesure de performance RÉELLE (bouton du menu) : on échantillonne des durées
@@ -745,7 +747,7 @@ function adaptiveTick(now: number): void {
   const next = adaptiveDowngrade({ quality: settings.quality, sample, now, lastChangeAt: lastQualityChangeAt });
   if (!next) return;
   applySettings({ ...settings, quality: next, shadows: next !== 'low', halos: QUALITY_PRESETS[next].halo > 0 });
-  hud?.setStatus(`Qualité allégée automatiquement : ${qualityLabel(next).toLowerCase()} (${adaptText}).`, online ? 'online' : 'offline');
+  hud?.toast('info', `Qualité graphique : ${qualityLabel(next).toLowerCase()}`);
   window.clearTimeout(resizeTimer);
   window.setTimeout(() => {
     if (engine) renderPixels = engine.getRenderWidth() * engine.getRenderHeight();
@@ -780,9 +782,7 @@ function measurePerformance(): void {
 
     if (rec !== settings.quality) {
       applySettings({ ...settings, quality: rec, shadows: rec !== 'low', halos: QUALITY_PRESETS[rec].halo > 0 });
-      hud?.setStatus(`Qualité adaptée : ${qualityLabel(rec).toLowerCase()} (${detail}).`, online ? 'online' : 'offline');
-    } else {
-      hud?.setStatus(`Qualité conservée : ${qualityLabel(rec).toLowerCase()} (${detail}).`, online ? 'online' : 'offline');
+      hud?.toast('info', `Qualité graphique : ${qualityLabel(rec).toLowerCase()}`);
     }
     window.setTimeout(() => {
       if (engine) renderPixels = engine.getRenderWidth() * engine.getRenderHeight();
@@ -878,8 +878,12 @@ function triggerActorAction(
 const identityMatrix = Matrix.Identity();
 function spawnWorldFloat(worldPos: Vector3, text: string, kind: 'hit' | 'hurt' | 'crit'): void {
   if (!scene || !camera || !engine || !hud) return;
-  const viewport = camera.viewport.toGlobal(engine.getRenderWidth(), engine.getRenderHeight());
+  // Taille CSS du canvas, pas celle du tampon de rendu (réduit en qualité basse) : le HUD place en pixels CSS.
+  const w = canvas.clientWidth, h = canvas.clientHeight;
+  const viewport = camera.viewport.toGlobal(w, h);
   const p = Vector3.Project(worldPos, identityMatrix, scene.getTransformMatrix(), viewport);
+  // Hors champ ou derrière la caméra (profondeur hors de 0..1) : rien à afficher.
+  if (p.z < 0 || p.z > 1 || p.x < 0 || p.x > w || p.y < 0 || p.y > h) return;
   hud.spawnFloat(p.x, p.y, text, kind);
 }
 
@@ -953,7 +957,8 @@ function connect(): void {
     // 4001 : ce personnage vient de se connecter ailleurs. Se reconnecter tout seul
     // éjecterait l'autre fenêtre à son tour, sans fin.
     if (ev.code === 4001) {
-      hud?.setStatus('Connecté ailleurs — ce personnage joue dans une autre fenêtre. Menu : « Se reconnecter au serveur » pour reprendre ici.', 'offline');
+      hud?.setStatus('Connecté ailleurs', 'offline');
+      hud?.toast('danger', 'Ce personnage joue dans une autre fenêtre. Menu : « Se reconnecter au serveur » pour reprendre ici.');
       return;
     }
     scheduleRetry('Connexion perdue.');
@@ -966,7 +971,8 @@ function scheduleRetry(reason: string): void {
   if (!inWorld) return;
   const delay = Math.min(1000 * Math.pow(2, Math.min(attempts, 3)), MAX_RETRY_DELAY_MS);
   attempts += 1;
-  hud?.setStatus(`${reason} Mode solo — reconnexion dans ${Math.round(delay / 1000)} s (essai ${attempts}).`, 'offline');
+  hud?.setStatus(`Hors ligne — essai ${attempts} dans ${Math.round(delay / 1000)} s`, 'offline');
+  if (attempts === 1) hud?.toast('danger', `${reason} Mode solo, reconnexion automatique.`);
   clearTimeout(retryTimer);
   retryTimer = window.setTimeout(() => connect(), delay);
 }
@@ -1007,10 +1013,10 @@ function onServerMessage(raw: string): void {
       selfId = msg.id;
       // Le serveur a accepté le protocole v2 ; sinon (ancien serveur) on reste sur le chemin v1.
       resetV2(msg.v === 2);
+      // Premier échantillon d'horloge (délai de potion, contrats) avant le premier snapshot.
+      if (msg.serverTime) clockDelta = clockOffset(clockSamples, performance.now(), msg.serverTime);
       if (msg.worldRadius > 0 && msg.worldRadius !== worldRadius) {
         worldRadius = msg.worldRadius;
-        terrainSamplerRadius = worldRadius;
-        terrainSampler = createTerrainSampler(1337, terrainSamplerRadius);
       }
       // Contenu RPG fourni par le serveur (source de vérité unique) + progression perso.
       if (msg.catalog) { catalog = msg.catalog; ensureRpgSystems(); }
@@ -1035,9 +1041,8 @@ function onServerMessage(raw: string): void {
       for (const [id, a] of remotes) if (!ids.has(id)) { a.char.dispose(); remotes.delete(id); }
       for (const id of pendingRemotes.keys()) if (!ids.has(id)) pendingRemotes.delete(id);
       const count = msg.online ?? msg.players.length;
-      hud?.setStatus(COARSE_POINTER
-        ? `En ligne — ${count} joueur(s)`
-        : `En ligne — ${count} joueur(s). ZQSD / flèches pour bouger, Échap pour le menu.`, 'online');
+      hud?.setStatus(`En ligne — ${count} joueur(s)`, 'online');
+      if (!COARSE_POINTER) hud?.toast('info', 'ZQSD / flèches pour bouger, Échap pour le menu.'); // la pastille ne dit que la connexion
       if (msg.boss) applyBoss(msg.boss);
       startPing();
       break;
@@ -1141,7 +1146,7 @@ function onServerMessage(raw: string): void {
         ? (mine.leveledUp ? ` Niveau ${mine.level} atteint !` : ` +${mine.xp} XP.`)
         : '';
       const savedTag = mine ? ' Progrès sauvegardé' : '';
-      hud?.setStatus(`Boss vaincu ! (tier ${msg.tier})${gain}${savedTag} Un monstre plus fort apparaît…`, 'online');
+      hud?.toast('level', `Boss vaincu ! (tier ${msg.tier})${gain}${savedTag} Un monstre plus fort apparaît…`);
       break;
     }
   }
@@ -1164,7 +1169,7 @@ function applySelfState(me: ServerPlayer): void {
       predicted = { x: me.x, z: me.z };
       pending = [];
       self?.root.position.set(me.x, groundY(me.x, me.z), me.z);
-      hud?.setStatus('De retour en jeu.', online ? 'online' : 'offline');
+      hud?.toast('info', 'De retour en jeu.');
     }
   }
   hud?.setDead(dead ? (me.respawnIn ?? 0) : null);
@@ -1238,8 +1243,9 @@ function showDamage(events: DamageEvent[]): void {
       crit: e.crit,
       ability: e.ability,
     };
-    combatLog = addEntry(combatLog, entry);
-    hud?.pushCombatLine(formatEntry(entry), e.target === selfId ? 'in' : e.crit ? 'crit' : 'out');
+    const mine = e.attacker === selfId || e.target === selfId; // seuls les coups du joueur, pas ceux de tout le serveur
+    if (mine) combatLog = addEntry(combatLog, entry);
+    if (mine) hud?.pushCombatLine(formatEntry(entry), e.target === selfId ? 'in' : e.crit ? 'crit' : 'out');
 
     if (e.attacker === 'mob' || e.ability === 'mob') {
       mobSystem?.triggerAttack(e.attacker);
@@ -1397,7 +1403,7 @@ function tryAbility(id: AbilityId, now: number): void {
       ? Math.hypot(predicted.x - bossPos.x, predicted.z - bossPos.z) <= ability.range + bossRange + 0.5
       : false;
     if (!target && !bossReach) {
-      hud?.setStatus(`Trop loin pour ${id === 'skill' ? 'la compétence' : 'frapper'} — approche-toi d'un ennemi.`, online ? 'online' : 'offline');
+      hud?.toast('info', `Trop loin pour ${id === 'skill' ? 'la compétence' : 'frapper'} — approche-toi d'un ennemi.`);
       if (self) {
         triggerActorAction(self, id === 'skill' ? 'skill' : 'attack', 240, now);
         vfxSystem?.spawnSlash(
@@ -1442,11 +1448,8 @@ function tryAbility(id: AbilityId, now: number): void {
 // RPG : quêtes, PNJ, sac, chat (les données viennent du serveur autoritaire)
 // ---------------------------------------------------------------------------
 function groundY(x: number, z: number): number {
-  if (terrainSamplerRadius !== worldRadius) {
-    terrainSamplerRadius = worldRadius;
-    terrainSampler = createTerrainSampler(1337, terrainSamplerRadius);
-  }
-  return terrainSampler(x, z);
+  // Le sol tel qu'il est maillé (et les planchers) : les pieds ne s'enfoncent pas entre deux sommets.
+  return world ? world.heightAt(x, z) : 0;
 }
 
 function ensureRpgSystems(): void {
@@ -1460,7 +1463,7 @@ function resetRpgSystems(): void {
   npcSystem?.dispose(); npcSystem = null;
 }
 
-function questDef(id: string) { return catalog?.quests.find((q) => q.id === id); }
+function questDef(id: string) { return catalog?.quests.find((q) => q.id === id) ?? catalog?.dailies?.find((q) => q.id === id); }
 function itemDef(id: string) { return catalog?.items.find((i) => i.id === id); }
 function npcDef(id: string) { return catalog?.npcs.find((n) => n.id === id); }
 
@@ -1490,9 +1493,11 @@ function questViewFrom(def: NonNullable<ReturnType<typeof questDef>>, state?: Qu
     summary: def.summary,
     giverName: npcDef(def.giver)?.name ?? def.giver,
     turnInName: npcDef(def.turnIn)?.name ?? def.turnIn,
-    objectives,
+    // Un objectif « remettre » n'est atteint qu'une fois la quête rendue : l'objet en sac ne le coche pas.
+    objectives: objectives.map((o, i) => (def.objectives[i].kind === 'deliver' && state?.completedAt === undefined ? { ...o, have: 0 } : o)),
     rewards: rewardText(def),
     ready: state !== undefined && state.completedAt === undefined && objectives.every((o) => o.have >= o.need),
+    note: def.maxLevel ? `${catalog?.zones.find((z) => z.id === def.zone)?.name ?? def.zone} · jusqu'au niveau ${def.maxLevel}` : undefined,
   };
 }
 
@@ -1507,7 +1512,7 @@ function journalView(): JournalView {
     .filter(([, count]) => count > 0)
     .map(([id, count]) => {
       const d = itemDef(id);
-      return { id, name: d?.name ?? id, icon: d?.icon ?? '•', description: d?.description ?? '', count, usable: id === 'potion-soin' };
+      return { id, name: d?.name ?? id, icon: d?.icon ?? '•', description: d?.description ?? '', count, usable: (d?.heal ?? 0) > 0 };
     });
   return { gold: myGold, active, completed, items };
 }
@@ -1534,10 +1539,23 @@ function npcDialogView(npcId: string): NpcDialogView | null {
     price: e.price,
     canAfford: myGold >= e.price,
   }));
+  // Tout marchand rachète ce qui a un prix de revente.
+  const sell = shop.length === 0 ? [] : Object.entries(myItems).flatMap(([id, count]) => {
+    const d = itemDef(id);
+    return count > 0 && d?.sell ? [{ item: id, name: d.name, icon: d.icon, count, price: d.sell }] : [];
+  });
+  const gear = catalog?.gear?.npc === npcId ? catalog.gear : undefined;
+  const forge = gear && (['weapon', 'armor'] as const).map((slot) =>
+    forgeSlot(slot, gear[slot], myProgress?.gear?.[slot] ?? 0, myLevel, myGold, myItems, (id) => itemDef(id)?.name ?? id));
+  const daily = (catalog?.dailies ?? []).filter((d) => d.giver === npcId);
+  const contracts = daily.length === 0 ? undefined : {
+    offers: daily.filter((d) => myProgress?.dailies?.includes(d.id)).map((d) => questViewFrom(d)),
+    resetIn: untilReset((myProgress?.dailyResetAt ?? 0) - serverNow()),
+  };
   return {
     npc: { id: npc.id, name: npc.name, role: npc.role },
     greeting: npc.greeting,
-    offers, turnIns, inProgress, shop,
+    offers, turnIns, inProgress, shop, sell, forge, contracts,
   };
 }
 
@@ -1565,7 +1583,8 @@ function updateQuestUi(): void {
     const offer = catalog.quests.some((d) => d.giver === npc.id
       && !myQuests.some((q) => q.id === d.id)
       && (d.requires ?? []).every((r) => myQuests.some((q) => q.id === r && q.completedAt !== undefined))
-      && (d.minLevel ?? 1) <= myLevel);
+      && (d.minLevel ?? 1) <= myLevel)
+      || (catalog.dailies ?? []).some((d) => d.giver === npc.id && (myProgress?.dailies ?? []).includes(d.id));
     markers[npc.id] = turnIn ? 'turnin' : offer ? 'available' : 'none';
   }
   npcSystem?.setMarkers(markers);
@@ -1578,6 +1597,7 @@ const isLockedAtFrom = (fromX: number, fromZ: number, x: number, z: number): boo
   unlockedZoneIds && catalog ? lockedAtFrom(catalog.zones, unlockedZoneIds, fromX, fromZ)(x, z) : false;
 
 function applyProgress(progress: PlayerProgress): void {
+  myProgress = progress;
   if (progress.unlocked) unlockedZoneIds = progress.unlocked;
   myGold = progress.gold;
   myItems = progress.items;
@@ -1608,7 +1628,26 @@ function openNpc(npcId: string): void {
     onAccept: (id) => send({ t: 'quest', action: 'accept', id, npc: npcId }),
     onTurnIn: (id) => send({ t: 'quest', action: 'turnin', id, npc: npcId }),
     onBuy: (item) => send({ t: 'shop', action: 'buy', item, npc: npcId }),
+    onSell: (item, count) => send({ t: 'shop', action: 'sell', item, count, npc: npcId }),
+    onUpgrade: (slot) => send({ t: 'shop', action: 'upgrade', slot }),
   });
+}
+
+/** Heure serveur estimée (ms) : horloge client moins le décalage suivi (welcome, puis chaque snapshot v2). */
+const serverNow = (): number => performance.now() - clockDelta;
+const potionWaitMs = (): number => Math.max(0, (myProgress?.potionReadyAt ?? 0) - serverNow());
+function potionCount(): number {
+  let n = 0;
+  for (const id in myItems) if (itemDef(id)?.heal) n += myItems[id];
+  return n;
+}
+
+/** Potion rapide (touche R ou bouton) : rien ne part sans potion ni pendant le délai, le bouton grisé le dit. */
+function drinkPotion(): void {
+  const heals: Record<string, number> = {};
+  for (const i of catalog?.items ?? []) if (i.heal) heals[i.id] = i.heal;
+  const item = pickPotion(myItems, heals, myMaxHp - myHp);
+  if (item && potionWaitMs() === 0) send({ t: 'use', item });
 }
 
 function interactNearest(): void {

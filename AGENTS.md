@@ -1,6 +1,6 @@
 # AGENTS.md — guide pour un agent qui reprend le dev
 
-Lis ce fichier + `README.md`. Objectif : pouvoir **continuer le dev depuis le NAS** sans rien casser.
+Lis ce fichier + `README.md` + `docs/REPRISE.md` (état courant : PR ouvertes, ordre de fusion, travaux restants). Objectif : pouvoir **continuer le dev depuis le NAS ou un PC** sans rien casser.
 
 ## Repo
 - **GitHub** : `stxtxm/mmorpg`, branche par défaut **`master`**, PR obligatoire, CI obligatoire, **pas de push direct master**. Crée une branche + PR.

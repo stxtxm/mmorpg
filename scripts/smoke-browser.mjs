@@ -1,13 +1,15 @@
 // Smoke test NAVIGATEUR (optionnel, hors gate CI) : Chrome headless + WebGL logiciel.
 // Démarre le serveur de jeu + `vite preview`, charge le client, entre dans le monde,
-// vérifie le HUD, ouvre le journal, déplace le joueur vers le maire et accepte une quête.
-// Échoue si une exception JS non attrapée est levée pendant le parcours.
+// vérifie le HUD, ouvre le journal, la carte et le chat, déplace le joueur vers le maire et accepte une quête.
+// Échoue si une exception JS non attrapée est levée pendant le parcours, ou si la mise en page
+// est fautive à une étape : deux blocs du HUD (boutons d'action comptés un par un) qui se recouvrent,
+// une cible interactive de moins de 44 px, un texte de bouton coupé (bureau, MOBILE=1 et MOBILE=landscape).
 // Borné de partout (watchdog global, timeouts CDP/fetch, `process.exit` explicite) :
 // un smoke qui pend ne doit jamais retenir le job CI — cf. run #179 bloqué > 2 h.
 //
 // Prérequis : `npm run build` (client + serveur) et Chrome/Chromium installé.
 // Usage : node scripts/smoke-browser.mjs   (env: SMOKE_TIMEOUT_MS, défaut 180000 ;
-//   SMOKE_WAIT_SCALE, défaut 1 : multiplie chaque attente sur une machine lente ou chargée ;
+//   SMOKE_WAIT_SCALE, défaut 1 : multiplie chaque attente, appels CDP compris, sur une machine lente ou chargée ;
 //   CDP_PORT : port de débogage imposé à Chrome, défaut 0 = port libre choisi par Chrome)
 import { spawn } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
@@ -31,7 +33,7 @@ const [VW, VH] = (process.env.VIEWPORT ?? '').split('x').map(Number);
 const SHOTS_DIR = process.env.SHOTS_DIR ?? '';
 const SMOKE_TIMEOUT_MS = Number(process.env.SMOKE_TIMEOUT_MS ?? 180_000);
 const WAIT_SCALE = Number(process.env.SMOKE_WAIT_SCALE ?? 1);
-const CDP_TIMEOUT_MS = 15_000;
+const CDP_TIMEOUT_MS = 15_000 * WAIT_SCALE; // une capture attend une image : plus de 15 s sous forte charge
 const delay = (ms) => new Promise((r) => setTimeout(r, ms));
 const children = [];
 const errors = [];
@@ -247,27 +249,52 @@ async function shot(name) {
   console.log(`  📸 ${file}`);
 }
 
-/** Audit de mise en page mobile : débordement, cibles < 44px, texte minuscule, éléments hors écran. */
+/**
+ * Audit de mise en page, AFFIRMATIF : le parcours échoue si
+ *  - deux blocs du HUD se recouvrent (statut sous les boutons, chat sur le joystick, « Parler » sur les vitaux…) ;
+ *  - une cible interactive fait moins de 44 px (la zone cliquable : le label qui enveloppe une case compte) ;
+ *  - le texte d'un bouton est coupé.
+ * Débordement horizontal, texte minuscule et éléments hors écran restent imprimés pour information.
+ */
 async function auditLayout(name) {
   const r = await evalJs(`(() => {
     const vw = innerWidth, vh = innerHeight;
-    const out = { vw, vh, scrollW: document.documentElement.scrollWidth, scrollH: document.documentElement.scrollHeight, horizontalOverflow: document.documentElement.scrollWidth > vw + 1, smallTargets: [], offscreen: [], tinyText: [] };
+    const out = { vw, vh, scrollW: document.documentElement.scrollWidth, scrollH: document.documentElement.scrollHeight, horizontalOverflow: document.documentElement.scrollWidth > vw + 1, overlaps: [], smallTargets: [], cutText: [], offscreen: [], tinyText: [] };
     const visible = (el) => { const s = getComputedStyle(el); const r = el.getBoundingClientRect(); return s.display !== 'none' && s.visibility !== 'hidden' && r.width > 0 && r.height > 0; };
+    const nameOf = (el) => el.id || (typeof el.className === 'string' && el.className) || el.tagName;
+    // 1) Blocs du HUD : chaque enfant direct (sauf les couches plein écran), le joystick et chaque bouton
+    //    d'action (en portrait, la potion sort de la colonne des capacités, à gauche de l'attaque).
+    const blocks = [...document.querySelectorAll('#hud > :not(.floats):not(.hurt):not(.modal):not(.touch), #hud .joystick, #hud .ability')].filter(visible);
+    for (let i = 0; i < blocks.length; i++) for (let j = i + 1; j < blocks.length; j++) {
+      if (blocks[i].contains(blocks[j])) continue; // un bouton dans sa propre barre
+      const a = blocks[i].getBoundingClientRect(), b = blocks[j].getBoundingClientRect();
+      const w = Math.min(a.right, b.right) - Math.max(a.left, b.left), h = Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top);
+      if (w > 1 && h > 1) out.overlaps.push(nameOf(blocks[i]) + ' × ' + nameOf(blocks[j]) + ' ' + Math.round(w) + 'x' + Math.round(h));
+    }
+    // 2) Cibles interactives : au moins 44 px dans les deux sens.
     for (const el of document.querySelectorAll('button, input, select, [role=button], .ability, .interact')) {
       if (!visible(el)) continue;
-      const r = el.getBoundingClientRect();
-      if (r.width < 44 || r.height < 44) out.smallTargets.push((el.id || el.className || el.tagName) + ' ' + Math.round(r.width) + 'x' + Math.round(r.height));
+      const r = (el.closest('label') ?? el).getBoundingClientRect();
+      if (r.width < 43.5 || r.height < 43.5) out.smallTargets.push(nameOf(el) + ' ' + Math.round(r.width) + 'x' + Math.round(r.height));
+    }
+    // 3) Texte de bouton coupé : le bouton, ou un élément qu'il contient, rogne son contenu.
+    for (const el of document.querySelectorAll('button, button *, [role=button], [role=button] *')) {
+      if (!visible(el) || !(el.textContent ?? '').trim()) continue;
+      const s = getComputedStyle(el);
+      if ((s.overflowX !== 'visible' && el.scrollWidth > el.clientWidth + 1) || (s.overflowY !== 'visible' && el.scrollHeight > el.clientHeight + 1)) {
+        out.cutText.push(nameOf(el) + ' « ' + el.textContent.trim().slice(0, 30) + ' » ' + el.clientWidth + 'x' + el.clientHeight + ' pour ' + el.scrollWidth + 'x' + el.scrollHeight);
+      }
     }
     for (const el of document.querySelectorAll('#launch *, #hud *')) {
       if (!visible(el)) continue;
       const r = el.getBoundingClientRect();
-      if (r.right > vw + 2 || r.left < -2) out.offscreen.push((el.id || el.className || el.tagName) + ' [' + Math.round(r.left) + ',' + Math.round(r.right) + ']');
+      if (r.right > vw + 2 || r.left < -2) out.offscreen.push(nameOf(el) + ' [' + Math.round(r.left) + ',' + Math.round(r.right) + ']');
       const fs = parseFloat(getComputedStyle(el).fontSize);
-      if (fs > 0 && fs < 11 && (el.textContent ?? '').trim()) out.tinyText.push((el.id || el.className || el.tagName) + ' ' + fs.toFixed(1) + 'px');
+      if (fs > 0 && fs < 11 && (el.textContent ?? '').trim()) out.tinyText.push(nameOf(el) + ' ' + fs.toFixed(1) + 'px');
     }
-    for (const k of ['smallTargets','offscreen','tinyText']) out[k] = [...new Set(out[k])].slice(0, 15);
+    for (const k of ['overlaps','smallTargets','cutText','offscreen','tinyText']) out[k] = [...new Set(out[k])].slice(0, 15);
     out.boxes = {};
-    for (const sel of ['.wrap', '.layout', '.col-main', '.card', '.slots', '.preview-stage', '#hud', '#hud .abilities', '#hud .vitals', '#hud .joystick', '#hud .chat', '#hud .toasts', '#hud .interact', '#hud-modal', '#hud-modal .sheet']) {
+    for (const sel of ['.wrap', '.layout', '.col-main', '.card', '.slots', '.preview-stage', '#hud', '#hud .status', '#hud .corner', '#hud .abilities', '#hud .vitals', '#hud .joystick', '#hud .chat', '#hud .tracker', '#hud .toasts', '#hud .interact', '#hud-modal', '#hud-modal .sheet']) {
       const el = document.querySelector(sel);
       if (!el || !visible(el)) continue;
       const r = el.getBoundingClientRect();
@@ -277,6 +304,11 @@ async function auditLayout(name) {
     return out;
   })()`);
   console.log(`  audit ${name} : ${JSON.stringify(r)}`);
+  const before = errors.length;
+  for (const o of r.overlaps) errors.push(`mise en page (${name}) : blocs du HUD qui se recouvrent : ${o}`);
+  for (const t of r.smallTargets) errors.push(`mise en page (${name}) : cible de moins de 44 px : ${t}`);
+  for (const c of r.cutText) errors.push(`mise en page (${name}) : texte de bouton coupé : ${c}`);
+  for (const e of errors.slice(before)) console.error(`  ✗ ${e}`); // tout de suite : une étape suivante qui casse ne doit pas les taire
 }
 
 // --- 4) parcours joueur ---
@@ -308,6 +340,12 @@ await delay(1200);
 }
 await shot('02-hud');
 await auditLayout('hud');
+{
+  // Potion rapide : quatrième bouton d'action, nommé, avec sa touche ; grisé sans potion (nouveau personnage).
+  const p = await evalJs(`(() => { const b = document.querySelector('#hud .ability[data-ability="potion"]'); return b && { label: b.getAttribute('aria-label'), keys: b.getAttribute('aria-keyshortcuts'), disabled: b.getAttribute('aria-disabled') }; })()`);
+  console.log(`  potion rapide : ${JSON.stringify(p)}`);
+  if (!p?.label || !p.keys) errors.push(`bouton de potion absent, sans nom ou sans touche : ${JSON.stringify(p)}`);
+}
 
 step('journal de quêtes');
 await evalJs(`document.querySelector('#btn-quests').click(), true`);
@@ -335,13 +373,70 @@ await auditLayout('carte');
 await evalJs(`document.querySelector('#hud-modal .close')?.click(), true`);
 await waitFor(`document.querySelector('#hud-modal')?.hidden === true`, 5000, 'carte fermée');
 
+step('chat ouvert');
+await evalJs(`document.querySelector('#btn-chat').click(), true`);
+await waitFor(`document.querySelector('#hud-chat')?.dataset.open === 'true'`, 5000, 'chat ouvert');
+await shot('03c-chat');
+await auditLayout('chat'); // panneau du chat contre joystick et capacités (téléphone), fil contre statut (bureau)
+await evalJs(`document.querySelector('#btn-chat').click(), true`);
+await waitFor(`document.querySelector('#hud-chat')?.dataset.open !== 'true'`, 5000, 'chat fermé');
+
 step('déplacement vers le maire');
-await evalJs(`(() => {
-  window.dispatchEvent(new KeyboardEvent('keydown', { key: 'z', code: 'KeyZ', bubbles: true }));
-  setTimeout(() => window.dispatchEvent(new KeyboardEvent('keyup', { key: 'z', code: 'KeyZ', bubbles: true })), 750);
-  return true;
-})()`);
-await delay(1100);
+// Indépendant du débit d'images. Le serveur fait marcher le joueur jusqu'à l'image qui suit le
+// relâchement (6 unités par seconde) et le maire n'est à portée que sur 8 unités. Donc :
+// - la page relâche Z à l'image près (décidé d'ici, ce serait un aller-retour CDP plus tard) dès que le
+//   jeu propose « Parler », 120 ms plus tard quand les images sont rapides pour entrer franchement ;
+// - après l'arrêt, le verdict (« Parler » ou non) doit tenir 3 images et 1 s : sur une page qui rame, la
+//   position du serveur peut arriver plusieurs images après l'arrêt ;
+// - sinon (le maire est dépassé), un appui d'une seule image en arrière, au plus 3 fois.
+// shortcut: au-delà de 1,3 s par image, une seule image de marche dépasse les 8 unités et l'étape échoue,
+// y revenir si le smoke doit passer sur une machine plus chargée (PNJ de test à portée dès l'apparition).
+{
+  const walk = `window.__walk`;
+  await evalJs(`(() => {
+    const key = (type, k) => window.dispatchEvent(new KeyboardEvent(type, { key: k, code: 'Key' + k.toUpperCase(), bubbles: true }));
+    const near = () => document.querySelector('#hud-interact')?.dataset.on === 'true';
+    const w = ${walk} = { state: 'aller', frames: 0, back: 0, ms: 0, walk: '', longest: 0 };
+    const t0 = performance.now();
+    let last = t0, seenAt = 0, stopAt = 0, stopFrames = 0, lastNear = null;
+    key('keydown', 'z');
+    const tick = (now) => {
+      if (w.state === 'fin' || w.state === 'échec') return;
+      const frameMs = now - last;
+      last = now;
+      w.frames++;
+      w.ms = Math.round(now - t0);
+      if (w.state === 'aller') w.longest = Math.max(w.longest, Math.round(frameMs));
+      if (w.state === 'aller' && near() && !seenAt) seenAt = now;
+      const release = w.state === 'recul' || (w.state === 'aller' && seenAt && (frameMs >= 120 || now - seenAt >= 120));
+      if (release) {
+        if (w.state === 'aller') w.walk = w.frames + ' images / ' + w.ms + ' ms';
+        key('keyup', w.state === 'aller' ? 'z' : 's'); w.state = 'pose'; lastNear = null;
+      }
+      else if (w.state === 'pose') {
+        const n = near();
+        if (n !== lastNear) { lastNear = n; stopFrames = 0; stopAt = now; } // la position a encore changé : on repart
+        else if (++stopFrames >= 3 && now - stopAt >= 1000) { // même verdict depuis 3 images et 1 s : position du serveur reçue
+          if (n) { w.state = 'fin'; return; }
+          if (w.back === 3) { w.state = 'échec'; return; }
+          w.back++;
+          key('keydown', 's'); w.state = 'recul'; // relâchée à l'image suivante : une image de marche
+        }
+      }
+      requestAnimationFrame(tick);
+    };
+    requestAnimationFrame(tick);
+    return true;
+  })()`);
+  try {
+    await waitFor(`['fin', 'échec'].includes(${walk}.state)`, 30000, 'arrivée à portée du maire');
+  } finally {
+    await evalJs(`(() => { const w = ${walk}; if (w.state !== 'fin') w.state = 'échec'; for (const k of ['z', 's']) window.dispatchEvent(new KeyboardEvent('keyup', { key: k, code: 'Key' + k.toUpperCase(), bubbles: true })); return true; })()`).catch(() => {}); // jamais de touche restée enfoncée
+  }
+  const w = await evalJs(walk);
+  console.log(`  marche : Z relâchée après ${w.walk || '—'} (image la plus longue : ${w.longest} ms), à portée après ${w.frames} images / ${w.ms} ms, ${w.back} appui(s) en arrière`);
+  if (w.state !== 'fin') throw new Error(`le maire reste hors de portée après ${w.back} appuis en arrière (${w.frames} images)`);
+}
 await shot('04-near-npc');
 await auditLayout('near-npc');
 
@@ -353,7 +448,10 @@ await shot('05-dialogue');
 await auditLayout('dialogue');
 await waitFor(`!!document.querySelector('#hud-modal [data-accept]')`, 5000, 'bouton accepter');
 await evalJs(`document.querySelector('#hud-modal [data-accept]').click(), true`);
-await waitFor(`document.querySelectorAll('#hud-tracker .tq').length >= 1`, 8000, 'quête suivie dans le tracker');
+await waitFor(`document.querySelectorAll('#hud-tracker .tq').length >= 1`, 8000, 'quête suivie dans le tracker').catch(async (e) => {
+  console.error(`  notifications : ${JSON.stringify(await evalJs(`[...document.querySelectorAll('#hud-toasts .toast')].map((t) => t.textContent)`).catch(() => null))}`); // le refus du serveur, s'il y en a un
+  throw e;
+});
 await shot('06-quest-accepted');
 await auditLayout('quest-accepted');
 await evalJs(`document.querySelector('#hud-modal .close')?.click(), true`);
@@ -372,6 +470,6 @@ if (errors.length > 0) {
   for (const e of errors.slice(0, 20)) console.error(`  - ${e}`);
   await finish(1);
 } else {
-  console.log(`\nOK smoke navigateur : ${steps.length} étapes, HUD + connexion + journal + carte + déplacement + dialogue + quête.`);
+  console.log(`\nOK smoke navigateur : ${steps.length} étapes, HUD + connexion + journal + carte + chat + déplacement + dialogue + quête, mise en page vérifiée à chaque étape.`);
   await finish(0);
 }

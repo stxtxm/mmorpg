@@ -25,7 +25,7 @@ Un modèle lit du texte public (issues, diffs, rapports) : il peut être manipul
 `publish` tourne même quand le modèle a échoué (`always()`) :
 
 - **ai-triage** : `triage-output.json` (256 Kio au plus) → `scripts/ai/triage-publish.mjs`. Les constats calculés sont publiés même si aucun modèle n'a répondu.
-- **ai-review** : `.git/ai-review-output.md`, dont seule la dernière ligne `VERDICT: APPROVE|REQUEST_CHANGES` compte (jamais le journal du modèle) → `scripts/ai/merge-guard.mjs`. Sans verdict : `unavailable`, ni merge ni renvoi.
+- **ai-review** : `.git/ai-review-output.md`, dont seule la dernière ligne `VERDICT: APPROVE|REQUEST_CHANGES` compte (jamais le journal du modèle ; seule sa dernière réponse peut remplacer le fichier, voir « Modèles et budgets ») → `scripts/ai/merge-guard.mjs`. Sans verdict : `unavailable`, ni merge ni renvoi.
 - **ai-dev** : tout l'arbre de travail figé en patch, plus le résumé `.git/ai-summary.md` → `scripts/ai/dev-patch.sh push`.
 
 Seul le texte d'auteurs de confiance (propriétaire, membres, collaborateurs, bot du pipeline) entre dans un prompt (`scripts/ai/trust.mjs`). Une PR de fork n'est ni relue ni reprise ; une PR en brouillon n'est pas relue.
@@ -102,11 +102,11 @@ Chaînes par défaut (`scripts/ai/run-opencode.sh --list-models`, avec `OPENCODE
 
 | Rôle | Chaîne | Par modèle | Muet | Chaîne entière | Job |
 |---|---|---|---|---|---|
-| dev | `opencode/deepseek-v4.1-flash-free`, `opencode/big-pickle`, `kilo-free/nvidia/nemotron-3.5-lightning:free`, `kilo-free/stealth/glyph-cluster`, `kilo-free/kilo-auto/free`, `opencode/nemotron-3.5-lightning-free` | 12 min | 120 s | 40 min (+ seconde passe : 20 min, 10 min par modèle) | 75 min |
-| triage | `opencode/deepseek-v4.1-flash-free`, les deux Kilo rapides, `kilo-free/kilo-auto/free`, `opencode/big-pickle` | 8 min | 90 s | 12 min | 20 min |
-| review | les deux Kilo rapides, `kilo-free/reflection/beam-contributor`, `kilo-free/kilo-auto/free` (pas de Zen : son palier gratuit refuse la review) | 6 min | 60 s | 10 min | 15 min |
+| dev | `opencode/deepseek-v4.1-flash-free`, `opencode/big-pickle`, `kilo-free/nvidia/nemotron-3.5-lightning:free`, `kilo-free/stealth/glyph-cluster`, `kilo-free/nvidia/nemotron-3-ultra-550b-a55b:free`, `kilo-free/meta/muse-ember-1.1:free`, `kilo-free/recursive/flint-v1.1:free`, `kilo-free/scaledown/toolcall:free`, `opencode/nemotron-3.5-lightning-free` | 12 min | 120 s | 40 min (+ seconde passe : 20 min, 10 min par modèle) | 75 min |
+| triage | `opencode/deepseek-v4.1-flash-free`, les deux Kilo rapides, `kilo-free/nvidia/nemotron-3-ultra-550b-a55b:free`, `kilo-free/meta/muse-ember-1.1:free`, `kilo-free/openrouter/free`, `opencode/big-pickle` | 8 min | 90 s | 12 min | 20 min |
+| review | les deux Kilo rapides, `kilo-free/reflection/beam-contributor`, `kilo-free/nvidia/nemotron-3-ultra-550b-a55b:free`, `kilo-free/meta/muse-ember-1.1:free`, `kilo-free/recursive/flint-v1.1:free`, `kilo-free/scaledown/toolcall:free` (pas de Zen : son palier gratuit refuse la review) | 6 min | 60 s | 10 min | 15 min |
 
-Un mur de quota (dont « Sign up for free to continue » de Kilo) fait sauter les autres modèles du même fournisseur. Un modèle qui termine sans écrire la sortie attendue (verdict, propositions) n'a pas abouti : la chaîne passe au suivant. `ai-models-probe.yml`, lancé par le watchdog toutes les 24 h, vérifie depuis un runner que chaque modèle existe, reste gratuit et sait appeler un outil, et ouvre une issue sinon.
+Un mur de quota (dont « Sign up for free to continue » de Kilo) fait sauter les autres modèles du même fournisseur. Un modèle qui termine sans écrire la sortie attendue (verdict, propositions) n'a pas abouti : la chaîne passe au suivant. Exception en review, où un modèle affichait parfois sa review sans l'écrire (run 49061526993) : sa dernière réponse est reprise si sa dernière ligne est le verdict et qu'elle ne contient aucune commande shell, dont la sortie pourrait recopier une ligne `VERDICT` du diff. `ai-models-probe.yml`, lancé par le watchdog toutes les 24 h, vérifie depuis un runner que chaque modèle existe, reste gratuit et sait appeler un outil, et ouvre une issue sinon.
 
 ## Cadence et watchdog
 

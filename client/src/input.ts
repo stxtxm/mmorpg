@@ -12,9 +12,9 @@ import type { AbilityId } from './combat';
 
 export type MoveInput = { x: number; z: number }; // -1..1, normalisé (x=écran-droite, z=écran-bas)
 
-export type KeyAction = 'forward' | 'back' | 'left' | 'right' | 'action' | 'skill' | 'dodge' | 'interact' | 'journal' | 'chat' | 'map';
+export type KeyAction = 'forward' | 'back' | 'left' | 'right' | 'action' | 'skill' | 'dodge' | 'potion' | 'interact' | 'journal' | 'chat' | 'map';
 
-type UiAction = 'interact' | 'journal' | 'chat' | 'map';
+type UiAction = 'potion' | 'interact' | 'journal' | 'chat' | 'map';
 
 // Remapping-ready : lettres (event.key) + codes (event.code) pour touches sans lettre, insensible à la casse.
 export type Keymap = Record<KeyAction, string[]>;
@@ -28,6 +28,7 @@ export const DEFAULT_KEYMAP: Keymap = {
   action: ['Space', 'Enter', ' ', 'space', 'enter'], // attaque de base
   skill: ['e'],   // compétence (cooldown long)
   dodge: ['f'],   // esquive (i-frames)
+  potion: ['r'],  // potion rapide (même place en AZERTY et en QWERTY, à côté de E et F)
   interact: ['t'], // parler au PNJ le plus proche
   journal: ['j'],  // journal de quêtes / sac
   chat: ['c'],     // chat
@@ -40,6 +41,62 @@ export const ABILITY_BY_ACTION: Record<'action' | 'skill' | 'dodge', AbilityId> 
   skill: 'skill',
   dodge: 'dodge',
 };
+
+const KEY_NAMES: Record<string, string> = {
+  ' ': 'Espace', space: 'Espace', enter: 'Entrée', numpadenter: 'Entrée', escape: 'Échap',
+  arrowup: '↑', arrowdown: '↓', arrowleft: '←', arrowright: '→',
+  shiftleft: 'Maj gauche', shiftright: 'Maj droite', controlleft: 'Ctrl gauche', controlright: 'Ctrl droite',
+  altleft: 'Alt gauche', altright: 'Alt droite', backspace: 'Retour arrière', delete: 'Suppr',
+};
+
+/** Libellé lisible des touches d'une action : traduit et sans doublon (« Espace / Entrée », « Z / ↑ »). */
+export function keyLabel(keys: string[]): string {
+  const names = keys.map((k) => KEY_NAMES[k.toLowerCase()] ?? (k.length === 1 ? k.toUpperCase() : k));
+  return [...new Set(names)].join(' / ');
+}
+
+// --- Geste « retour » (Android, bouton Précédent) -----------------------------------------
+// Une surcouche ouverte (feuille, menu, chat) empile une entrée d'historique : le retour système
+// la referme au lieu de quitter le jeu. Fermée autrement (✕, Échap), elle rend son entrée.
+const backClosers: Array<() => void> = [];
+let backSpare = 0; // entrées libérées par une fermeture, rendues au tour de boucle suivant si rien ne les reprend
+let backOwn = 0;   // retours que nous avons nous-mêmes demandés : à ne pas prendre pour un geste
+
+export function backOpen(close: () => void): void {
+  backClosers.push(close);
+  // Fermer une feuille pour en ouvrir une autre dans la même tâche : l'entrée libérée est reprise
+  // (un back() suivi d'un pushState immédiat pourrait laisser la nouvelle feuille sans entrée).
+  if (backSpare > 0) backSpare -= 1;
+  else history.pushState(null, '');
+}
+export function backClose(close: () => void): void {
+  const i = backClosers.lastIndexOf(close);
+  if (i < 0) return; // déjà refermée par le retour système
+  backClosers.splice(i, 1);
+  backSpare += 1;
+  setTimeout(() => {
+    if (backSpare === 0) return;
+    backSpare -= 1;
+    backOwn += 1;
+    history.back();
+  }, 0);
+}
+/** Écouteur `popstate` (posé par InputManager). */
+export function backPop(): void {
+  if (backOwn > 0) backOwn -= 1;
+  else backClosers.pop()?.();
+}
+
+/**
+ * Espace et Entrée : la touche va-t-elle au contrôle qui a le focus plutôt qu'au jeu ?
+ * Un champ de saisie la garde toujours. Un bouton ou un lien la garde quand on navigue au clavier
+ * (`nav` : Tab pressé, ou focus dans une feuille ou le menu) ; laissé au focus par un simple clic
+ * de souris sur le HUD, il ne la garde pas : Espace reste l'attaque.
+ */
+export function keyGoesToControl(key: string, tag: string, nav: boolean): boolean {
+  if (key !== ' ' && key !== 'Enter') return false;
+  return /^(INPUT|SELECT|TEXTAREA)$/.test(tag) || (nav && /^(BUTTON|A)$/.test(tag));
+}
 
 const KEYMAP_KEY = 'mmorpg.keymap.v1';
 
@@ -69,6 +126,7 @@ export class InputManager {
   private pressedKeys = new Set<string>(); // event.key normalisé
   private queuedAbilities: AbilityId[] = [];
   private queuedUi = new Set<UiAction>();
+  private tabbing = false; // navigation au clavier en cours : Tab l'ouvre, un clic ou un toucher la ferme
 
   // Joystick tactile : vecteur -1..1
   touchMove: MoveInput = { x: 0, z: 0 };
@@ -82,18 +140,28 @@ export class InputManager {
     target.addEventListener('keydown', this.onKeyDown, { passive: false });
     target.addEventListener('keyup', this.onKeyUp);
     target.addEventListener('blur', this.clear);
+    target.addEventListener('popstate', backPop);
+    target.addEventListener('pointerdown', this.onPointerDown);
   }
 
   dispose(target: Window = window): void {
     target.removeEventListener('keydown', this.onKeyDown);
     target.removeEventListener('keyup', this.onKeyUp);
     target.removeEventListener('blur', this.clear);
+    target.removeEventListener('popstate', backPop);
+    target.removeEventListener('pointerdown', this.onPointerDown);
   }
 
   // --- Clavier -------------------------------------------------------------
   private onKeyDown = (e: KeyboardEvent): void => {
     // On ne bloque pas les raccourcis navigateur avec modificateurs.
     if (e.ctrlKey || e.metaKey || e.altKey) return;
+    if (e.key === 'Tab') this.tabbing = true;
+    const el = e.target instanceof Element ? e.target : null;
+    const tag = el?.tagName ?? '';
+    if (keyGoesToControl(e.key, tag, this.tabbing || !!el?.closest('[role="dialog"]'))) return; // le contrôle s'active, pas d'attaque
+    // Bouton du HUD gardé au focus par un clic de souris : la touche reste au jeu, il ne se réactive pas.
+    if (keyGoesToControl(e.key, tag, true)) e.preventDefault();
     this.pressedCodes.add(e.code);
     this.pressedKeys.add(e.key.toLowerCase());
     // Une frappe = une intention (pas de répétition auto tant que la touche reste enfoncée).
@@ -101,7 +169,7 @@ export class InputManager {
       for (const action of ['action', 'skill', 'dodge'] as const) {
         if (this.matches(action, e.code, e.key)) this.queueAbility(ABILITY_BY_ACTION[action]);
       }
-      for (const ui of ['interact', 'journal', 'chat', 'map'] as const) {
+      for (const ui of ['potion', 'interact', 'journal', 'chat', 'map'] as const) {
         if (this.matches(ui, e.code, e.key)) this.queuedUi.add(ui);
       }
     }
@@ -111,6 +179,8 @@ export class InputManager {
     }
     if (e.code.startsWith('Arrow')) e.preventDefault();
   };
+
+  private onPointerDown = (): void => { this.tabbing = false; };
 
   private onKeyUp = (e: KeyboardEvent): void => {
     this.pressedCodes.delete(e.code);
@@ -181,7 +251,7 @@ export class InputManager {
     this.queuedUi.clear();
   }
 
-  /** Consomme une action d'UI (parler / journal / chat) si elle a été demandée. */
+  /** Consomme une action d'UI (potion / parler / journal / chat / carte) si elle a été demandée. */
   consumeUi(action: UiAction): boolean {
     if (!this.queuedUi.has(action)) return false;
     this.queuedUi.delete(action);
