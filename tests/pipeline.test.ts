@@ -336,7 +336,7 @@ describe('intégrité pipeline & scripts AI', () => {
       expect(llm.match(/uses: actions\/checkout@v4\n {8}with:\n {10}persist-credentials: false/g), f).toHaveLength(llm.match(/uses: actions\/checkout@/g)?.length ?? 0);
       expect(llm, f).toContain('needs: prepare');
       // Seul publish écrit ; il tourne même quand le modèle a échoué, et sait ne rien écrire.
-      expect(publish, f).toContain('needs: [prepare, llm]');
+      expect(publish, f).toMatch(/needs: \[prepare, llm(, sim)?\]/);
       expect(publish, f).toContain('if: always() && needs.prepare.result == \'success\'');
       expect(publish, f).toContain("DRY_RUN: ${{ inputs.dry_run || 'false' }}");
       expect(yml, f).toMatch(/\n {6}dry_run:\n(.*\n){1,3} {8}type: boolean\n {8}default: false\n/);
@@ -367,6 +367,19 @@ describe('intégrité pipeline & scripts AI', () => {
     expect(job(bots, 'playtest')).not.toMatch(/GH_TOKEN|gh workflow run/);
     expect(job(bots, 'report')).toContain('needs: [playtest, sim]');
     expect(job(bots, 'report')).toContain('triage-helper.mjs attach-balance "$REPORT_DIR"');
+  });
+
+  it('ai-review.yml : PR d’équilibrage seulement, base et tête simulées en parallèle du modèle', () => {
+    const review = readFileSync(resolve(root, '.github/workflows/ai-review.yml'), 'utf8');
+    const sim = job(review, 'sim');
+    expectSimJob(sim, 'ai-review.yml');
+    expect(sim).toContain('needs: prepare');
+    expect(sim).toContain("if: needs.prepare.outputs.skip == 'false' && needs.prepare.outputs.balance == 'true'");
+    expect(sim).toContain('side: [base, head]');
+    // Le code de la PR tourne ici : pas de cache partagé.
+    expect(sim).not.toContain('cache:');
+    expect(job(review, 'publish')).toContain('needs: [prepare, llm, sim]');
+    expect(job(review, 'publish')).toContain('if [ "$BALANCE" = "true" ]; then export BALANCE_AB="$RUNNER_TEMP/ab"; fi');
   });
 
   it('conserve exactement les noms de checks requis par master dans ci.yml', () => {
