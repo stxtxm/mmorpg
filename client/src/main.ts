@@ -26,7 +26,8 @@ import { Launch } from './launch';
 import { Menu } from './menu';
 import { summarizeFrames, recommendQuality, describeSample, qualityLabel, shouldRemeasure, adaptiveDowngrade, MEASURE_MS } from './perf';
 import { addEntry, formatEntry, recentEntries, type CombatLogEntry } from './combatlog';
-import { buildWoWWorld, createTerrainSampler, type World } from './world';
+import { buildWoWWorld, type World } from './world';
+import { cameraOffsetFor } from './camera';
 import { addContactShadow, createMobSystem, createNpcSystem, type MobSystem, type NpcSystem, type MarkerState } from './entities';
 import {
   createCharacter, parseDesign, designForAdventurer, resolveArchetype,
@@ -483,13 +484,9 @@ function buildWorld(): void {
 }
 
 function cameraOffset(): Vector3 {
-  // ~38° d'inclinaison : on voit le sol, les bâtiments ET l'horizon (plus « WoW » que la vue à plat).
-  const d = settings.cameraDistance;
-  // En portrait (téléphone tenu droit), le champ horizontal est très étroit : on recule
-  // un peu la caméra pour garder le village et les ennemis dans le cadre.
-  const aspect = window.innerWidth / Math.max(1, window.innerHeight);
-  const portrait = aspect < 0.85 ? 1 + Math.min(0.35, (0.85 - aspect) * 0.6) : 1;
-  return new Vector3(0, d * 0.62 * portrait, d * 0.78 * portrait);
+  // Plongée fonction du zoom (camera.ts) : horizon visible de près, plus de sol en reculant.
+  const o = cameraOffsetFor(settings.cameraDistance, window.innerWidth / Math.max(1, window.innerHeight));
+  return new Vector3(0, o.y, o.z);
 }
 
 function applySettings(next: GameSettings, rebuild = true): void {
@@ -717,8 +714,6 @@ function onFrame(): void {
 
 const FRAME_WINDOW_MS = 3000;
 const frameBuf: Array<{ t: number; ms: number }> = [];
-let terrainSamplerRadius = WORLD_RADIUS_DEFAULT;
-let terrainSampler = createTerrainSampler(1337, terrainSamplerRadius);
 
 // ---------------------------------------------------------------------------
 // Mesure de performance RÉELLE (bouton du menu) : on échantillonne des durées
@@ -1015,8 +1010,6 @@ function onServerMessage(raw: string): void {
       resetV2(msg.v === 2);
       if (msg.worldRadius > 0 && msg.worldRadius !== worldRadius) {
         worldRadius = msg.worldRadius;
-        terrainSamplerRadius = worldRadius;
-        terrainSampler = createTerrainSampler(1337, terrainSamplerRadius);
       }
       // Contenu RPG fourni par le serveur (source de vérité unique) + progression perso.
       if (msg.catalog) { catalog = msg.catalog; ensureRpgSystems(); }
@@ -1443,11 +1436,8 @@ function tryAbility(id: AbilityId, now: number): void {
 // RPG : quêtes, PNJ, sac, chat (les données viennent du serveur autoritaire)
 // ---------------------------------------------------------------------------
 function groundY(x: number, z: number): number {
-  if (terrainSamplerRadius !== worldRadius) {
-    terrainSamplerRadius = worldRadius;
-    terrainSampler = createTerrainSampler(1337, terrainSamplerRadius);
-  }
-  return terrainSampler(x, z);
+  // Le sol tel qu'il est maillé (et les planchers) : les pieds ne s'enfoncent pas entre deux sommets.
+  return world ? world.heightAt(x, z) : 0;
 }
 
 function ensureRpgSystems(): void {

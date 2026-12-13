@@ -275,7 +275,7 @@ export function stoneBlocksTexture(scene: Scene, seed: number): DynamicTexture {
   return cachedTexture(scene, `stone:${seed}`, () => {
     const size = 256;
     const { tex, ctx } = newCanvasTexture(scene, 'stoneTex', size);
-    ctx.fillStyle = '#4c5158';
+    ctx.fillStyle = '#8a8f96';
     ctx.fillRect(0, 0, size, size);
     const rows = 6;
     const rowH = size / rows;
@@ -373,7 +373,7 @@ export function brushedMetalTexture(scene: Scene): DynamicTexture {
   });
 }
 
-export type FurPattern = 'shaggy' | 'striped' | 'mossy' | 'armored' | 'scarred';
+export type FurPattern = 'shaggy' | 'striped' | 'mossy' | 'armored' | 'scarred' | 'spotted';
 
 /** Fourrure / pelage stylisé pour les monstres (traits peints + motifs uniques par archétype). */
 export function furPeltTexture(
@@ -430,6 +430,18 @@ export function furPeltTexture(
         ctx.moveTo(0, r * 42 + 12);
         ctx.lineTo(size, r * 42 + 28);
         ctx.stroke();
+      }
+      ctx.globalAlpha = 1;
+    } else if (pattern === 'spotted') {
+      // Mouchetures (lynx) : taches sombres irrégulières en grappes.
+      ctx.fillStyle = accentHex;
+      for (let m = 0; m < 46; m++) {
+        const x = hash2(m, 20, 701) * size;
+        const y = hash2(m, 21, 701) * size;
+        ctx.globalAlpha = 0.4 + hash2(m, 22, 701) * 0.35;
+        ctx.beginPath();
+        ctx.ellipse(x, y, 3 + hash2(m, 23, 701) * 5, 2 + hash2(m, 24, 701) * 4, hash2(m, 25, 701) * 3, 0, Math.PI * 2);
+        ctx.fill();
       }
       ctx.globalAlpha = 1;
     } else if (pattern === 'scarred') {
