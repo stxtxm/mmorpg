@@ -124,6 +124,13 @@ export function judgeBalance(base, head, target) {
 }
 
 /**
+ * Le bot de référence (`server/src/bots.ts`, copie Cloudflare comprise) est l'instrument de mesure de la simulation :
+ * une PR d'équilibrage qui le modifie changerait ce qui la juge.
+ * @param {Array<{ filename: string }>} files
+ */
+export const touchesReferenceBot = (files) => files.some((f) => /^server\/(cloudflare\/)?src\/bots\.ts$/.test(f.filename));
+
+/**
  * Verdict d'une review : la dernière ligne `VERDICT: …` du fichier écrit par le modèle. Jamais son journal :
  * le diff relu, que le modèle y affiche, peut contenir la même ligne.
  * @returns {'approve' | 'request_changes' | 'unavailable'}
@@ -203,7 +210,8 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
       } catch { return null; }
     };
     const [base, head] = [checksOf('base'), checksOf('head')];
-    balance = base && head ? judgeBalance(base, head, process.env.BALANCE_TARGET ?? '')
+    balance = touchesReferenceBot(files) ? { confirmed: false, detail: 'la PR modifie le bot de référence (server/src/bots.ts), qui sert de mesure : la simulation ne peut pas la juger' }
+      : base && head ? judgeBalance(base, head, process.env.BALANCE_TARGET ?? '')
       : { confirmed: false, detail: `simulation A/B sans résultat : ${[base ? '' : 'base', head ? '' : 'tête'].filter(Boolean).join(' et ')}` };
   }
   const d = decideMerge({

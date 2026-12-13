@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { cleanSummary, devGate, isTrusted, issueContext, issueLine, prFeedback } from '../scripts/ai/trust.mjs';
 import { candidates, deadModels } from '../scripts/ai/probe-catalog.mjs';
-import { MAX_LINES, MAX_UNTESTED_LINES, decideMerge, isProtectedPath, judgeBalance, reviewVerdict, smokeState } from '../scripts/ai/merge-guard.mjs';
+import { MAX_LINES, MAX_UNTESTED_LINES, decideMerge, isProtectedPath, judgeBalance, reviewVerdict, smokeState, touchesReferenceBot } from '../scripts/ai/merge-guard.mjs';
 import { CAPS, computeFindings, fingerprintOf, planIssues, similarTitles, skipModel } from '../scripts/ai/triage-publish.mjs';
 
 const root = resolve(import.meta.dirname, '..');
@@ -291,6 +291,12 @@ describe('garde-fous d\'auto-merge (scripts/ai/merge-guard.mjs)', () => {
     ];
     // L'empreinte de l'issue est en minuscules : la casse du chemin est ignorée.
     const target = 'duel-lisiere:mobs.sanglier.ttks';
+
+    it('une PR qui modifie le bot de référence ne peut pas être jugée par la simulation', () => {
+      expect(touchesReferenceBot([{ filename: 'server/src/mobs.ts' }, { filename: 'server/cloudflare/src/mobs.ts' }])).toBe(false);
+      expect(touchesReferenceBot([{ filename: 'server/src/mobs.ts' }, { filename: 'server/cloudflare/src/bots.ts' }])).toBe(true);
+      expect(touchesReferenceBot([{ filename: 'scripts/bots/run.mjs' }])).toBe(false);
+    });
 
     it('l\'indicateur visé entre dans sa fourchette : confirmée', () => {
       expect(judgeBalance(run(6.2), run(4.8), target)).toEqual({ confirmed: true, detail: 'mobs.sanglier.ttkS 6.2 → 4.8, dans sa fourchette' });
