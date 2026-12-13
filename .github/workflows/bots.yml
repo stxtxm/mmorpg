@@ -15,7 +15,8 @@ run-name: "Bots (${{ inputs.mode || 'collect' }})"
 #   planifiés : sans triage de playtest réussi depuis >= 12 h, la collecte relance une
 #   session PLAYTEST (qui force le triage), même si le monde est en pause.
 # - PLAYTEST (manuel ou session quotidienne) : session complète locale (serveur Node +
-#   bots habitants + bots clients WS) pour tester en profondeur combat, boutique, ping et quêtes.
+#   bots habitants + bots clients WS) pour tester en profondeur combat, boutique, ping et quêtes,
+#   et, en parallèle, la simulation d'équilibrage dont le triage tire les issues `equilibrage`.
 on:
   schedule:
     # Deux créneaux horaires : les runs planifiés GitHub sont souvent abandonnés,
@@ -90,7 +91,7 @@ jobs:
         run: node scripts/bots/collect.mjs
       - name: publier le rapport sur bot-reports
         id: push
-        if: env.REPORT_DIR != ''
+        if: env.REPORT_DIR != '' && github.ref == 'refs/heads/master'   # essai sur une branche : ni publication ni triage
         uses: ./.github/actions/publish-bot-report
         with:
           report-dir: ${{ env.REPORT_DIR }}
@@ -155,20 +156,26 @@ jobs:
           exit 1
 
   # ---------------------------------------------------------------------------
-  # Session complète de playtest (manuel ou session quotidienne)
+  # Session complète de playtest (manuel ou session quotidienne) : la session de bots et la
+  # simulation d'équilibrage tournent en parallèle, puis `report` publie le tout et lance le triage.
   # ---------------------------------------------------------------------------
   playtest:
     name: session de bots + rapport
     if: ${{ inputs.mode == 'playtest' }}
     runs-on: ubuntu-latest
     timeout-minutes: 90
+    permissions:
+      contents: read
+    outputs:
+      report_dir: ${{ steps.dir.outputs.report_dir }}
     env:
-      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
       DURATION_MIN: ${{ inputs.duration_minutes || '15' }}
       BOT_COUNT: ${{ inputs.bot_count || '4' }}
       BOTS_IN_GAME: ${{ inputs.bots_in_game || '3' }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
@@ -176,7 +183,11 @@ jobs:
       - run: npm ci
       - run: npm run build -w server
       - name: préparer le dossier de rapport
-        run: echo "REPORT_DIR=bot-reports/$(date -u +%Y-%m-%dT%H-%M-%S)-${GITHUB_RUN_ID}" >> "$GITHUB_ENV"
+        id: dir
+        run: |
+          REPORT_DIR="bot-reports/$(date -u +%Y-%m-%dT%H-%M-%S)-${GITHUB_RUN_ID}"
+          echo "REPORT_DIR=$REPORT_DIR" >> "$GITHUB_ENV"
+          echo "report_dir=$REPORT_DIR" >> "$GITHUB_OUTPUT"
       - name: faire jouer les bots
         id: playtest
         continue-on-error: true
@@ -201,7 +212,8 @@ jobs:
           JS
             echo "Rapport synthétique créé (session interrompue)."
           fi
-      - name: archiver le rapport (même si le push échoue)
+      # Transmis au job `report`, et gardé même si sa publication échoue.
+      - name: archiver le rapport
         if: always() && env.REPORT_DIR != ''
         uses: actions/upload-artifact@v4
         with:
@@ -209,18 +221,98 @@ jobs:
           path: ${{ env.REPORT_DIR }}
           retention-days: 14
           if-no-files-found: warn
+      - name: marquer le run rouge si la session a échoué (le rapport est publié quand même)
+        if: steps.playtest.outcome == 'failure'
+        run: |
+          echo "::error::la session de bots a échoué ; le rapport est quand même publié pour le triage."
+          exit 1
+
+  # Simulation d'équilibrage du jour (docs/GAMEPLAY.md) : chaque scénario de
+  # scripts/bots/balance-targets.json, graine fixe (mêmes résultats tant que le code ne change pas),
+  # en parallèle de la session, sans jeton ni secret. Mesuré en local : 10,4 min de CPU pour solo,
+  # 7,6 pour foule, sous les 15 min de la session. En échec, la session reste valable : le rapport
+  # dit seulement que ce scénario n'a pas de résultat ce jour-là.
+  sim:
+    name: simulation d'équilibrage (${{ matrix.scenario }})
+    if: ${{ inputs.mode == 'playtest' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    continue-on-error: true
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        scenario: [solo, foule]   # les clés de `scenarios` dans scripts/bots/balance-targets.json
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: 'npm'
+      - run: npm ci
+      - name: simuler le scénario
+        env:
+          SCENARIO: ${{ matrix.scenario }}
+        run: |
+          set -euo pipefail
+          ARGS=$(node -p 'require("./scripts/bots/balance-targets.json").scenarios[process.env.SCENARIO].replace(/^npm run sim -- /, "")')
+          read -ra ARGS <<< "$ARGS"
+          npm run sim -- "${ARGS[@]}" --out "balance-$SCENARIO.json"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: balance-${{ matrix.scenario }}-${{ github.run_id }}
+          path: balance-${{ matrix.scenario }}.json
+          retention-days: 14
+
+  # Le seul job du playtest qui écrit : le rapport et ses `balance-<scénario>.json` sur bot-reports, puis le triage.
+  report:
+    name: publier le rapport + lancer le triage
+    needs: [playtest, sim]
+    if: ${{ always() && needs.playtest.outputs.report_dir != '' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      REPORT_DIR: ${{ needs.playtest.outputs.report_dir }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: bot-report-${{ github.run_id }}
+          path: ${{ env.REPORT_DIR }}
+      - uses: actions/download-artifact@v4
+        continue-on-error: true
+        with:
+          pattern: balance-*-${{ github.run_id }}
+          merge-multiple: true
+          path: ${{ runner.temp }}/sim
+      - name: joindre la simulation au rapport (constats d'équilibrage, digest)
+        continue-on-error: true
+        run: |
+          cp "$RUNNER_TEMP"/sim/balance-*.json "$REPORT_DIR/" 2>/dev/null || true
+          node scripts/bots/triage-helper.mjs attach-balance "$REPORT_DIR"
       - name: publier le rapport sur bot-reports
         id: push
-        if: always() && env.REPORT_DIR != ''
+        if: github.ref == 'refs/heads/master'   # essai sur une branche : ni publication ni triage
         uses: ./.github/actions/publish-bot-report
         with:
           report-dir: ${{ env.REPORT_DIR }}
           token: ${{ secrets.GITHUB_TOKEN }}
+      - name: archiver le rapport complété (essai sur une branche)
+        if: github.ref != 'refs/heads/master'
+        uses: actions/upload-artifact@v4
+        with:
+          name: bot-report-final-${{ github.run_id }}
+          path: ${{ env.REPORT_DIR }}
+          retention-days: 7
       - name: résumé de la session
-        if: always() && env.REPORT_DIR != ''
+        if: always()
         run: |
           {
-            echo "### Session de bots $REPORT_NAME"
+            echo "### Session de bots $(basename "$REPORT_DIR")"
             if [ -f "$REPORT_DIR/triage-digest.md" ]; then
               cat "$REPORT_DIR/triage-digest.md"
             elif [ -f "$REPORT_DIR/summary.json" ]; then
@@ -230,8 +322,3 @@ jobs:
       - name: déclencher le triage AI
         if: steps.push.outcome == 'success'
         run: gh workflow run ai-triage.yml -f report="$REPORT_NAME" -f force="true"
-      - name: marquer le run rouge si la session a échoué (après publication)
-        if: steps.playtest.outcome == 'failure'
-        run: |
-          echo "::error::la session de bots a échoué ; le rapport a quand même été publié pour le triage."
-          exit 1

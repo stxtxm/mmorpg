@@ -1,8 +1,9 @@
 // Helpers purs de télémétrie, déduplication et préparation du triage AI
-// pour scripts/bots/collect.mjs et scripts/bots/run.mjs.
+// pour scripts/bots/collect.mjs et scripts/bots/run.mjs (CLI en fin de fichier : bots.yml).
 
-import { existsSync, readdirSync, readFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { existsSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { basename, join } from 'node:path';
+import { pathToFileURL } from 'node:url';
 
 /** @type {[RegExp, string[]][]} */
 const SUGGESTED_FILES_BY_TYPE = [
@@ -261,6 +262,28 @@ export function decideCollectTrigger({ force, needsAiTriage, reasons = [], runs 
   };
 }
 
+/**
+ * Constats d'équilibrage : un par indicateur hors de sa fourchette dans le `balance.json` de la simulation
+ * (`checks`, écrits par server/src/sim.ts), avec la constante à bouger et son pas
+ * (scripts/bots/balance-targets.json) et la commande qui reproduit la mesure. Seule la simulation juge :
+ * la télémétrie `inGame.balance` d'un rapport n'en produit jamais.
+ * @param {{ scenario?: string, options?: { worlds: number, bots: number, hours: number, seed: number, stagger?: number }, checks?: { id: string, path: string, value: number | null, min?: number, max?: number, ok: boolean | null }[] }} sim
+ * @param {{ targets?: { id: string, label: string, constant: string, step: string }[] }} targets
+ */
+export function balanceFindings(sim, targets) {
+  const byId = new Map((targets?.targets ?? []).map((t) => [t.id, t]));
+  const o = sim?.options;
+  const command = o ? `npm run sim -- --worlds ${o.worlds} --bots ${o.bots} --hours ${o.hours} --seed ${o.seed}${o.stagger ? ` --stagger ${o.stagger}` : ''}` : 'npm run sim';
+  return (Array.isArray(sim?.checks) ? sim.checks : []).filter((c) => c?.ok === false).map((c) => {
+    const t = byId.get(c.id);
+    const range = c.min != null && c.max != null ? `${c.min} à ${c.max}` : c.min != null ? `≥ ${c.min}` : `≤ ${c.max}`;
+    return {
+      id: c.id, path: c.path, value: c.value, range,
+      label: t?.label ?? c.id, constant: t?.constant ?? 'inconnue', step: t?.step ?? '—', scenario: sim?.scenario ?? 'solo', command,
+    };
+  });
+}
+
 export function buildTriageDigest(summary, reportName = '') {
   const { needsAiTriage, reasons } = evaluateTriageNeed(summary);
   const lines = [];
@@ -321,5 +344,39 @@ export function buildTriageDigest(summary, reportName = '') {
     }
   }
 
+  // Simulations du jour (jobs parallèles de la session), par scénario : constats, ou null sans résultat.
+  if (summary.balanceFindings && typeof summary.balanceFindings === 'object') {
+    lines.push('', '## Équilibrage : simulation du vrai moteur (seule elle juge)');
+    for (const [scenario, found] of Object.entries(summary.balanceFindings)) {
+      if (!Array.isArray(found)) lines.push(`- Scénario \`${scenario}\` : aucun résultat (simulation en échec ou trop longue).`);
+      else if (found.length === 0) lines.push(`- Scénario \`${scenario}\` : tous les indicateurs mesurés sont dans leur fourchette.`);
+      for (const f of Array.isArray(found) ? found : []) {
+        lines.push(`- Scénario \`${scenario}\` : \`${f.id}\` · \`${f.path}\` = ${f.value} (fourchette ${f.range}) → constante : ${f.constant} ; pas : ${f.step} ; \`${f.command}\``);
+      }
+    }
+  }
+
   return lines.join('\n') + '\n';
+}
+
+// --- CLI ---
+// triage-helper.mjs attach-balance <dossier du rapport>
+//   Joint à un rapport de session les simulations du jour posées à côté (`balance-<scénario>.json`) :
+//   `summary.balanceFindings` (par scénario de balance-targets.json : constats, ou null sans résultat), digest réécrit.
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+  const [cmd, dir] = process.argv.slice(2);
+  if (cmd !== 'attach-balance' || !dir) {
+    console.error('usage : triage-helper.mjs attach-balance <dossier du rapport>');
+    process.exit(2);
+  }
+  const read = (/** @type {string | URL} */ file) => JSON.parse(readFileSync(file, 'utf8'));
+  const targets = read(new URL('balance-targets.json', import.meta.url));
+  const summary = read(join(dir, 'summary.json'));
+  summary.balanceFindings = Object.fromEntries(Object.keys(targets.scenarios).map((s) => {
+    const file = join(dir, `balance-${s}.json`);
+    return [s, existsSync(file) ? balanceFindings(read(file), targets) : null];
+  }));
+  writeFileSync(join(dir, 'summary.json'), JSON.stringify(summary, null, 2));
+  writeFileSync(join(dir, 'triage-digest.md'), buildTriageDigest(summary, basename(dir)));
+  console.log(Object.entries(summary.balanceFindings).map(([s, f]) => `${s} : ${f ? `${f.length} constat(s)` : 'aucun résultat'}`).join(' · '));
 }

@@ -1,11 +1,11 @@
 import { describe, it, expect } from 'vitest';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { cleanSummary, devGate, isTrusted, issueContext, issueLine, prFeedback } from '../scripts/ai/trust.mjs';
 import { candidates, deadModels } from '../scripts/ai/probe-catalog.mjs';
-import { MAX_LINES, MAX_UNTESTED_LINES, decideMerge, isProtectedPath, reviewVerdict, smokeState } from '../scripts/ai/merge-guard.mjs';
+import { MAX_LINES, MAX_UNTESTED_LINES, decideMerge, isProtectedPath, judgeBalance, reviewVerdict, smokeState, touchesReferenceBot } from '../scripts/ai/merge-guard.mjs';
 import { CAPS, computeFindings, fingerprintOf, planIssues, similarTitles, skipModel } from '../scripts/ai/triage-publish.mjs';
 
 const root = resolve(import.meta.dirname, '..');
@@ -279,6 +279,91 @@ describe('garde-fous d\'auto-merge (scripts/ai/merge-guard.mjs)', () => {
     const refused = pr(small, { balance: { confirmed: false, detail: 'ttk_s[loup-gris] 2,1 → 2,1' } });
     expect(refused).toMatchObject({ action: 'dev', rule: 7 });
     expect(refused.reason).toContain('loup-gris');
+  });
+
+  describe('règle 7 : simulation A/B d\'une PR d\'équilibrage (judgeBalance)', () => {
+    // Champ `checks` d'un balance.json : le constat visé (sanglier trop long à tuer) et deux autres indicateurs.
+    const run = (ttk: number | null, extra: object[] = []) => [
+      { id: 'duel-lisiere', path: 'mobs.sanglier.ttkS', value: ttk, min: 3.5, max: 5, ok: ttk === null ? null : ttk >= 3.5 && ttk <= 5 },
+      { id: 'morts', path: 'deathsPerHour', value: 1.5, min: 0.5, max: 3, ok: true },
+      { id: 'duel-elite', path: 'mobs.oeil-pale.ttkS', value: null, min: 10, max: 25, ok: null },
+      ...extra,
+    ];
+    // L'empreinte de l'issue est en minuscules : la casse du chemin est ignorée.
+    const target = 'duel-lisiere:mobs.sanglier.ttks';
+
+    it('une PR qui modifie le bot de référence ne peut pas être jugée par la simulation', () => {
+      expect(touchesReferenceBot([{ filename: 'server/src/mobs.ts' }, { filename: 'server/cloudflare/src/mobs.ts' }])).toBe(false);
+      expect(touchesReferenceBot([{ filename: 'server/src/mobs.ts' }, { filename: 'server/cloudflare/src/bots.ts' }])).toBe(true);
+      expect(touchesReferenceBot([{ filename: 'scripts/bots/run.mjs' }])).toBe(false);
+    });
+
+    it('l\'indicateur visé entre dans sa fourchette : confirmée', () => {
+      expect(judgeBalance(run(6.2), run(4.8), target)).toEqual({ confirmed: true, detail: 'mobs.sanglier.ttkS 6.2 → 4.8, dans sa fourchette' });
+    });
+
+    it('il se rapproche d\'au moins la moitié de l\'écart : confirmée ; trop peu : non confirmée', () => {
+      expect(judgeBalance(run(6.2), run(5.5), target)).toEqual({ confirmed: true, detail: 'mobs.sanglier.ttkS 6.2 → 5.5, écart 1.2 → 0.5' });
+      expect(judgeBalance(run(6.2), run(5.6), target).confirmed).toBe(true);
+      expect(judgeBalance(run(6.2), run(5.7), target)).toEqual({ confirmed: false, detail: 'mobs.sanglier.ttkS 6.2 → 5.7, écart 1.2 → 0.7 (la moitié au moins attendue)' });
+      // Dans le mauvais sens.
+      expect(judgeBalance(run(6.2), run(6.9), target).confirmed).toBe(false);
+      // Au-delà de l'autre borne, mais plus près : l'écart compte, pas le côté.
+      expect(judgeBalance(run(6.2), run(3.2), target)).toMatchObject({ confirmed: true, detail: 'mobs.sanglier.ttkS 6.2 → 3.2, écart 1.2 → 0.3' });
+    });
+
+    it('un autre indicateur sort de sa fourchette : non confirmée, même si la cible y entre', () => {
+      const broken = judgeBalance(run(6.2), run(4.8, [{ id: 'morts', path: 'deathsPerHour', value: 3.4, min: 0.5, max: 3, ok: false }]), target);
+      expect(broken.confirmed).toBe(false);
+      expect(broken.detail).toBe('mobs.sanglier.ttkS 6.2 → 4.8, dans sa fourchette ; deathsPerHour sort de sa fourchette (1.5 → 3.4)');
+      // Déjà hors fourchette à la base : pas une régression de la PR.
+      const before = [...run(6.2), { id: 'kills', path: 'killsPerHour', value: 330, min: 180, max: 320, ok: false }];
+      expect(judgeBalance(before, run(4.8, [{ id: 'kills', path: 'killsPerHour', value: 340, min: 180, max: 320, ok: false }]), target).confirmed).toBe(true);
+    });
+
+    it('indicateur visé jamais observé, ou inconnu : non confirmée', () => {
+      expect(judgeBalance(run(6.2), run(null), target)).toEqual({ confirmed: false, detail: `indicateur visé ${target} non mesuré` });
+      expect(judgeBalance(run(6.2), run(4.8), 'duel-elite:mobs.oeil-pale.ttks').confirmed).toBe(false);
+      expect(judgeBalance(run(6.2), run(4.8), '')).toEqual({ confirmed: false, detail: 'indicateur visé inconnu non mesuré' });
+      // Non mesuré à la base : seule l'entrée dans la fourchette confirme.
+      expect(judgeBalance(run(null), run(4.8), target).confirmed).toBe(true);
+      expect(judgeBalance(run(null), run(5.1), target)).toMatchObject({ confirmed: false, detail: 'mobs.sanglier.ttkS ? → 5.1, écart ? → 0.1 (la moitié au moins attendue)' });
+    });
+
+    it('decide : les deux balance.json de la simulation A/B passent par la règle 7', () => {
+      const dir = mkdtempSync(join(tmpdir(), 'ab-'));
+      // Faux `gh` : la PR (un pas sur les PV du sanglier, copie Cloudflare, test) telle que l'API la rend.
+      writeFileSync(join(dir, 'gh'), [
+        '#!/usr/bin/env bash',
+        'case "$2" in',
+        '  */files*) echo \'[{"filename":"server/src/mobs.ts","additions":1,"deletions":1},{"filename":"server/cloudflare/src/mobs.ts","additions":1,"deletions":1},{"filename":"tests/mobs.test.ts","additions":2,"deletions":1}]\' ;;',
+        '  *) echo \'{"changed_files":3,"head":{"repo":{"full_name":"o/r"}},"base":{"repo":{"full_name":"o/r"}}}\' ;;',
+        'esac',
+        '',
+      ].join('\n'), { mode: 0o755 });
+      const side = (name: string, ttk: number) => {
+        mkdirSync(join(dir, 'ab', `balance-${name}`), { recursive: true });
+        writeFileSync(join(dir, 'ab', `balance-${name}`, 'balance.json'), JSON.stringify({ scenario: 'solo', checks: run(ttk) }));
+      };
+      const decide = (env: Record<string, string>) => execFileSync(process.execPath, [resolve(root, 'scripts/ai/merge-guard.mjs'), 'decide', '12', 'approve', 'success', 'a'.repeat(40)], {
+        encoding: 'utf8', env: { ...process.env, PATH: `${dir}:${process.env.PATH ?? ''}`, GITHUB_REPOSITORY: 'o/r', DRY_RUN: 'true', ...env },
+      }).trim().split('\n');
+      side('base', 6.2);
+      side('head', 6.9);
+      expect(decide({ BALANCE_AB: join(dir, 'ab'), BALANCE_TARGET: target })).toEqual([
+        'action=dev', 'rule=7', 'reason=la simulation A/B ne confirme pas l\'effet attendu (mobs.sanglier.ttkS 6.2 → 6.9, écart 1.2 → 1.9 (la moitié au moins attendue))',
+        'balance=non confirmée : mobs.sanglier.ttkS 6.2 → 6.9, écart 1.2 → 1.9 (la moitié au moins attendue)',
+      ]);
+      side('head', 4.8);
+      expect(decide({ BALANCE_AB: join(dir, 'ab'), BALANCE_TARGET: target }).slice(0, 2)).toEqual(['action=merge', 'rule=8']);
+      // PR sans label d'équilibrage : pas de simulation, règle ignorée.
+      expect(decide({})).toEqual(['action=merge', 'rule=8', 'reason=checks requis verts sur le commit relu, review approuvée, aucun garde-fou déclenché']);
+      // Un côté sans résultat (job en échec ou expiré) ne confirme rien.
+      rmSync(join(dir, 'ab', 'balance-head'), { recursive: true });
+      expect(decide({ BALANCE_AB: join(dir, 'ab'), BALANCE_TARGET: target }).slice(0, 3)).toEqual([
+        'action=dev', 'rule=7', 'reason=la simulation A/B ne confirme pas l\'effet attendu (simulation A/B sans résultat : tête)',
+      ]);
+    });
   });
 
   it('règle 8 : merge seulement avec review approuvée et checks verts', () => {
@@ -570,13 +655,60 @@ describe('triage en deux temps (scripts/ai/triage-publish.mjs)', () => {
       // Constat déjà suivi : ni le constat ni son analyse ne recréent l'issue.
       const tracked = [existing(5, 'Sangliers dans le village', { body: '<!-- fp:anomalie:mob_in_village -->' })];
       expect(planIssues({ findings, proposals: null, existing: tracked, nowMs: now }).create).toEqual([]);
-      // Point d'entrée de la simulation : des constats d'équilibrage calculés ailleurs, plafonnés à 2.
-      const balance = ['loup-gris.maxHp', 'sanglier.damage', 'potion.heal'].map((c) => ({
-        kind: 'equilibrage', title: `Équilibrage : ${c} hors cible`, body: `Mesure.${criteria}`, fingerprint: `equilibrage:server/src/mobs.ts#${c}`,
-      }));
-      const tuned = planIssues({ findings: balance, nowMs: now });
-      expect(tuned.create.map((c) => c.labels)).toEqual(Array(2).fill(['ai:candidate', 'equilibrage', 'ai:dev']));
-      expect(tuned.rejected[0].reason).toContain('plafond de 2');
+    });
+
+    it('équilibrage : un constat de la simulation par issue, 2 par exécution, jamais deux fois le même', () => {
+      const finding = (id: string, path: string, value: number, range: string, constant = 'maxHp du type (server/src/mobs.ts)') => ({
+        id, path, value, range, label: `Libellé ${id}`, constant, step: '±10 %', scenario: 'solo', command: 'npm run sim -- --worlds 12 --bots 1 --hours 9 --seed 1',
+      });
+      const day = (ttk: number) => ({
+        mode: 'local', status: 'ok', anomalies: [],
+        balanceFindings: {
+          solo: [
+            finding('duel-ordinaire', 'mobs.loup-gris.ttkS', ttk, '5 à 10'),
+            finding('morts-cretes', 'zones.cretes.deathsPerHour', 4.6, '≤ 4', 'assistRange du lynx des neiges (server/src/mobs.ts)'),
+            // Conséquence d'un autre indicateur : aucune constante à bouger, aucune issue.
+            finding('kills', 'killsPerHour', 340, '180 à 320', 'aucune : conséquence, chercher l’indicateur amont hors cible'),
+            finding('pv-perdus', 'mobs.harfang.hpLost', 0.4, '0.15 à 0.35', 'damage du type (server/src/mobs.ts)'),
+          ],
+          foule: null,
+        },
+      });
+      const findings = computeFindings(day(4.7), 'r1');
+      expect(findings.map((f) => [f.kind, f.fingerprint])).toEqual([
+        ['equilibrage', 'equilibrage:duel-ordinaire:mobs.loup-gris.ttkS'],
+        ['equilibrage', 'equilibrage:morts-cretes:zones.cretes.deathsPerHour'],
+        ['equilibrage', 'equilibrage:pv-perdus:mobs.harfang.hpLost'],
+      ]);
+      expect(findings[0].title).toBe('Équilibrage : mobs.loup-gris.ttkS = 4.7 (fourchette 5 à 10)');
+      // L'issue cite l'indicateur, la valeur, la fourchette, LA constante, le pas et la commande qui reproduit.
+      for (const text of ['`mobs.loup-gris.ttkS`', 'ligne `duel-ordinaire`', '**4.7**', 'fourchette : 5 à 10', 'Constante : maxHp du type (server/src/mobs.ts).', 'Pas : ±10 %.',
+        "UNE constante, d'UN pas", '`npm run sim -- --worlds 12 --bots 1 --hours 9 --seed 1`', 'scénario `solo`', "## Critères d'acceptation", 'au moins la moitié de l\'écart']) {
+        expect(findings[0].body, text).toContain(text);
+      }
+
+      // Tous les modèles à sec : 2 issues d'équilibrage au plus par exécution, `ai:dev` posé.
+      const first = planIssues({ findings, proposals: null, nowMs: now, reportName: 'r1' });
+      expect(first.create.map((c) => [c.labels, fingerprintOf(c.body)])).toEqual([
+        [['ai:candidate', 'equilibrage', 'ai:dev'], 'equilibrage:duel-ordinaire:mobs.loup-gris.ttks'],
+        [['ai:candidate', 'equilibrage', 'ai:dev'], 'equilibrage:morts-cretes:zones.cretes.deathsperhour'],
+      ]);
+      expect(first.rejected.map((r) => r.reason)).toEqual(['plafond de 2 « equilibrage » par exécution atteint']);
+      // Le lendemain, même constat avec une autre valeur : l'issue ouverte le suit déjà ; le troisième passe.
+      const open = first.create.map((c, i) => existing(200 + i, c.title, { body: c.body, labels: c.labels.map((name) => ({ name })) }));
+      const next = planIssues({ findings: computeFindings(day(4.8), 'r2'), proposals: null, existing: open, nowMs: now });
+      expect(next.create.map((c) => fingerprintOf(c.body))).toEqual(['equilibrage:pv-perdus:mobs.harfang.hplost']);
+      expect(next.rejected.map((r) => r.reason)).toEqual(['déjà suivie par #200 (même empreinte)', 'déjà suivie par #201 (même empreinte)']);
+      // Issue fermée par le merge d'un pas qui n'a pas suffi : le constat revient, pour le pas suivant.
+      const merged = [{ ...open[0], state: 'closed', state_reason: 'completed', closed_at: hoursAgo(20) }, open[1]];
+      expect(planIssues({ findings: computeFindings(day(4.9), 'r3'), proposals: null, existing: merged, nowMs: now }).create.map((c) => fingerprintOf(c.body)))
+        .toEqual(['equilibrage:duel-ordinaire:mobs.loup-gris.ttks', 'equilibrage:pv-perdus:mobs.harfang.hplost']);
+      // Le modèle ne reprend pas un constat d'équilibrage, sous aucune classe (il échapperait à la simulation A/B).
+      const sneaky = proposal('bug', 'Les loups gris meurent trop vite', { fingerprint: 'equilibrage:duel-ordinaire:mobs.loup-gris.ttkS' });
+      expect(planIssues({ findings: [], proposals: { issues: [sneaky] }, nowMs: now }).rejected[0].reason).toBe('empreinte réservée aux constats de la simulation');
+      // Collecte ou ancien rapport sans simulation : aucun constat d'équilibrage.
+      expect(computeFindings({ mode: 'collect', status: 'collected', anomalies: [] })).toEqual([]);
+      expect(computeFindings({ ...day(4.7), balanceFindings: { solo: null, foule: null } })).toEqual([]);
     });
 
     it('le texte du modèle ne forge ni empreinte, ni marqueur du pipeline, ni mention', () => {

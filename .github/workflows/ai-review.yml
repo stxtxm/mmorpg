@@ -9,6 +9,9 @@ run-name: "${{ inputs.dry_run && format('AI review (dry-run) PR {0}', inputs.pr)
 # - publish (GITHUB_TOKEN) : lit ce fichier comme une donnée, attend les checks requis, applique les
 #   garde-fous d'auto-merge (scripts/ai/merge-guard.mjs), puis squash-merge EXACTEMENT le commit relu et
 #   lance les déploiements, ou renvoie à ai-dev, ou demande une revue humaine.
+# PR d'équilibrage seulement (label `equilibrage` sur la PR ou sur son issue) : le job sim (aucun jeton,
+# aucun secret) joue la simulation sur la base et sur la tête, en parallèle du modèle ; publish en juge
+# l'effet (garde-fou 7).
 # La CI du commit est lancée par ai-dev après son push : elle tourne pendant la review.
 # Jamais sur une PR de fork ni sur un brouillon. `dry_run` : publish affiche ce qu'il ferait, sans rien écrire.
 on:
@@ -23,6 +26,11 @@ on:
         required: false
         type: boolean
         default: false
+      balance_target:
+        description: "Jouer la simulation A/B sur cet indicateur (id:chemin de scripts/bots/balance-targets.json, en minuscules), même sans label equilibrage"
+        required: false
+        type: string
+        default: ''
 
 permissions:
   contents: read
@@ -47,6 +55,10 @@ jobs:
       skip: ${{ steps.prep.outputs.skip }}
       head: ${{ steps.prep.outputs.head }}
       branch: ${{ steps.prep.outputs.branch }}
+      base: ${{ steps.prep.outputs.base }}
+      balance: ${{ steps.prep.outputs.balance }}
+      balance_target: ${{ steps.prep.outputs.balance_target }}
+      scenario: ${{ steps.prep.outputs.scenario }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -56,6 +68,7 @@ jobs:
         id: prep
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          INPUT_BALANCE_TARGET: ${{ inputs.balance_target }}
         run: |
           set -euo pipefail
           case "$PR_NUMBER" in ''|*[!0-9]*) echo "::error::numéro de PR invalide"; exit 1 ;; esac
@@ -74,8 +87,8 @@ jobs:
           [ "$DRAFT" = "false" ] || skip "elle est en brouillon"
           [ "$FILES" != "0" ] || skip "elle n'a aucun diff"
 
-          # Scripts de master, figés avant de poser le code de la PR dans l'arbre.
-          cp scripts/ai/parity-check.sh scripts/ai/trust.mjs "$RUNNER_TEMP/"
+          # Scripts et fourchettes de master, figés avant de poser le code de la PR dans l'arbre.
+          cp scripts/ai/parity-check.sh scripts/ai/trust.mjs scripts/bots/balance-targets.json "$RUNNER_TEMP/"
           chmod +x "$RUNNER_TEMP/parity-check.sh"
           # Sans jeton : le dépôt est public.
           git fetch -q origin "+refs/pull/$PR_NUMBER/head:refs/remotes/origin/pr-head"
@@ -86,6 +99,31 @@ jobs:
           PR_BODY=$(gh pr view "$PR_NUMBER" --json body -q '.body // ""')
           gh pr view "$PR_NUMBER" --json files -q '.files[].path' > "$RUNNER_TEMP/pr-changed.txt"
           ISSUES=$(grep -oiE '#[0-9]+' <<< "$PR_BODY" | tr -d '#' | sort -u || true)
+
+          # Équilibrage (garde-fou 7) : label `equilibrage` sur la PR ou sur son issue → simulation A/B entre
+          # le point de départ de la PR et sa tête, dans le scénario du constat visé (empreinte `id:chemin`).
+          BASE_SHA=$(git merge-base origin/master HEAD)
+          BALANCE=$(gh pr view "$PR_NUMBER" --json labels -q '[.labels[].name] | index("equilibrage") != null')
+          LINKED=""
+          if [[ "$BRANCH" =~ ^ai/issue-([0-9]+)$ ]]; then
+            LINKED="${BASH_REMATCH[1]}"
+          else
+            LINKED=$(grep -oiE '(closes|fixes|resolves) #[0-9]+' <<< "$PR_BODY" | grep -oE '[0-9]+' | head -1 || true)
+          fi
+          TARGET=""
+          if [ -n "$LINKED" ]; then
+            if [ "$(gh issue view "$LINKED" --json labels -q '[.labels[].name] | index("equilibrage") != null')" = "true" ]; then
+              BALANCE=true
+            fi
+            TARGET=$(gh issue view "$LINKED" --json body -q '.body // ""' | grep -oE 'fp:equilibrage:[a-z0-9_.-]+:[a-z0-9_.-]+' | head -1 | cut -d: -f3- || true)
+          fi
+          # Rejouer l'A/B à la main (ou l'essayer sur une branche) : l'indicateur donné au dispatch l'emporte.
+          if [[ "${INPUT_BALANCE_TARGET:-}" =~ ^[a-z0-9_.-]+:[a-z0-9_.-]+$ ]]; then
+            BALANCE=true
+            TARGET="$INPUT_BALANCE_TARGET"
+          fi
+          SCENARIO=$(TARGETS="$RUNNER_TEMP/balance-targets.json" ID="${TARGET%%:*}" \
+            node -p '(require(process.env.TARGETS).targets.find((t) => t.id.toLowerCase() === process.env.ID) ?? { scenario: "solo" }).scenario')
 
           mkdir -p "$RUNNER_TEMP/ai"
           {
@@ -121,6 +159,10 @@ jobs:
             echo "skip=false"
             echo "head=$HEAD_SHA"
             echo "branch=$BRANCH"
+            echo "base=$BASE_SHA"
+            echo "balance=$BALANCE"
+            echo "balance_target=$TARGET"
+            echo "scenario=$SCENARIO"
           } >> "$GITHUB_OUTPUT"
       - uses: actions/upload-artifact@v4
         if: steps.prep.outputs.skip == 'false'
@@ -205,9 +247,45 @@ jobs:
           if-no-files-found: ignore
           retention-days: 3
 
+  # PR d'équilibrage seulement : le scénario du constat visé (scripts/bots/balance-targets.json, même graine) sur la
+  # base et sur la tête, en parallèle du modèle. Le code de la PR tourne ici sans jeton, sans secret ni cache partagé.
+  sim:
+    name: simulation A/B d'équilibrage (${{ matrix.side }})
+    needs: prepare
+    if: needs.prepare.outputs.skip == 'false' && needs.prepare.outputs.balance == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    strategy:
+      matrix:
+        side: [base, head]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          ref: ${{ matrix.side == 'base' && needs.prepare.outputs.base || needs.prepare.outputs.head }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm ci
+      - name: simuler le scénario du constat
+        env:
+          SCENARIO: ${{ needs.prepare.outputs.scenario }}
+        run: |
+          set -euo pipefail
+          ARGS=$(node -p 'require("./scripts/bots/balance-targets.json").scenarios[process.env.SCENARIO].replace(/^npm run sim -- /, "")')
+          read -ra ARGS <<< "$ARGS"
+          npm run sim -- "${ARGS[@]}" --out balance.json
+      - uses: actions/upload-artifact@v4
+        with:
+          name: balance-${{ matrix.side }}
+          path: balance.json
+          retention-days: 3
+
   publish:
     name: publier la review, garde-fous, merge
-    needs: [prepare, llm]
+    needs: [prepare, llm, sim]
     if: always() && needs.prepare.result == 'success' && needs.prepare.outputs.skip == 'false'
     runs-on: ubuntu-latest
     timeout-minutes: 20
@@ -232,6 +310,13 @@ jobs:
         with:
           name: review-output
           path: ${{ runner.temp }}/review
+      # PR d'équilibrage : les balance.json de la base et de la tête (des données ; absents = non confirmée).
+      - uses: actions/download-artifact@v4
+        if: needs.prepare.outputs.balance == 'true'
+        continue-on-error: true
+        with:
+          pattern: balance-*
+          path: ${{ runner.temp }}/ab
       - name: lire le verdict et publier la review
         id: review
         run: |
@@ -315,8 +400,12 @@ jobs:
         env:
           VERDICT: ${{ steps.review.outputs.verdict || 'unavailable' }}
           CHECKS_OUTCOME: ${{ steps.checks.outcome || 'skipped' }}
+          BALANCE: ${{ needs.prepare.outputs.balance }}
+          BALANCE_TARGET: ${{ needs.prepare.outputs.balance_target }}
         run: |
           set -euo pipefail
+          # PR d'équilibrage : la simulation A/B juge l'effet (garde-fou 7) ; ailleurs la règle est ignorée.
+          if [ "$BALANCE" = "true" ]; then export BALANCE_AB="$RUNNER_TEMP/ab"; fi
           node scripts/ai/merge-guard.mjs decide "$PR_NUMBER" "$VERDICT" "$CHECKS_OUTCOME" "$REVIEWED_SHA" | tee -a "$GITHUB_OUTPUT"
       - name: demander une revue humaine (garde-fou)
         if: steps.guard.outputs.action == 'human'
@@ -511,6 +600,7 @@ jobs:
           GUARD: ${{ steps.guard.outputs.action || 'non évalué' }}
           RULE: ${{ steps.guard.outputs.rule }}
           REASON: ${{ steps.guard.outputs.reason }}
+          AB_RESULT: ${{ steps.guard.outputs.balance }}
           DISPATCHED: ${{ steps.feedback.outputs.dispatched || 'false' }}
         run: |
           {
@@ -518,6 +608,7 @@ jobs:
             if [ "$DRY_RUN" = "true" ]; then echo "- **dry-run** : rien n'a été écrit sur GitHub"; fi
             echo "- verdict : \`$VERDICT\`"
             echo "- checks PR : \`$CHECKS_OUTCOME\`"
+            if [ -n "$AB_RESULT" ]; then echo "- simulation A/B : $AB_RESULT"; fi
             echo "- garde-fous : \`$GUARD\`${RULE:+ (règle $RULE : $REASON)}"
             echo "- merge : \`$MERGE_RESULT\`"
             echo "- renvoi à ai-dev : \`$DISPATCHED\`"

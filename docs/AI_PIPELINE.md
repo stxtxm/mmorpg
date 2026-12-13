@@ -3,10 +3,11 @@
 Des bots jouent, un modèle gratuit trie leur rapport en issues, un agent implémente, un autre relit, et le code décide du merge. Tout tourne sur GitHub Actions avec `GITHUB_TOKEN` seul (aucun jeton personnel) et des modèles gratuits sans clé d'API.
 
 ```
-bots.yml (collecte deux fois par heure, playtest quotidien) ──► rapport sur la branche bot-reports
+bots.yml (collecte deux fois par heure ; playtest quotidien = session de bots ‖ simulation d'équilibrage)
+  │                                                            ──► rapport sur la branche bot-reports
   └─► ai-triage.yml ──► issues : bug, equilibrage, contenu (+ ai:dev) ; innovation (ai:amelioration)
         └─► ai-dev.yml ──► PR ai/issue-N (en brouillon tant que l'agent n'a pas fini)
-              └─► ai-review.yml ──► squash merge du commit relu ──► pages.yml, deploy-cloudflare.yml
+              └─► ai-review.yml (‖ simulation A/B si equilibrage) ──► squash merge du commit relu ──► pages.yml, deploy-cloudflare.yml
                     └─ corrections, CI rouge ou conflit ──► ai-dev.yml -f pr=P (2 cycles au plus)
 ai-watchdog.yml : relance tout maillon resté en plan (fin de CI, AI dev, AI triage ; et toutes les heures)
 ```
@@ -45,7 +46,7 @@ Un label posé avec `GITHUB_TOKEN` ne déclenche aucun workflow : le triage lanc
 
 **Mineur ou majeur.** Le modèle propose (`bug`, `contenu`, `innovation`), le code décide (`planIssues`, fonction pure) :
 
-- `equilibrage` est réservé aux constats calculés (simulation, à venir) ;
+- `equilibrage` est réservé aux constats de la simulation (voir « Boucle d'équilibrage ») ; le modèle n'en propose jamais, sous aucune classe ;
 - un `contenu` qui touche `protocol.ts` ou annonce plus de 3 fichiers de code devient une innovation ;
 - une innovation cite au moins une source sur `oldschool.runescape.wiki`, `en.wikipedia.org` ou `bg3.wiki` ;
 - plafonds par exécution : 4 bugs, 2 équilibrages, 1 contenu, 1 innovation ; une innovation au plus par 12 h ;
@@ -67,10 +68,25 @@ Un label posé avec `GITHUB_TOKEN` ne déclenche aucun workflow : le triage lanc
 | 9 | fichier de test supprimé ou renommé, ou plus de lignes retirées qu'ajoutées sous `tests/` | revue humaine |
 | 5 | plus de 10 lignes de code (`client/src`, `server/**/src`, `scripts/bots`) sans aucun test ajouté | renvoi à ai-dev |
 | 6 | PR qui touche `client/` et smoke navigateur en échec (attendu 5 min au plus) | renvoi à ai-dev |
-| 7 | simulation A/B d'équilibrage non confirmée (emplacement prêt, inactif tant que la simulation n'existe pas) | renvoi à ai-dev |
+| 7 | PR d'équilibrage (label `equilibrage` sur la PR ou son issue) dont la simulation A/B ne confirme pas l'effet, ou sans résultat ; ignorée pour toute autre PR | renvoi à ai-dev |
 | 8 | verdict `unavailable` / `REQUEST_CHANGES` ou checks requis non verts / sinon | attente / renvoi à ai-dev / merge |
 
 Le merge est un squash du commit relu exactement (`--match-head-commit`), tenté pendant 3 min. Une branche en retard est mise à jour par GitHub (deux fois au plus), et le nouveau head n'est accepté que s'il fusionne master dans le commit relu ; la CI est alors relancée et l'attente repart pour 3 min. Un conflit renvoie à ai-dev. Après le merge : issues `Closes #N` fermées, puis `pages.yml` et `deploy-cloudflare.yml` lancés selon leurs filtres de chemins (un merge par `GITHUB_TOKEN` ne déclenche aucun `push`). Un renvoi à ai-dev laisse un commentaire `<!-- ai-fix-cycle -->` ; au troisième, `ai:blocked`.
+
+## Boucle d'équilibrage
+
+Seule la simulation du vrai moteur (`npm run sim`, `server/src/sim.ts`, fourchettes de `scripts/bots/balance-targets.json`, `docs/GAMEPLAY.md`) ouvre une issue d'équilibrage et juge la PR qui en sort ; la télémétrie en jeu (`inGame.balance`) n'est qu'un indice dans le digest.
+
+1. **Constat, chaque jour** (`bots.yml`, mode playtest). À côté de la session de bots, le job `sim` joue chaque scénario de `balance-targets.json` (matrice `solo`, `foule`, graine 1 : mêmes résultats tant que le code ne change pas) avec `contents: read`, sans jeton ni secret, en `continue-on-error`. Le job `report`, seul à écrire, attend la session et les deux simulations, joint chaque `balance-<scénario>.json` au rapport (`triage-helper.mjs attach-balance` : `balanceFindings` dans `summary.json` et section « Équilibrage » du digest), publie sur `bot-reports` et lance le triage. Une simulation en échec ne retient ni le rapport ni le triage : le digest dit « aucun résultat » pour ce scénario.
+2. **Issue** (`ai-triage.yml`, job `publish`, sans le modèle). Chaque indicateur hors fourchette qui a une constante à régler devient un constat calculé `equilibrage` (`computeFindings`) : indicateur, valeur mesurée, fourchette, constante, pas, commande pour reproduire, et le critère de la revue A/B. Deux au plus par exécution ; les lignes sans constante (`kills`, blocages) restent dans le digest. Empreinte `equilibrage:<id>:<chemin>`, sans la valeur : tant que l'issue est ouverte, le même constat les jours suivants ne crée rien ; une fois l'issue fermée par le merge, s'il persiste, il revient le lendemain pour le pas suivant. Une proposition du modèle qui reprend une empreinte `equilibrage:` est refusée.
+3. **PR** (`ai-dev.yml`) : UNE constante d'UN pas, dans `server/src` puis recopiée dans `server/cloudflare/src`, avec test et doc.
+4. **Revue A/B** (`ai-review.yml`). Si la PR ou son issue (branche `ai/issue-N`, sinon premier `Closes #N` du corps) porte `equilibrage`, `prepare` lit l'indicateur visé dans l'empreinte de l'issue et son scénario dans `balance-targets.json` de master (`solo` à défaut). Le job `sim` (matrice `base`, `head` ; `contents: read`, sans jeton, secret ni cache) joue ce scénario, même graine, sur le point de départ de la PR (`merge-base` avec master) et sur sa tête, en parallèle du modèle. `publish` lit les deux `balance.json` comme des données et en tire `balance` (`judgeBalance`, fonction pure) : confirmée si l'indicateur visé entre dans sa fourchette ou divise au moins par deux son écart à elle, et si aucun indicateur dans sa fourchette à la base n'en sort à la tête. Sinon, ou sans résultat d'un côté : règle 7, renvoi à ai-dev avec le détail (`balance=` dans la sortie de `decide`). Sans label `equilibrage`, aucune simulation et la règle 7 est ignorée.
+5. **Fusion** : règle 8 comme toute PR, puis déploiement. La simulation et les fourchettes sont des chemins protégés (règle 2) : base et tête d'une PR fusionnable automatiquement sont jugées par le même juge.
+
+
+**Essayer la boucle sans effet de bord.** Un `bots.yml` lancé sur une autre branche que `master` ne publie rien sur `bot-reports` et ne lance pas le triage : le rapport complété (constats compris) est archivé en artefact `bot-report-final-<run>`. `ai-review.yml -f pr=N -f dry_run=true -f balance_target=<id:chemin>` joue l'A/B sur cet indicateur même sans label `equilibrage`, et affiche la décision sans rien écrire.
+
+Durées mesurées en local (Intel i5-7500, une simulation par cœur) : `solo` 10,4 min de CPU (12,5 sur une machine chargée), `foule` 7,6 min, contre ≈ 17 min pour le job de session (15 min de jeu, plus l'installation et la construction). Le run quotidien n'attend donc que le job `report`, ≈ 1 min de plus que la publication faite autrefois dans la session. Une revue d'équilibrage attend la simulation (≈ 12 min avec l'installation sans cache) au lieu du seul modèle : jusqu'à ≈ 12 min de plus, moins la durée du modèle. `--worlds 2 --hours 2` (27 s) sert d'essai rapide, trop bruité pour juger : un pas dans le bon sens y a été refusé, deux indicateurs voisins de leurs bornes en sortant, quand le scénario complet le confirmait.
 
 ## ai-dev
 
@@ -123,3 +139,4 @@ gh workflow run ai-review.yml --ref <branche> -f dry_run=true -f pr=<P>
 - Les sorties du job `llm` (fin ou non de l'agent) sont des données non fiables : elles choisissent entre brouillon et review, jamais le merge.
 - Le cache d'Actions reste partagé par branche : le binaire opencode est mis en cache avant que l'agent tourne, et le job `llm` n'utilise pas le cache npm.
 - Règle 9 : un test neutralisé sans retirer de ligne (`it.skip`) n'est vu que par la review.
+- Règle 7 : une PR d'équilibrage qui modifie aussi le bot de référence (`server/src/bots.ts` ou sa copie Cloudflare) déplacerait la mesure qui la juge : elle n'est jamais confirmée (`touchesReferenceBot`), retour en dev. La simulation de la tête exécute le code de la PR : la règle 7 mesure un effet, elle ne protège pas d'un code qui tricherait sur ses propres chiffres (c'est le rôle de la review et des chemins protégés, dont `server/src/sim.ts` et `scripts/bots/balance-targets.json`). Un indicateur au bord de sa fourchette (`foule-xp` : 37 729 pour un plafond de 37 800 ; duels proches de 10 s) peut en sortir par le seul bruit de la simulation (à graine égale, changer une constante change toute la suite des tirages) : renvoi à ai-dev, sans merge. La revue ne rejoue que le scénario du constat visé ; une PR mise à jour par GitHub après la revue n'est pas resimulée.
