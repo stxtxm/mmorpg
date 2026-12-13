@@ -349,9 +349,9 @@ export class Hud {
     this.hpFill.dataset.low = hp / max <= 0.3 ? 'true' : 'false';
     this.hpNum.textContent = `${Math.max(0, Math.round(hp))} / ${Math.round(max)}`;
     this.levelEl.textContent = `Niv. ${level}`;
-    this.xpNumEl.textContent = xpToNext && xpToNext > 0
-      ? `${Math.max(0, Math.round(xp ?? 0))} / ${Math.round(xpToNext)} XP`
-      : '';
+    this.xpNumEl.textContent = xpToNext === 0 ? 'Niveau max' // le serveur envoie 0 au niveau maximal, et seulement là
+      : xpToNext && xpToNext > 0 ? `${Math.max(0, Math.round(xp ?? 0))} / ${Math.round(xpToNext)} XP`
+        : '';
     if (xpToNext && xpToNext > 0) {
       const pct = Math.max(0, Math.min(100, ((xp ?? 0) / xpToNext) * 100));
       this.xpBar.hidden = false;
