@@ -940,7 +940,7 @@ export class Hud {
           <div class="txt"><b>${escapeText(s.name)} ×${s.count}</b><small>Rachat : ${s.price} or pièce</small></div>
           <div class="act">
             <button type="button" class="btn" data-sell="${escapeText(s.item)}" data-count="1" aria-label="Vendre 1 ${escapeText(s.name)} pour ${s.price} or">Vendre 1</button>
-            ${s.count > 1 ? `<button type="button" class="btn" data-sell="${escapeText(s.item)}" data-count="${s.count}" aria-label="Tout vendre : ${s.count} × ${escapeText(s.name)} pour ${s.count * s.price} or">Tout vendre (${s.count})</button>` : ''}
+            ${s.count > 1 ? `<button type="button" class="btn" data-sell="${escapeText(s.item)}" data-count="${s.count}" data-confirm="Confirmer" aria-label="Tout vendre : ${s.count} × ${escapeText(s.name)} pour ${s.count * s.price} or">Tout vendre (${s.count})</button>` : ''}
           </div>
         </div>`).join('') || '<div class="empty">Rien à revendre : le butin des monstres se revend ici.</div>')
       : '';
@@ -990,9 +990,11 @@ export class Hud {
     // Confirmation par second appui (data-confirm) : le premier arme le bouton et change son libellé 4 s.
     if (d.confirm && d.armed !== 'true') {
       const label = b.textContent;
+      const aria = b.getAttribute('aria-label'); // sinon le lecteur d'écran n'entend pas que le bouton attend un second appui
       d.armed = 'true';
       b.textContent = d.confirm;
-      window.setTimeout(() => { d.armed = 'false'; b.textContent = label; }, 4000);
+      if (aria) b.setAttribute('aria-label', `${d.confirm} : ${aria}`);
+      window.setTimeout(() => { d.armed = 'false'; b.textContent = label; if (aria) b.setAttribute('aria-label', aria); }, 4000);
       return;
     }
     if (d.jtab) { this.journalTab = d.jtab === 'bag' ? 'bag' : 'quests'; this.renderModal(); }

@@ -68,7 +68,7 @@ gauche de l'écran) et `+Z` au **sud** (en bas).
   manquants. Le bouton affiche le nombre de potions et le délai commun ; il est grisé sans potion ou
   pendant le délai, comme « Utiliser » dans le sac (« Prête dans 9 s »).
 - La feuille d'un PNJ regroupe ce qu'il propose : quêtes, boutique et **revente** du butin
-  (marchandes : « Vendre 1 », « Tout vendre »), **forge** (Bruni : palier actuel et suivant, coût
+  (marchandes : « Vendre 1 », « Tout vendre » confirmé par un second appui, car les matériaux de forge ne se rachètent pas), **forge** (Bruni : palier actuel et suivant, coût
   possédé / requis), **contrats du jour** (Edda, avec le délai avant les suivants). Un bouton
   impossible reste visible, grisé, avec la raison que le serveur opposerait (« Niveau 5 requis »).
 - Au niveau maximal, la barre d'XP indique « Niveau max ».
