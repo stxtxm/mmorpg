@@ -79,7 +79,8 @@ const CSS = `
     radial-gradient(90% 50% at 50% -10%, rgba(64,110,220,.28) 0%, transparent 60%),
     radial-gradient(120% 120% at 50% 0%, #16213e 0%, #0b1020 60%, #05070f 100%);
   color:#f4f6fb;font-family:system-ui,sans-serif;
-  padding:max(16px,env(safe-area-inset-top)) max(16px,env(safe-area-inset-right)) max(24px,env(safe-area-inset-bottom)) max(16px,env(safe-area-inset-left))}
+  padding:max(16px,env(safe-area-inset-top)) max(16px,env(safe-area-inset-right)) max(24px,env(safe-area-inset-bottom)) max(16px,env(safe-area-inset-left));
+  scroll-padding-bottom:120px} /* Tab ne laisse aucun champ sous la barre « Jouer » collante (WCAG 2.4.11) */
 #launch ::selection{background:rgba(79,140,255,.4)}
 #launch .wrap{max-width:1060px;margin:0 auto;display:flex;flex-direction:column;gap:16px}
 
