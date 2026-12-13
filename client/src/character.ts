@@ -6,7 +6,7 @@
 import type { Scene } from '@babylonjs/core/scene';
 import { PBRMaterial } from '@babylonjs/core/Materials/PBR/pbrMaterial';
 import { Color3 } from '@babylonjs/core/Maths/math.color';
-import type { Mesh } from '@babylonjs/core/Meshes/mesh';
+import { Mesh } from '@babylonjs/core/Meshes/mesh';
 import { TransformNode } from '@babylonjs/core/Meshes/transformNode';
 import { CreateBox } from '@babylonjs/core/Meshes/Builders/boxBuilder';
 import { CreateCylinder } from '@babylonjs/core/Meshes/Builders/cylinderBuilder';
@@ -922,8 +922,11 @@ function buildHeadgear(
   }
 
   if (style === 'hood') {
-    const hood = CreateSphere(`hood_${id}`, { diameter: 0.4 * H * hs, segments: 14, slice: 0.72 }, scene);
-    hood.parent = head; hood.position.set(0, 0.1 * H, -0.02 * H); hood.rotation.x = -0.35; hood.material = cloth;
+    // Capuche ouverte : 252° de tour (arc 0,7), l'ouverture de 108° tournée vers le visage (+Z), double face
+    // pour voir l'intérieur. Basculée en arrière, elle descendait sous les yeux (boule sans visage).
+    const arc = 0.7;
+    const hood = CreateSphere(`hood_${id}`, { diameter: 0.4 * H * hs, segments: 14, arc, slice: 0.78, sideOrientation: Mesh.DOUBLESIDE }, scene);
+    hood.parent = head; hood.position.set(0, 0.1 * H, -0.02 * H); hood.rotation.y = Math.PI * (0.5 - arc); hood.material = cloth;
     const peak = CreateCylinder(`hoodPeak_${id}`, { height: 0.2 * H, diameterTop: 0.02, diameterBottom: 0.26 * H * hs, tessellation: 7 }, scene);
     peak.parent = head; peak.position.set(0, 0.16 * H, -0.17 * H * hs); peak.rotation.x = -1.05; peak.material = cloth;
     const bangs = CreateBox(`hoodBangs_${id}`, { width: 0.22 * H * hs, height: 0.05 * H, depth: 0.05 }, scene);
