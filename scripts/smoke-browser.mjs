@@ -380,7 +380,8 @@ step('déplacement vers le maire');
 // - après l'arrêt, le verdict (« Parler » ou non) doit tenir 3 images et 1 s : sur une page qui rame, la
 //   position du serveur peut arriver plusieurs images après l'arrêt ;
 // - sinon (le maire est dépassé), un appui d'une seule image en arrière, au plus 3 fois.
-// Limite physique : au-delà de 1,3 s par image, une seule image de marche dépasse les 8 unités.
+// shortcut: au-delà de 1,3 s par image, une seule image de marche dépasse les 8 unités et l'étape échoue,
+// y revenir si le smoke doit passer sur une machine plus chargée (PNJ de test à portée dès l'apparition).
 {
   const walk = `window.__walk`;
   await evalJs(`(() => {
