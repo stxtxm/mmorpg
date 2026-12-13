@@ -10,7 +10,7 @@ const SUGGESTED_FILES_BY_TYPE = [
   [/boss/, ['server/src/combat.ts', 'server/src/engine.ts', 'server/cloudflare/src/engine.ts']],
   [/quest/, ['server/src/gameplay.ts', 'server/cloudflare/src/gameplay.ts', 'server/src/bots.ts']],
   [/ack|server_time|ping|spawn|duplicate|pos_nan|out_of_bounds/, ['server/src/engine.ts', 'server/cloudflare/src/engine.ts', 'server/src/movement.ts']],
-  [/hp|dead|respawn|damage/, ['server/src/combat.ts', 'server/src/engine.ts', 'server/cloudflare/src/engine.ts']],
+  [/hp|dead|respawn|damage|xp_to_next/, ['server/src/combat.ts', 'server/src/engine.ts', 'server/cloudflare/src/engine.ts']],
   [/ingame_bots_stalled|ingame_tick_frozen|ingame_bots_absent/, ['server/src/bots.ts', 'server/cloudflare/src/index.ts']],
   [/endpoint_|coverage_gap/, ['scripts/bots/run.mjs', 'scripts/bots/collect.mjs']],
 ];
@@ -148,6 +148,30 @@ export function computeSnapshotDelta(prevEntry, currInGame, currAnomalies = []) 
   };
 }
 
+/** Serveur de playtest jugé lent au-delà de ce temps CPU moyen par tick : 20 % du budget de 50 ms. */
+export const SLOW_TICK_CPU_MS = 10;
+
+/**
+ * `server_tick_slow` jugé en temps CPU. Le moteur le lève en temps mur, que la charge de la
+ * machine (runner partagé, autres travaux) gonfle sans que le serveur y soit pour rien.
+ * `cpuMsPerTick` : temps CPU du processus serveur divisé par ses ticks ; inconnu (serveur
+ * distant, pas de /proc) : le signal est retiré, faute de pouvoir le juger.
+ */
+export function judgeTickSignal(signals = [], cpuMsPerTick = null) {
+  const kept = signals.filter((s) => s.code !== 'server_tick_slow');
+  if (typeof cpuMsPerTick === 'number' && cpuMsPerTick > SLOW_TICK_CPU_MS) {
+    kept.push({
+      code: 'server_tick_slow',
+      severity: 'warn',
+      category: 'perf',
+      summary: `Serveur lent : ${cpuMsPerTick} ms de CPU par tick en moyenne (seuil ${SLOW_TICK_CPU_MS} ms)`,
+      evidence: `serverCpuMsPerTick=${cpuMsPerTick}`,
+      suggestedFiles: ['server/src/engine.ts', 'server/cloudflare/src/engine.ts'],
+    });
+  }
+  return kept;
+}
+
 export function evaluateTriageNeed(summary) {
   // Monde en pause volontaire (aucun joueur, hors fenêtre cron) : rien à trier.
   // Le rapport reste publié pour garder la télémétrie, mais aucune alarme ne tourne.
@@ -261,7 +285,13 @@ export function buildTriageDigest(summary, reportName = '') {
     lines.push(`- Serveur \`${ig.server}\`: uptime ${Math.round((ig.uptimeMs ?? 0) / 1000)}s, tick ${ig.tick ?? '?'}, joueurs ${ig.world?.players ?? '?'}, bots ${ig.bots?.length ?? 0}, mobs ${ig.world?.mobs ?? '?'}, boss ${ig.world?.bossEnabled ? 'actif' : 'désactivé'}`);
     if (ig.world?.bossEnabled === false) lines.push("- Boss **volontairement désactivé** (décision propriétaire) : couverture `boss*` manquante attendue, ne pas reproposer l'activation.");
     if (ig.perf) {
-      lines.push(`- Perf tick: avg ${ig.perf.tickAvgMs}ms, max ${ig.perf.tickMaxMs}ms, lents ${ig.perf.slowTicks}, pic joueurs ${ig.perf.wsPeakPlayers}, WS invalides ${ig.perf.wsInvalidMsgs}`);
+      const cpu = typeof ig.serverCpuMsPerTick === 'number' ? `, CPU ${ig.serverCpuMsPerTick} ms/tick` : '';
+      lines.push(`- Perf tick (temps mur, charge de la machine comprise): avg ${ig.perf.tickAvgMs}ms, max ${ig.perf.tickMaxMs}ms, lents ${ig.perf.slowTicks}${cpu}, pic joueurs ${ig.perf.wsPeakPlayers}, WS invalides ${ig.perf.wsInvalidMsgs}`);
+    }
+    if (ig.balance) {
+      // Télémétrie des bots de référence (bots.ts) : en production elle ne juge rien, la simulation seule juge (docs/GAMEPLAY.md).
+      const b = ig.balance;
+      lines.push(`- Équilibrage, indicatif (${b.bots} bot(s) de référence, ${b.hours} h-bot ; seule la simulation juge, docs/GAMEPLAY.md): ${b.xpPerHour} XP/h, ${b.killsPerHour} kills/h, ${b.deathsPerHour} morts/h, niveau 10 en ${b.level10H ?? '—'} h, ${b.lives} renaissance(s), ${b.stuck} blocage(s)`);
     }
     if (ig.economy) {
       const hoarded = ig.economy.topHoardedItem ? `${ig.economy.topHoardedItem.id} max ×${ig.economy.topHoardedItem.maxStack}` : 'aucun';

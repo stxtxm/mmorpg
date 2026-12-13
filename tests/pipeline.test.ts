@@ -12,7 +12,9 @@ import {
   computeSnapshotDelta,
   decideCollectTrigger,
   evaluateTriageNeed,
+  judgeTickSignal,
   normalizeAnomalies,
+  SLOW_TICK_CPU_MS,
 } from '../scripts/bots/triage-helper.mjs';
 
 // Workflows AI découpés en trois jobs (prepare en lecture seule → llm sans jeton → publish par code).
@@ -139,6 +141,37 @@ describe('triage-helper bots & télémétrie', () => {
     const mdBossOff = buildTriageDigest({ ...broken, inGame: { ...broken.inGame, world: { ...broken.inGame.world, bossEnabled: false } } }, 'boss-off');
     expect(mdBossOff).toContain('Boss **volontairement désactivé**');
     expect(md).toContain('pos_nan');
+  });
+
+  it('server_tick_slow jugé en temps CPU : la charge de la machine ne déclenche plus le triage', () => {
+    const wall = { code: 'server_tick_slow', severity: 'warn', category: 'perf', summary: 'max 152 ms', evidence: 'tickMaxMs=152.48' };
+    const other = { code: 'economy_item_hoarding', severity: 'info', category: 'economy', summary: '', evidence: '' };
+    // Serveur sobre (0,4 ms de CPU par tick) mais ticks lents en temps mur : signal retiré.
+    expect(judgeTickSignal([wall, other], 0.4)).toEqual([other]);
+    expect(judgeTickSignal([wall, other], SLOW_TICK_CPU_MS)).toEqual([other]);
+    // CPU inconnu (serveur distant) : signal retiré, faute de pouvoir le juger.
+    expect(judgeTickSignal([wall], null)).toEqual([]);
+    // Au-delà du seuil en CPU : le signal est levé, avec sa preuve en temps CPU.
+    const slow = judgeTickSignal([other], 12.5);
+    expect(slow).toHaveLength(2);
+    expect(slow[1]).toMatchObject({ code: 'server_tick_slow', severity: 'warn', evidence: 'serverCpuMsPerTick=12.5' });
+
+    const summary = (signals: object[]) => ({ mode: 'collect', status: 'collected', fatal: null, anomalies: [], inGame: { signals } });
+    expect(evaluateTriageNeed(summary(judgeTickSignal([wall], 0.4))).needsAiTriage).toBe(false);
+    expect(evaluateTriageNeed(summary(judgeTickSignal([wall], 12.5))).reasons).toEqual(['warn_signals:server_tick_slow']);
+  });
+
+  it('digest : télémétrie d’équilibrage (indicative) et CPU par tick', () => {
+    const balance = { bots: 3, hours: 0.75, xpPerHour: 9800, killsPerHour: 140, deathsPerHour: 1.3, level10H: null, lives: 0, stuck: 0 };
+    const md = buildTriageDigest({
+      mode: 'playtest', status: 'ok', fatal: null, anomalies: [], coverage: {},
+      inGame: {
+        server: 'node', uptimeMs: 900_000, tick: 18_000, world: { players: 7, mobs: 140, bossEnabled: false }, bots: [], signals: [],
+        perf: { tickAvgMs: 3.5, tickMaxMs: 152, slowTicks: 69, wsPeakPlayers: 7, wsInvalidMsgs: 0 }, serverCpuMsPerTick: 0.41, balance,
+      },
+    }, 'playtest');
+    expect(md).toContain('CPU 0.41 ms/tick');
+    expect(md).toContain('Équilibrage, indicatif (3 bot(s) de référence, 0.75 h-bot ; seule la simulation juge, docs/GAMEPLAY.md): 9800 XP/h, 140 kills/h, 1.3 morts/h, niveau 10 en — h');
   });
 
   it('collecte : forçage ou anomalie → triage ; sinon une session quotidienne dès 12 h sans triage', () => {

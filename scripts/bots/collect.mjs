@@ -116,6 +116,7 @@ const inGame = collected && !quotaPause
       economy: collected.economy,
       coverage: collected.coverage,
       signals: collected.signals ?? [],
+      balance: collected.balance,
       bots,
       anomalies: collected.anomalies ?? [],
     }
