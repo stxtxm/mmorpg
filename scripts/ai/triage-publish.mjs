@@ -1,11 +1,11 @@
 #!/usr/bin/env node
 // Publication du triage (docs/AI_PIPELINE.md) : le modèle propose, le code décide.
 // - `computeFindings` : constats tirés du rapport par calcul, sans modèle (session plantée,
-//   anomalies critiques nouvelles). Le triage produit donc des issues même quand tous les
-//   modèles sont à sec.
+//   anomalies critiques nouvelles, indicateurs de la simulation hors fourchette). Le triage
+//   produit donc des issues même quand tous les modèles sont à sec.
 // - `planIssues` : fonction pure qui valide, dédoublonne, plafonne et classe. Elle reçoit les
-//   constats calculés (dont, plus tard, ceux de la simulation : classe `equilibrage`) et les
-//   propositions du modèle, lues comme des données.
+//   constats calculés (dont ceux de la simulation : classe `equilibrage`, jamais proposée par
+//   le modèle) et les propositions du modèle, lues comme des données.
 // - CLI : seul endroit qui écrit sur GitHub, par `gh` et des tableaux d'arguments (aucun shell).
 import { execFileSync } from 'node:child_process';
 import { existsSync, mkdtempSync, readFileSync, statSync, writeFileSync } from 'node:fs';
@@ -118,6 +118,38 @@ export function computeFindings(summary, reportName = '') {
       ].join('\n'),
     });
   }
+
+  // 3. Équilibrage : un indicateur de la simulation hors fourchette (`balanceFindings` par scénario,
+  //    scripts/bots/triage-helper.mjs). L'empreinte ne porte pas la valeur : le même constat, d'un jour à l'autre,
+  //    reste une seule issue. Une ligne sans constante à bouger (conséquence d'un autre indicateur, blocage)
+  //    n'est pas un réglage : digest seulement.
+  const balance = summary.balanceFindings && typeof summary.balanceFindings === 'object' ? Object.values(summary.balanceFindings) : [];
+  for (const f of balance.flatMap((list) => (Array.isArray(list) ? list : []))) {
+    if (!f?.id || !f.path || /^aucune\b/.test(String(f.constant))) continue;
+    findings.push({
+      kind: 'equilibrage',
+      title: `Équilibrage : ${f.path} = ${f.value} (fourchette ${f.range})`.slice(0, 90),
+      fingerprint: `equilibrage:${f.id}:${f.path}`,
+      body: [
+        '## Constat',
+        `La simulation d'équilibrage du rapport \`${reportName}\` (scénario \`${f.scenario}\`, vrai moteur, graine fixe) mesure « ${f.label} » hors de sa fourchette :`,
+        `- indicateur : \`${f.path}\` (ligne \`${f.id}\` de \`scripts/bots/balance-targets.json\`) ;`,
+        `- valeur mesurée : **${f.value}** ; fourchette : ${f.range}.`,
+        '',
+        '## Réglage',
+        `- Constante : ${f.constant}.`,
+        `- Pas : ${f.step}.`,
+        "- UNE constante, d'UN pas. Ni la politique du bot de référence (`server/src/bots.ts`), ni les fourchettes, ni la simulation. Règle modifiée dans `server/src`, puis recopiée telle quelle dans `server/cloudflare/src`.",
+        '',
+        '## Reproduire',
+        `\`${f.command}\` : la sortie liste les indicateurs hors cible. Essai rapide, plus bruité : \`npm run sim -- --worlds 2 --hours 2\`.`,
+        '',
+        "## Critères d'acceptation",
+        `- Simulation A/B de la revue (même scénario, même graine, base et tête de la PR) : \`${f.path}\` entre dans sa fourchette ou s'en rapproche d'au moins la moitié de l'écart, et aucun indicateur dans sa fourchette n'en sort.`,
+        '- Tests vitest et `docs/GAMEPLAY.md` à jour avec la nouvelle valeur.',
+      ].join('\n'),
+    });
+  }
   return findings;
 }
 
@@ -142,6 +174,8 @@ function validateProposal(p) {
   const body = cleanText(p.body).trim();
   if (!/crit[èe]res d['’]acceptation/i.test(body)) return "section « Critères d'acceptation » absente";
   if (REFUSED_TITLES.some((re) => re.test(title))) return 'sujet écarté par une décision du propriétaire';
+  // Un constat de la simulation est complet : repris sous une autre classe, il échapperait à la simulation A/B de la revue.
+  if (normFp(p.fingerprint).startsWith('equilibrage:')) return 'empreinte réservée aux constats de la simulation';
   const strings = (v) => (Array.isArray(v) ? v.filter((s) => typeof s === 'string') : []);
   const files = strings(p.files).filter((f) => /^[\w./-]{1,120}$/.test(f)).slice(0, 12);
   const sources = strings(p.sources).filter((s) => {

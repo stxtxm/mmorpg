@@ -570,13 +570,60 @@ describe('triage en deux temps (scripts/ai/triage-publish.mjs)', () => {
       // Constat déjà suivi : ni le constat ni son analyse ne recréent l'issue.
       const tracked = [existing(5, 'Sangliers dans le village', { body: '<!-- fp:anomalie:mob_in_village -->' })];
       expect(planIssues({ findings, proposals: null, existing: tracked, nowMs: now }).create).toEqual([]);
-      // Point d'entrée de la simulation : des constats d'équilibrage calculés ailleurs, plafonnés à 2.
-      const balance = ['loup-gris.maxHp', 'sanglier.damage', 'potion.heal'].map((c) => ({
-        kind: 'equilibrage', title: `Équilibrage : ${c} hors cible`, body: `Mesure.${criteria}`, fingerprint: `equilibrage:server/src/mobs.ts#${c}`,
-      }));
-      const tuned = planIssues({ findings: balance, nowMs: now });
-      expect(tuned.create.map((c) => c.labels)).toEqual(Array(2).fill(['ai:candidate', 'equilibrage', 'ai:dev']));
-      expect(tuned.rejected[0].reason).toContain('plafond de 2');
+    });
+
+    it('équilibrage : un constat de la simulation par issue, 2 par exécution, jamais deux fois le même', () => {
+      const finding = (id: string, path: string, value: number, range: string, constant = 'maxHp du type (server/src/mobs.ts)') => ({
+        id, path, value, range, label: `Libellé ${id}`, constant, step: '±10 %', scenario: 'solo', command: 'npm run sim -- --worlds 12 --bots 1 --hours 9 --seed 1',
+      });
+      const day = (ttk: number) => ({
+        mode: 'local', status: 'ok', anomalies: [],
+        balanceFindings: {
+          solo: [
+            finding('duel-ordinaire', 'mobs.loup-gris.ttkS', ttk, '5 à 10'),
+            finding('morts-cretes', 'zones.cretes.deathsPerHour', 4.6, '≤ 4', 'assistRange du lynx des neiges (server/src/mobs.ts)'),
+            // Conséquence d'un autre indicateur : aucune constante à bouger, aucune issue.
+            finding('kills', 'killsPerHour', 340, '180 à 320', 'aucune : conséquence, chercher l’indicateur amont hors cible'),
+            finding('pv-perdus', 'mobs.harfang.hpLost', 0.4, '0.15 à 0.35', 'damage du type (server/src/mobs.ts)'),
+          ],
+          foule: null,
+        },
+      });
+      const findings = computeFindings(day(4.7), 'r1');
+      expect(findings.map((f) => [f.kind, f.fingerprint])).toEqual([
+        ['equilibrage', 'equilibrage:duel-ordinaire:mobs.loup-gris.ttkS'],
+        ['equilibrage', 'equilibrage:morts-cretes:zones.cretes.deathsPerHour'],
+        ['equilibrage', 'equilibrage:pv-perdus:mobs.harfang.hpLost'],
+      ]);
+      expect(findings[0].title).toBe('Équilibrage : mobs.loup-gris.ttkS = 4.7 (fourchette 5 à 10)');
+      // L'issue cite l'indicateur, la valeur, la fourchette, LA constante, le pas et la commande qui reproduit.
+      for (const text of ['`mobs.loup-gris.ttkS`', 'ligne `duel-ordinaire`', '**4.7**', 'fourchette : 5 à 10', 'Constante : maxHp du type (server/src/mobs.ts).', 'Pas : ±10 %.',
+        "UNE constante, d'UN pas", '`npm run sim -- --worlds 12 --bots 1 --hours 9 --seed 1`', 'scénario `solo`', "## Critères d'acceptation", 'au moins la moitié de l\'écart']) {
+        expect(findings[0].body, text).toContain(text);
+      }
+
+      // Tous les modèles à sec : 2 issues d'équilibrage au plus par exécution, `ai:dev` posé.
+      const first = planIssues({ findings, proposals: null, nowMs: now, reportName: 'r1' });
+      expect(first.create.map((c) => [c.labels, fingerprintOf(c.body)])).toEqual([
+        [['ai:candidate', 'equilibrage', 'ai:dev'], 'equilibrage:duel-ordinaire:mobs.loup-gris.ttks'],
+        [['ai:candidate', 'equilibrage', 'ai:dev'], 'equilibrage:morts-cretes:zones.cretes.deathsperhour'],
+      ]);
+      expect(first.rejected.map((r) => r.reason)).toEqual(['plafond de 2 « equilibrage » par exécution atteint']);
+      // Le lendemain, même constat avec une autre valeur : l'issue ouverte le suit déjà ; le troisième passe.
+      const open = first.create.map((c, i) => existing(200 + i, c.title, { body: c.body, labels: c.labels.map((name) => ({ name })) }));
+      const next = planIssues({ findings: computeFindings(day(4.8), 'r2'), proposals: null, existing: open, nowMs: now });
+      expect(next.create.map((c) => fingerprintOf(c.body))).toEqual(['equilibrage:pv-perdus:mobs.harfang.hplost']);
+      expect(next.rejected.map((r) => r.reason)).toEqual(['déjà suivie par #200 (même empreinte)', 'déjà suivie par #201 (même empreinte)']);
+      // Issue fermée par le merge d'un pas qui n'a pas suffi : le constat revient, pour le pas suivant.
+      const merged = [{ ...open[0], state: 'closed', state_reason: 'completed', closed_at: hoursAgo(20) }, open[1]];
+      expect(planIssues({ findings: computeFindings(day(4.9), 'r3'), proposals: null, existing: merged, nowMs: now }).create.map((c) => fingerprintOf(c.body)))
+        .toEqual(['equilibrage:duel-ordinaire:mobs.loup-gris.ttks', 'equilibrage:pv-perdus:mobs.harfang.hplost']);
+      // Le modèle ne reprend pas un constat d'équilibrage, sous aucune classe (il échapperait à la simulation A/B).
+      const sneaky = proposal('bug', 'Les loups gris meurent trop vite', { fingerprint: 'equilibrage:duel-ordinaire:mobs.loup-gris.ttkS' });
+      expect(planIssues({ findings: [], proposals: { issues: [sneaky] }, nowMs: now }).rejected[0].reason).toBe('empreinte réservée aux constats de la simulation');
+      // Collecte ou ancien rapport sans simulation : aucun constat d'équilibrage.
+      expect(computeFindings({ mode: 'collect', status: 'collected', anomalies: [] })).toEqual([]);
+      expect(computeFindings({ ...day(4.7), balanceFindings: { solo: null, foule: null } })).toEqual([]);
     });
 
     it('le texte du modèle ne forge ni empreinte, ni marqueur du pipeline, ni mention', () => {

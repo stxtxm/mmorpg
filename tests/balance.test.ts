@@ -90,7 +90,7 @@ describe('fourchettes d’équilibrage (scripts/bots/balance-targets.json)', () 
 
   it('chaque ligne est complète et chaque chemin désigne un indicateur du rapport', () => {
     expect(TARGETS.length).toBeGreaterThan(10);
-    // Un identifiant par ligne : le triage ouvre au plus une issue par ligne.
+    // Un identifiant par ligne : le triage ouvre au plus une issue par indicateur (empreinte `equilibrage:<id>:<chemin>`).
     expect(new Set(TARGETS.map((t) => t.id)).size).toBe(TARGETS.length);
     for (const t of TARGETS) {
       expect(['solo', 'foule'], t.id).toContain(t.scenario);

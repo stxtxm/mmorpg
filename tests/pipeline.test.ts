@@ -8,6 +8,7 @@ import {
   PLAYTEST_RUN_TITLE,
   TRIAGE_RETRY_MS,
   anomalyFingerprint,
+  balanceFindings,
   buildTriageDigest,
   computeSnapshotDelta,
   decideCollectTrigger,
@@ -172,6 +173,64 @@ describe('triage-helper bots & télémétrie', () => {
     }, 'playtest');
     expect(md).toContain('CPU 0.41 ms/tick');
     expect(md).toContain('Équilibrage, indicatif (3 bot(s) de référence, 0.75 h-bot ; seule la simulation juge, docs/GAMEPLAY.md): 9800 XP/h, 140 kills/h, 1.3 morts/h, niveau 10 en — h');
+  });
+
+  describe('constats d’équilibrage tirés de la simulation (balanceFindings)', () => {
+    const root = resolve(import.meta.dirname, '..');
+    const targets = JSON.parse(readFileSync(resolve(root, 'scripts/bots/balance-targets.json'), 'utf8'));
+    // Extrait d'un balance.json écrit par `npm run sim` (server/src/sim.ts, champ `checks`).
+    const sim = (checks: object[]) => ({ scenario: 'solo', options: { worlds: 12, bots: 1, hours: 9, seed: 1, stagger: 0 }, checks });
+    const checks = [
+      { id: 'morts', path: 'deathsPerHour', value: 1.5, min: 0.5, max: 3, ok: true },
+      { id: 'morts-cretes', path: 'zones.cretes.deathsPerHour', value: 4.6, max: 4, ok: false },
+      { id: 'duel-ordinaire', path: 'mobs.loup-gris.ttkS', value: 4.7, min: 5, max: 10, ok: false },
+      { id: 'duel-elite', path: 'mobs.oeil-pale.ttkS', value: null, min: 10, max: 25, ok: null },
+      { id: 'kills', path: 'killsPerHour', value: 340, min: 180, max: 320, ok: false },
+    ];
+
+    it('un constat par indicateur hors fourchette : valeur, fourchette, constante, pas, commande', () => {
+      const found = balanceFindings(sim(checks), targets);
+      expect(found.map((f: { path: string }) => f.path)).toEqual(['zones.cretes.deathsPerHour', 'mobs.loup-gris.ttkS', 'killsPerHour']);
+      expect(found[0]).toEqual({
+        id: 'morts-cretes', path: 'zones.cretes.deathsPerHour', value: 4.6, range: '≤ 4', scenario: 'solo',
+        label: 'Morts par heure passée aux Crêtes de Givre',
+        constant: 'assistRange du lynx des neiges, sinon damage du type le plus meurtrier de la zone (server/src/mobs.ts)', step: '−1 u, sinon −10 %',
+        command: 'npm run sim -- --worlds 12 --bots 1 --hours 9 --seed 1',
+      });
+      expect(found[1]).toMatchObject({ range: '5 à 10', constant: 'maxHp du type (server/src/mobs.ts)', step: '±10 %' });
+      expect(balanceFindings({ ...sim([]), options: { worlds: 1, bots: 100, hours: 4, seed: 1, stagger: 60 } }, targets)).toEqual([]);
+      expect(balanceFindings({ scenario: 'foule', options: { worlds: 1, bots: 100, hours: 4, seed: 1, stagger: 60 }, checks: [{ id: 'foule-xp', path: 'xpPerHour', value: 38_100, min: 21_600, max: 37_800, ok: false }] }, targets)[0])
+        .toMatchObject({ scenario: 'foule', range: '21600 à 37800', command: 'npm run sim -- --worlds 1 --bots 100 --hours 4 --seed 1 --stagger 60' });
+      // Fichier illisible ou sans comparaison : aucun constat.
+      for (const bad of [null, {}, { checks: 'non' }]) expect(balanceFindings(bad as never, targets)).toEqual([]);
+    });
+
+    it('digest : constats par scénario, scénario sans résultat signalé', () => {
+      const md = buildTriageDigest({
+        mode: 'local', status: 'ok', fatal: null, anomalies: [], coverage: {},
+        balanceFindings: { solo: balanceFindings(sim(checks), targets), foule: null },
+      }, 'r1');
+      expect(md).toContain('## Équilibrage : simulation du vrai moteur (seule elle juge)');
+      expect(md).toContain('- Scénario `solo` : `morts-cretes` · `zones.cretes.deathsPerHour` = 4.6 (fourchette ≤ 4) → constante : assistRange du lynx des neiges');
+      expect(md).toContain('; pas : −1 u, sinon −10 % ; `npm run sim -- --worlds 12 --bots 1 --hours 9 --seed 1`');
+      expect(md).toContain('- Scénario `foule` : aucun résultat (simulation en échec ou trop longue).');
+      expect(buildTriageDigest({ mode: 'local', status: 'ok', anomalies: [], balanceFindings: { solo: [] } }, 'r2')).toContain('- Scénario `solo` : tous les indicateurs mesurés sont dans leur fourchette.');
+      // Collecte ou ancien rapport : pas de section.
+      expect(buildTriageDigest({ mode: 'collect', status: 'collected', anomalies: [] }, 'r3')).not.toContain('Équilibrage :');
+    });
+
+    it('bots.yml joint au rapport chaque simulation posée à côté (attach-balance)', () => {
+      const dir = mkdtempSync(join(tmpdir(), 'rapport-'));
+      writeFileSync(join(dir, 'summary.json'), JSON.stringify({ mode: 'local', status: 'ok', anomalies: [], coverage: {} }));
+      writeFileSync(join(dir, 'balance-solo.json'), JSON.stringify(sim(checks)));
+      const out = execFileSync(process.execPath, [resolve(root, 'scripts/bots/triage-helper.mjs'), 'attach-balance', dir], { encoding: 'utf8' });
+      expect(out.trim()).toBe('solo : 3 constat(s) · foule : aucun résultat');
+      const summary = JSON.parse(readFileSync(join(dir, 'summary.json'), 'utf8'));
+      expect(Object.keys(summary.balanceFindings)).toEqual(Object.keys(targets.scenarios));
+      expect(summary.balanceFindings.solo).toHaveLength(3);
+      expect(summary.balanceFindings.foule).toBeNull();
+      expect(readFileSync(join(dir, 'triage-digest.md'), 'utf8')).toContain('`mobs.loup-gris.ttkS` = 4.7 (fourchette 5 à 10)');
+    });
   });
 
   it('collecte : forçage ou anomalie → triage ; sinon une session quotidienne dès 12 h sans triage', () => {
