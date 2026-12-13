@@ -7,7 +7,11 @@ import {
   isMobOutOfBounds,
   playerOutOfBoundsAxes,
   resolveWorldRadius,
+  xpToNextMismatch,
+  zoneAt,
 } from '../scripts/bots/world-bounds.mjs';
+import { ZONES } from '../server/src/gameplay';
+import { zoneIdAt } from '../server/src/zones';
 
 const root = resolve(import.meta.dirname, '..');
 
@@ -64,5 +68,27 @@ describe('bornes monde des bots clients (issue #128)', () => {
     expect(isMobOutOfBounds({ x: 98.01, z: 0 })).toBe(true);
     // Non fini : pas signalé ici (relève de mob_pos_nan).
     expect(isMobOutOfBounds({ x: Number.NaN, z: 0 })).toBe(false);
+  });
+
+  it('zoneAt : même zone que le serveur (zoneIdAt) sur tout le monde', () => {
+    let inZones = 0;
+    for (let x = -100; x <= 100; x += 2.5) {
+      for (let z = -100; z <= 100; z += 2.5) {
+        const id = zoneIdAt(ZONES, x, z);
+        expect(zoneAt(ZONES, x, z)).toBe(id);
+        if (id) inZones += 1;
+      }
+    }
+    expect(inZones).toBeGreaterThan(500); // les six zones sont bien traversées
+    expect(zoneAt(undefined, 0, 0)).toBeNull();
+  });
+
+  it('xpToNext : 0 au niveau maximal et seulement là ; rien à juger sans `maxLevel`', () => {
+    expect(xpToNextMismatch({ level: 16, xpToNext: 0 }, 16)).toBe(false);
+    expect(xpToNextMismatch({ level: 15, xpToNext: 22_500 }, 16)).toBe(false);
+    expect(xpToNextMismatch({ level: 15, xpToNext: 0 }, 16)).toBe(true); // progression bloquée sous le plafond
+    expect(xpToNextMismatch({ level: 16, xpToNext: 25_600 }, 16)).toBe(true); // plafond qui réclame encore de l'XP
+    expect(xpToNextMismatch({ level: 3, xpToNext: 0 }, undefined)).toBe(false); // serveur d'avant la refonte
+    expect(xpToNextMismatch({ level: 3 }, 16)).toBe(false);
   });
 });

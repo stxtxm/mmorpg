@@ -14,16 +14,16 @@ export const CRIT_MULT = 1.6;
 export interface HitResult { amount: number; crit: boolean; }
 
 /**
- * Dégâts d'une capacité sur le boss : scaling de niveau, mitigation par niveau du boss, coup critique.
+ * Dégâts d'une capacité (monstre ou boss) : scaling de niveau, bonus d'arme, mitigation par niveau de la cible, coup critique.
  * `critRoll` ∈ [0,1) est injecté pour rester PUR et testable.
  */
-export function rollHit(ability: AbilityId, attackerLevel: number, bossLevel: number, critRoll: number): HitResult {
+export function rollHit(ability: AbilityId, attackerLevel: number, bossLevel: number, critRoll: number, weaponTier = 0): HitResult {
   const ab = ABILITY[ability];
   // Mitigation BASÉE SUR L'ÉCART de niveau : un joueur qui progresse au même
   // rythme que le boss ne voit pas ses dégâts fondre. Pas d'écart = pas de malus.
   const levelGap = Math.max(0, bossLevel - attackerLevel);
   const mitigation = 1 / (1 + levelGap * 0.005);
-  const base = ab.damage * (1 + Math.max(0, attackerLevel - 1) * 0.04) * mitigation;
+  const base = ab.damage * (1 + Math.max(0, attackerLevel - 1) * 0.04) * mitigation * (1 + (WEAPON_BONUS[weaponTier] ?? 0));
   const crit = critRoll < CRIT_CHANCE;
   return { amount: Math.max(1, Math.round(base * (crit ? CRIT_MULT : 1))), crit };
 }
@@ -33,30 +33,92 @@ export function rollHit(ability: AbilityId, attackerLevel: number, bossLevel: nu
 // niveau du joueur suit l'escalade. Node et Cloudflare DOIVENT être identiques.
 export const XP_PER_TIER = 100;
 
-/** PV maximum pour un niveau : la progression augmente vraiment la survie. */
-export function maxHpForLevel(level: number): number {
-  return 100 + (Math.max(1, Math.floor(level)) - 1) * 20;
+/** Équipement : PV max ajoutés par palier d'armure, bonus de dégâts par palier d'arme (palier 0 = rien). */
+export const ARMOR_HP = [0, 20, 45, 75, 110, 150];
+export const WEAPON_BONUS = [0, 0.10, 0.20, 0.30, 0.40, 0.50];
+
+/** PV maximum pour un niveau et un palier d'armure : la progression augmente vraiment la survie. */
+export function maxHpForLevel(level: number, armorTier = 0): number {
+  return 100 + (Math.max(1, Math.floor(level)) - 1) * 20 + (ARMOR_HP[armorTier] ?? 0);
 }
+
+/** Frais de réapparition : 10 % de l'or porté, plafonné à 10 × niveau. Jamais d'XP ni d'objet perdu. */
+export function deathFee(gold: number, level: number): number {
+  return Math.max(0, Math.min(Math.floor(gold * 0.10), 10 * level));
+}
+
+/** Régénération hors combat : part des PV max rendue par seconde (utile à tout niveau)… */
+export const REGEN_RATIO = 0.06;
+/** …après ce délai sans dégât subi NI monstre à ses trousses (on ne se soigne pas en promenant un ours). */
+export const REGEN_DELAY_MS = 5000;
 
 /** XP gagnée par un participant à la mort d'un boss du tier donné. */
 export function xpReward(tier: number): number {
   return Math.round(XP_PER_TIER * Math.max(1, Math.floor(tier)));
 }
 
-/** XP nécessaire pour passer du niveau `level` au suivant. */
+/** Niveau maximal : dernier palier du contenu (Crêtes de Givre, niveaux 13 à 16). */
+export const MAX_LEVEL = 16;
+
+/** XP nécessaire pour passer du niveau `level` au suivant : 100 × niveau². */
 export function xpToNext(level: number): number {
-  return Math.round(100 * Math.max(1, Math.floor(level)));
+  const l = Math.max(1, Math.floor(level));
+  return 100 * l * l;
 }
 
-/** Ajoute de l'XP et résout les montées de niveau (XP courante remise à 0 par palier). */
+/**
+ * Part de l'XP d'un monstre selon l'écart (joueur − monstre) : 100 % jusqu'à +2, puis −25 % par
+ * niveau, 0 à partir de +6 (monstre « gris »). Pas de bonus pour un monstre plus fort.
+ */
+export function xpFactor(playerLevel: number, mobLevel: number): number {
+  return Math.max(0, Math.min(1, 1 - 0.25 * (playerLevel - mobLevel - 2)));
+}
+
+/** Bonus d'XP à plusieurs sur un même monstre : +20 % par contributeur supplémentaire, +60 % au plus. */
+export function groupXpBonus(n: number): number {
+  return 1 + 0.2 * Math.min(3, Math.max(0, n - 1));
+}
+
+/** Part minimale des dégâts pour être récompensé : 10 %, moins quand on est très nombreux (0,5 / n). */
+export function minShare(n: number): number {
+  return Math.min(0.10, 0.5 / Math.max(1, n));
+}
+
+/**
+ * Partage d'un monstre vaincu entre ses contributeurs (dégâts par joueur). Sont récompensés ceux
+ * dont la part des dégâts atteint `minShare` : un coup isolé ne rapporte rien. Pour chacun :
+ * `xp` = part de l'XP du monstre (part des dégâts × bonus de groupe), or au prorata (somme
+ * conservée : la foule ne crée pas d'or), butin à UN seul, tiré au sort pondéré par les dégâts.
+ * Seul, on reçoit tout, sans tirage.
+ */
+export function killShares(
+  contributors: Readonly<Record<string, number>>,
+  gold: number,
+  rng: () => number,
+): Array<{ id: string; xp: number; gold: number; loot: boolean }> {
+  const all = Object.entries(contributors).filter(([, d]) => d > 0).sort((a, b) => b[1] - a[1]);
+  const total = all.reduce((s, [, d]) => s + d, 0);
+  const rewarded = all.filter(([, d]) => d / total >= minShare(all.length));
+  const sum = rewarded.reduce((s, [, d]) => s + d, 0);
+  let roll = rewarded.length > 1 ? rng() * sum : 0;
+  const looter = rewarded.find(([, d]) => (roll -= d) <= 0)?.[0];
+  let left = gold;
+  return rewarded.map(([id, d], k) => {
+    const g = k === rewarded.length - 1 ? left : Math.floor((gold * d) / sum);
+    left -= g;
+    return { id, xp: (d / sum) * groupXpBonus(rewarded.length), gold: g, loot: id === looter };
+  });
+}
+
+/** Ajoute de l'XP et résout les montées de niveau, jusqu'à MAX_LEVEL (l'XP y reste à 0). */
 export function awardXp(level: number, xp: number, gain: number): { level: number; xp: number } {
-  let nextLevel = Math.max(1, Math.floor(level));
+  let nextLevel = Math.min(MAX_LEVEL, Math.max(1, Math.floor(level)));
   let nextXp = Math.max(0, Math.floor(xp)) + Math.max(0, Math.floor(gain));
-  while (nextXp >= xpToNext(nextLevel)) {
+  while (nextLevel < MAX_LEVEL && nextXp >= xpToNext(nextLevel)) {
     nextXp -= xpToNext(nextLevel);
     nextLevel += 1;
   }
-  return { level: nextLevel, xp: nextXp };
+  return { level: nextLevel, xp: nextLevel >= MAX_LEVEL ? 0 : nextXp };
 }
 
 // --- mort / réapparition (autorité serveur) --------------------------------

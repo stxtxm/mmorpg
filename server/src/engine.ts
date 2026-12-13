@@ -9,26 +9,31 @@
 import {
   DAMAGE_ABILITIES_V2, MOB_STATES_V2,
   type BossReward, type ClientToServer, type DamageEvent, type GameCatalog, type MobView, type PlayerProgress,
-  type ServerBoss, type ServerPlayer, type ServerToClient, type ToastKind,
+  type QuestView, type ServerBoss, type ServerPlayer, type ServerToClient, type ToastKind,
 } from './protocol.js';
 import { applyMove, clamp, clampWorld, facingRot, finite, SPEED, TICK_HZ, WORLD_RADIUS } from './movement.js';
 import { RateLimiter } from './ratelimit.js';
 import {
-  ABILITY, BOSS_WINDUP_MS, RESPAWN_MS, awardXp, canRespawn, canStartStrike, dist, hitsAtImpact,
-  leaderboard, makeBoss, maxHpForLevel, rollHit, xpReward, xpToNext,
+  ABILITY, BOSS_WINDUP_MS, MAX_LEVEL, REGEN_DELAY_MS, REGEN_RATIO, RESPAWN_MS, awardXp, canRespawn, canStartStrike,
+  deathFee, dist, hitsAtImpact, killShares, leaderboard, makeBoss, maxHpForLevel, rollHit, xpFactor, xpReward, xpToNext,
   type AbilityId, type Boss,
 } from './combat.js';
 import {
-  ITEMS, NPCS, NPC_TALK_RANGE, QUESTS, SHOPS, VILLAGE_CENTER, VILLAGE_SAFE_RADIUS, ZONES,
-  acceptQuest, addItem, applyQuestRewards, buyItem, canAcceptQuest, countItem, isQuestCompleted,
-  questById, questReady, recordKill, removeItem, turnInQuest, usePotion,
-  type QuestState,
+  DAILY_QUESTS, DAY_MS, GEAR, GEAR_NPC, ITEMS, NPCS, NPC_TALK_RANGE, POTIONS, POTION_COOLDOWN_MS, QUESTS, SELL, SHOPS,
+  VILLAGE_CENTER, VILLAGE_SAFE_RADIUS, ZONES,
+  acceptQuest, addItem, applyQuestRewards, buyItem, canAcceptQuest, countItem, dailyOffers, dayIndex, isQuestCompleted,
+  purgeDailies, questById, questReady, recordKill, removeItem, sellItem, shopFor, turnInQuest, upgradeGear, usePotion,
+  type Gear, type QuestDef, type QuestState,
 } from './gameplay.js';
 import {
-  MOB_HIT_RADIUS, MOB_TYPES, damageMob, mobGold, mobType, rollMobLoot, spawnWorldMobs, stepMob,
+  MOB_HIT_RADIUS, MOB_TYPES, aggroTarget, damageMob, engageMob, mobGold, mobType, packAssist, pickTarget, rebalanceMobs,
+  rollMobLoot, spawnWorldMobs, splashTargets, stepMob,
   type Mob,
 } from './mobs.js';
-import { auditWorld, botName, botTick, buildBotsTelemetry, createBotMemory, type BotMemory } from './bots.js';
+import {
+  auditWorld, botName, botTick, buildBalance, buildBotsTelemetry, createBotMemory, newBotBalance, readBotBalance,
+  type BalanceInput, type BotBalance, type BotMemory, type BotQuestView,
+} from './bots.js';
 import {
   decodeBits, discoverAt, encodeBits, exploreBitsSize, lockedAtFrom, makeExploreGrid, unlockedZones, zoneIdAt,
 } from './zones.js';
@@ -53,6 +58,11 @@ export interface EngineOptions {
   now: number;
   /** Tests de charge : nombre de monstres visé (la harde de base est répétée jusqu'à l'atteindre). */
   mobs?: number;
+  /**
+   * À 20 Hz, un bot décide tous les N ticks (défaut BOT_DECIDE_TICKS, qui ménage le CPU en jeu). La
+   * simulation d'équilibrage passe 1 : ses bots de référence frappent dès la recharge, comme un joueur.
+   */
+  botDecideTicks?: number;
 }
 
 /** `hello` validé. `v` : version la plus haute parlée par le client (>= 2 : session en protocole v2). */
@@ -74,6 +84,11 @@ export interface PlayerProfile {
   z: number;
   /** Date de la sauvegarde (ms). */
   at: number;
+  // Champs ajoutés par la refonte du gameplay : facultatifs, un profil d'avant reste lisible.
+  /** Fin du délai des potions (ms) : une reconnexion ne le remet pas à zéro. */
+  potionReadyAt?: number;
+  /** Paliers d'équipement (absent = aucun). */
+  gear?: Gear;
 }
 
 export interface BotStats {
@@ -85,13 +100,17 @@ export interface BotStats {
 
 export interface Anomaly { at: string; type: string; detail: string; severity?: 'critical' | 'warn'; category?: string; }
 
-/** État durable du monde : bots et compteurs. Les mobs repartent d'une harde fraîche. */
+/**
+ * État durable du monde : bots et compteurs. Les mobs repartent d'une harde fraîche.
+ * `v: 2` = refonte du gameplay : une sauvegarde d'avant (bots de niveau 80, des milliers d'or)
+ * est ignorée, les bots repartent de zéro.
+ */
 export interface WorldSave {
-  v: 1;
+  v: 2;
   startedAt: number;
   nextId: number;
   tick: number;
-  bots: Array<{ id: string; profile: PlayerProfile; memory: BotMemory; stats: BotStats }>;
+  bots: Array<{ id: string; profile: PlayerProfile; memory: BotMemory; stats: BotStats; balance: BotBalance }>;
   anomalies: Anomaly[];
 }
 
@@ -176,7 +195,6 @@ const CHAT_MAX = 140;
 /** Au-delà, un message entrant est compté invalide sans être analysé. */
 const MAX_MSG_CHARS = 4096;
 const ANOMALY_MAX = 120;
-const MAX_LEVEL = 1000;
 /** Jeton de personnage : 128 bits au moins, base64url. Jamais diffusé ni journalisé. */
 const TOKEN_RE = /^[A-Za-z0-9_-]{16,64}$/;
 
@@ -187,22 +205,29 @@ const SHOP_LIST = Object.entries(SHOPS).map(([npc, items]) => ({ npc, items }));
 /** PNJ avec leur zone (statique) : filtre d'atteignabilité des bots. */
 const NPC_SPOTS = NPCS.map((n) => ({ id: n.id, x: n.x, z: n.z, zone: zoneIdAt(ZONES, n.x, n.z) }));
 
+const questView = (q: QuestDef): QuestView => ({
+  id: q.id, title: q.title, summary: q.summary, giver: q.giver, turnIn: q.turnIn,
+  objectives: q.objectives.map((o) => ({ kind: o.kind, target: o.target, count: o.count, label: o.label })),
+  rewards: { xp: q.rewards.xp, gold: q.rewards.gold, items: q.rewards.items },
+  requires: q.requires, minLevel: q.minLevel, zone: q.zone, maxLevel: q.maxLevel,
+});
+
 const CATALOG: GameCatalog = {
-  quests: QUESTS.map((q) => ({
-    id: q.id, title: q.title, summary: q.summary, giver: q.giver, turnIn: q.turnIn,
-    objectives: q.objectives.map((o) => ({ kind: o.kind, target: o.target, count: o.count, label: o.label })),
-    rewards: { xp: q.rewards.xp, gold: q.rewards.gold, items: q.rewards.items },
-    requires: q.requires, minLevel: q.minLevel, zone: q.zone,
-  })),
-  items: Object.values(ITEMS).map((i) => ({ id: i.id, name: i.name, icon: i.icon, description: i.description })),
+  // Les contrats du jour sont à part : un client qui ne les connaît pas ne les propose pas.
+  quests: QUESTS.filter((q) => !q.daily).map(questView),
+  dailies: DAILY_QUESTS.map(questView),
+  items: Object.values(ITEMS).map((i) => ({ id: i.id, name: i.name, icon: i.icon, description: i.description, heal: POTIONS[i.id], sell: SELL[i.id] })),
   npcs: NPCS.map((n) => ({ id: n.id, name: n.name, role: n.role, x: n.x, z: n.z, greeting: n.greeting, zone: n.zone })),
-  mobs: Object.values(MOB_TYPES).map((m) => ({ type: m.type, name: m.name, level: m.level, maxHp: m.maxHp })),
+  mobs: Object.values(MOB_TYPES).map((m) => ({ type: m.type, name: m.name, level: m.level, maxHp: m.maxHp, elite: m.elite })),
   zones: ZONES.map((z) => ({
     id: z.id, name: z.name, description: z.description, levelMin: z.levelMin, levelMax: z.levelMax, poly: z.poly, from: z.from,
     mobs: z.spawns.map((s) => ({ type: s.type, name: mobType(s.type).name, level: mobType(s.type).level })),
   })),
   shops: SHOP_LIST,
   village: { x: VILLAGE_CENTER.x, z: VILLAGE_CENTER.z, safeRadius: VILLAGE_SAFE_RADIUS },
+  maxLevel: MAX_LEVEL,
+  potionCooldownMs: POTION_COOLDOWN_MS,
+  gear: { npc: GEAR_NPC, ...GEAR },
 };
 
 /** État répliqué d'une entité (joueur ou monstre), arrondi comme sur le fil, rafraîchi à chaque snapshot. */
@@ -265,7 +290,11 @@ interface Player {
   hp: number; maxHp: number; level: number; xp: number; iframesUntil: number;
   readyAt: Record<AbilityId, number>;
   deadUntil: number; lastDamagedAt: number;
-  gold: number; items: Record<string, number>; quests: QuestState[];
+  /** Dernier instant où un monstre le poursuivait (pas de régénération) ; fin du délai des potions. */
+  lastThreatAt: number; potionReadyAt: number;
+  gold: number; items: Record<string, number>; quests: QuestState[]; gear: Gear;
+  /** Jour UTC connu du joueur : ses contrats d'un autre jour ont été purgés. */
+  day: number;
   explored: Uint8Array; unlocked: string[];
   lastChatAt: number; lastWarnAt: number;
   /** Clé de sauvegarde (dérivée du jeton par l'adaptateur). Absente : client hérité ou bot. */
@@ -276,7 +305,14 @@ interface Player {
   dirty: boolean;
   /** Anti-blocage des bots : position au début du pas et durée passée à pousser sans bouger. */
   fromX: number; fromZ: number; stuckMs: number;
-  brain?: { memory: BotMemory; stats: BotStats };
+  brain?: {
+    memory: BotMemory; stats: BotStats; balance: BotBalance;
+    /** Non sauvegardés : instant de la dernière décision ; duel en cours (monstre engagé à pleine vie). */
+    at?: number;
+    duel?: { id: string; at: number; taken: number } | null;
+    /** Vue des quêtes et ce dont elle dépend : refaite seulement quand l'un d'eux change (tous remplacés, jamais modifiés en place). */
+    journal?: { quests: QuestState[]; items: Record<string, number>; level: number; unlocked: string[]; day: number; view: BotQuestView[] };
+  };
 }
 
 export function sanitizeName(name: unknown): string {
@@ -312,10 +348,16 @@ function readProfile(raw: unknown): PlayerProfile | null {
   const r = raw as Record<string, unknown>;
   const isNum = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v);
   if (r.v !== 1 || !isNum(r.level) || !isNum(r.xp) || !isNum(r.hp) || !isNum(r.gold) || !isNum(r.x) || !isNum(r.z)) return null;
-  if (r.level < 1 || r.level > MAX_LEVEL || r.xp < 0 || r.xp > 1e9 || r.gold < 0) return null;
+  if (r.level < 1 || r.xp < 0 || r.xp > 1e9 || r.gold < 0) return null;
   if (!r.items || typeof r.items !== 'object' || !Array.isArray(r.quests)) return null;
-  // XP au-delà du seuil (barème modifié entre deux versions) : convertie en niveaux.
+  // XP au-delà du seuil (barème modifié entre deux versions) : convertie en niveaux. Un niveau
+  // au-dessus du plafond y est ramené (XP à 0) : or, objets et quêtes sont gardés.
   const { level, xp } = awardXp(r.level, r.xp, 0);
+  const g = (r.gear && typeof r.gear === 'object' ? r.gear : {}) as Partial<Gear>;
+  const gear: Gear = {
+    weapon: clamp(Math.floor(finite(g.weapon)), 0, GEAR.weapon.length),
+    armor: clamp(Math.floor(finite(g.armor)), 0, GEAR.armor.length),
+  };
   const items: Record<string, number> = {};
   for (const [id, n] of Object.entries(r.items)) {
     if (Object.hasOwn(ITEMS, id) && isNum(n) && n >= 1) items[id] = Math.floor(n);
@@ -334,9 +376,10 @@ function readProfile(raw: unknown): PlayerProfile | null {
     quests.push(state);
   }
   return {
-    v: 1, name: sanitizeName(r.name), level, xp, hp: clamp(r.hp, 0, maxHpForLevel(level)), gold: Math.floor(r.gold),
+    v: 1, name: sanitizeName(r.name), level, xp, hp: clamp(r.hp, 0, maxHpForLevel(level, gear.armor)), gold: Math.floor(r.gold),
     items, quests, explored: typeof r.explored === 'string' ? r.explored : '',
     x: clampWorld(r.x), z: clampWorld(r.z), at: finite(r.at),
+    potionReadyAt: Math.max(0, finite(r.potionReadyAt)), gear,
   };
 }
 
@@ -357,7 +400,7 @@ export class GameEngine {
   private snap = 0;
   private lastBotChatAt = 0;
   private readonly bots: Player[] = [];
-  private readonly mobs: Mob[];
+  private mobs: Mob[];
   /** Zone de chaque mob, calculée au plus une fois par sous-pas (invalidée quand les mobs bougent). */
   private mobZones: Array<string | null> | null = null;
   private boss: Boss | null = null;
@@ -368,14 +411,26 @@ export class GameEngine {
   private readonly anomalySeen = new Map<string, number>();
   private readonly limiter = new RateLimiter(120, 1000); // 120 msg/s/connexion max
   private readonly perf = { sumMs: 0, samples: 0, maxMs: 0, slow: 0, peakPlayers: 0, invalid: 0, rateLimited: 0 };
+  /** Dernière passe d'aggro (ms). */
+  private aggroAt = 0;
+  /** Jour UTC du dernier pas : à son changement, les contrats du jour sont purgés. */
+  private day: number;
+  /** Densité : dernière passe (ms), numéro du prochain monstre ajouté, facteur de réapparition par zone. */
+  private densityAt = 0;
+  private mobSeq: number;
+  private respawnScale: Record<string, number> = {};
+  /** Télémétrie : sommes des relevés de la passe de densité, par zone. */
+  private readonly zoneSamples: BalanceInput['zones'] = {};
 
   constructor(private readonly host: EngineHost, private readonly opts: EngineOptions, saved?: unknown) {
+    this.day = dayIndex(opts.now);
     this.mobs = spawnWorldMobs(opts.rng);
     // shortcut: harde gonflée pour les tests de charge seulement (`opts.mobs`) ; à retirer quand la densité de monstres du jeu atteindra ces effectifs.
     for (let n = 2; this.mobs.length > 0 && this.mobs.length < (opts.mobs ?? 0); n += 1) {
       this.mobs.push(...spawnWorldMobs(opts.rng).map((m) => ({ ...m, id: `${m.id}x${n}` })));
     }
-    const save = saved && typeof saved === 'object' && (saved as { v?: unknown }).v === 1 ? (saved as Partial<WorldSave>) : null;
+    this.mobSeq = this.mobs.length + 1;
+    const save = saved && typeof saved === 'object' && (saved as { v?: unknown }).v === 2 ? (saved as Partial<WorldSave>) : null;
     this.startedAt = finite(save?.startedAt) || opts.now;
     this.nextId = Math.max(1, Math.floor(finite(save?.nextId)));
     this.tick = Math.max(0, Math.floor(finite(save?.tick)));
@@ -387,11 +442,13 @@ export class GameEngine {
     for (let i = 0; i < count; i += 1) {
       const id = `b${i + 1}`;
       const old = savedBots.find((b) => b && b.id === id);
-      const profile = readProfile(old?.profile);
+      // Compteurs d'équilibrage illisibles : le bot repart de zéro, sa télémétrie reste cohérente.
+      const balance = readBotBalance(old?.balance);
+      const profile = balance ? readProfile(old?.profile) : null;
       const p = this.makePlayer(id, botName(i), profile, opts.now);
       const memory = profile && old?.memory && typeof old.memory === 'object' ? old.memory : null;
       const stats = profile && old?.stats && typeof old.stats === 'object' ? old.stats : null;
-      p.brain = { memory: { ...createBotMemory(), ...memory }, stats: { ...newBotStats(), ...stats } };
+      p.brain = { memory: { ...createBotMemory(), ...memory }, stats: { ...newBotStats(), ...stats }, balance: (profile && balance) || newBotBalance() };
       if (!profile) {
         // Légère répartition autour du centre : les bots ne se superposent pas entre eux.
         const a = (i / count) * Math.PI * 2;
@@ -401,6 +458,14 @@ export class GameEngine {
       this.players.set(id, p);
       this.bots.push(p);
     }
+  }
+
+  /** Ajoute un bot habitant en cours de route (arrivée échelonnée de la simulation de foule). */
+  addBot(now: number): void {
+    const p = this.makePlayer(`b${this.bots.length + 1}`, botName(this.bots.length), null, now);
+    p.brain = { memory: createBotMemory(), stats: newBotStats(), balance: newBotBalance() };
+    this.players.set(p.id, p);
+    this.bots.push(p);
   }
 
   // -------------------------------------------------------------------------
@@ -497,10 +562,10 @@ export class GameEngine {
           if (seq > p.ackSeq) { p.ackSeq = seq; p.ackMs = 0; }
           break;
         }
-        case 'attack': this.attack(p, msg.ability, now); break;
-        case 'quest': this.quest(p, msg.action, msg.id, msg.npc, now); break;
-        case 'use': this.use(p, msg.item); break;
-        case 'shop': this.shop(p, msg.item, msg.npc); break;
+        case 'attack': this.attack(p, msg.ability, msg.target, now); break;
+        case 'quest': this.quest(p, msg.action, msg.id, now); break;
+        case 'use': this.use(p, msg.item, now); break;
+        case 'shop': this.shop(p, msg); break;
         case 'chat': this.chat(p, msg.text, now); break;
         case 'ping': this.send(p, { t: 'pong', ts: finite(msg.ts) }); break;
       }
@@ -542,9 +607,12 @@ export class GameEngine {
     for (let s = 0; s < subSteps; s += 1) {
       // Le temps simulé avance par sous-pas (cooldowns des bots, cadence des mobs).
       const simNow = now + s * subDt * 1000;
-      this.runBots(simNow, subSteps === 1 ? BOT_DECIDE_TICKS : s % decideEvery === 0 ? 1 : 0);
+      this.runBots(simNow, subSteps === 1 ? (this.opts.botDecideTicks ?? BOT_DECIDE_TICKS) : s % decideEvery === 0 ? 1 : 0);
       // Un bot tué par un mob au milieu d'un pas long ne bouge plus.
       for (const p of movers) if (p.brain && p.deadUntil <= 0) this.move(p, subDt);
+      this.dailyPass(simNow);
+      this.densityPass(simNow);
+      this.aggroPass(simNow);
       this.stepMobs(simNow, subDt);
     }
 
@@ -562,14 +630,15 @@ export class GameEngine {
       p.dx = 0;
       p.dz = 0;
       p.stuckMs = 0;
+      p.brain.balance.stuck += 1;
       // Purge de la cible mémorisée : sinon le bot repart vers le mob inaccessible d'origine.
       p.brain.memory.targetId = null;
     }
 
-    // Régénération hors combat (on peut récupérer sans potion).
+    // Régénération hors combat (on récupère sans potion, en s'arrêtant) : ni dégât ni poursuivant récent.
     for (const p of this.players.values()) {
-      if (p.deadUntil > 0 || p.hp >= p.maxHp || now - p.lastDamagedAt < 6000) continue;
-      p.hp = Math.min(p.maxHp, p.hp + 3 * dt);
+      if (p.deadUntil > 0 || p.hp >= p.maxHp || now - Math.max(p.lastDamagedAt, p.lastThreatAt) < REGEN_DELAY_MS) continue;
+      p.hp = Math.min(p.maxHp, p.hp + REGEN_RATIO * p.maxHp * dt);
     }
 
     if (this.opts.bossEnabled) this.updateBoss(now, dt);
@@ -592,7 +661,7 @@ export class GameEngine {
   }
 
   /**
-   * IA des mobs : passifs au repos, riposte seulement si attaqués, jamais dans le village.
+   * IA des mobs : riposte s'ils sont attaqués (meute, prédateurs : cf. mobs.ts), jamais dans le village.
    * Appelée à chaque sous-pas (`now` et `dt` du sous-pas) : dans un pas long, un mob ne saute
    * ni par-dessus sa cible ni par-dessus son point d'origine, et frappe à sa vraie cadence.
    */
@@ -605,6 +674,7 @@ export class GameEngine {
       const t = mob.targetId ? this.players.get(mob.targetId) : undefined;
       const r = stepMob(mob, t && t.deadUntil <= 0 ? [{ id: t.id, x: t.x, z: t.z, dead: false }] : [], now, dt, this.opts.rng);
       this.mobs[i] = r.mob;
+      if (t && r.mob.targetId) t.lastThreatAt = now; // encore poursuivi : pas de régénération
       const target = r.attack ? this.players.get(r.attack.targetId) : undefined;
       const ev = r.attack && target ? this.damagePlayer(target, r.attack.damage, mob.id, r.mob.x, r.mob.z, 'mob', now) : null;
       if (ev) hits.push(ev);
@@ -678,16 +748,23 @@ export class GameEngine {
   // -------------------------------------------------------------------------
   private runBot(p: Player, now: number): void {
     const brain = p.brain!;
-    const quests = QUESTS.map((def) => {
-      const st = p.quests.find((q) => q.id === def.id);
-      return {
-        id: def.id, giver: def.giver, turnIn: def.turnIn, title: def.title,
-        accepted: st !== undefined && !isQuestCompleted(st),
-        completed: isQuestCompleted(st),
-        ready: st !== undefined && questReady(def, st, p.items),
-        available: canAcceptQuest(def, p.quests, p.level).ok,
-      };
-    });
+    const { stats, balance } = brain;
+    const j = brain.journal;
+    if (!j || j.quests !== p.quests || j.items !== p.items || j.level !== p.level || j.unlocked !== p.unlocked || j.day !== p.day) {
+      const offers = dailyOffers(p.level, p.day, p.unlocked, p.quests);
+      const view = QUESTS.map((def) => {
+        const st = p.quests.find((q) => q.id === def.id);
+        return {
+          id: def.id, giver: def.giver, turnIn: def.turnIn, title: def.title,
+          accepted: st !== undefined && !isQuestCompleted(st),
+          completed: isQuestCompleted(st),
+          ready: st !== undefined && questReady(def, st, p.items),
+          available: canAcceptQuest(def, p.quests, p.level, offers).ok,
+          progress: st?.progress,
+        };
+      });
+      brain.journal = { quests: p.quests, items: p.items, level: p.level, unlocked: p.unlocked, day: p.day, view };
+    }
     // Cibles réellement atteignables uniquement (plaine, zone courante ou déverrouillée, comme
     // isReachableZone) : sans ce filtre, le bot presse indéfiniment la frontière d'une zone
     // verrouillée. Même filtre pour les PNJ : un donneur inaccessible le ferait marcher sans fin.
@@ -696,45 +773,94 @@ export class GameEngine {
     const mobZones = (this.mobZones ??= this.mobs.map((m) => zoneIdAt(ZONES, m.x, m.z)));
     const boss = this.opts.bossEnabled ? this.bossView(now) : null;
     const { action, memory } = botTick({
-      self: { id: p.id, x: p.x, z: p.z, hp: p.hp, maxHp: p.maxHp, level: p.level, dead: p.deadUntil > 0 },
+      self: { id: p.id, x: p.x, z: p.z, hp: p.hp, maxHp: p.maxHp, level: p.level, dead: p.deadUntil > 0, gear: p.gear, potionReadyAt: p.potionReadyAt },
       mobs: this.mobs.filter((m, i) => m.state !== 'dead' && reachable(mobZones[i])),
       npcs: NPC_SPOTS.filter((n) => reachable(n.zone)),
-      quests,
+      quests: brain.journal!.view,
       items: p.items,
       safeRadius: VILLAGE_SAFE_RADIUS,
       boss: boss && reachable(zoneIdAt(ZONES, boss.x, boss.z)) ? boss : null,
       gold: p.gold,
       shops: SHOP_LIST,
+      unlocked: p.unlocked,
+      explored: p.explored,
     }, brain.memory, now, this.opts.rng);
     brain.memory = memory;
     p.dx = action.move.dx;
     p.dz = action.move.dz;
+
+    // Télémétrie de rythme : temps vivant écoulé depuis la décision précédente (borné : le monde
+    // peut avoir été en pause), niveaux atteints depuis.
+    const ms = Math.min(2000, now - (brain.at ?? now));
+    brain.at = now;
+    balance.ms.life += ms;
+    balance.ms.total += ms;
+    if (action.doing) balance.ms[action.doing] += ms;
+    balance.zoneMs[here ?? 'plaine'] = (balance.zoneMs[here ?? 'plaine'] ?? 0) + ms;
+    for (let l = balance.levelAt.length; l <= p.level; l += 1) balance.levelAt[l] = balance.ms.life;
+
+    /** Applique une action par les règles des humains et rend l'or qu'elle a coûté (négatif : rapporté). */
+    const paid = (act: () => void): number => {
+      const gold = p.gold;
+      act();
+      return gold - p.gold;
+    };
     if (action.usePotion) {
-      const before = countItem(p.items, 'potion-soin');
-      this.use(p, 'potion-soin');
-      if (countItem(p.items, 'potion-soin') < before) brain.stats.potions += 1;
+      const before = countItem(p.items, action.usePotion);
+      this.use(p, action.usePotion, now);
+      if (countItem(p.items, action.usePotion) < before) stats.potions += 1;
+    }
+    for (const sale of action.sell?.items ?? []) {
+      balance.goldIn.sale -= paid(() => this.shop(p, { action: 'sell', npc: action.sell!.npc, item: sale.item, count: sale.count }));
+    }
+    for (const slot of action.upgrade ?? []) {
+      const tier = p.gear[slot];
+      balance.goldOut.gear += paid(() => this.shop(p, { action: 'upgrade', slot }));
+      if (p.gear[slot] > tier) balance.gearAt[`${slot}${p.gear[slot]}`] = balance.ms.life;
     }
     if (action.buy) {
-      const before = countItem(p.items, action.buy.item);
-      this.shop(p, action.buy.item, action.buy.npc);
-      if (countItem(p.items, action.buy.item) > before) brain.stats.shopBuys += 1;
+      const cost = paid(() => this.shop(p, action.buy!));
+      balance.goldOut.potion += cost;
+      if (cost > 0) stats.shopBuys += 1;
     }
-    if (action.accept) this.quest(p, 'accept', action.accept, action.talk, now);
+    if (action.accept) this.quest(p, 'accept', action.accept, now);
     if (action.turnIn) {
       const done = (): boolean => isQuestCompleted(p.quests.find((q) => q.id === action.turnIn));
       const wasDone = done();
-      this.quest(p, 'turnin', action.turnIn, action.talk, now);
-      if (!wasDone && done()) brain.stats.questsDone += 1;
+      balance.goldIn.quest -= paid(() => this.quest(p, 'turnin', action.turnIn!, now));
+      if (!wasDone && done()) {
+        stats.questsDone += 1;
+        balance.xp.quest += questById(action.turnIn)?.rewards.xp ?? 0;
+      }
     }
-    if (action.attack) this.attack(p, action.attack, now);
+    if (action.attack) this.attack(p, action.attack, action.target, now);
     if (action.chat) this.chat(p, action.chat, now);
-    brain.stats.lastAction = action.attack ? `attaque ${action.attack}` : action.buy ? `achète ${action.buy.item}` : action.accept ? 'accepte une quête' : action.turnIn ? 'rend une quête' : action.move.dx || action.move.dz ? 'se déplace' : 'observe';
+    stats.lastAction = action.attack ? `attaque ${action.attack}` : action.buy ? `achète ${action.buy.item}` : action.sell ? 'vend son butin'
+      : action.upgrade ? 'améliore son équipement' : action.accept ? 'accepte une quête' : action.turnIn ? 'rend une quête'
+        : action.doing === 'rest' ? 'se repose' : action.move.dx || action.move.dz ? 'se déplace' : 'observe';
+    if (action.rebirth) this.rebirth(p, now);
+  }
+
+  /**
+   * Contenu épuisé : le bot repart du niveau 1 au village, comme un nouveau personnage. Ses
+   * compteurs cumulés restent ; la vie terminée rejoint l'historique (20 dernières).
+   */
+  private rebirth(p: Player, now: number): void {
+    const { memory, balance } = p.brain!;
+    balance.lives = [...balance.lives.slice(-19), { ms: balance.ms.life, levelAt: balance.levelAt, gearAt: balance.gearAt }];
+    balance.ms.life = 0;
+    balance.levelAt = [];
+    balance.gearAt = {};
+    balance.goldOut.rebirth += p.gold;
+    Object.assign(p, this.makePlayer(p.id, p.name, null, now)); // `brain` n'y figure pas : il est gardé
+    p.brain!.memory = { ...createBotMemory(), distance: memory.distance };
+    p.brain!.stats.lastAction = 'renaît au niveau 1';
   }
 
   // -------------------------------------------------------------------------
   // Combat autoritaire (humains + bots) : mobs d'abord, boss seulement si activé
   // -------------------------------------------------------------------------
-  private attack(p: Player, abilityRaw: unknown, now: number): void {
+  private attack(p: Player, abilityRaw: unknown, targetRaw: unknown, now: number): void {
     if (p.deadUntil > 0) return;
     const ability: AbilityId = abilityRaw === 'skill' || abilityRaw === 'dodge' ? abilityRaw : 'basic';
     if (now < p.readyAt[ability]) return;
@@ -756,13 +882,18 @@ export class GameEngine {
       return;
     }
 
-    const reach = ab.range + MOB_HIT_RADIUS + (ability === 'skill' ? (ab.aoe ?? 0) : 0);
-    const inRange = this.mobs
-      .map((m, i) => ({ m, i, d: dist(p.x, p.z, m.x, m.z) }))
-      .filter((c) => c.m.state !== 'dead' && c.m.hp > 0 && c.d <= reach)
-      .sort((u, v) => u.d - v.d);
-    if (inRange.length > 0) {
-      for (const c of ability === 'skill' ? inRange : [inRange[0]]) this.hitMob(p, c.i, ability, now);
+    // shortcut: pickTarget et splashTargets parcourent tous les monstres à chaque coup, à brancher
+    // sur la grille spatiale du lot réseau si la mesure de foule (docs/GAMEPLAY.md) le demande.
+    const index = pickTarget(this.mobs, p.x, p.z, ab.range + MOB_HIT_RADIUS, p.id, targetRaw);
+    if (index >= 0) {
+      const first = this.mobs[index];
+      // Télémétrie : un duel commence sur un monstre à pleine vie et ne vaut que tant qu'il ne vise que le bot.
+      if (p.brain) {
+        if (first.hp === first.maxHp) p.brain.duel = { id: first.id, at: now, taken: p.brain.stats.damageTaken };
+        else if (p.brain.duel?.id !== first.id || first.targetId !== p.id) p.brain.duel = null;
+      }
+      const hit = ability === 'skill' ? splashTargets(this.mobs, index, (ab.aoe ?? 0) + MOB_HIT_RADIUS) : [index];
+      for (const i of hit) this.hitMob(p, i, ability, now);
       return;
     }
     if (this.opts.bossEnabled) this.attackBoss(p, ability);
@@ -770,35 +901,87 @@ export class GameEngine {
 
   private hitMob(p: Player, index: number, ability: AbilityId, now: number): void {
     const mob = this.mobs[index];
-    const hit = rollHit(ability, p.level, mob.level, this.opts.rng());
+    const hit = rollHit(ability, p.level, mob.level, this.opts.rng(), p.gear.weapon);
     const amount = Math.min(hit.amount, mob.hp);
     if (p.brain) p.brain.stats.damageDealt += amount;
-    const { mob: next, killed } = damageMob(mob, amount, p.id, now);
+    const { mob: next, killed } = damageMob(mob, amount, p.id, now, this.respawnScale[zoneIdAt(ZONES, mob.homeX, mob.homeZ) ?? ''] ?? 1);
     this.mobs[index] = next;
     this.damage([damageEvent(p.id, next.id, amount, hit.crit, ability, next.x, next.z)]);
-    if (killed) this.onMobKilled(next);
+    if (killed) this.onMobKilled(next, now);
+    // Meute : un monstre tiré du repos appelle ses congénères proches.
+    else if (mob.targetId === null) for (const i of packAssist(this.mobs, next)) this.mobs[i] = engageMob(this.mobs[i], p.id);
   }
 
-  private onMobKilled(mob: Mob): void {
+  /** Attaque à vue des prédateurs au repos, 5 fois par seconde (sous-pas compris en régime « bots seuls »). */
+  private aggroPass(now: number): void {
+    if (now - this.aggroAt < 200) return;
+    this.aggroAt = now;
+    // shortcut: double boucle prédateurs au repos × joueurs en mouvement, à brancher sur la grille
+    // spatiale du lot réseau si la mesure de foule (docs/GAMEPLAY.md) le demande.
+    let prey: Player[] | null = null;
+    for (let i = 0; i < this.mobs.length; i += 1) {
+      const mob = this.mobs[i];
+      if (mob.state !== 'idle' || mobType(mob.type).aggroRange <= 0) continue;
+      prey ??= [...this.players.values()].filter((p) => p.deadUntil <= 0 && (p.dx !== 0 || p.dz !== 0));
+      const id = aggroTarget(mob, prey);
+      if (id) this.mobs[i] = engageMob(mob, id);
+    }
+  }
+
+  /** La harde de chaque zone suit le nombre de joueurs présents (règle : `rebalanceMobs`), toutes les 10 s. */
+  private densityPass(now: number): void {
+    if (now - this.densityAt < 10_000) return;
+    this.densityAt = now;
+    const alive = [...this.players.values()].filter((p) => p.deadUntil <= 0);
+    const next = rebalanceMobs(this.mobs, alive, this.mobSeq, this.opts.rng);
+    this.mobs = next.mobs;
+    this.mobSeq = next.nextId;
+    this.respawnScale = next.respawn;
+    this.mobZones = null;
+    for (const [zone, seen] of Object.entries(next.census)) {
+      const sum = (this.zoneSamples[zone] ??= { hunters: 0, slots: 0, alive: 0, samples: 0 });
+      sum.hunters += seen.hunters;
+      sum.slots += seen.slots;
+      sum.alive += seen.alive;
+      sum.samples += 1;
+    }
+  }
+
+  /** Minuit UTC : contrats de la veille retirés (pli non remis compris), nouvelle offre envoyée. */
+  private dailyPass(now: number): void {
+    const day = dayIndex(now);
+    if (day === this.day) return;
+    this.day = day;
+    for (const p of this.players.values()) {
+      const kept = purgeDailies(p.quests, p.items, day);
+      p.day = day;
+      p.quests = kept.quests;
+      p.items = kept.items;
+      this.progress(p);
+    }
+  }
+
+  /** Récompenses d'un monstre vaincu, partagées entre les contributeurs encore présents (règle : `killShares`). */
+  private onMobKilled(mob: Mob, now: number): void {
     const def = mobType(mob.type);
-    const contributors = Object.entries(mob.contributors).filter(([, d]) => d > 0).sort((a, b) => b[1] - a[1]);
-    const topId = contributors[0]?.[0];
     const loot = rollMobLoot(mob.type, this.opts.rng);
     const gold = mobGold(mob.type, this.opts.rng);
-    for (const [id] of contributors) {
-      const p = this.players.get(id);
-      if (!p) continue;
-      this.gainXp(p, def.xp);
+    const present = Object.fromEntries(Object.entries(mob.contributors).filter(([id]) => this.players.has(id)));
+    const shares = killShares(present, gold, this.opts.rng);
+    for (const share of shares) {
+      const p = this.players.get(share.id)!;
+      const xp = Math.round(def.xp * xpFactor(p.level, mob.level) * share.xp);
+      this.gainXp(p, xp);
       const kill = recordKill(p.quests, mob.type);
       p.quests = kill.quests;
-      let text = `${def.name} vaincu · +${def.xp} XP`;
-      if (id === topId) {
-        p.gold += gold;
+      p.gold += share.gold;
+      let text = `${def.name} vaincu · +${xp} XP`;
+      if (share.gold > 0) text += ` · +${share.gold} or`;
+      if (share.loot) {
         for (const l of loot) p.items = addItem(p.items, l.item, l.count);
-        if (gold > 0) text += ` · +${gold} or`;
         for (const l of loot) text += ` · ${ITEMS[l.item]?.name ?? l.item} ×${l.count}`;
       }
-      if (p.brain) p.brain.stats.kills += 1;
+      if (p.brain) this.botKill(p, mob, xp, share.gold, share.loot ? loot : [], shares.length === 1, now);
       this.toast(p, 'loot', text);
       for (const questId of kill.touched) {
         const q = questById(questId);
@@ -808,16 +991,61 @@ export class GameEngine {
     }
   }
 
+  /** Télémétrie d'un monstre vaincu par un bot (`solo` : il est le seul récompensé). */
+  private botKill(p: Player, mob: Mob, xp: number, gold: number, loot: ReadonlyArray<{ item: string; count: number }>, solo: boolean, now: number): void {
+    const brain = p.brain!;
+    const { stats, balance } = brain;
+    stats.kills += 1;
+    balance.killsBy[mob.type] = (balance.killsBy[mob.type] ?? 0) + 1;
+    balance.xp.mob += xp;
+    balance.goldIn.mob += gold;
+    for (const l of loot) {
+      if (POTIONS[l.item]) balance.potionsLooted += l.count;
+      balance.maxStack = Math.max(balance.maxStack, countItem(p.items, l.item));
+    }
+    if (brain.duel?.id !== mob.id) return;
+    if (solo) {
+      const d = (balance.duels[mob.type] ??= { n: 0, ms: 0, lost: 0 });
+      d.n += 1;
+      d.ms += now - brain.duel.at;
+      d.lost += (stats.damageTaken - brain.duel.taken) / p.maxHp;
+    }
+    brain.duel = null;
+  }
+
+  /** Télémétrie d'une mort de bot : zone, type du meurtrier, frais payés. */
+  private botDied(p: Player, attackerId: string, fee: number): void {
+    const brain = p.brain!;
+    const zone = zoneIdAt(ZONES, p.x, p.z) ?? 'plaine';
+    const by = this.mobs.find((m) => m.id === attackerId)?.type ?? attackerId;
+    brain.stats.deaths += 1;
+    brain.balance.deathsZone[zone] = (brain.balance.deathsZone[zone] ?? 0) + 1;
+    brain.balance.deathsBy[by] = (brain.balance.deathsBy[by] ?? 0) + 1;
+    brain.balance.goldOut.death += fee;
+    brain.at = undefined; // le temps mort ne compte pas
+    brain.duel = null;
+  }
+
   /** Coup reçu par un joueur : i-frames respectées, mort autoritaire, événement à diffuser. */
   private damagePlayer(target: Player, amount: number, attackerId: string, x: number, z: number, ability: DamageEvent['ability'], now: number): DamageEvent | null {
     if (target.deadUntil > 0 || target.iframesUntil > now) return null;
     const real = Math.min(target.hp, amount);
     target.hp = Math.max(0, target.hp - amount);
     target.lastDamagedAt = now;
-    if (target.brain) target.brain.stats.damageTaken += real;
+    if (target.brain) {
+      target.brain.stats.damageTaken += real;
+      // Un autre monstre que celui du duel a blessé le bot : ce n'est plus un duel.
+      if (target.brain.duel && target.brain.duel.id !== attackerId) target.brain.duel = null;
+    }
     if (target.hp === 0) {
       target.deadUntil = now + RESPAWN_MS;
-      if (target.brain) target.brain.stats.deaths += 1;
+      const fee = deathFee(target.gold, target.level);
+      if (target.brain) this.botDied(target, attackerId, fee);
+      if (fee > 0) {
+        target.gold -= fee;
+        this.toast(target, 'danger', `Tu es tombé. Frais de réapparition : ${fee} or.`);
+        this.progress(target);
+      }
     }
     return damageEvent(attackerId, target.id, real, false, ability, x, z);
   }
@@ -829,7 +1057,7 @@ export class GameEngine {
     p.xp = next.xp;
     p.dirty = true;
     if (next.level > before) {
-      p.maxHp = maxHpForLevel(p.level);
+      p.maxHp = maxHpForLevel(p.level, p.gear.armor);
       p.hp = p.maxHp;
       this.toast(p, 'level', `Niveau ${p.level} atteint ! PV maximum ${p.maxHp}.`);
     }
@@ -838,20 +1066,23 @@ export class GameEngine {
   // -------------------------------------------------------------------------
   // Quêtes, boutique, objets, chat (autorité serveur, humains + bots)
   // -------------------------------------------------------------------------
-  private nearNpc(p: Player, npcId: string | undefined): boolean {
-    if (!npcId) return true; // pas de PNJ fourni : le serveur ne peut pas vérifier la proximité
+  private nearNpc(p: Player, npcId: string): boolean {
     const npc = NPCS.find((n) => n.id === npcId);
     return npc !== undefined && dist(p.x, p.z, npc.x, npc.z) <= NPC_TALK_RANGE;
   }
 
-  private quest(p: Player, action: string, id: string, npcId: string | undefined, now: number): void {
+  /**
+   * Le PNJ nommé par le client n'est jamais cru : la proximité se vérifie sur le donneur
+   * (accept) ou le receveur (turnin) inscrit dans la quête.
+   */
+  private quest(p: Player, action: string, id: string, now: number): void {
     const def = questById(id);
     if (!def) { this.toast(p, 'danger', 'Quête inconnue.'); return; }
     const state = p.quests.find((q) => q.id === def.id);
 
     if (action === 'accept') {
-      if (!this.nearNpc(p, npcId ?? def.giver)) { this.toast(p, 'danger', 'Approche-toi du donneur de quête.'); return; }
-      const check = canAcceptQuest(def, p.quests, p.level);
+      if (!this.nearNpc(p, def.giver)) { this.toast(p, 'danger', 'Approche-toi du donneur de quête.'); return; }
+      const check = canAcceptQuest(def, p.quests, p.level, dailyOffers(p.level, dayIndex(now), p.unlocked, p.quests));
       if (!check.ok) { this.toast(p, 'danger', check.reason ?? 'Quête indisponible.'); return; }
       const next = acceptQuest(p.quests, def, p.items, now);
       p.quests = next.quests;
@@ -863,7 +1094,7 @@ export class GameEngine {
 
     if (!state || isQuestCompleted(state)) { this.toast(p, 'danger', 'Quête non active.'); return; }
     if (action === 'turnin') {
-      if (!this.nearNpc(p, npcId ?? def.turnIn)) { this.toast(p, 'danger', 'Va voir la personne indiquée pour rendre la quête.'); return; }
+      if (!this.nearNpc(p, def.turnIn)) { this.toast(p, 'danger', 'Va voir la personne indiquée pour rendre la quête.'); return; }
       if (!questReady(def, state, p.items)) { this.toast(p, 'danger', 'Objectifs de la quête non terminés.'); return; }
       const turned = turnInQuest(p.quests, def, p.items, now);
       const rewards = applyQuestRewards(def, p.level, p.xp, p.gold, turned.items);
@@ -874,7 +1105,7 @@ export class GameEngine {
       p.items = rewards.items;
       this.toast(p, 'quest', `Quête terminée : « ${def.title} » · +${def.rewards.xp} XP · +${def.rewards.gold} or.`);
       if (rewards.leveledUp) {
-        p.maxHp = maxHpForLevel(p.level);
+        p.maxHp = maxHpForLevel(p.level, p.gear.armor);
         p.hp = p.maxHp;
         this.toast(p, 'level', `Niveau ${p.level} atteint ! PV maximum ${p.maxHp}.`);
       }
@@ -890,19 +1121,54 @@ export class GameEngine {
     this.progress(p);
   }
 
-  private use(p: Player, item: string): void {
-    if (item !== 'potion-soin') { this.toast(p, 'danger', 'Objet inutilisable.'); return; }
-    const res = usePotion(p.hp, p.maxHp, p.items);
+  /** `item` absent (client d'avant les deux tailles de potion) : potion de soin. */
+  private use(p: Player, item: unknown, now: number): void {
+    if (p.deadUntil > 0) return;
+    const res = usePotion(p.hp, p.maxHp, p.items, item === undefined ? 'potion-soin' : item, p.potionReadyAt - now);
     if (!res.ok) { this.toast(p, 'danger', res.reason ?? 'Impossible.'); return; }
     p.hp = res.hp;
     p.items = res.items;
+    p.potionReadyAt = now + POTION_COOLDOWN_MS;
     this.toast(p, 'info', `Potion bue : +${res.healed} PV.`);
     this.progress(p);
   }
 
-  private shop(p: Player, item: string, npcId: string): void {
-    if (!this.nearNpc(p, npcId)) { this.toast(p, 'danger', 'Approche-toi de la marchande.'); return; }
-    const res = buyItem(npcId, item, p.gold, p.items);
+  /**
+   * Achat, revente, amélioration. Tout vient du client : le PNJ doit tenir boutique ET être à
+   * portée (l'amélioration se fait chez la forgeronne, quel que soit le `npc` envoyé) ; or et
+   * objets ne changent que par les règles pures de gameplay.ts.
+   */
+  private shop(p: Player, m: { action?: unknown; item?: unknown; npc?: unknown; count?: unknown; slot?: unknown }): void {
+    if (p.deadUntil > 0) return;
+    const action = m.action ?? 'buy'; // client d'avant la revente : pas d'`action`
+    if (action === 'upgrade') {
+      if (!this.nearNpc(p, GEAR_NPC)) { this.toast(p, 'danger', 'Approche-toi de la forgeronne.'); return; }
+      const res = upgradeGear(m.slot, p.gear, p.level, p.gold, p.items);
+      if (!res.ok) { this.toast(p, 'danger', res.reason); return; }
+      p.gear = res.gear;
+      p.gold = res.gold;
+      p.items = res.items;
+      const maxHp = maxHpForLevel(p.level, p.gear.armor);
+      p.hp += maxHp - p.maxHp; // l'armure ajoute ses PV tout de suite
+      p.maxHp = maxHp;
+      this.toast(p, 'loot', `Équipement amélioré : ${res.tier.name}.`);
+      this.progress(p);
+      return;
+    }
+    const npc = typeof m.npc === 'string' && shopFor(m.npc).length > 0 ? m.npc : null;
+    if (!npc || !this.nearNpc(p, npc)) { this.toast(p, 'danger', 'Approche-toi de la marchande.'); return; }
+    const item = typeof m.item === 'string' ? m.item : '';
+    if (action === 'sell') {
+      const res = sellItem(npc, item, m.count, p.gold, p.items);
+      if (!res.ok) { this.toast(p, 'danger', res.reason ?? 'Vente impossible.'); return; }
+      this.toast(p, 'loot', `Vendu : ${ITEMS[item].name} ×${res.sold} · +${res.gold - p.gold} or.`);
+      p.gold = res.gold;
+      p.items = res.items;
+      this.progress(p);
+      return;
+    }
+    if (action !== 'buy') return; // action inconnue : ignorée
+    const res = buyItem(npc, item, p.gold, p.items);
     if (!res.ok) { this.toast(p, 'danger', res.reason ?? 'Achat impossible.'); return; }
     p.gold = res.gold;
     p.items = res.items;
@@ -940,7 +1206,7 @@ export class GameEngine {
     const b = this.ensureBoss();
     const ab = ABILITY[ability];
     if (b.hp <= 0 || dist(p.x, p.z, b.x, b.z) > ab.range + b.range + (ab.aoe ?? 0)) return;
-    const hit = rollHit(ability, p.level, b.level, this.opts.rng());
+    const hit = rollHit(ability, p.level, b.level, this.opts.rng(), p.gear.weapon);
     b.hp = Math.max(0, b.hp - hit.amount);
     b.contributors[p.id] = (b.contributors[p.id] ?? 0) + hit.amount;
     b.state = b.hp === 0 ? 'dead' : 'aggro';
@@ -1045,6 +1311,7 @@ export class GameEngine {
       world: { players: this.players.size, bots: bots.length, mobs: this.mobs.filter((m) => m.state !== 'dead').length, bossEnabled: this.opts.bossEnabled },
       bots,
       anomalies: this.anomalies,
+      balance: buildBalance([this.balance()]),
       ...buildBotsTelemetry(bots, uptimeMs, this.opts.bossEnabled, {
         tickAvgMs: perf.samples > 0 ? perf.sumMs / perf.samples : 0,
         tickMaxMs: perf.maxMs,
@@ -1056,14 +1323,28 @@ export class GameEngine {
     };
   }
 
+  /** Compteurs bruts d'équilibrage du monde (la simulation agrège ceux de plusieurs mondes : `buildBalance`). */
+  balance(): BalanceInput {
+    return {
+      bots: this.bots.map(({ brain }) => ({
+        kills: brain!.stats.kills, deaths: brain!.stats.deaths, potions: brain!.stats.potions, shopBuys: brain!.stats.shopBuys, balance: brain!.balance,
+      })),
+      zones: this.zoneSamples,
+    };
+  }
+
   // -------------------------------------------------------------------------
   // Persistance (le stockage appartient à l'adaptateur)
   // -------------------------------------------------------------------------
   /** Bots et compteurs, pour reprendre après un redémarrage. */
   save(now: number): WorldSave {
     return {
-      v: 1, startedAt: this.startedAt, nextId: this.nextId, tick: this.tick,
-      bots: this.bots.map((p) => ({ id: p.id, profile: this.profileOf(p, now), memory: p.brain!.memory, stats: { ...p.brain!.stats } })),
+      v: 2, startedAt: this.startedAt, nextId: this.nextId, tick: this.tick,
+      bots: this.bots.map((p) => ({
+        id: p.id, profile: this.profileOf(p, now), memory: p.brain!.memory, stats: { ...p.brain!.stats },
+        // Copie : les compteurs sont modifiés en place à chaque pas.
+        balance: JSON.parse(JSON.stringify(p.brain!.balance)) as BotBalance,
+      })),
       anomalies: [...this.anomalies],
     };
   }
@@ -1083,13 +1364,17 @@ export class GameEngine {
     return {
       v: 1, name: p.name, level: p.level, xp: p.xp, hp: p.hp, gold: p.gold, items: p.items, quests: p.quests,
       explored: encodeBits(p.explored), x: p.x, z: p.z, at: now,
+      potionReadyAt: p.potionReadyAt, gear: p.gear,
     };
   }
 
   private makePlayer(id: string, name: string, profile: PlayerProfile | null, now: number): Player {
     const level = profile?.level ?? 1;
-    const maxHp = maxHpForLevel(level);
+    const gear = profile?.gear ?? { weapon: 0, armor: 0 };
+    const maxHp = maxHpForLevel(level, gear.armor);
     const hp = profile?.hp ?? maxHp;
+    const day = dayIndex(now);
+    const { quests, items } = purgeDailies(profile?.quests ?? [], profile?.items ?? {}, day);
     const explored = decodeBits(profile?.explored, GRID_BYTES);
     const x = profile?.x ?? VILLAGE_CENTER.x;
     const z = profile?.z ?? VILLAGE_CENTER.z;
@@ -1099,8 +1384,10 @@ export class GameEngine {
       readyAt: { basic: 0, skill: 0, dodge: 0 },
       // Sauvegardé mort : le délai de réapparition repart (pas de résurrection par reconnexion).
       deadUntil: hp <= 0 ? now + RESPAWN_MS : 0,
-      lastDamagedAt: 0,
-      gold: profile?.gold ?? 0, items: profile?.items ?? {}, quests: profile?.quests ?? [],
+      lastDamagedAt: 0, lastThreatAt: 0,
+      // Borné : une valeur corrompue ne prive pas de potions pour toujours.
+      potionReadyAt: Math.min(profile?.potionReadyAt ?? 0, now + POTION_COOLDOWN_MS),
+      gold: profile?.gold ?? 0, items, quests, gear, day,
       explored, unlocked: unlockedZones(GRID, explored), lastChatAt: 0, lastWarnAt: 0,
       dirty: false, fromX: x, fromZ: z, stuckMs: 0,
     };
@@ -1250,7 +1537,8 @@ export class GameEngine {
     let body = '';
     const hp = p.deadUntil > 0 ? 0 : Math.max(1, Math.round(p.hp));
     const head = `${round2(p.x)},${round2(p.z)},${p.ackSeq}`;
-    const tail = `${hp},${p.maxHp},${p.level},${p.xp},${xpToNext(p.level)},${Math.max(0, Math.round(p.iframesUntil - now))},${Math.max(0, Math.round(p.deadUntil - now))}`;
+    const toNext = p.level >= MAX_LEVEL ? 0 : xpToNext(p.level); // 0 = niveau maximal, comme `pub`
+    const tail = `${hp},${p.maxHp},${p.level},${p.xp},${toNext},${Math.max(0, Math.round(p.iframesUntil - now))},${Math.max(0, Math.round(p.deadUntil - now))}`;
     // `ackMs` change à chaque tick : il ne suffit pas à justifier un envoi.
     if (head + tail !== view.me) {
       view.me = head + tail;
@@ -1355,7 +1643,11 @@ export class GameEngine {
   }
 
   private progressOf(p: Player): PlayerProgress {
-    return { gold: p.gold, items: { ...p.items }, quests: p.quests.map((q) => ({ id: q.id, progress: [...q.progress], acceptedAt: q.acceptedAt, completedAt: q.completedAt })), unlocked: p.unlocked };
+    return {
+      gold: p.gold, items: { ...p.items }, quests: p.quests.map((q) => ({ id: q.id, progress: [...q.progress], acceptedAt: q.acceptedAt, completedAt: q.completedAt })), unlocked: p.unlocked,
+      potionReadyAt: p.potionReadyAt || undefined, gear: p.gear,
+      dailies: dailyOffers(p.level, p.day, p.unlocked, p.quests).map((q) => q.id), dailyResetAt: (p.day + 1) * DAY_MS,
+    };
   }
 
   private snapshot(now: number): ServerPlayer[] {
@@ -1365,7 +1657,8 @@ export class GameEngine {
   private pub(p: Player, now: number): ServerPlayer {
     return {
       id: p.id, name: p.name, x: round2(p.x), z: round2(p.z), rot: p.rot, ackSeq: p.ackSeq,
-      hp: Math.round(p.hp), maxHp: p.maxHp, level: p.level, xp: p.xp, xpToNext: xpToNext(p.level),
+      hp: Math.round(p.hp), maxHp: p.maxHp, level: p.level, xp: p.xp,
+      xpToNext: p.level >= MAX_LEVEL ? 0 : xpToNext(p.level), // 0 = niveau maximal
       iframesUntil: p.iframesUntil, dead: p.deadUntil > 0, respawnIn: Math.max(0, p.deadUntil - now),
       bot: p.brain ? true : undefined,
       deaths: p.brain ? p.brain.stats.deaths : undefined, // décès du bot (humain : absent)

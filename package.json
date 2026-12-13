@@ -21,6 +21,7 @@
     "check": "npm run typecheck && npm run build",
     "ci": "npm run typecheck && npm run build && npm test && npm run test:server-ci",
     "bots": "node scripts/bots/run.mjs",
+    "sim": "npm run build -w server && node server/dist/sim.js --targets scripts/bots/balance-targets.json",
     "loadtest": "node scripts/loadtest.mjs",
     "smoke:browser": "node scripts/smoke-browser.mjs"
   },

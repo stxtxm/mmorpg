@@ -350,12 +350,13 @@ await waitFor(`document.querySelector('#hud-modal')?.hidden === true`, 5000, 'jo
 
 step('carte du monde');
 await evalJs(`document.querySelector('#btn-map').click(), true`);
-await waitFor(`(() => { const m = document.querySelector('#hud-modal'); return m && !m.hidden && !!m.querySelector('.map-svg') && m.querySelectorAll('.map-zone').length === 4; })()`, 5000, 'carte ouverte');
+await waitFor(`(() => { const m = document.querySelector('#hud-modal'); return m && !m.hidden && !!m.querySelector('.map-svg') && m.querySelectorAll('.map-zone').length === 6; })()`, 5000, 'carte ouverte');
 {
   const m = await evalJs(`(() => { const el = document.querySelector('#hud-modal'); const body = el.querySelector('.map-sheet .body'); const svg = el.querySelector('.map-svg'); return { zones: el.querySelectorAll('.map-zone').length, locked: el.querySelectorAll('.map-zone[data-locked="true"]').length, cards: el.querySelectorAll('[data-zone-card]').length, where: el.querySelector('[data-map-where]')?.textContent ?? '', svgW: Math.round(svg?.getBoundingClientRect().width ?? 0), scrollW: body?.scrollWidth ?? 0, clientW: body?.clientWidth ?? 0 }; })()`);
   console.log(`  carte : ${JSON.stringify(m)}`);
-  if (m.zones !== 4 || m.cards !== 4) errors.push(`carte incomplète : ${JSON.stringify(m)}`);
-  if (m.locked !== 3) errors.push(`verrouillage initial inattendu : ${m.locked} zones verrouillées`);
+  // Six zones (docs/GAMEPLAY.md) ; un nouveau personnage n'a que la Lisière d'ouverte.
+  if (m.zones !== 6 || m.cards !== 6) errors.push(`carte incomplète : ${JSON.stringify(m)}`);
+  if (m.locked !== 5) errors.push(`verrouillage initial inattendu : ${m.locked} zones verrouillées`);
   if (m.svgW < 200) errors.push(`carte trop petite : ${m.svgW}px`);
   if (m.scrollW > m.clientW + 1) errors.push(`carte : débordement horizontal ${m.scrollW} > ${m.clientW}`);
 }

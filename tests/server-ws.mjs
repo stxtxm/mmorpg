@@ -39,6 +39,7 @@ let huntId = null;
 let fedexNpc = null;
 let miraNpc = null;
 let huntNpc = null;
+let huntType = null;
 let killDamageSeen = false;
 let killToastSeen = false;
 let xpBeforeKill = 0;
@@ -60,7 +61,7 @@ ws.on('open', () => {
       const d = Math.hypot(targetMob.x - me.x, targetMob.z - me.z);
       if (d < 2.6 && Date.now() - lastAttackSent > 520) {
         lastAttackSent = Date.now();
-        ws.send(JSON.stringify({ t: 'attack', ability: 'basic' }));
+        ws.send(JSON.stringify({ t: 'attack', ability: 'basic', target: targetMob.id }));
       }
     }
   }, 50);
@@ -240,6 +241,7 @@ ws.on('message', (d) => {
     if (!fedex || !hunt) fail('catalogue sans quête fedex/kill');
     fedexId = fedex.id;
     huntId = hunt.id;
+    huntType = hunt.objectives.find((o) => o.kind === 'kill').target;
     fedexNpc = catalog.npcs.find((n) => n.id === fedex.giver);
     miraNpc = catalog.npcs.find((n) => n.id === fedex.turnIn);
     huntNpc = catalog.npcs.find((n) => n.id === hunt.giver);
@@ -339,7 +341,8 @@ ws.on('message', (d) => {
 
   if (phase === 'to-mob') {
     if (mobs.length === 0) return;
-    targetMob = mobs.reduce((best, mb) => {
+    // Le plus proche monstre DE LA QUÊTE : l'élite de la zone tuerait un joueur de niveau 1.
+    targetMob = mobs.filter((mb) => mb.type === huntType).reduce((best, mb) => {
       const d = Math.hypot(mb.x - me.x, mb.z - me.z);
       const bd = best ? Math.hypot(best.x - me.x, best.z - me.z) : Infinity;
       return d < bd ? mb : best;

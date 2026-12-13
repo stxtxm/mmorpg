@@ -1,11 +1,11 @@
 import { describe, it, expect } from 'vitest';
 import {
   makeBoss as nodeMakeBoss, rollHit as nodeRollHit,
-  xpReward as nodeXpReward, xpToNext as nodeXpToNext, awardXp as nodeAwardXp,
+  xpReward as nodeXpReward, xpToNext as nodeXpToNext, awardXp as nodeAwardXp, xpFactor as nodeXpFactor, MAX_LEVEL,
 } from '../server/src/combat';
 import {
   makeBoss as cfMakeBoss, rollHit as cfRollHit,
-  xpReward as cfXpReward, xpToNext as cfXpToNext, awardXp as cfAwardXp,
+  xpReward as cfXpReward, xpToNext as cfXpToNext, awardXp as cfAwardXp, xpFactor as cfXpFactor,
 } from '../server/cloudflare/src/combat';
 import { makeBoss as clientMakeBoss } from '../client/src/combat';
 
@@ -30,7 +30,25 @@ describe('équilibrage boss + progression joueur', () => {
     }
     for (const [level, bossLevel] of [[1, 5], [5, 10], [10, 23]] as const) {
       expect(cfRollHit('basic', level, bossLevel, 0.99)).toEqual(nodeRollHit('basic', level, bossLevel, 0.99));
+      expect(cfXpFactor(bossLevel, level)).toBe(nodeXpFactor(bossLevel, level));
     }
+  });
+
+  it('courbe d’XP : 100 × niveau², plafonnée au niveau maximal', () => {
+    expect([1, 2, 3, 10, 15].map(nodeXpToNext)).toEqual([100, 400, 900, 10_000, 22_500]);
+    expect(nodeAwardXp(1, 0, 99)).toEqual({ level: 1, xp: 99 });
+    expect(nodeAwardXp(1, 0, 100 + 400 + 50)).toEqual({ level: 3, xp: 50 });
+    // Au plafond : plus de niveau, l'XP reste à 0 (pas d'accumulation invisible).
+    expect(nodeAwardXp(MAX_LEVEL - 1, 22_499, 1)).toEqual({ level: MAX_LEVEL, xp: 0 });
+    expect(nodeAwardXp(MAX_LEVEL, 0, 1e9)).toEqual({ level: MAX_LEVEL, xp: 0 });
+    expect(nodeAwardXp(1, 0, 1e9)).toEqual({ level: MAX_LEVEL, xp: 0 });
+    expect(nodeAwardXp(900, 5, 0)).toEqual({ level: MAX_LEVEL, xp: 0 }); // profil d'avant le plafond
+  });
+
+  it('écart de niveau : 100 % jusqu’à +2, −25 % par niveau ensuite, monstre « gris » à +6', () => {
+    // joueur − monstre :           −5  0  +2   +3    +4   +5    +6  +20
+    const got = [[1, 6], [4, 4], [4, 2], [5, 2], [6, 2], [7, 2], [8, 2], [22, 2]].map(([p, m]) => nodeXpFactor(p, m));
+    expect(got).toEqual([1, 1, 1, 0.75, 0.5, 0.25, 0, 0]);
   });
 
   it('mêmes stats côté client (affichage)', () => {
@@ -67,7 +85,7 @@ describe('équilibrage boss + progression joueur', () => {
       level = next.level;
       xp = next.xp;
     }
-    expect(level).toBeGreaterThanOrEqual(5); // le niveau suit l'escalade
+    expect(level).toBeGreaterThanOrEqual(4); // le niveau suit l'escalade (1 500 XP : 100 + 400 + 900)
     const early = nodeRollHit('basic', 1, nodeMakeBoss(1).level, 0.99).amount;
     const late = nodeRollHit('basic', level, nodeMakeBoss(6).level, 0.99).amount;
     expect(late).toBeGreaterThanOrEqual(early - 1); // les dégâts ne fondent plus

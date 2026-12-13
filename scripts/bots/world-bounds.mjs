@@ -53,3 +53,36 @@ export function isMobOutOfBounds(mob) {
   if (!Number.isFinite(mob?.x) || !Number.isFinite(mob?.z)) return false;
   return Math.hypot(mob.x, mob.z) > MOB_WORLD_RADIUS + 1;
 }
+
+/**
+ * Id de la zone dont le polygone contient (x, z), sinon null (village, plaine) : même règle que
+ * `zoneIdAt` (server/src/zones.ts). Les bots clients s'en servent pour ne viser ni monstre ni PNJ
+ * d'une zone verrouillée (le serveur les arrêterait à la frontière).
+ * @param {ReadonlyArray<{ id: string, poly: ReadonlyArray<[number, number]> }>} zones
+ * @param {number} x
+ * @param {number} z
+ * @returns {string | null}
+ */
+export function zoneAt(zones, x, z) {
+  for (const { id, poly } of zones ?? []) {
+    let inside = false;
+    for (let i = 0, j = poly.length - 1; i < poly.length; j = i, i += 1) {
+      const [xi, zi] = poly[i];
+      const [xj, zj] = poly[j];
+      if (zi > z !== zj > z && x < ((xj - xi) * (z - zi)) / (zj - zi) + xi) inside = !inside;
+    }
+    if (inside) return id;
+  }
+  return null;
+}
+
+/**
+ * Invariant de l'XP : `xpToNext` vaut 0 au niveau maximal (`catalog.maxLevel`), et seulement là.
+ * Serveur sans `maxLevel` (d'avant la refonte) ou champ absent : rien à vérifier.
+ * @param {{ level?: number, xpToNext?: number }} p
+ * @param {number | undefined} maxLevel
+ */
+export function xpToNextMismatch(p, maxLevel) {
+  if (typeof maxLevel !== 'number' || typeof p?.level !== 'number' || typeof p?.xpToNext !== 'number') return false;
+  return (p.xpToNext === 0) !== (p.level >= maxLevel);
+}
