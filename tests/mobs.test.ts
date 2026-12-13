@@ -194,12 +194,12 @@ describe('IA des mobs', () => {
   it('meute : seuls les congénères au repos dans le rayon du monstre frappé répondent', () => {
     const wolf = (id: string, x: number, over: Partial<node.Mob> = {}): node.Mob => ({ ...node.makeMob(id, 'loup-gris', x, 0), ...over });
     const hit = wolf('hit', 0, { targetId: 'p1', state: 'chase' });
-    const pack = [hit, wolf('a', 2.9), wolf('b', 3.1), wolf('busy', 1, { targetId: 'p2', state: 'chase' }), wolf('back', 1, { state: 'return' }), mob({ id: 'boar', x: 1, z: 0 })];
+    const pack = [hit, wolf('a', 1.9), wolf('b', 2.1), wolf('busy', 1, { targetId: 'p2', state: 'chase' }), wolf('back', 1, { state: 'return' }), mob({ id: 'boar', x: 1, z: 0 })];
     expect(node.packAssist(pack, hit).map((i) => pack[i].id)).toEqual(['a']);
-    // Un sanglier frappé n'appelle personne ; un loup de brume appelle à 4 u.
+    // Un sanglier frappé n'appelle personne ; un loup de brume appelle à 3 u.
     expect(node.packAssist([mob({ id: 'boar' }), wolf('a', 20.5)], mob({ id: 'boar' }))).toEqual([]);
     const mist = node.makeMob('mist', 'loup-de-brume', 0, 0);
-    expect(node.packAssist([mist, wolf('a', 3.9), wolf('b', 4.1)], mist)).toEqual([1]);
+    expect(node.packAssist([mist, wolf('a', 2.9), wolf('b', 3.1)], mist)).toEqual([1]);
     expect(node.engageMob(wolf('a', 2), 'p1')).toMatchObject({ targetId: 'p1', state: 'chase' });
   });
 

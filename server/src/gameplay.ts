@@ -62,7 +62,7 @@ export const ZONES: ZoneDef[] = [
     spawns: [{ type: 'loup-de-brume', count: 10 }, { type: 'ours-brun', count: 6 }, { type: 'oeil-pale', count: 1 }],
   },
   {
-    id: 'falaises', name: 'Falaises du Sud', description: 'Roches battues par le vent, survolées par les harfangs. Les vieux ours y ont leur repaire.',
+    id: 'falaises', name: 'Falaises du Sud', description: 'Roches battues par le vent, survolées par les harfangs : qui en frappe un voit fondre les autres. Les vieux ours y ont leur repaire.',
     levelMin: 8, levelMax: 10,
     poly: [[-29, 44], [-30.9, 53.9], [-39.9, 58], [-48, 61], [-57.4, 60.3], [-62.9, 52.6], [-67, 44], [-65.1, 34.1], [-56.1, 30], [-48, 27], [-38.6, 27.7], [-33.1, 35.4]],
     from: 'landes',

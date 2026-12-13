@@ -675,10 +675,10 @@ describe('moteur : combat, quêtes, boutique', () => {
     expect(state(lynx)).toBe('chase');
   });
 
-  it('meute : un loup frappé appelle les loups au repos à 3 u, pas les ours ni les loups éloignés', () => {
+  it('meute : un loup frappé appelle les loups au repos à 2 u, pas les ours ni les loups éloignés', () => {
     const w = makeWorld();
     const wolf = w.place('loup-gris', 0, 40);
-    const mate = w.place('loup-gris', 2, 41);
+    const mate = w.place('loup-gris', 1.5, 41);
     const loner = w.place('loup-gris', 6, 40);
     const bear = w.place('ours-brun', -2, 41);
     const a = w.join('Ana', KEY, profile({ level: 6, hp: 200, x: 0, z: 38 }));

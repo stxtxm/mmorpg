@@ -25,8 +25,11 @@ export interface SimResult {
   options: SimOptions;
   balance: BalanceReport;
   anomalies: Anomaly[];
-  /** Coût du moteur : durée RÉELLE d'un pas (ms), sur toute la simulation et sur sa dernière heure. Seule partie non déterministe. */
-  perf: { steps: number; stepAvgMs: number; stepMaxMs: number; lastHourAvgMs: number; lastHourMaxMs: number; mobs: number; wallS: number };
+  /**
+   * Coût du moteur, seule partie non déterministe : temps CPU du processus pendant un pas (ms), sur toute
+   * la simulation et sur sa dernière heure (le temps mur d'un pas compterait la charge de la machine).
+   */
+  perf: { steps: number; stepAvgMs: number; stepMaxMs: number; lastHourAvgMs: number; lastHourMaxMs: number; mobs: number; cpuS: number; wallS: number };
 }
 
 /** Une ligne de scripts/bots/balance-targets.json. */
@@ -66,6 +69,7 @@ function seeded(seed: number): () => number {
 
 export function simulate(o: SimOptions): SimResult {
   const started = performance.now();
+  const cpu0 = process.cpuUsage();
   const inputs: BalanceInput[] = [];
   const anomalies: Anomaly[] = [];
   const perf = { steps: 0, sum: 0, max: 0, lastSteps: 0, lastSum: 0, lastMax: 0, mobs: 0 };
@@ -80,9 +84,10 @@ export function simulate(o: SimOptions): SimResult {
         engine.addBot(now);
         present += 1;
       }
-      const t0 = performance.now();
+      const c0 = process.cpuUsage();
       engine.step(now, STEP_MS / 1000);
-      const ms = performance.now() - t0;
+      const c = process.cpuUsage(c0);
+      const ms = (c.user + c.system) / 1000;
       perf.steps += 1;
       perf.sum += ms;
       if (ms > perf.max) perf.max = ms;
@@ -98,6 +103,7 @@ export function simulate(o: SimOptions): SimResult {
     perf.mobs = Math.max(perf.mobs, report.world.mobs);
   }
   const r3 = (v: number): number => Math.round(v * 1000) / 1000;
+  const cpu = process.cpuUsage(cpu0);
   return {
     options: o,
     balance: buildBalance(inputs),
@@ -105,7 +111,8 @@ export function simulate(o: SimOptions): SimResult {
     perf: {
       steps: perf.steps, stepAvgMs: r3(perf.sum / Math.max(1, perf.steps)), stepMaxMs: r3(perf.max),
       lastHourAvgMs: r3(perf.lastSum / Math.max(1, perf.lastSteps)), lastHourMaxMs: r3(perf.lastMax),
-      mobs: perf.mobs, wallS: Math.round((performance.now() - started) / 100) / 10,
+      mobs: perf.mobs, cpuS: Math.round((cpu.user + cpu.system) / 1e5) / 10,
+      wallS: Math.round((performance.now() - started) / 100) / 10,
     },
   };
 }
@@ -152,8 +159,8 @@ function main(): void {
   writeFileSync(values.out, `${JSON.stringify({ ...result, scenario, checks }, null, 1)}\n`);
 
   const pct = (v: number): string => `${Math.round(v * 100)} %`;
-  console.log(`# ${options.worlds} monde(s) × ${options.bots} bot(s) × ${options.hours} h, graine ${options.seed} (${scenario}) — ${result.perf.wallS} s réelles`);
-  console.log(`pas moteur : ${result.perf.stepAvgMs} ms en moyenne, ${result.perf.stepMaxMs} ms au pire ; dernière heure ${result.perf.lastHourAvgMs} / ${result.perf.lastHourMaxMs} ms ; ${result.perf.mobs} monstres vivants`);
+  console.log(`# ${options.worlds} monde(s) × ${options.bots} bot(s) × ${options.hours} h, graine ${options.seed} (${scenario}) — ${result.perf.cpuS} s CPU, ${result.perf.wallS} s réelles`);
+  console.log(`pas moteur (CPU) : ${result.perf.stepAvgMs} ms en moyenne, ${result.perf.stepMaxMs} ms au pire ; dernière heure ${result.perf.lastHourAvgMs} / ${result.perf.lastHourMaxMs} ms ; ${result.perf.mobs} monstres vivants`);
   console.log(`par bot et par heure : ${b.killsPerHour} kills · ${b.xpPerHour} XP (quêtes ${pct(b.questXpShare)}) · ${b.deathsPerHour} morts · potions bues ${b.potionsUsedPerHour}, achetées ${b.potionsBoughtPerHour}, trouvées ${b.potionsLootedPerHour}`);
   console.log(`temps : repos ${pct(b.restShare)} · combat ${pct(b.fightShare)} · blocages ${b.stuck} · pile max ${b.maxStack}`);
   console.log(`or/h : monstres ${b.gold.mob} + quêtes ${b.gold.quest} + ventes ${b.gold.sale} ; potions ${b.gold.potion} + équipement ${b.gold.gear} + morts ${b.gold.death} ; dépensé/gagné ${pct(b.gold.spentRatio)}`);

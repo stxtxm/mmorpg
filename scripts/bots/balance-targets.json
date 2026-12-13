@@ -92,7 +92,7 @@
       "constant": "aucune : conséquence, chercher l’indicateur amont hors cible", "step": "—" },
     { "id": "blocages", "label": "Bots téléportés après 15 s sans avancer", "scenario": "solo", "paths": ["stuck"], "max": 0,
       "constant": "aucune : anomalie (bots.ts, zones), pas un réglage", "step": "—" },
-    { "id": "foule-xp", "label": "XP par heure et par bot, entre 0,8 et 1,4 fois le solo (25000)", "scenario": "foule", "paths": ["xpPerHour"], "min": 20000, "max": 35000,
+    { "id": "foule-xp", "label": "XP par heure et par bot, entre 0,8 et 1,4 fois le solo (27 000 mesurés par le scénario A)", "scenario": "foule", "paths": ["xpPerHour"], "min": 21600, "max": 37800,
       "constant": "bonus de groupe par contributeur, groupXpBonus (server/src/combat.ts)", "step": "±0,05" },
     { "id": "foule-vivants-lisiere", "label": "Monstres vivants / emplacements, zone d’au moins 5 chasseurs (Lisière)", "scenario": "foule", "paths": ["zones.lisiere.aliveRatio"], "min": 0.5, "max": 0.85, "when": { "path": "zones.lisiere.hunters", "min": 5 },
       "constant": "MOBS_PER_HUNTER (server/src/mobs.ts)", "step": "±0,5" },

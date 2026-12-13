@@ -48,7 +48,7 @@ export const MOB_TYPES: Record<string, MobTypeDef> = {
     drops: [{ item: 'defense-sanglier', chance: 1, count: 3 }, { item: 'potion-soin', chance: 1, count: 1 }],
   },
   'loup-gris': {
-    type: 'loup-gris', name: 'Loup gris', level: 4, maxHp: 170, damage: 9, speed: 4.2, aggroRange: 0, assistRange: 3,
+    type: 'loup-gris', name: 'Loup gris', level: 4, maxHp: 187, damage: 9, speed: 4.2, aggroRange: 0, assistRange: 2,
     attackRange: 2.0, attackCooldownMs: 1200, leashRange: 12, xp: 34, goldMin: 2, goldMax: 5, respawnMs: 14000, wanderRadius: 4,
     drops: [{ item: 'croc-de-loup', chance: 0.7, count: 1 }],
   },
@@ -63,7 +63,7 @@ export const MOB_TYPES: Record<string, MobTypeDef> = {
     drops: [{ item: 'croc-de-loup', chance: 1, count: 4 }, { item: 'potion-soin', chance: 1, count: 2 }],
   },
   'loup-de-brume': {
-    type: 'loup-de-brume', name: 'Loup de brume', level: 7, maxHp: 230, damage: 11, speed: 6.2, aggroRange: 0, assistRange: 4,
+    type: 'loup-de-brume', name: 'Loup de brume', level: 7, maxHp: 230, damage: 11, speed: 6.2, aggroRange: 0, assistRange: 3,
     attackRange: 2.0, attackCooldownMs: 1150, leashRange: 12, xp: 46, goldMin: 3, goldMax: 6, respawnMs: 15000, wanderRadius: 5,
     drops: [{ item: 'essence-de-brume', chance: 0.55, count: 1 }, { item: 'croc-de-loup', chance: 0.25, count: 1 }],
   },
@@ -73,7 +73,7 @@ export const MOB_TYPES: Record<string, MobTypeDef> = {
     drops: [{ item: 'essence-de-brume', chance: 1, count: 4 }, { item: 'potion-majeure', chance: 1, count: 1 }],
   },
   harfang: {
-    type: 'harfang', name: 'Harfang des falaises', level: 8, maxHp: 250, damage: 12, speed: 6.2, aggroRange: 0,
+    type: 'harfang', name: 'Harfang des falaises', level: 8, maxHp: 250, damage: 12, speed: 6.2, aggroRange: 0, assistRange: 4,
     attackRange: 2.1, attackCooldownMs: 1100, leashRange: 13, xp: 54, goldMin: 3, goldMax: 7, respawnMs: 16000, wanderRadius: 6,
     drops: [{ item: 'plume-de-harfang', chance: 0.7, count: 1 }],
   },
@@ -99,7 +99,7 @@ export const MOB_TYPES: Record<string, MobTypeDef> = {
     drops: [{ item: 'plaque-de-carapace', chance: 0.6, count: 1 }],
   },
   'vieille-ecaille': {
-    type: 'vieille-ecaille', name: 'La Vieille Écaille', level: 13, maxHp: 1200, damage: 28, speed: 2.6, aggroRange: 0,
+    type: 'vieille-ecaille', name: 'La Vieille Écaille', level: 13, maxHp: 1200, damage: 25, speed: 2.6, aggroRange: 0,
     attackRange: 2.5, attackCooldownMs: 1800, leashRange: 11, xp: 290, goldMin: 36, goldMax: 54, respawnMs: 180000, wanderRadius: 2, elite: true,
     drops: [{ item: 'plaque-de-carapace', chance: 1, count: 4 }, { item: 'ecaille-de-vipere', chance: 1, count: 2 }, { item: 'potion-majeure', chance: 1, count: 2 }],
   },
