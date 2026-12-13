@@ -1539,10 +1539,15 @@ function npcDialogView(npcId: string): NpcDialogView | null {
     price: e.price,
     canAfford: myGold >= e.price,
   }));
+  // Tout marchand rachète ce qui a un prix de revente.
+  const sell = shop.length === 0 ? [] : Object.entries(myItems).flatMap(([id, count]) => {
+    const d = itemDef(id);
+    return count > 0 && d?.sell ? [{ item: id, name: d.name, icon: d.icon, count, price: d.sell }] : [];
+  });
   return {
     npc: { id: npc.id, name: npc.name, role: npc.role },
     greeting: npc.greeting,
-    offers, turnIns, inProgress, shop,
+    offers, turnIns, inProgress, shop, sell,
   };
 }
 
@@ -1613,6 +1618,7 @@ function openNpc(npcId: string): void {
     onAccept: (id) => send({ t: 'quest', action: 'accept', id, npc: npcId }),
     onTurnIn: (id) => send({ t: 'quest', action: 'turnin', id, npc: npcId }),
     onBuy: (item) => send({ t: 'shop', action: 'buy', item, npc: npcId }),
+    onSell: (item, count) => send({ t: 'shop', action: 'sell', item, count, npc: npcId }),
   });
 }
 

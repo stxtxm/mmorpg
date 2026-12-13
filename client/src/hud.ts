@@ -60,12 +60,15 @@ export interface NpcDialogView {
   turnIns: QuestFullView[];
   inProgress: QuestFullView[];
   shop: Array<{ item: string; name: string; description: string; price: number; canAfford: boolean; icon?: string }>;
+  /** Revente (marchands) : objets du sac que le marchand rachète, `price` à l'unité. */
+  sell: Array<{ item: string; name: string; icon: string; count: number; price: number }>;
 }
 
 export interface NpcHandlers {
   onAccept(id: string): void;
   onTurnIn(id: string): void;
   onBuy(item: string): void;
+  onSell(item: string, count: number): void;
 }
 
 /** Carte du monde : données statiques fixées à l'ouverture (zones, repères). */
@@ -814,13 +817,24 @@ export class Hud {
         </div>`;
       }).join('')
       : '';
+    const resale = v.shop.length > 0
+      ? `<h3 class="section-title">Revente</h3>` + (v.sell.map((s) => `
+        <div class="inv-item">
+          <span class="ico" aria-hidden="true">${escapeText(s.icon)}</span>
+          <div class="txt"><b>${escapeText(s.name)} ×${s.count}</b><small>Rachat : ${s.price} or pièce</small></div>
+          <div class="act">
+            <button type="button" class="btn" data-sell="${escapeText(s.item)}" data-count="1" aria-label="Vendre 1 ${escapeText(s.name)} pour ${s.price} or">Vendre 1</button>
+            ${s.count > 1 ? `<button type="button" class="btn" data-sell="${escapeText(s.item)}" data-count="${s.count}" aria-label="Tout vendre : ${s.count} × ${escapeText(s.name)} pour ${s.count * s.price} or">Tout vendre (${s.count})</button>` : ''}
+          </div>
+        </div>`).join('') || '<div class="empty">Rien à revendre : le butin des monstres se revend ici.</div>')
+      : '';
+    const all = turnIns + offers + ongoing + shop + resale;
     return `
       <div class="sheet" role="dialog" aria-modal="true" aria-label="Dialogue avec ${escapeText(v.npc.name)}">
         <header><h2>${escapeText(v.npc.name)} <span class="sub">${escapeText(v.npc.role)} · ${this.gold} or</span></h2><button type="button" class="close" aria-label="Fermer">✕</button></header>
         <div class="body">
           <p>« ${escapeText(v.greeting)} »</p>
-          ${turnIns}${offers}${ongoing}${shop}
-          ${turnIns + offers + ongoing + shop === '' ? '<div class="empty">Rien à faire ici pour le moment.</div>' : ''}
+          ${all || '<div class="empty">Rien à faire ici pour le moment.</div>'}
         </div>
       </div>`;
   }
@@ -846,6 +860,7 @@ export class Hud {
     else if (d.accept) this.npcHandlers?.onAccept(d.accept);
     else if (d.turnin) this.npcHandlers?.onTurnIn(d.turnin);
     else if (d.buy) this.npcHandlers?.onBuy(d.buy);
+    else if (d.sell) this.npcHandlers?.onSell(d.sell, Number(d.count) || 1);
   }
 
   dispose(): void {
