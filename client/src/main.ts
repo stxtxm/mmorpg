@@ -49,6 +49,7 @@ import {
 } from './net/sync';
 import { lockedAtFrom } from './zones';
 import { registerSW } from 'virtual:pwa-register';
+import { installChunkReload } from './chunk-reload';
 
 // PWA : enregistrement via virtual:pwa-register (injectRegister désactivé dans vite.config).
 // registerType 'autoUpdate' -> reload auto quand un nouveau SW prend la main (corrige le
@@ -66,6 +67,7 @@ registerSW({
     window.setInterval(check, 30 * 60 * 1000);
   },
 });
+installChunkReload();
 
 const WORLD_RADIUS_DEFAULT = 100;
 const SPEED_DEFAULT = 6;
@@ -745,7 +747,7 @@ function adaptiveTick(now: number): void {
   const next = adaptiveDowngrade({ quality: settings.quality, sample, now, lastChangeAt: lastQualityChangeAt });
   if (!next) return;
   applySettings({ ...settings, quality: next, shadows: next !== 'low', halos: QUALITY_PRESETS[next].halo > 0 });
-  hud?.setStatus(`Qualité allégée automatiquement : ${qualityLabel(next).toLowerCase()} (${adaptText}).`, online ? 'online' : 'offline');
+  hud?.toast('info', `Qualité graphique : ${qualityLabel(next).toLowerCase()}`);
   window.clearTimeout(resizeTimer);
   window.setTimeout(() => {
     if (engine) renderPixels = engine.getRenderWidth() * engine.getRenderHeight();
@@ -780,9 +782,7 @@ function measurePerformance(): void {
 
     if (rec !== settings.quality) {
       applySettings({ ...settings, quality: rec, shadows: rec !== 'low', halos: QUALITY_PRESETS[rec].halo > 0 });
-      hud?.setStatus(`Qualité adaptée : ${qualityLabel(rec).toLowerCase()} (${detail}).`, online ? 'online' : 'offline');
-    } else {
-      hud?.setStatus(`Qualité conservée : ${qualityLabel(rec).toLowerCase()} (${detail}).`, online ? 'online' : 'offline');
+      hud?.toast('info', `Qualité graphique : ${qualityLabel(rec).toLowerCase()}`);
     }
     window.setTimeout(() => {
       if (engine) renderPixels = engine.getRenderWidth() * engine.getRenderHeight();
@@ -878,8 +878,12 @@ function triggerActorAction(
 const identityMatrix = Matrix.Identity();
 function spawnWorldFloat(worldPos: Vector3, text: string, kind: 'hit' | 'hurt' | 'crit'): void {
   if (!scene || !camera || !engine || !hud) return;
-  const viewport = camera.viewport.toGlobal(engine.getRenderWidth(), engine.getRenderHeight());
+  // Taille CSS du canvas, pas celle du tampon de rendu (réduit en qualité basse) : le HUD place en pixels CSS.
+  const w = canvas.clientWidth, h = canvas.clientHeight;
+  const viewport = camera.viewport.toGlobal(w, h);
   const p = Vector3.Project(worldPos, identityMatrix, scene.getTransformMatrix(), viewport);
+  // Hors champ ou derrière la caméra (profondeur hors de 0..1) : rien à afficher.
+  if (p.z < 0 || p.z > 1 || p.x < 0 || p.x > w || p.y < 0 || p.y > h) return;
   hud.spawnFloat(p.x, p.y, text, kind);
 }
 
@@ -953,7 +957,8 @@ function connect(): void {
     // 4001 : ce personnage vient de se connecter ailleurs. Se reconnecter tout seul
     // éjecterait l'autre fenêtre à son tour, sans fin.
     if (ev.code === 4001) {
-      hud?.setStatus('Connecté ailleurs — ce personnage joue dans une autre fenêtre. Menu : « Se reconnecter au serveur » pour reprendre ici.', 'offline');
+      hud?.setStatus('Connecté ailleurs', 'offline');
+      hud?.toast('danger', 'Ce personnage joue dans une autre fenêtre. Menu : « Se reconnecter au serveur » pour reprendre ici.');
       return;
     }
     scheduleRetry('Connexion perdue.');
@@ -966,7 +971,8 @@ function scheduleRetry(reason: string): void {
   if (!inWorld) return;
   const delay = Math.min(1000 * Math.pow(2, Math.min(attempts, 3)), MAX_RETRY_DELAY_MS);
   attempts += 1;
-  hud?.setStatus(`${reason} Mode solo — reconnexion dans ${Math.round(delay / 1000)} s (essai ${attempts}).`, 'offline');
+  hud?.setStatus(`Hors ligne — essai ${attempts} dans ${Math.round(delay / 1000)} s`, 'offline');
+  if (attempts === 1) hud?.toast('danger', `${reason} Mode solo, reconnexion automatique.`);
   clearTimeout(retryTimer);
   retryTimer = window.setTimeout(() => connect(), delay);
 }
@@ -1035,9 +1041,8 @@ function onServerMessage(raw: string): void {
       for (const [id, a] of remotes) if (!ids.has(id)) { a.char.dispose(); remotes.delete(id); }
       for (const id of pendingRemotes.keys()) if (!ids.has(id)) pendingRemotes.delete(id);
       const count = msg.online ?? msg.players.length;
-      hud?.setStatus(COARSE_POINTER
-        ? `En ligne — ${count} joueur(s)`
-        : `En ligne — ${count} joueur(s). ZQSD / flèches pour bouger, Échap pour le menu.`, 'online');
+      hud?.setStatus(`En ligne — ${count} joueur(s)`, 'online');
+      if (!COARSE_POINTER) hud?.toast('info', 'ZQSD / flèches pour bouger, Échap pour le menu.'); // la pastille ne dit que la connexion
       if (msg.boss) applyBoss(msg.boss);
       startPing();
       break;
@@ -1141,7 +1146,7 @@ function onServerMessage(raw: string): void {
         ? (mine.leveledUp ? ` Niveau ${mine.level} atteint !` : ` +${mine.xp} XP.`)
         : '';
       const savedTag = mine ? ' Progrès sauvegardé' : '';
-      hud?.setStatus(`Boss vaincu ! (tier ${msg.tier})${gain}${savedTag} Un monstre plus fort apparaît…`, 'online');
+      hud?.toast('level', `Boss vaincu ! (tier ${msg.tier})${gain}${savedTag} Un monstre plus fort apparaît…`);
       break;
     }
   }
@@ -1164,7 +1169,7 @@ function applySelfState(me: ServerPlayer): void {
       predicted = { x: me.x, z: me.z };
       pending = [];
       self?.root.position.set(me.x, groundY(me.x, me.z), me.z);
-      hud?.setStatus('De retour en jeu.', online ? 'online' : 'offline');
+      hud?.toast('info', 'De retour en jeu.');
     }
   }
   hud?.setDead(dead ? (me.respawnIn ?? 0) : null);
@@ -1238,8 +1243,9 @@ function showDamage(events: DamageEvent[]): void {
       crit: e.crit,
       ability: e.ability,
     };
-    combatLog = addEntry(combatLog, entry);
-    hud?.pushCombatLine(formatEntry(entry), e.target === selfId ? 'in' : e.crit ? 'crit' : 'out');
+    const mine = e.attacker === selfId || e.target === selfId; // seuls les coups du joueur, pas ceux de tout le serveur
+    if (mine) combatLog = addEntry(combatLog, entry);
+    if (mine) hud?.pushCombatLine(formatEntry(entry), e.target === selfId ? 'in' : e.crit ? 'crit' : 'out');
 
     if (e.attacker === 'mob' || e.ability === 'mob') {
       mobSystem?.triggerAttack(e.attacker);
@@ -1392,7 +1398,7 @@ function tryAbility(id: AbilityId, now: number): void {
       ? Math.hypot(predicted.x - bossPos.x, predicted.z - bossPos.z) <= ability.range + bossRange + 0.5
       : false;
     if (!(near && near.dist <= mobReach) && !bossReach) {
-      hud?.setStatus(`Trop loin pour ${id === 'skill' ? 'la compétence' : 'frapper'} — approche-toi d'un ennemi.`, online ? 'online' : 'offline');
+      hud?.toast('info', `Trop loin pour ${id === 'skill' ? 'la compétence' : 'frapper'} — approche-toi d'un ennemi.`);
       if (self) {
         triggerActorAction(self, id === 'skill' ? 'skill' : 'attack', 240, now);
         vfxSystem?.spawnSlash(
@@ -1485,7 +1491,8 @@ function questViewFrom(def: NonNullable<ReturnType<typeof questDef>>, state?: Qu
     summary: def.summary,
     giverName: npcDef(def.giver)?.name ?? def.giver,
     turnInName: npcDef(def.turnIn)?.name ?? def.turnIn,
-    objectives,
+    // Un objectif « remettre » n'est atteint qu'une fois la quête rendue : l'objet en sac ne le coche pas.
+    objectives: objectives.map((o, i) => (def.objectives[i].kind === 'deliver' && state?.completedAt === undefined ? { ...o, have: 0 } : o)),
     rewards: rewardText(def),
     ready: state !== undefined && state.completedAt === undefined && objectives.every((o) => o.have >= o.need),
   };
