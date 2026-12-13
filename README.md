@@ -48,13 +48,13 @@ npm run start -w server   # node server/dist/index.js  (PORT=2567)
 **Desktop clavier** (symétriques, **remappables** dans `client/src/input.ts` → `DEFAULT_KEYMAP`, pas de timing serré) :
 
 - Déplacer : **Z Q S D** (AZERTY, France) ou **flèches**. (WASD retiré.) Matching `event.key` (AZERTY-safe), remappable.
-- Compétence : **Espace** / **Entrée** (attaque de base) · **E** (compétence) · **F** (esquive).
-- Vie du village : **T** parler au PNJ le plus proche · **J** journal de quêtes / sac · **C** chat.
+- Compétence : **Espace** / **Entrée** (attaque de base) · **E** (compétence) · **F** (esquive) · **R** (potion rapide : la potion du sac la mieux ajustée aux PV manquants).
+- Vie du village : **T** parler au PNJ le plus proche · **J** journal de quêtes / sac · **C** chat. La feuille d'un PNJ regroupe ce qu'il propose : quêtes, boutique et revente du butin (marchandes), amélioration de l'arme et de l'armure (forgeronne), contrats du jour (crieuse) ; un bouton impossible reste visible, grisé, avec sa raison (« Il te manque 12 or », « Niveau 5 requis »).
 - Focus clavier visible ; avec le focus sur un bouton (Tab), **Espace** et **Entrée** l'activent au lieu d'attaquer ; zoom navigateur **non** bloqué.
 
 **Mobile tactile** (PWA, `touch-action:none` sur le canvas seul) :
 
-- **Joystick virtuel** gauche (pointer events, capture, reset), **boutons d'action** droit (attaque, compétence, esquive), bouton contextuel « Parler », journal/sac, chat, cibles **≥44px**, safe-area (`env()`), plein écran.
+- **Joystick virtuel** gauche (pointer events, capture, reset), **boutons d'action** droit (attaque, compétence, esquive, potion rapide avec le nombre de potions et son délai), bouton contextuel « Parler », journal/sac, chat, cibles **≥44px**, safe-area (`env()`), plein écran.
 
 ## Accessibilité (intégrée, pas en ajout)
 
@@ -69,8 +69,8 @@ npm run start -w server   # node server/dist/index.js  (PORT=2567)
 ```
 client/src/
   main.ts      scène Babylon, caméra suivi, acteurs, sync réseau, HUD RPG, repli offline
-  input.ts     InputManager clavier (AZERTY/QWERTY) + tactile, remappable (déplacement, capacités, parler/journal/chat)
-  hud.ts       HUD accessible + joystick/boutons + journal, dialogue PNJ, sac, chat, notifications
+  input.ts     InputManager clavier (AZERTY/QWERTY) + tactile, remappable (déplacement, capacités, potion, parler/journal/chat)
+  hud.ts       HUD accessible + joystick/boutons + journal, dialogue PNJ (boutique, revente, forge, contrats du jour), sac, chat, notifications
   entities.ts  rendu des mobs (sangliers) et des PNJ (personnages 3D + marqueurs de quête)
   protocol.ts  types protocole WS
 server/src/

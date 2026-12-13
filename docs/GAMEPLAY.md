@@ -54,14 +54,24 @@ gauche de l'écran) et `+Z` au **sud** (en bas).
 
 **Desktop** (remappables dans le menu → Commandes) :
 - Se déplacer : **Z Q S D** (AZERTY) ou flèches.
-- **Espace** attaque de base · **E** compétence · **F** esquive (i-frames).
+- **Espace** attaque de base · **E** compétence · **F** esquive (i-frames) · **R** potion rapide.
 - **T** parler au PNJ le plus proche · **J** journal de quêtes / sac · **M** carte · **C** chat · **Échap** menu.
 
 **Mobile** (PWA, boutons ≥ 44 px, safe-area) :
-- Joystick de déplacement à gauche, boutons de compétence à droite.
+- Joystick de déplacement à gauche, boutons de compétence et de potion à droite.
 - Bouton contextuel **« Parler à … »** quand un PNJ est proche.
 - Boutons 🗺 (carte), 📜 (journal/sac), 💬 (chat), ☰ (menu), ⛶ (plein écran).
 - Le journal, la carte et les dialogues s'ouvrent en **feuille plein écran** (bottom sheet).
+
+**Dans le HUD** (bureau et mobile) :
+- **Potion rapide** (🧪, touche R) : boit la potion du sac dont le soin est le plus proche des PV
+  manquants. Le bouton affiche le nombre de potions et le délai commun ; il est grisé sans potion ou
+  pendant le délai, comme « Utiliser » dans le sac (« Prête dans 9 s »).
+- La feuille d'un PNJ regroupe ce qu'il propose : quêtes, boutique et **revente** du butin
+  (marchandes : « Vendre 1 », « Tout vendre »), **forge** (Bruni : palier actuel et suivant, coût
+  possédé / requis), **contrats du jour** (Edda, avec le délai avant les suivants). Un bouton
+  impossible reste visible, grisé, avec la raison que le serveur opposerait (« Niveau 5 requis »).
+- Au niveau maximal, la barre d'XP indique « Niveau max ».
 
 ## Monstres
 
