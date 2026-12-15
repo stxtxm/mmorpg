@@ -1,0 +1,190 @@
+name: AI research
+run-name: "AI research (${{ inputs.dry_run && 'dry-run' || 'quotidien' }})"
+
+# Recherche produit quotidienne : stats des bots + état du jeu + recherche
+# externe (webfetch/websearch) → propositions d'évolution validées par
+# triage-publish.mjs (mêmes classes bug/contenu/innovation, mêmes plafonds et
+# dédoublonnage que le triage). Cron quotidien + déclenchement manuel.
+on:
+  schedule:
+    # Tous les jours à 9:37 UTC (heure creuse, décalé des autres crons).
+    - cron: '37 9 * * *'
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: "Ne rien écrire sur GitHub : le job publish affiche ce qu'il ferait"
+        required: false
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ai-research
+  cancel-in-progress: false
+
+jobs:
+  prepare:
+    name: préparer le bundle de recherche (lecture seule)
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      issues: read
+    outputs:
+      found: ${{ steps.reports.outputs.found }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: récupérer le dernier rapport de bots (stats)
+        id: reports
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          FOUND=false
+          if git ls-remote --exit-code --heads origin bot-reports >/dev/null 2>&1; then
+            rm -rf bot-reports
+            git clone -q --depth 1 --branch bot-reports \
+              "https://github.com/${GITHUB_REPOSITORY}.git" bot-reports
+            LATEST=$(find bot-reports -mindepth 1 -maxdepth 1 -type d ! -name '.*' -printf '%f\n' | sort | tail -1)
+            if [ -n "$LATEST" ] && [ -f "bot-reports/$LATEST/summary.json" ]; then
+              echo "REPORT_NAME=$LATEST" >> "$GITHUB_ENV"
+              FOUND=true
+            fi
+          fi
+          if [ "$FOUND" != "true" ]; then
+            echo "::notice::pas de rapport bot-reports exploitable : la recherche se fera sans stats."
+          fi
+          echo "found=$FOUND" >> "$GITHUB_OUTPUT"
+      - name: assembler le bundle de recherche
+        run: |
+          set -euo pipefail
+          {
+            echo "# Bundle de recherche produit — $(date -u +%F)"
+            echo ""
+            echo "## Stats des bots (dernier rapport : ${REPORT_NAME:-aucun})"
+            if [ -n "${REPORT_NAME:-}" ] && [ -f "bot-reports/$REPORT_NAME/summary.json" ]; then
+              cat "bot-reports/$REPORT_NAME/summary.json"
+            else
+              echo "(aucun rapport disponible)"
+            fi
+            echo ""
+            echo "## Jeu actuel — docs/GAMEPLAY.md"
+            cat docs/GAMEPLAY.md 2>/dev/null || echo "(absent)"
+            echo ""
+            echo "## 30 derniers commits (évolutions déjà livrées — ne pas reproposer)"
+            git log --oneline -30
+            echo ""
+            echo "## Issues actuellement ouvertes (dédupliquer strictement)"
+            node scripts/ai/trust.mjs open-issues
+          } > research-bundle.md
+          mkdir -p "$RUNNER_TEMP/bundle"
+          cp research-bundle.md "$RUNNER_TEMP/bundle/"
+          if [ -n "${REPORT_NAME:-}" ] && [ -d "bot-reports/$REPORT_NAME" ]; then
+            cp "bot-reports/$REPORT_NAME/summary.json" "$RUNNER_TEMP/bundle/" 2>/dev/null || true
+          fi
+      - uses: actions/upload-artifact@v4
+        with:
+          name: research-bundle
+          path: ${{ runner.temp }}/bundle
+          retention-days: 3
+
+  llm:
+    name: recherche + propositions par opencode
+    needs: prepare
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    env:
+      OPENCODE_MODELS: ${{ vars.OPENCODE_RESEARCH_MODELS || vars.OPENCODE_MODELS }}
+      OPENCODE_ROLE: research
+      OPENCODE_MODEL: ${{ vars.OPENCODE_MODEL }}
+      # Configuration d'opencode figée dans /tmp, rien du dossier de travail (cf. ai-triage.yml).
+      OPENCODE_CONFIG: /tmp/opencode.json
+      OPENCODE_DISABLE_PROJECT_CONFIG: '1'
+      OPENCODE_TIMEOUT_MIN: '10'
+      OPENCODE_IDLE_S: '120'
+      # Recherche web : budget plus large que le triage (plusieurs fetch).
+      OPENCODE_BUDGET_S: '1500'
+      OPENCODE_EXPECT_FILE: research-output.json
+      OPENCODE_EXPECT_RE: '"issues"'
+      GIT_TERMINAL_PROMPT: '0'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup-opencode
+      - uses: actions/download-artifact@v4
+        with:
+          name: research-bundle
+          path: .
+      - name: recherche + propositions par opencode
+        id: opencode
+        run: |
+          set -euo pipefail
+          cp opencode.json /tmp/opencode.json
+          # La recherche externe est le but du workflow : websearch autorisé
+          # pour CE job seulement (le reste du pipeline garde le deny du repo).
+          sed -i 's/"websearch": "deny"/"websearch": "allow"/' /tmp/opencode.json
+          { cat scripts/ai/research.md; printf '\n\n---\n# AGENTS.md (règles du projet)\n\n'; cat AGENTS.md; } > /tmp/research.md
+          rm -f "$OPENCODE_EXPECT_FILE"
+          scripts/ai/run-opencode.sh /tmp/research.md
+      - name: résumé
+        if: always()
+        run: |
+          if [ -f /tmp/opencode-meta.json ]; then
+            jq -r '"- **Modèle** : `\(.model)` en `\(.elapsedSec)s` (tentative \(.attempt)/\(.totalModels))"' /tmp/opencode-meta.json >> "$GITHUB_STEP_SUMMARY" || true
+          fi
+          if [ -f research-output.json ]; then
+            echo "### Propositions brutes" >> "$GITHUB_STEP_SUMMARY"
+            head -c 4000 research-output.json >> "$GITHUB_STEP_SUMMARY"
+          fi
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: research-output
+          path: research-output.json
+          if-no-files-found: ignore
+          retention-days: 3
+
+  publish:
+    name: publier les propositions (validation, dédoublonnage, plafonds)
+    needs: [prepare, llm]
+    if: always() && needs.prepare.result == 'success'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      issues: write
+      actions: write   # gh workflow run ai-dev.yml sur les contenus mineurs créés
+    env:
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      DRY_RUN: ${{ inputs.dry_run || 'false' }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        continue-on-error: true
+        with:
+          name: research-output
+          path: ${{ runner.temp }}/research
+      - name: publier les propositions
+        run: |
+          set -euo pipefail
+          scripts/ai/act.sh gh label create ai:candidate --color FBCA04 --description 'Issue candidate AI (triage bots)' --force
+          scripts/ai/act.sh gh label create ai:dev --color 0E8A16 --description 'Declenche le dev AI sur cette issue' --force
+          scripts/ai/act.sh gh label create ai:amelioration --color D93F0B --description 'Proposition d amelioration substantielle (grosse update)' --force
+          scripts/ai/act.sh gh label create ai:blocked --color B60205 --description 'Dev AI bloque : intervention humaine' --force
+          scripts/ai/act.sh gh label create ai --color 7057ff --description "Issue/PR produite par l'agent AI" --force
+          scripts/ai/act.sh gh label create equilibrage --color 1D76DB --description 'Changement borne d une constante, prouve par la simulation' --force
+          scripts/ai/act.sh gh label create contenu --color C2E0C6 --description 'Ajout mineur avec les mecaniques existantes' --force
+          scripts/ai/act.sh gh label create bug --color d73a4a --description 'Defaut prouve par un rapport' 2>/dev/null || true
+          # Rapport factice « sain » : seuls les propositions du modèle sont publiées
+          # (computeFindings ne produit rien sur un summary vide, par construction).
+          printf '{"mode":"collect","anomalies":[],"anomalyCount":0,"balanceFindings":{}}' > research-stub.json
+          node scripts/ai/triage-publish.mjs publish research-stub.json research "$RUNNER_TEMP/research/research-output.json"

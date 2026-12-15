@@ -10,6 +10,7 @@ bots.yml (collecte deux fois par heure ; playtest quotidien = session de bots �
               └─► ai-review.yml (‖ simulation A/B si equilibrage) ──► squash merge du commit relu ──► pages.yml, deploy-cloudflare.yml
                     └─ corrections, CI rouge ou conflit ──► ai-dev.yml -f pr=P (2 cycles au plus)
 ai-watchdog.yml : relance tout maillon resté en plan (fin de CI, AI dev, AI triage ; et toutes les heures)
+ai-research.yml (quotidien) : stats bots + état du jeu + recherche externe → mêmes classes validées par triage-publish.mjs
 ```
 
 ## Trois jobs par workflow AI
@@ -25,6 +26,7 @@ Un modèle lit du texte public (issues, diffs, rapports) : il peut être manipul
 `publish` tourne même quand le modèle a échoué (`always()`) :
 
 - **ai-triage** : `triage-output.json` (256 Kio au plus) → `scripts/ai/triage-publish.mjs`. Les constats calculés sont publiés même si aucun modèle n'a répondu.
+- **ai-research** : `research-output.json` (même schéma) → `triage-publish.mjs publish` sur un résumé factice sain : seuls les propositions du modèle sont publiées (plafonds, dédoublonnage et cooldown innovation identiques au triage). `websearch` n'est autorisé que pour ce job (le `opencode.json` du runner est retouché à la volée).
 - **ai-review** : `.git/ai-review-output.md`, dont seule la dernière ligne `VERDICT: APPROVE|REQUEST_CHANGES` compte (jamais le journal du modèle ; seule sa dernière réponse peut remplacer le fichier, voir « Modèles et budgets ») → `scripts/ai/merge-guard.mjs`. Sans verdict : `unavailable`, ni merge ni renvoi.
 - **ai-dev** : tout l'arbre de travail figé en patch, plus le résumé `.git/ai-summary.md` → `scripts/ai/dev-patch.sh push`.
 
