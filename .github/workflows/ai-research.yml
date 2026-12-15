@@ -60,6 +60,8 @@ jobs:
           fi
           echo "found=$FOUND" >> "$GITHUB_OUTPUT"
       - name: assembler le bundle de recherche
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           set -euo pipefail
           {
