@@ -56,6 +56,8 @@ Un label posé avec `GITHUB_TOKEN` ne déclenche aucun workflow : le triage lanc
 - titres refusés par décision du propriétaire : le boss mondial (désactivé) n'est jamais reproposé ;
 - aucun plafond sur le nombre d'issues ouvertes, aucun blocage sur un monde en pause.
 
+**Rapport sain : le pipeline propose quand même.** Un playtest sans anomalie (couverture complète hors boss désactivé, équilibrage dans les fourchettes) ne doit pas rendre une sortie vide : `scripts/ai/triage.md` impose au moins une proposition concrète et nouvelle (contenu mineur ou innovation sourcée, dédoublonnée contre les issues ouvertes et les évolutions livrées), après lecture de `docs/GAMEPLAY.md` et du code. La recherche quotidienne (`scripts/ai/research.md`) applique la même règle. Sans cela, les runs de triage réussissaient mais restaient muets (`triage-output.json` à `{"issues":[]}`) et le watchdog ouvrait l'alerte « Pipeline AI muet » au bout de 36 h (#172).
+
 **Porte d'ai-dev** (`devGate`, au début du job `prepare`) : une issue ouverte par un compte externe est refusée (label retiré, commentaire) ; une `ai:amelioration` n'est développée qu'après un `ai:dev` posé par un humain et pas retiré par un humain depuis (les poses et retraits faits par une application `[bot]` ne comptent pas).
 
 ## Garde-fous d'auto-merge
@@ -113,7 +115,7 @@ Un mur de quota (dont « Sign up for free to continue » de Kilo) fait sauter le
 ## Cadence et watchdog
 
 - `bots.yml` lit `/bots/report` (lecture passive) et lance le triage sur anomalie ou forçage. Sans triage de playtest réussi depuis 12 h, il lance une session de playtest qui force le triage, **même si le monde est en pause** ; après un échec, nouvel essai au plus tôt 4 h plus tard (`decideCollectTrigger`, `scripts/bots/triage-helper.mjs`). Seuls les 200 derniers rapports restent sur `bot-reports`.
-- Le triage saute le modèle seulement si le rapport de collecte est sain et qu'une innovation a été proposée depuis moins de 12 h (`skipModel`).
+- Le triage saute le modèle seulement si le rapport de collecte est sain et qu'une innovation a été proposée depuis moins de 12 h (`skipModel`) ; sur un playtest (forcé), le modèle tourne toujours et doit produire au moins une proposition même si tout est sain.
 - `ai-watchdog.yml` relance : `bots.yml` si aucun de ses runs n'a réussi depuis 4 h 30 ; ai-dev pour une issue `ai:dev` sans PR finie (45 min après son dernier run, 4 h après un échec ; une issue par passage) ; `ai:dev` sur une issue `ai:blocked` depuis 12 h (3 fois au plus, marqueur `<!-- ai-retry -->`) ; ai-review pour une PR `ai/issue-*` prête dont le head n'a pas de review récente (30 min entre deux reviews) ; ai-triage pour un rapport critique non trié ; la sonde des modèles. Il ouvre une issue si la CI `push` de master est rouge, et une alerte « Pipeline AI muet » si aucune issue `ai:candidate` n'a été créée depuis 36 h.
 - Le rappel par le cron du Worker Cloudflare (4 fois par jour, optionnel) est décrit dans `docs/DEPLOY.md`.
 
