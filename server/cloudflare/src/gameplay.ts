@@ -895,3 +895,69 @@ export function usePotion(
   const healed = Math.min(POTIONS[item], maxHp - hp);
   return { ok: true, hp: hp + healed, items: removeItem(items, item, 1), healed };
 }
+
+// --- Journal de collection & bestiaire ---
+export interface BestiaryEntry { seen: boolean; kills: number; loots: string[]; }
+export interface CollectionLog { bestiary: Record<string, BestiaryEntry>; collection: Record<string, true>; exploration: Record<string, number>; npcs: Record<string, true>; rewards: string[]; medallion?: true; }
+export type CollectionEvent = { k: 'seen'; mob: string } | { k: 'kill'; mob: string; loots: readonly string[] } | { k: 'item'; id: string } | { k: 'explore'; zone: string; pct: number } | { k: 'npc'; id: string };
+export interface CollectionReward { zone: string; tier: number; gold: number; item?: string; title?: string; }
+export interface CollectionChange { log: CollectionLog; fresh: boolean; rewards: CollectionReward[]; medallion: boolean; }
+export const COLLECTION_TIERS = [25, 50, 75, 100] as const;
+export const ZONE_ITEMS: Record<string, string[]> = { lisiere: ['defense-sanglier', 'potion-soin', 'arme-1', 'armure-1', 'lettre-du-maire', 'lame-du-village'], 'bois-sombres': ['croc-de-loup', 'arme-2', 'armure-2', 'pli-scelle'], landes: ['essence-de-brume', 'arme-3', 'armure-3'], falaises: ['plume-de-harfang', 'griffe-d-ours', 'potion-majeure', 'arme-4', 'armure-4'], marais: ['ecaille-de-vipere', 'plaque-de-carapace', 'arme-5', 'armure-5'], cretes: ['fourrure-de-givre', 'bois-de-cerf', 'rapport-du-veilleur'] };
+export const ZONE_TITLES: Record<string, string> = { lisiere: 'Naturaliste de la Lisière', 'bois-sombres': 'Sentinelle des Ombres', landes: 'Veilleur des Landes', falaises: 'Guetteur des Falaises', marais: 'Passeur du Marais', cretes: 'Veilleur des Crêtes' };
+const KNOWN_MOBS = new Set(ZONES.flatMap((z) => z.spawns.map((s) => s.type)));
+const isCollectible = (id: string): boolean => Object.hasOwn(ITEMS, id) || /^(arme|armure)-[1-5]$/.test(id);
+export function emptyCollectionLog(): CollectionLog { return { bestiary: Object.create(null), collection: Object.create(null), exploration: Object.create(null), npcs: Object.create(null), rewards: [] }; }
+export function zoneCollection(zoneId: string): { mobs: string[]; items: string[]; total: number } { const mobs = zoneById(zoneId)?.spawns.map((s) => s.type) ?? [], items = ZONE_ITEMS[zoneId] ?? []; return { mobs, items, total: mobs.length + items.length + 1 }; }
+export function collectionEntries(): number { return ZONES.reduce((n, z) => n + zoneCollection(z.id).total, 0); }
+export function collectionPercent(log: CollectionLog, zoneId: string): number { const { mobs, items, total } = zoneCollection(zoneId), found = mobs.filter((m) => (log.bestiary[m]?.kills ?? 0) > 0).length + items.filter((i) => log.collection[i]).length + ((log.exploration[zoneId] ?? 0) >= 50 ? 1 : 0); return Math.round((found / total) * 100);
+}
+export function retroCollectionLog(items: Readonly<Record<string, number>>, quests: readonly QuestState[], exploration: Record<string, number>, gear?: Gear): CollectionLog {
+  const log = emptyCollectionLog();
+  for (const id of Object.keys(items)) if (Object.hasOwn(ITEMS, id)) log.collection[id] = true;
+  for (const slot of ['weapon', 'armor'] as const) for (let t = gear?.[slot] ?? 0; t >= 1; t--) log.collection[`${slot === 'weapon' ? 'arme' : 'armure'}-${t}`] = true;
+  for (const q of quests) { const def = questById(q.id); if (!def) continue; def.objectives.forEach((o, i) => { const n = Math.max(0, Math.floor(q.progress[i] ?? 0)); if (o.kind !== 'kill' || n <= 0) return; const e = (log.bestiary[o.target] ??= { seen: true, kills: 0, loots: [] }); e.seen = true; e.kills += n; }); }
+  for (const [z, pct] of Object.entries(exploration)) if (zoneById(z)) log.exploration[z] = Math.max(0, Math.min(100, Math.round(pct)));
+  for (const z of ZONES) for (const tier of COLLECTION_TIERS) if (collectionPercent(log, z.id) >= tier) log.rewards.push(`${z.id}:${tier}`);
+  if (ZONES.every((z) => collectionPercent(log, z.id) >= 100)) log.medallion = true;
+  return log;
+}
+export function sanitizeCollectionLog(raw: unknown): CollectionLog | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const r = raw as Record<string, unknown>, log = emptyCollectionLog(), num = (v: unknown): number => (typeof v === 'number' && Number.isFinite(v) ? v : 0);
+  if (r.bestiary && typeof r.bestiary === 'object') for (const [id, e] of Object.entries(r.bestiary as Record<string, unknown>)) if (e && typeof e === 'object' && KNOWN_MOBS.has(id) && id !== '__proto__' && id !== 'constructor' && id !== 'prototype') {
+    const v = e as Record<string, unknown>;
+    log.bestiary[id] = { seen: v.seen === true, kills: Math.max(0, Math.floor(num(v.kills))), loots: Array.isArray(v.loots) ? [...new Set(v.loots.filter((x): x is string => typeof x === 'string' && isCollectible(x)))] : [] };
+  }
+  if (r.collection && typeof r.collection === 'object') for (const [id, on] of Object.entries(r.collection as Record<string, unknown>)) if (on === true && isCollectible(id) && id !== '__proto__' && id !== 'constructor' && id !== 'prototype') log.collection[id] = true;
+  if (r.exploration && typeof r.exploration === 'object') for (const [id, pct] of Object.entries(r.exploration as Record<string, unknown>)) if (zoneById(id) && id !== '__proto__' && id !== 'constructor' && id !== 'prototype') log.exploration[id] = Math.max(0, Math.min(100, Math.round(num(pct))));
+  if (r.npcs && typeof r.npcs === 'object') for (const [id, on] of Object.entries(r.npcs as Record<string, unknown>)) if (on === true && NPCS.some((n) => n.id === id) && id !== '__proto__' && id !== 'constructor' && id !== 'prototype') log.npcs[id] = true;
+  if (Array.isArray(r.rewards)) log.rewards = [...new Set(r.rewards.filter((x): x is string => typeof x === 'string' && /^[a-z-]+:(25|50|75|100)$/.test(x)))];
+  if (r.medallion === true) log.medallion = true; return log;
+}
+export function updateCollectionLog(log: CollectionLog, ev: CollectionEvent, claim = true): CollectionChange {
+  let next = log, fresh = false;
+  if (ev.k === 'seen') { if (!next.bestiary[ev.mob]?.seen) { const cur = next.bestiary[ev.mob]; next = { ...next, bestiary: { ...next.bestiary, [ev.mob]: { seen: true, kills: cur?.kills ?? 0, loots: cur?.loots ?? [] } } }; fresh = true; } }
+  else if (ev.k === 'kill') {
+    const cur = next.bestiary[ev.mob] ?? { seen: false, kills: 0, loots: [] }, loots = [...cur.loots], collection = { ...next.collection };
+    for (const id of ev.loots) { if (!loots.includes(id)) loots.push(id); if (isCollectible(id) && !collection[id]) { collection[id] = true; fresh = true; } }
+    if (!cur.seen) fresh = true; next = { ...next, bestiary: { ...next.bestiary, [ev.mob]: { seen: true, kills: cur.kills + 1, loots } }, collection };
+  } else if (ev.k === 'item') { if (isCollectible(ev.id) && !next.collection[ev.id]) { next = { ...next, collection: { ...next.collection, [ev.id]: true } }; fresh = true; } }
+  else if (ev.k === 'explore') { if (zoneById(ev.zone)) { const pct = Math.max(0, Math.min(100, Math.round(ev.pct))), old = next.exploration[ev.zone] ?? -1; if (pct !== old) { next = { ...next, exploration: { ...next.exploration, [ev.zone]: pct } }; if (old < 0 || Math.floor(pct / 5) > Math.floor(old / 5)) fresh = true; } } }
+  else if (ev.k === 'npc' && NPCS.some((n) => n.id === ev.id) && !next.npcs[ev.id]) { next = { ...next, npcs: { ...next.npcs, [ev.id]: true } }; fresh = true; }
+  const rewards: CollectionReward[] = [];
+  if (claim) for (const z of ZONES) for (const tier of COLLECTION_TIERS) {
+    const key = `${z.id}:${tier}`;
+    if (collectionPercent(next, z.id) < tier || next.rewards.includes(key)) continue;
+    const gold = tier * 4 * (ZONES.indexOf(z) + 2), r: CollectionReward = { zone: z.id, tier, gold, item: tier === 25 ? 'potion-soin' : tier === 75 ? 'potion-majeure' : undefined, title: tier === 100 ? ZONE_TITLES[z.id] : undefined };
+    next = { ...next, rewards: [...next.rewards, key] }; rewards.push(r);
+  }
+  let medallion = false;
+  if (claim && !next.medallion && ZONES.every((z) => collectionPercent(next, z.id) >= 100)) { next = { ...next, medallion: true }; medallion = true; }
+  return { log: next, fresh: fresh || rewards.length > 0 || medallion, rewards, medallion };
+}
+export function collectionView(log: CollectionLog) {
+  const discovered = ZONES.reduce((n, z) => { const c = zoneCollection(z.id); return n + c.mobs.filter((m) => log.bestiary[m]?.seen).length + c.items.filter((i) => log.collection[i]).length; }, 0);
+  return { zones: ZONES.length, entries: collectionEntries(), discovered, bestiary: log.bestiary, collection: Object.keys(log.collection), exploration: log.exploration, npcs: Object.keys(log.npcs), rewards: log.rewards, medallion: log.medallion === true,
+    titles: log.rewards.flatMap((k) => { const [z, t] = k.split(':'); return Number(t) === 100 && ZONE_TITLES[z] ? [ZONE_TITLES[z]] : []; }), zoneItems: Object.fromEntries(ZONES.map((z) => [z.id, ZONE_ITEMS[z.id] ?? []])) };
+}

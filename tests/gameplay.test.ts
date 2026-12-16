@@ -524,3 +524,57 @@ describe('boutique & potions', () => {
     expect(b.items).toEqual(a.items);
   });
 });
+
+describe('journal de collection (bestiaire / collection / exploration)', () => {
+  it('rétroactivité : pré-remplit le bestiaire, les objets et l’exploration connus', () => {
+    const log = node.retroCollectionLog({ 'defense-sanglier': 4, 'croc-de-loup': 2 }, [
+      { id: 'q-bienvenue', progress: [1], acceptedAt: 1, completedAt: 2 },
+      { id: 'q-sangliers', progress: [5], acceptedAt: 1, completedAt: 2 },
+    ], { lisiere: 60, landes: 10 }, { weapon: 1, armor: 0 });
+    expect(log.bestiary['sanglier']).toMatchObject({ seen: true, kills: 5 });
+    expect(log.collection['defense-sanglier']).toBe(true);
+    expect(log.collection['arme-1']).toBe(true);
+    expect(log.exploration.lisiere).toBe(60);
+  });
+
+  it('un kill débloque la fiche, ajoute le butin une fois et atteint 25 % (récompense unique)', () => {
+    let log = node.emptyCollectionLog();
+    let res = node.updateCollectionLog(log, { k: 'kill', mob: 'sanglier', loots: ['defense-sanglier'] });
+    expect(res.fresh).toBe(true);
+    expect(res.log.bestiary['sanglier']).toEqual({ seen: true, kills: 1, loots: ['defense-sanglier'] });
+    expect(res.log.collection['defense-sanglier']).toBe(true);
+    // Pousser l'exploration pour franchir 25 %.
+    res = node.updateCollectionLog(res.log, { k: 'explore', zone: 'lisiere', pct: 60 });
+    expect(res.rewards.some((r) => r.zone === 'lisiere' && r.tier === 25)).toBe(true);
+    // Même kill : pas de nouvelle récompense.
+    res = node.updateCollectionLog(res.log, { k: 'kill', mob: 'sanglier', loots: ['defense-sanglier'] });
+    expect(res.rewards.filter((r) => r.tier === 25)).toEqual([]);
+  });
+
+  it('100 % des 6 zones donne le médaillon du naturaliste', () => {
+    let log = node.emptyCollectionLog();
+    let gotMedallion = false;
+    for (const z of node.ZONES) {
+      const { mobs, items } = node.zoneCollection(z.id);
+      for (const mob of mobs) log = node.updateCollectionLog(log, { k: 'kill', mob, loots: [] }).log;
+      for (const id of items) log = node.updateCollectionLog(log, { k: 'item', id }).log;
+      const r = node.updateCollectionLog(log, { k: 'explore', zone: z.id, pct: 100 });
+      log = r.log; gotMedallion ||= r.medallion;
+    }
+    expect(node.collectionPercent(log, 'lisiere')).toBe(100);
+    expect(log.medallion).toBe(true);
+    expect(gotMedallion).toBe(true);
+  });
+
+  it('sanitizeCollectionLog rejette les entrées inconnues et borne les valeurs', () => {
+    const log = node.sanitizeCollectionLog({ bestiary: { sanglier: { seen: true, kills: -2, loots: ['defense-sanglier', 'bidule'] }, bidule: { seen: true, kills: 1, loots: [] } }, collection: { 'defense-sanglier': true, '__proto__': true }, exploration: { lisiere: 500, nowhere: 10 }, rewards: ['lisiere:25', 'lisiere:999'], medallion: true, npcs: { 'npc-maire': true, x: true } });
+    expect(log?.bestiary.sanglier).toEqual({ seen: true, kills: 0, loots: ['defense-sanglier'] });
+    expect(log?.bestiary.bidule).toBeUndefined();
+    expect(log?.collection['defense-sanglier']).toBe(true);
+    expect(log?.collection['__proto__']).toBeUndefined();
+    expect(log?.exploration.lisiere).toBe(100);
+    expect(log?.exploration.nowhere).toBeUndefined();
+    expect(log?.rewards).toEqual(['lisiere:25']);
+    expect(log?.npcs['npc-maire']).toBe(true);
+  });
+});

@@ -1393,3 +1393,49 @@ describe('moteur : bots habitants et rapport', () => {
     }
   });
 });
+
+describe('journal de collection (moteur)', () => {
+  it('welcome contient le journal et un kill débloque la fiche + butin de la Lisière', () => {
+    const w = makeWorld({ seed: 1 });
+    const id = w.join('Ana', KEY, null, 2); // v2 : le journal voyage dans le snapshot s
+    const welcome = w.last(id, 'welcome');
+    expect(welcome.clog?.zones).toBe(6);
+    expect(welcome.clog?.entries).toBeGreaterThan(0);
+
+    // Placement du mob AVANT de déplacer le joueur pour que publish() le détecte.
+    const mobId = w.place('sanglier', 20.8, 0);
+
+    // Mouvement du joueur hors de l'enceinte du village (rayon sûr = 16) pour pouvoir combattre.
+    // Le village a un rayon sûr de 16 ; on bouge vers +X.
+    for (let step = 0; step < 80; step += 1) {
+      w.say(id, { t: 'input', dx: 0.3, dz: 0, seq: step });
+      w.run(0.05);
+    }
+
+    // Approche et frappe jusqu'à la mort.
+    for (let i = 0; i < 60; i++) { w.say(id, { t: 'attack', ability: 'basic', target: mobId }); w.run(0.3); }
+    const updates = w.all(id, 's').filter((m) => m.cl);
+    expect(updates.length).toBeGreaterThan(0);
+    const last = updates.at(-1)!.cl!;
+    expect(last.bestiary['sanglier']?.kills ?? 0).toBeGreaterThan(0);
+    expect(last.discovered).toBeGreaterThan(0);
+  });
+
+  it('le journal est persisté dans le profil et restauré à la reconnexion', () => {
+    const w = makeWorld({ seed: 2 });
+    const id = w.join('Ana', KEY, null);
+    // Placement du mob AVANT de déplacer le joueur.
+    const mobId = w.place('sanglier', 20.8, 0);
+    // Mouvement du joueur hors du village sûr.
+    for (let step = 0; step < 80; step += 1) {
+      w.say(id, { t: 'input', dx: 0.3, dz: 0, seq: step });
+      w.run(0.05);
+    }
+    for (let i = 0; i < 60; i++) { w.say(id, { t: 'attack', ability: 'basic', target: mobId }); w.run(0.3); }
+    const saved = w.engine.leave(id, w.now());
+    expect(saved?.profile.collectionLog?.bestiary['sanglier']?.kills ?? 0).toBeGreaterThan(0);
+    const id2 = w.join('Ana', KEY, saved?.profile ?? null);
+    const clog = w.last(id2, 'welcome').clog!;
+    expect(clog.bestiary['sanglier']?.kills ?? 0).toBeGreaterThan(0);
+  });
+});

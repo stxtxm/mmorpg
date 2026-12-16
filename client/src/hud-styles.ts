@@ -467,6 +467,12 @@ export const HUD_CSS = `
 #hud .sheet .why{display:block;font-size:12px;line-height:1.35;color:#ffd98a;opacity:1} /* raison d'un bouton grisé (achat, forge, potion) */
 #hud .sheet .why:empty{display:none}
 #hud .empty{padding:10px;text-align:center;font-size:12px;opacity:.72}
+#hud .clog-tabs{padding:0;border-top:1px solid rgba(255,255,255,.08);padding-top:8px}
+#hud .clog-list{list-style:none;margin:0;padding:0;display:grid;gap:6px}
+#hud .clog-entry .clog-count{flex:none;font-size:12px;font-weight:800;color:var(--gold)}
+#hud .clog-pager{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin:0}
+#hud .clog-tier{display:inline-block;margin-left:6px;padding:2px 7px;border-radius:999px;border:1px solid rgba(255,255,255,.22);font-size:12px}
+#hud .clog-tier[data-done="true"]{background:rgba(58,168,92,.25);border-color:#3fb96a;font-weight:700}
 
 /* =====================================================================
    Trois axes indépendants (une règle ne dépend que de ce qu'elle mesure) :
