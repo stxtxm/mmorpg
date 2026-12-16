@@ -1125,12 +1125,12 @@ function onServerMessage(raw: string): void {
         mobSystem?.sync(lastMobs);
       }
 
+      if (msg.cl) { myClog = msg.cl; applyClog(); }
       if (msg.me) applySelfV2(msg.me, now);
       if (msg.boss !== undefined) applyBoss(msg.boss);
       break;
     }
     case 'progress': applyProgress(msg.progress); break;
-    case 'collectionLogUpdate': myClog = msg.clog; applyClog(); break;
     case 'toast': {
       hud?.toast(msg.kind, msg.text);
       if (msg.kind === 'level' && self) {

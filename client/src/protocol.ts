@@ -159,7 +159,6 @@ export type ServerToClient =
   | { t: 'damage'; events: DamageEvent[] }
   | { t: 'bossDefeated'; tier: number; leaderboard: Array<{ id: string; damage: number }>; rewards?: BossReward[] }
   | { t: 'progress'; progress: PlayerProgress }
-  | { t: 'collectionLogUpdate'; clog: CollectionLogView }
   | { t: 'toast'; kind: ToastKind; text: string }
   | { t: 'chat'; from: string; name: string; text: string; at: number }
   | { t: 'pong'; ts: number }
@@ -195,6 +194,8 @@ export type SnapshotV2 = {
   ts: number;
   /** Seulement si un champ autre que `ackMs` a changé. */
   me?: SelfV2;
+  /** Journal de collection, seulement quand il a changé. */
+  cl?: CollectionLogView;
   /** Joueurs proches dont l'état a changé depuis le dernier envoi à ce client. */
   p?: PlayerV2[];
   /** À l'entrée dans la zone d'intérêt, ou si ces champs changent. */

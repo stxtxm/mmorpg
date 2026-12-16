@@ -265,6 +265,8 @@ interface View {
   me: string;
   /** Dégâts en attente (JSON) : joints au prochain snapshot, ou dès ce tick s'ils concernent le client (`urgent`). */
   hits: string[];
+  /** Journal de collection modifié, à joindre au prochain snapshot. */
+  clog: boolean;
   urgent: boolean;
   /** Décalage du tour de réévaluation en foule (étale les clients). */
   phase: number;
@@ -534,7 +536,7 @@ export class GameEngine {
     };
     if ((hello.v ?? 0) >= 2) {
       // Session v2 : le monde arrive par les snapshots `s` de sa zone d'intérêt.
-      p.view = { players: { reps: [], sent: [] }, mobs: { reps: [], sent: [] }, me: '', hits: [], urgent: false, phase: this.humans.size % RESELECT_EVERY };
+      p.view = { players: { reps: [], sent: [] }, mobs: { reps: [], sent: [] }, me: '', hits: [], urgent: false, clog: false, phase: this.humans.size % RESELECT_EVERY };
       this.send(p, { ...welcome, players: [this.pub(p, now)], v: 2, online: this.players.size });
     } else {
       this.legacy.add(p);
@@ -1478,7 +1480,7 @@ export class GameEngine {
     for (const r of res.rewards) { p.gold += r.gold; if (r.item) p.items = addItem(p.items, r.item, 1); this.toast(p, 'quest', `Collection ${ZONES.find((z) => z.id === r.zone)?.name ?? r.zone} ${r.tier} % : +${r.gold} or${r.item ? `, ${ITEMS[r.item]?.name ?? r.item}` : ''}${r.title ? `, titre « ${r.title} »` : ''}.`); }
     if (res.medallion) this.toast(p, 'quest', 'Médaillon du naturaliste obtenu : les 6 zones sont complètes à 100 %.');
     if (res.rewards.length > 0 || res.medallion) this.progress(p);
-    if (res.fresh) this.send(p, { t: 'collectionLogUpdate', clog: collectionView(p.collectionLog) });
+    if (p.view) p.view.clog = true;
   }
   private publish(now: number): void {
     for (const p of this.humans) {
@@ -1503,6 +1505,7 @@ export class GameEngine {
       const view = p.view;
       if (!view) continue;
       let body = full ? this.snapshotFor(p, view, now) + boss : '';
+      if (full && view.clog) { body += `,"cl":${JSON.stringify(collectionView(p.collectionLog))}`; view.clog = false; }
       // Chaque message coûte un appel système par client : seuls ses propres dégâts n'attendent pas le snapshot.
       if (view.hits.length > 0 && (full || view.urgent)) {
         body += `,"d":[${view.hits.join()}]`;

@@ -1397,7 +1397,7 @@ describe('moteur : bots habitants et rapport', () => {
 describe('journal de collection (moteur)', () => {
   it('welcome contient le journal et un kill débloque la fiche + butin de la Lisière', () => {
     const w = makeWorld({ seed: 1 });
-    const id = w.join('Ana', KEY, null); // v1 pour lire state facilement
+    const id = w.join('Ana', KEY, null, 2); // v2 : le journal voyage dans le snapshot s
     const welcome = w.last(id, 'welcome');
     expect(welcome.clog?.zones).toBe(6);
     expect(welcome.clog?.entries).toBeGreaterThan(0);
@@ -1414,9 +1414,9 @@ describe('journal de collection (moteur)', () => {
 
     // Approche et frappe jusqu'à la mort.
     for (let i = 0; i < 60; i++) { w.say(id, { t: 'attack', ability: 'basic', target: mobId }); w.run(0.3); }
-    const updates = w.all(id, 'collectionLogUpdate');
+    const updates = w.all(id, 's').filter((m) => m.cl);
     expect(updates.length).toBeGreaterThan(0);
-    const last = updates.at(-1)!.clog;
+    const last = updates.at(-1)!.cl!;
     expect(last.bestiary['sanglier']?.kills ?? 0).toBeGreaterThan(0);
     expect(last.discovered).toBeGreaterThan(0);
   });
