@@ -21,10 +21,11 @@ import {
   type AbilityId, type Boss,
 } from './combat.js';
 import {
-  DAILY_QUESTS, DAY_MS, GEAR, GEAR_NPC, ITEMS, NPCS, NPC_TALK_RANGE, POTIONS, POTION_COOLDOWN_MS, QUESTS, SELL, SHOPS,
-  VILLAGE_CENTER, VILLAGE_SAFE_RADIUS, ZONES,
-  acceptQuest, addItem, applyQuestRewards, buyItem, canAcceptQuest, countItem, dailyOffers, dayIndex, isQuestCompleted,
-  purgeDailies, questById, questReady, recordKill, removeItem, sellItem, shopFor, turnInQuest, upgradeGear, usePotion,
+  ALL_DAILY_QUESTS, DAY_MS, GEAR, GEAR_NPC, ITEMS, NPCS, NPC_TALK_RANGE, POTIONS, POTION_COOLDOWN_MS, QUESTS,
+  REPUTATION_THRESHOLDS, SELL, SHOPS, VILLAGE_CENTER, VILLAGE_SAFE_RADIUS, ZONES,
+  acceptQuest, addItem, applyQuestRewards, applyReputationDecay, buyItem, canAcceptQuest, countItem, dailyOffers, dayIndex,
+  isQuestCompleted, purgeDailies, questById, questReady, recordKill, removeItem, reputationLevel, sellItem, shopFor,
+  turnInQuest, upgradeGear, usePotion,
   type Gear, type QuestDef, type QuestState,
 } from './gameplay.js';
 import {
@@ -219,7 +220,7 @@ const questView = (q: QuestDef): QuestView => ({
 const CATALOG: GameCatalog = {
   // Les contrats du jour sont à part : un client qui ne les connaît pas ne les propose pas.
   quests: QUESTS.filter((q) => !q.daily).map(questView),
-  dailies: DAILY_QUESTS.map(questView),
+  dailies: ALL_DAILY_QUESTS.map(questView),
   items: Object.values(ITEMS).map((i) => ({ id: i.id, name: i.name, icon: i.icon, description: i.description, heal: POTIONS[i.id], sell: SELL[i.id] })),
   npcs: NPCS.map((n) => ({ id: n.id, name: n.name, role: n.role, x: n.x, z: n.z, greeting: n.greeting, zone: n.zone })),
   mobs: Object.values(MOB_TYPES).map((m) => ({ type: m.type, name: m.name, level: m.level, maxHp: m.maxHp, elite: m.elite })),
@@ -301,6 +302,8 @@ interface Player {
   gold: number; items: Record<string, number>; quests: QuestState[]; gear: Gear; collectionLog: CollectionLog;
   /** Jour UTC connu du joueur : ses contrats d'un autre jour ont été purgés. */
   day: number;
+  /** Réputation d'Edda (points et dernier jour UTC appliqué) : état en mémoire, hors profil. */
+  reputation: number; reputationDay: number;
   explored: Uint8Array; unlocked: string[];
   lastChatAt: number; lastWarnAt: number;
   /** Clé de sauvegarde (dérivée du jeton par l'adaptateur). Absente : client hérité ou bot. */
@@ -317,7 +320,7 @@ interface Player {
     at?: number;
     duel?: { id: string; at: number; taken: number } | null;
     /** Vue des quêtes et ce dont elle dépend : refaite seulement quand l'un d'eux change (tous remplacés, jamais modifiés en place). */
-    journal?: { quests: QuestState[]; items: Record<string, number>; level: number; unlocked: string[]; day: number; view: BotQuestView[] };
+    journal?: { quests: QuestState[]; items: Record<string, number>; level: number; unlocked: string[]; day: number; reputationLevel: number; view: BotQuestView[] };
   };
 }
 
@@ -395,6 +398,8 @@ function readProfile(raw: unknown): PlayerProfile | null {
 // ---------------------------------------------------------------------------
 export class GameEngine {
   private readonly players = new Map<string, Player>();
+  /** Réputation d'Edda des humains déconnectés, gardée en mémoire par clé de profil (hors persistance). */
+  private readonly reputationByKey = new Map<string, { points: number; day: number }>();
   /** Humains connectés : seuls destinataires des messages (les bots n'ont pas de socket). */
   private readonly humans = new Set<Player>();
   /** Parmi eux, les sessions v1 : `state` complet, `join`/`leave`/`damage` globaux. */
@@ -505,12 +510,14 @@ export class GameEngine {
   join(hello: { name: unknown; key?: string; v?: number }, profile: unknown, now: number, id = this.newId()): string {
     let saved = readProfile(profile);
     let dirty = false;
+    let carried = hello.key ? this.reputationByKey.get(hello.key) : undefined;
     if (hello.key) {
       for (const old of this.humans) {
         if (old.key !== hello.key) continue;
         // Une seule session par jeton : la nouvelle reprend l'état VIVANT, plus frais que le stockage.
         saved = this.profileOf(old, now);
         dirty = old.dirty;
+        carried = { points: old.reputation, day: old.reputationDay };
         this.remove(old);
         this.host.close?.(old.id, 4001, 'Connecté ailleurs');
         break;
@@ -521,6 +528,11 @@ export class GameEngine {
     if (n && Number(n[1]) >= this.nextId) this.nextId = Number(n[1]) + 1;
 
     const p = this.makePlayer(id, sanitizeName(hello.name), saved, now);
+    if (carried) {
+      const day = dayIndex(now);
+      p.reputation = applyReputationDecay(carried.points, day - carried.day);
+      p.reputationDay = day;
+    }
     p.key = hello.key;
     p.dirty = dirty;
     // Rétroactivité : profil ancien sans journal -> pré-rempli à la volée (déterministe). Pas marqué dirty :
@@ -550,6 +562,7 @@ export class GameEngine {
   leave(id: string, now: number): { key: string; profile: PlayerProfile } | null {
     const p = this.players.get(id);
     if (!p || p.brain) return null;
+    if (p.key) this.reputationByKey.set(p.key, { points: p.reputation, day: p.reputationDay });
     this.remove(p);
     return p.key ? { key: p.key, profile: this.profileOf(p, now) } : null;
   }
@@ -763,8 +776,9 @@ export class GameEngine {
     const brain = p.brain!;
     const { stats, balance } = brain;
     const j = brain.journal;
-    if (!j || j.quests !== p.quests || j.items !== p.items || j.level !== p.level || j.unlocked !== p.unlocked || j.day !== p.day) {
-      const offers = dailyOffers(p.level, p.day, p.unlocked, p.quests);
+    const repLevel = reputationLevel(p.reputation);
+    if (!j || j.quests !== p.quests || j.items !== p.items || j.level !== p.level || j.unlocked !== p.unlocked || j.day !== p.day || j.reputationLevel !== repLevel) {
+      const offers = dailyOffers(p.level, p.day, p.unlocked, p.quests, p.reputation);
       const view = QUESTS.map((def) => {
         const st = p.quests.find((q) => q.id === def.id);
         return {
@@ -776,7 +790,7 @@ export class GameEngine {
           progress: st?.progress,
         };
       });
-      brain.journal = { quests: p.quests, items: p.items, level: p.level, unlocked: p.unlocked, day: p.day, view };
+      brain.journal = { quests: p.quests, items: p.items, level: p.level, unlocked: p.unlocked, day: p.day, reputationLevel: repLevel, view };
     }
     // Cibles réellement atteignables uniquement (plaine, zone courante ou déverrouillée, comme
     // isReachableZone) : sans ce filtre, le bot presse indéfiniment la frontière d'une zone
@@ -966,6 +980,11 @@ export class GameEngine {
     if (day === this.day) return;
     this.day = day;
     for (const p of this.players.values()) {
+      const days = Math.max(0, day - p.reputationDay);
+      if (days > 0) {
+        p.reputation = applyReputationDecay(p.reputation, days);
+        p.reputationDay = day;
+      }
       const kept = purgeDailies(p.quests, p.items, day);
       p.day = day;
       p.quests = kept.quests;
@@ -985,7 +1004,7 @@ export class GameEngine {
       const p = this.players.get(share.id)!;
       const xp = Math.round(def.xp * xpFactor(p.level, mob.level) * share.xp);
       this.gainXp(p, xp);
-      const kill = recordKill(p.quests, mob.type);
+      const kill = recordKill(p.quests, mob.type, p.reputation);
       p.quests = kill.quests;
       p.gold += share.gold;
       let text = `${def.name} vaincu · +${xp} XP`;
@@ -997,6 +1016,7 @@ export class GameEngine {
       this.logEvent(p, { k: 'kill', mob: mob.type, loots: share.loot ? loot.map((l) => l.item) : [] });
       if (p.brain) this.botKill(p, mob, xp, share.gold, share.loot ? loot : [], shares.length === 1, now);
       this.toast(p, 'loot', text);
+      this.setReputation(p, kill.reputation);
       for (const questId of kill.touched) {
         const q = questById(questId);
         if (q) this.toast(p, 'quest', `Quête « ${q.title} » : progression enregistrée.`);
@@ -1064,6 +1084,16 @@ export class GameEngine {
     return damageEvent(attackerId, target.id, real, false, ability, x, z);
   }
 
+  /** Met à jour la réputation d'Edda et signale chaque palier franchi (notification, sans protocole). */
+  private setReputation(p: Player, next: number): void {
+    const before = reputationLevel(p.reputation);
+    p.reputation = Number.isFinite(next) ? Math.max(0, Math.floor(next)) : p.reputation;
+    const after = reputationLevel(p.reputation);
+    if (after <= before) return;
+    const tiers = REPUTATION_THRESHOLDS.filter((t) => t.level > before && t.level <= after);
+    for (const t of tiers) this.toast(p, 'info', `Réputation d’Edda — palier ${t.level} : ${t.unlock}.`);
+  }
+
   private gainXp(p: Player, gain: number): void {
     const before = p.level;
     const next = awardXp(p.level, p.xp, gain);
@@ -1096,7 +1126,7 @@ export class GameEngine {
 
     if (action === 'accept') {
       if (!this.nearNpc(p, def.giver)) { this.toast(p, 'danger', 'Approche-toi du donneur de quête.'); return; }
-      const check = canAcceptQuest(def, p.quests, p.level, dailyOffers(p.level, dayIndex(now), p.unlocked, p.quests));
+      const check = canAcceptQuest(def, p.quests, p.level, dailyOffers(p.level, dayIndex(now), p.unlocked, p.quests, p.reputation));
       if (!check.ok) { this.toast(p, 'danger', check.reason ?? 'Quête indisponible.'); return; }
       const next = acceptQuest(p.quests, def, p.items, now);
       p.quests = next.quests;
@@ -1110,15 +1140,17 @@ export class GameEngine {
     if (action === 'turnin') {
       if (!this.nearNpc(p, def.turnIn)) { this.toast(p, 'danger', 'Va voir la personne indiquée pour rendre la quête.'); return; }
       if (!questReady(def, state, p.items)) { this.toast(p, 'danger', 'Objectifs de la quête non terminés.'); return; }
-      const turned = turnInQuest(p.quests, def, p.items, now);
-      const rewards = applyQuestRewards(def, p.level, p.xp, p.gold, turned.items);
+      const turned = turnInQuest(p.quests, def, p.items, now, p.reputation);
+      const rewards = applyQuestRewards(def, p.level, p.xp, p.gold, turned.items, p.reputation);
+      const gainedGold = rewards.gold - p.gold;
       p.quests = turned.quests;
       p.level = rewards.level;
       p.xp = rewards.xp;
       p.gold = rewards.gold;
       p.items = rewards.items;
       for (const it of def.rewards.items ?? []) this.logEvent(p, { k: 'item', id: it.id });
-      this.toast(p, 'quest', `Quête terminée : « ${def.title} » · +${def.rewards.xp} XP · +${def.rewards.gold} or.`);
+      this.toast(p, 'quest', `Quête terminée : « ${def.title} » · +${def.rewards.xp} XP · +${gainedGold} or.`);
+      this.setReputation(p, turned.reputation);
       if (rewards.leveledUp) {
         p.maxHp = maxHpForLevel(p.level, p.gear.armor);
         p.hp = p.maxHp;
@@ -1184,7 +1216,7 @@ export class GameEngine {
       return;
     }
     if (action !== 'buy') return; // action inconnue : ignorée
-    const res = buyItem(npc, item, p.gold, p.items);
+    const res = buyItem(npc, item, p.gold, p.items, p.reputation);
     if (!res.ok) { this.toast(p, 'danger', res.reason ?? 'Achat impossible.'); return; }
     p.gold = res.gold;
     p.items = res.items;
@@ -1405,7 +1437,7 @@ export class GameEngine {
       lastDamagedAt: 0, lastThreatAt: 0,
       // Borné : une valeur corrompue ne prive pas de potions pour toujours.
       potionReadyAt: Math.min(profile?.potionReadyAt ?? 0, now + POTION_COOLDOWN_MS),
-      gold: profile?.gold ?? 0, items, quests, gear, day,
+      gold: profile?.gold ?? 0, items, quests, gear, day, reputation: 0, reputationDay: day,
       explored, unlocked: unlockedZones(GRID, explored), lastChatAt: 0, lastWarnAt: 0, collectionLog,
       dirty: false, fromX: x, fromZ: z, stuckMs: 0,
     };
@@ -1680,7 +1712,7 @@ export class GameEngine {
     return {
       gold: p.gold, items: { ...p.items }, quests: p.quests.map((q) => ({ id: q.id, progress: [...q.progress], acceptedAt: q.acceptedAt, completedAt: q.completedAt })), unlocked: p.unlocked,
       potionReadyAt: p.potionReadyAt || undefined, gear: p.gear,
-      dailies: dailyOffers(p.level, p.day, p.unlocked, p.quests).map((q) => q.id), dailyResetAt: (p.day + 1) * DAY_MS,
+      dailies: dailyOffers(p.level, p.day, p.unlocked, p.quests, p.reputation).map((q) => q.id), dailyResetAt: (p.day + 1) * DAY_MS,
     };
   }
 
