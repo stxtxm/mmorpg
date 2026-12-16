@@ -2,7 +2,7 @@ import { describe, it, expect } from 'vitest';
 import * as node from '../server/src/gameplay';
 import * as cf from '../server/cloudflare/src/gameplay';
 import * as mobs from '../server/src/mobs';
-import { ARMOR_HP, WEAPON_BONUS, deathFee, groupXpBonus, killShares, maxHpForLevel as nodeMaxHp, minShare, rollHit } from '../server/src/combat';
+import { ARMOR_HP, WEAPON_BONUS, deathFee, groupXpBonus, killShares, maxHpForLevel as nodeMaxHp, minShare, rollHit, xpToNext } from '../server/src/combat';
 import * as cfCombat from '../server/cloudflare/src/combat';
 import { pointInPolygon } from '../server/src/zones';
 import { WORLD_RADIUS } from '../server/src/movement';
@@ -160,6 +160,34 @@ describe('contenu RPG (village, objets, PNJ, quêtes)', () => {
       expect(depth(q.id), q.id).toBeGreaterThan(0);
       for (const r of q.requires ?? []) expect(node.questById(r)!.minLevel ?? 1, `${q.id} après ${r}`).toBeLessThanOrEqual(q.minLevel ?? 1);
     }
+  });
+
+  it('quête d’élite Œil-Pâle : Ysolde, niveau 9, 30 % de xpToNext(9), grande potion', () => {
+    const q = node.questById('q-oeil-pale')!;
+    expect(q).toMatchObject({
+      giver: 'npc-ermite', turnIn: 'npc-ermite', zone: 'landes', minLevel: 9, requires: ['q-veillee'],
+      objectives: [{ kind: 'kill', target: 'oeil-pale', count: 1, label: 'Vaincre Œil-Pâle' }],
+    });
+    expect(q.rewards).toEqual({ xp: Math.round(0.3 * xpToNext(9)), gold: 100, items: [{ id: 'potion-majeure', count: 2 }] });
+    // Même palier que le Patriarche (élite de niveau voisin), une seule quête pour cette élite, placée après La veillée.
+    expect(q.rewards).toEqual(node.questById('q-patriarche')!.rewards);
+    expect(node.QUESTS.filter((x) => x.objectives.some((o) => o.target === 'oeil-pale')).map((x) => x.id)).toEqual(['q-oeil-pale']);
+    expect(node.QUESTS.findIndex((x) => x.id === 'q-oeil-pale')).toBeGreaterThan(node.QUESTS.findIndex((x) => x.id === 'q-veillee'));
+    expect(cf.questById('q-oeil-pale')).toEqual(q);
+    // Acceptable et rendable auprès d'Ysolde seulement, une fois La veillée terminée et au niveau de l'élite.
+    const done = [{ id: 'q-veillee', progress: [8, 4], acceptedAt: 1, completedAt: 2 }];
+    expect(node.canAcceptQuest(q, done, 8).ok).toBe(false);
+    expect(node.canAcceptQuest(q, done, 9).ok).toBe(true);
+    expect(node.questOffers('npc-ermite', done, 9).map((x) => x.id)).toContain('q-oeil-pale');
+    expect(node.questOffers('npc-maire', done, 9).map((x) => x.id)).not.toContain('q-oeil-pale');
+    const accepted = node.acceptQuest(done, q, {}, 4);
+    const killed = node.recordKill(accepted.quests, 'oeil-pale');
+    expect(killed.touched).toEqual(['q-oeil-pale']);
+    const state = killed.quests.find((x) => x.id === q.id)!;
+    expect(state.progress).toEqual([1]);
+    expect(node.questReady(q, state, {})).toBe(true);
+    expect(node.questTurnIns('npc-ermite', [state], {}).map((x) => x.id)).toContain('q-oeil-pale');
+    expect(node.questTurnIns('npc-maire', [state], {}).map((x) => x.id)).not.toContain('q-oeil-pale');
   });
 
   it('chaque zone a des mobs, un avant-poste et au moins une quête dédiée', () => {

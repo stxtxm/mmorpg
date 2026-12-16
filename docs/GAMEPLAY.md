@@ -167,6 +167,7 @@ objets de départ et redevient disponible.
 | Les yeux pâles | Ysolde | 6 | Le roi des Ombres | vaincre 6 loups de brume | 650 XP, 40 or, potion de soin |
 | La brume en flacon | Ysolde | 7 | Les yeux pâles | rapporter 4 essences de brume | 880 XP, 32 or |
 | La veillée d'Ysolde | Ysolde | 7 | Les yeux pâles | vaincre 8 loups de brume et 4 ours bruns | 880 XP, 45 or, potion de soin |
+| Œil-Pâle | Ysolde | 9 | La veillée d'Ysolde | vaincre Œil-Pâle | 2 430 XP, 100 or, 2 grandes potions |
 | Les messagers du vent | Cael | 8 | La brume en flacon | vaincre 5 harfangs | 1 150 XP, 45 or, potion de soin |
 | Des plumes pour les flèches | Cael | 8 | Les messagers du vent | rapporter 6 plumes de harfang | 1 150 XP, 45 or |
 | Le repaire des vieux ours | Cael | 9 | Les messagers du vent | vaincre 4 ours des falaises | 1 460 XP, 60 or, 2 potions de soin |
@@ -181,7 +182,7 @@ objets de départ et redevient disponible.
 | Griffe-Blanche | Halvard | 15 | Les seigneurs des crêtes | vaincre Griffe-Blanche | 6 750 XP, 200 or, 3 grandes potions |
 | Le rapport du veilleur | Halvard → Aldric | 15 | Griffe-Blanche | remettre le rapport du veilleur | 2 250 XP, 150 or |
 
-Les 27 quêtes rapportent 40 890 XP, le tiers du chemin jusqu'au niveau 16. Règle pour le contenu
+Les 28 quêtes rapportent 43 320 XP, le tiers du chemin jusqu'au niveau 16. Règle pour le contenu
 futur : quête ordinaire = 18 % de `xpToNext(niveau requis)`, quête d'élite = 30 %, livraison = 10 %
 (les quatre quêtes du village gardent leurs valeurs).
 
@@ -285,7 +286,7 @@ Durée de chaque niveau (minutes) : 1 → 0,6 · 2 → 1 · 3 → 4,4 · 4 → 5
 8 → 16 · 9 → 14 · 10 → 23 · 11 → 32 · 12 → 32 · 13 → 33 · 14 → 45 · 15 → 37 (fourchette : ±35 % du barème
 de l'audit pour chaque niveau). Équipement (heure médiane) : arme 1 0,07 h · armure 1 0,1 h · arme 2 0,24 h ·
 armure 2 0,36 h · arme 3 0,84 h · armure 3 0,97 h · arme 4 1,8 h · armure 4 2,2 h · armure 5 3,4 h · arme 5 4 h.
-Œil-Pâle, l'élite libre des Landes (aucune quête), n'est jamais attaqué par le bot : non mesuré.
+Œil-Pâle, l'élite des Landes, n'est attaqué par le bot que pour sa quête : non mesuré.
 
 **Scénario B** (graine 1 : 100 bots arrivés un par minute, 4 h) :
 

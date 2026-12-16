@@ -488,6 +488,12 @@ export const QUESTS: QuestDef[] = [
     objectives: [{ kind: 'kill', target: 'loup-de-brume', count: 8, label: 'Vaincre des loups de brume' }, { kind: 'kill', target: 'ours-brun', count: 4, label: 'Vaincre des ours bruns' }],
     rewards: { xp: 880, gold: 45, items: [{ id: 'potion-soin', count: 1 }] },
   },
+  {
+    id: 'q-oeil-pale', title: 'Œil-Pâle', summary: 'Un loup de brume à l’œil délavé règne sur les hautes bruyères. Ysolde ne veut plus l’entendre hurler.',
+    giver: 'npc-ermite', turnIn: 'npc-ermite', zone: 'landes', minLevel: 9, requires: ['q-veillee'],
+    objectives: [{ kind: 'kill', target: 'oeil-pale', count: 1, label: 'Vaincre Œil-Pâle' }],
+    rewards: { xp: 2430, gold: 100, items: [{ id: 'potion-majeure', count: 2 }] },
+  },
   // --- Falaises du Sud (8-10)
   {
     id: 'q-plumes', title: 'Des plumes pour les flèches', summary: 'Cael empenne ses flèches avec des plumes de harfang. Elle en manque toujours.',
