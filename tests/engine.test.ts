@@ -715,7 +715,7 @@ describe('moteur : combat, quêtes, boutique', () => {
     const a = w.join('Ana', KEY, profile({ level: 4, hp: 160, gold: 0, items: { 'croc-de-loup': 5, 'defense-sanglier': 5 }, explored: encodeBits(new Uint8Array(400).fill(255)) }));
     const welcome = w.last(a, 'welcome');
     expect(welcome.catalog?.quests.some((q) => q.id.startsWith('daily-'))).toBe(false);
-    expect(welcome.catalog?.dailies?.length).toBe(18);
+    expect(welcome.catalog?.dailies?.length).toBe(20); // 18 contrats ordinaires + 2 contrats bonus d'Edda
     const offered = welcome.me!.dailies!;
     expect(offered.length).toBe(3);
     expect(welcome.me!.dailyResetAt).toBe(Date.UTC(2023, 10, 15));
@@ -1391,5 +1391,94 @@ describe('moteur : bots habitants et rapport', () => {
       expect(report.tick).toBe(0);
       expect(w.join('Ana')).toBe('p1');
     }
+  });
+});
+
+describe('moteur : réputation d’Edda', () => {
+  type RepPlayer = { reputation: number; reputationDay: number };
+  const engineOf = (w: ReturnType<typeof makeWorld>) => w.engine as unknown as {
+    players: Map<string, RepPlayer>;
+    progress(p: RepPlayer): void;
+  };
+
+  it('gagne +1 par monstre tué, +5 par quête rendue, +3 par contrat du jour', () => {
+    const w = makeWorld();
+    const a = w.join('Ana', KEY, profile({ level: 4, hp: 160, items: { 'defense-sanglier': 5 } }));
+    const eng = engineOf(w);
+    const p = () => eng.players.get(a)!;
+    expect(p().reputation).toBe(0);
+    // Quête ordinaire : +5.
+    w.walk(a, 0, -4.5, 2);
+    w.say(a, { t: 'quest', action: 'accept', id: 'q-bienvenue', npc: 'npc-maire' });
+    w.walk(a, -5.5, 4, 2);
+    w.say(a, { t: 'quest', action: 'turnin', id: 'q-bienvenue', npc: 'npc-marchande' });
+    expect(p().reputation).toBe(5);
+    expect(w.last(a, 'progress').progress.gold).toBe(8);
+    // Contrat du jour : +3.
+    w.walk(a, 5.5, -6, 2);
+    w.say(a, { t: 'quest', action: 'accept', id: 'daily-recolte-lisiere', npc: 'npc-crieuse' });
+    w.say(a, { t: 'quest', action: 'turnin', id: 'daily-recolte-lisiere', npc: 'npc-crieuse' });
+    expect(p().reputation).toBe(8);
+    expect(w.last(a, 'progress').progress.gold).toBe(30);
+    // Monstre : +1.
+    const boar = w.boar(a);
+    w.walk(a, boar.x, boar.z, 6);
+    w.kill(a, boar.id);
+    expect(p().reputation).toBe(9);
+  });
+
+  it('paliers en jeu : remise boutique à 25, bonus d’or et contrat exclusif à 100/200, suivi à la reconnexion', () => {
+    const w = makeWorld();
+    const a = w.join('Ana', KEY, profile({
+      level: 4, hp: 160, gold: 100, x: 5.5, z: -6, items: { 'defense-sanglier': 13 },
+    }));
+    const eng = engineOf(w);
+    const p = () => eng.players.get(a)!;
+    // Palier 2 (25) : potions 10 % moins chères chez Mira.
+    p().reputation = 25;
+    w.walk(a, -5.5, 4, 2);
+    w.say(a, { t: 'shop', action: 'buy', item: 'potion-soin', npc: 'npc-marchande' });
+    expect(w.toasts(a).at(-1)).not.toBe('Il te faut 12 or.');
+    expect(w.last(a, 'progress').progress).toMatchObject({ gold: 89, items: { 'potion-soin': 1, 'defense-sanglier': 13 } });
+    // Palier 4 (100) : +5 % d’or sur un contrat du jour (22 → 23), et Défi du jour proposé.
+    p().reputation = 100;
+    eng.progress(p());
+    expect(w.last(a, 'progress').progress.dailies).toContain('daily-defi-edda');
+    w.walk(a, 5.5, -6, 2);
+    w.say(a, { t: 'quest', action: 'accept', id: 'daily-recolte-lisiere', npc: 'npc-crieuse' });
+    w.say(a, { t: 'quest', action: 'turnin', id: 'daily-recolte-lisiere', npc: 'npc-crieuse' });
+    expect(w.toasts(a).some((t) => t.includes('+23 or'))).toBe(true);
+    expect(p().reputation).toBe(103);
+    expect(w.last(a, 'progress').progress.gold).toBe(112);
+    // Palier 5 (200) : contrat exclusif « Compagnon d’Edda » proposé, rendu avec le bonus d’or (80 → 84).
+    p().reputation = 200;
+    eng.progress(p());
+    const offers = w.last(a, 'progress').progress.dailies!;
+    expect(offers).toContain('daily-defi-edda');
+    expect(offers).toContain('daily-compagnon-edda');
+    w.say(a, { t: 'quest', action: 'accept', id: 'daily-compagnon-edda', npc: 'npc-crieuse' });
+    const afterAccept = w.last(a, 'progress').progress;
+    expect(afterAccept.dailies).not.toContain('daily-compagnon-edda');
+    expect(afterAccept.quests.find((q) => q.id === 'daily-compagnon-edda')).toMatchObject({ id: 'daily-compagnon-edda', progress: [0] });
+    expect(afterAccept.quests.find((q) => q.id === 'daily-compagnon-edda')?.completedAt).toBeUndefined();
+    w.say(a, { t: 'quest', action: 'turnin', id: 'daily-compagnon-edda', npc: 'npc-crieuse' });
+    expect(w.toasts(a).some((t) => t.includes('+84 or'))).toBe(true);
+    expect(w.last(a, 'progress').progress.gold).toBe(196);
+    expect(p().reputation).toBe(203);
+    // Ré-connexion dans le même processus : la réputation en mémoire suit la clé de profil.
+    const left = w.engine.leave(a, w.now())!;
+    const b = w.join('Ana', KEY, left.profile);
+    expect(engineOf(w).players.get(b)!.reputation).toBe(203);
+  });
+
+  it('inactivité : −1 point par jour d’inactivité au passage de minuit UTC', () => {
+    const w = makeWorld({ now: Date.UTC(2027, 0, 4, 23, 59, 50) });
+    const a = w.join('Ana', KEY);
+    const p = engineOf(w).players.get(a)!;
+    p.reputation = 50;
+    p.reputationDay = Math.floor(w.now() / 86_400_000) - 3;
+    w.run(12); // passe minuit : 4 jours écoulés depuis le dernier relevé
+    expect(p.reputation).toBe(46);
+    expect(p.reputationDay).toBe(Math.floor(w.now() / 86_400_000));
   });
 });
