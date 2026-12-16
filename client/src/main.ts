@@ -21,6 +21,7 @@ import { DynamicTexture } from '@babylonjs/core/Materials/Textures/dynamicTextur
 import { DefaultRenderingPipeline } from '@babylonjs/core/PostProcesses/RenderPipeline/Pipelines/defaultRenderingPipeline';
 
 import { InputManager } from './input';
+import type { CollectionLogView } from './protocol';
 import { Hud, forgeSlot, pickPotion, untilReset, type JournalView, type MapData, type MapLive, type NpcDialogView, type QuestFullView, type TrackedQuest } from './hud';
 import { Launch } from './launch';
 import { Menu } from './menu';
@@ -237,6 +238,7 @@ let myItems: Record<string, number> = {};
 let myQuests: QuestStateView[] = [];
 /** Dernière progression reçue : équipement, contrats du jour, délai de potion (heures serveur). */
 let myProgress: PlayerProgress | null = null;
+let myClog: CollectionLogView | null = null;
 let lastMobs: MobView[] = [];
 let currentNpcId: string | null = null;
 let lastPromptAt = 0;
@@ -543,7 +545,7 @@ function leaveWorld(): void {
   bossInfo = null;
   mobSystem?.dispose(); mobSystem = null;
   npcSystem?.dispose(); npcSystem = null;
-  catalog = null; myGold = 0; myItems = {}; myQuests = []; myProgress = null; lastMobs = []; currentNpcId = null;
+  catalog = null; myGold = 0; myItems = {}; myQuests = []; myProgress = null; myClog = null; lastMobs = []; currentNpcId = null;
   world?.dispose();
   world = null;
   pipeline?.dispose();
@@ -1021,6 +1023,7 @@ function onServerMessage(raw: string): void {
       // Contenu RPG fourni par le serveur (source de vérité unique) + progression perso.
       if (msg.catalog) { catalog = msg.catalog; ensureRpgSystems(); }
       if (msg.me) applyProgress(msg.me);
+      if (msg.clog) { myClog = msg.clog; applyClog(); }
       if (msg.mobs) { lastMobs = msg.mobs; mobSystem?.sync(msg.mobs); }
       const me = msg.players.find((p) => p.id === selfId);
       if (me) {
@@ -1122,6 +1125,7 @@ function onServerMessage(raw: string): void {
         mobSystem?.sync(lastMobs);
       }
 
+      if (msg.cl) { myClog = msg.cl; applyClog(); }
       if (msg.me) applySelfV2(msg.me, now);
       if (msg.boss !== undefined) applyBoss(msg.boss);
       break;
@@ -1501,6 +1505,7 @@ function questViewFrom(def: NonNullable<ReturnType<typeof questDef>>, state?: Qu
   };
 }
 
+function applyClog(): void { self?.char.setMedallion(myClog?.medallion === true); if (hud?.isJournalOpen) hud.refreshJournal(journalView()); }
 function journalView(): JournalView {
   const active = myQuests.filter((q) => q.completedAt === undefined)
     .map((q) => { const d = questDef(q.id); return d ? questViewFrom(d, q) : null; })
@@ -1514,7 +1519,7 @@ function journalView(): JournalView {
       const d = itemDef(id);
       return { id, name: d?.name ?? id, icon: d?.icon ?? '•', description: d?.description ?? '', count, usable: (d?.heal ?? 0) > 0 };
     });
-  return { gold: myGold, active, completed, items };
+  return { gold: myGold, active, completed, items, clog: myClog, catalog: catalog ? { zones: catalog.zones, mobs: catalog.mobs, items: catalog.items, npcs: catalog.npcs } : undefined };
 }
 
 function npcDialogView(npcId: string): NpcDialogView | null {

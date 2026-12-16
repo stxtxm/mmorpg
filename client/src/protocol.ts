@@ -149,8 +149,10 @@ export interface GameCatalog {
 
 export type ToastKind = 'quest' | 'loot' | 'level' | 'info' | 'danger' | 'chat';
 
+export interface BestiaryEntryView { seen: boolean; kills: number; loots: string[]; }
+export interface CollectionLogView { zones: number; entries: number; discovered: number; bestiary: Record<string, BestiaryEntryView>; collection: string[]; exploration: Record<string, number>; npcs: string[]; rewards: string[]; medallion: boolean; titles: string[]; zoneItems: Record<string, string[]>; }
 export type ServerToClient =
-  | { t: 'welcome'; id: string; players: ServerPlayer[]; worldRadius: number; speed: number; serverTime?: number; boss?: ServerBoss | null; catalog?: GameCatalog; me?: PlayerProgress; mobs?: MobView[]; v?: number; online?: number }
+  | { t: 'welcome'; id: string; players: ServerPlayer[]; worldRadius: number; speed: number; serverTime?: number; boss?: ServerBoss | null; catalog?: GameCatalog; me?: PlayerProgress; mobs?: MobView[]; v?: number; online?: number; clog?: CollectionLogView }
   | { t: 'join'; player: ServerPlayer }
   | { t: 'leave'; id: string }
   | { t: 'state'; players: ServerPlayer[]; tick: number; serverTime?: number; boss?: ServerBoss | null; mobs?: MobView[] }
@@ -192,6 +194,8 @@ export type SnapshotV2 = {
   ts: number;
   /** Seulement si un champ autre que `ackMs` a changé. */
   me?: SelfV2;
+  /** Journal de collection, seulement quand il a changé. */
+  cl?: CollectionLogView;
   /** Joueurs proches dont l'état a changé depuis le dernier envoi à ce client. */
   p?: PlayerV2[];
   /** À l'entrée dans la zone d'intérêt, ou si ces champs changent. */
