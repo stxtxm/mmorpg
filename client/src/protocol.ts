@@ -149,14 +149,17 @@ export interface GameCatalog {
 
 export type ToastKind = 'quest' | 'loot' | 'level' | 'info' | 'danger' | 'chat';
 
+export interface BestiaryEntryView { seen: boolean; kills: number; loots: string[]; }
+export interface CollectionLogView { zones: number; entries: number; discovered: number; bestiary: Record<string, BestiaryEntryView>; collection: string[]; exploration: Record<string, number>; npcs: string[]; rewards: string[]; medallion: boolean; titles: string[]; zoneItems: Record<string, string[]>; }
 export type ServerToClient =
-  | { t: 'welcome'; id: string; players: ServerPlayer[]; worldRadius: number; speed: number; serverTime?: number; boss?: ServerBoss | null; catalog?: GameCatalog; me?: PlayerProgress; mobs?: MobView[]; v?: number; online?: number }
+  | { t: 'welcome'; id: string; players: ServerPlayer[]; worldRadius: number; speed: number; serverTime?: number; boss?: ServerBoss | null; catalog?: GameCatalog; me?: PlayerProgress; mobs?: MobView[]; v?: number; online?: number; clog?: CollectionLogView }
   | { t: 'join'; player: ServerPlayer }
   | { t: 'leave'; id: string }
   | { t: 'state'; players: ServerPlayer[]; tick: number; serverTime?: number; boss?: ServerBoss | null; mobs?: MobView[] }
   | { t: 'damage'; events: DamageEvent[] }
   | { t: 'bossDefeated'; tier: number; leaderboard: Array<{ id: string; damage: number }>; rewards?: BossReward[] }
   | { t: 'progress'; progress: PlayerProgress }
+  | { t: 'collectionLogUpdate'; clog: CollectionLogView }
   | { t: 'toast'; kind: ToastKind; text: string }
   | { t: 'chat'; from: string; name: string; text: string; at: number }
   | { t: 'pong'; ts: number }

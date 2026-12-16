@@ -12,6 +12,8 @@ import {
   type QuestView, type ServerBoss, type ServerPlayer, type ServerToClient, type ToastKind,
 } from './protocol.js';
 import { applyMove, clamp, clampWorld, facingRot, finite, SPEED, TICK_HZ, WORLD_RADIUS } from './movement.js';
+import { collectionView, retroCollectionLog, sanitizeCollectionLog, updateCollectionLog, type CollectionEvent, type CollectionLog } from './gameplay.js';
+import { zoneProgress } from './zones.js';
 import { RateLimiter } from './ratelimit.js';
 import {
   ABILITY, BOSS_WINDUP_MS, MAX_LEVEL, REGEN_DELAY_MS, REGEN_RATIO, RESPAWN_MS, awardXp, canRespawn, canStartStrike,
@@ -89,6 +91,8 @@ export interface PlayerProfile {
   potionReadyAt?: number;
   /** Paliers d'équipement (absent = aucun). */
   gear?: Gear;
+  /** Journal de collection persistant (bestiaire, objets uniques, exploration, PNJ). */
+  collectionLog?: CollectionLog;
 }
 
 export interface BotStats {
@@ -292,7 +296,7 @@ interface Player {
   deadUntil: number; lastDamagedAt: number;
   /** Dernier instant où un monstre le poursuivait (pas de régénération) ; fin du délai des potions. */
   lastThreatAt: number; potionReadyAt: number;
-  gold: number; items: Record<string, number>; quests: QuestState[]; gear: Gear;
+  gold: number; items: Record<string, number>; quests: QuestState[]; gear: Gear; collectionLog: CollectionLog;
   /** Jour UTC connu du joueur : ses contrats d'un autre jour ont été purgés. */
   day: number;
   explored: Uint8Array; unlocked: string[];
@@ -380,6 +384,7 @@ function readProfile(raw: unknown): PlayerProfile | null {
     items, quests, explored: typeof r.explored === 'string' ? r.explored : '',
     x: clampWorld(r.x), z: clampWorld(r.z), at: finite(r.at),
     potionReadyAt: Math.max(0, finite(r.potionReadyAt)), gear,
+    collectionLog: sanitizeCollectionLog(r.collectionLog) ?? undefined,
   };
 }
 
@@ -516,12 +521,16 @@ export class GameEngine {
     const p = this.makePlayer(id, sanitizeName(hello.name), saved, now);
     p.key = hello.key;
     p.dirty = dirty;
+    // Rétroactivité : profil ancien sans journal -> pré-rempli à la volée (déterministe). Pas marqué dirty :
+    // il sera sauvegardé au prochain changement ou à la déconnexion.
+    // (saved && !saved.collectionLog) => collectionLog calculé dans makePlayer.
     this.players.set(id, p);
     this.humans.add(p);
     this.perf.peakPlayers = Math.max(this.perf.peakPlayers, this.players.size);
     const welcome = {
       t: 'welcome' as const, id, worldRadius: WORLD_RADIUS, speed: SPEED, serverTime: now,
       boss: this.opts.bossEnabled ? this.bossView(now) : null, catalog: CATALOG, me: this.progressOf(p),
+      clog: collectionView(p.collectionLog),
     };
     if ((hello.v ?? 0) >= 2) {
       // Session v2 : le monde arrive par les snapshots `s` de sa zone d'intérêt.
@@ -719,6 +728,8 @@ export class GameEngine {
   private discover(p: Player): void {
     if (discoverAt(GRID, p.explored, p.x, p.z) < 0) return;
     p.dirty = true;
+    const zn = zoneIdAt(ZONES, p.x, p.z);
+    if (zn) this.logEvent(p, { k: 'explore', zone: zn, pct: zoneProgress(GRID, p.explored, zn) * 100 });
     const unlocked = unlockedZones(GRID, p.explored);
     if (unlocked.length === p.unlocked.length) return;
     const fresh = unlocked.filter((id) => !p.unlocked.includes(id));
@@ -981,6 +992,7 @@ export class GameEngine {
         for (const l of loot) p.items = addItem(p.items, l.item, l.count);
         for (const l of loot) text += ` · ${ITEMS[l.item]?.name ?? l.item} ×${l.count}`;
       }
+      this.logEvent(p, { k: 'kill', mob: mob.type, loots: share.loot ? loot.map((l) => l.item) : [] });
       if (p.brain) this.botKill(p, mob, xp, share.gold, share.loot ? loot : [], shares.length === 1, now);
       this.toast(p, 'loot', text);
       for (const questId of kill.touched) {
@@ -1103,6 +1115,7 @@ export class GameEngine {
       p.xp = rewards.xp;
       p.gold = rewards.gold;
       p.items = rewards.items;
+      for (const it of def.rewards.items ?? []) this.logEvent(p, { k: 'item', id: it.id });
       this.toast(p, 'quest', `Quête terminée : « ${def.title} » · +${def.rewards.xp} XP · +${def.rewards.gold} or.`);
       if (rewards.leveledUp) {
         p.maxHp = maxHpForLevel(p.level, p.gear.armor);
@@ -1148,6 +1161,7 @@ export class GameEngine {
       p.gear = res.gear;
       p.gold = res.gold;
       p.items = res.items;
+      this.logEvent(p, { k: 'item', id: `${m.slot === 'armor' ? 'armure' : 'arme'}-${res.gear[m.slot as 'weapon' | 'armor']}` });
       const maxHp = maxHpForLevel(p.level, p.gear.armor);
       p.hp += maxHp - p.maxHp; // l'armure ajoute ses PV tout de suite
       p.maxHp = maxHp;
@@ -1172,6 +1186,7 @@ export class GameEngine {
     if (!res.ok) { this.toast(p, 'danger', res.reason ?? 'Achat impossible.'); return; }
     p.gold = res.gold;
     p.items = res.items;
+    this.logEvent(p, { k: 'item', id: item });
     this.toast(p, 'loot', `Achat : ${ITEMS[item]?.name ?? item}.`);
     this.progress(p);
   }
@@ -1364,7 +1379,7 @@ export class GameEngine {
     return {
       v: 1, name: p.name, level: p.level, xp: p.xp, hp: p.hp, gold: p.gold, items: p.items, quests: p.quests,
       explored: encodeBits(p.explored), x: p.x, z: p.z, at: now,
-      potionReadyAt: p.potionReadyAt, gear: p.gear,
+      potionReadyAt: p.potionReadyAt, gear: p.gear, collectionLog: p.collectionLog,
     };
   }
 
@@ -1378,6 +1393,7 @@ export class GameEngine {
     const explored = decodeBits(profile?.explored, GRID_BYTES);
     const x = profile?.x ?? VILLAGE_CENTER.x;
     const z = profile?.z ?? VILLAGE_CENTER.z;
+    const collectionLog = profile?.collectionLog ?? retroCollectionLog(items, quests, Object.fromEntries(ZONES.map((zz) => [zz.id, Math.round(zoneProgress(GRID, explored, zz.id) * 100)])), gear);
     return {
       id, name, x, z, rot: 0, ackSeq: 0, dx: 0, dz: 0, movedAt: now, ackMs: 0,
       hp, maxHp, level, xp: profile?.xp ?? 0, iframesUntil: 0,
@@ -1388,7 +1404,7 @@ export class GameEngine {
       // Borné : une valeur corrompue ne prive pas de potions pour toujours.
       potionReadyAt: Math.min(profile?.potionReadyAt ?? 0, now + POTION_COOLDOWN_MS),
       gold: profile?.gold ?? 0, items, quests, gear, day,
-      explored, unlocked: unlockedZones(GRID, explored), lastChatAt: 0, lastWarnAt: 0,
+      explored, unlocked: unlockedZones(GRID, explored), lastChatAt: 0, lastWarnAt: 0, collectionLog,
       dirty: false, fromX: x, fromZ: z, stuckMs: 0,
     };
   }
@@ -1454,7 +1470,22 @@ export class GameEngine {
   // -------------------------------------------------------------------------
   // Diffusion de fin de tick : `state` complet (v1), snapshots par zone d'intérêt (v2)
   // -------------------------------------------------------------------------
+  private logEvent(p: Player, ev: CollectionEvent): void {
+    if (p.brain) return;
+    const res = updateCollectionLog(p.collectionLog, ev, ev.k === 'kill' || ev.k === 'explore');
+    if (res.log === p.collectionLog && !res.fresh) return;
+    p.collectionLog = res.log; p.dirty = true;
+    for (const r of res.rewards) { p.gold += r.gold; if (r.item) p.items = addItem(p.items, r.item, 1); this.toast(p, 'quest', `Collection ${ZONES.find((z) => z.id === r.zone)?.name ?? r.zone} ${r.tier} % : +${r.gold} or${r.item ? `, ${ITEMS[r.item]?.name ?? r.item}` : ''}${r.title ? `, titre « ${r.title} »` : ''}.`); }
+    if (res.medallion) this.toast(p, 'quest', 'Médaillon du naturaliste obtenu : les 6 zones sont complètes à 100 %.');
+    if (res.rewards.length > 0 || res.medallion) this.progress(p);
+    if (res.fresh) this.send(p, { t: 'collectionLogUpdate', clog: collectionView(p.collectionLog) });
+  }
   private publish(now: number): void {
+    for (const p of this.humans) {
+      if (p.dx === 0 && p.dz === 0) continue;
+      for (const n of NPCS) if (!p.collectionLog.npcs[n.id] && dist(p.x, p.z, n.x, n.z) <= NPC_TALK_RANGE) this.logEvent(p, { k: 'npc', id: n.id });
+      for (const m of this.mobs) if (m.state !== 'dead' && !p.collectionLog.bestiary[m.type]?.seen && (m.x - p.x) ** 2 + (m.z - p.z) ** 2 < 45 * 45) this.logEvent(p, { k: 'seen', mob: m.type });
+    }
     if (this.legacy.size > 0) {
       // Mobs diffusés un tick sur deux (10 Hz) ; le client interpole.
       this.broadcastLegacy({
