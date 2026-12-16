@@ -309,6 +309,70 @@ export const DAILY_QUESTS: QuestDef[] = [
   ];
 });
 
+// --- Réputation d'Edda -----------------------------------------------------
+// Points gagnés en jouant (monstres, quêtes, contrats du jour), paliers progressifs et effets
+// appliqués par le serveur (boutique, quêtes, offres de contrats). Le suivi vit dans l'état du
+// joueur côté moteur ; aucun champ de protocole ni de profil n'est ajouté.
+export const REPUTATION_EDDA = {
+  kill: 1, quest: 5, daily: 3, inactivityDecayPerDay: 1, potionDiscount: 0.1, questGoldBonus: 0.05,
+} as const;
+/** Alias de compatibilité pour le nom de l'énoncé. */
+export const REPUTATION_Edda = REPUTATION_EDDA;
+
+export const REPUTATION_THRESHOLDS: ReadonlyArray<{ level: number; points: number; unlock: string }> = [
+  { level: 2, points: 25, unlock: 'potions 10 % moins chères' },
+  { level: 3, points: 50, unlock: 'contrat bonus « Défi du jour »' },
+  { level: 4, points: 100, unlock: '+5 % d’or sur les quêtes rendues' },
+  { level: 5, points: 200, unlock: 'contrat exclusif et titre « Compagnon d’Edda »' },
+];
+
+/** Titre de journal débloqué au dernier palier. */
+export const REPUTATION_TITLE = 'Compagnon d’Edda';
+
+const repPoints = (v: number): number => (Number.isFinite(v) ? Math.max(0, Math.floor(v)) : 0);
+
+/** Palier de réputation (1 sans point, 2 à 25, 3 à 50, 4 à 100, 5 à 200). */
+export function reputationLevel(points: number): number {
+  const p = repPoints(points);
+  let level = 1;
+  for (const t of REPUTATION_THRESHOLDS) if (p >= t.points) level = t.level;
+  return level;
+}
+
+/** Titre débloqué au palier 5, sinon rien. */
+export const reputationTitle = (points: number): string | undefined => reputationLevel(points) >= 5 ? REPUTATION_TITLE : undefined;
+/** Remise sur les potions (10 % au palier 2, sinon 0). */
+export const reputationPotionDiscount = (points: number): number => reputationLevel(points) >= 2 ? REPUTATION_EDDA.potionDiscount : 0;
+/** Bonus d'or sur les remises de quête (5 % au palier 4, sinon 0). */
+export const reputationQuestGoldBonus = (points: number): number => reputationLevel(points) >= 4 ? REPUTATION_EDDA.questGoldBonus : 0;
+
+/** Réputation après `inactiveDays` jours sans connexion (1 point perdu par jour, plancher 0). */
+export function applyReputationDecay(points: number, inactiveDays: number): number {
+  const days = Number.isFinite(inactiveDays) ? Math.max(0, Math.floor(inactiveDays)) : 0;
+  return Math.max(0, repPoints(points) - days * REPUTATION_EDDA.inactivityDecayPerDay);
+}
+
+/** Contrats bonus d'Edda, hors réserve ordinaire : proposés selon le palier de réputation. */
+export const EDDA_BONUS_DAILIES: QuestDef[] = [
+  {
+    id: 'daily-defi-edda', title: 'Défi du jour',
+    summary: 'Edda lance un défi aux habitués : abats douze sangliers avant la nuit.',
+    giver: 'npc-crieuse', turnIn: 'npc-crieuse', zone: 'lisiere', minLevel: 1,
+    objectives: [{ kind: 'kill', target: 'sanglier', count: 12, label: 'Vaincre des sangliers' }],
+    rewards: { xp: 120, gold: 30 }, daily: true,
+  },
+  {
+    id: 'daily-compagnon-edda', title: REPUTATION_TITLE,
+    summary: 'Contrat de confiance réservé aux compagnons d’Edda : rapporte huit défenses de sanglier.',
+    giver: 'npc-crieuse', turnIn: 'npc-crieuse', zone: 'lisiere', minLevel: 1,
+    objectives: [{ kind: 'collect', target: 'defense-sanglier', count: 8, label: 'Récupérer des défenses de sanglier' }],
+    rewards: { xp: 300, gold: 80 }, daily: true,
+  },
+];
+
+/** Tous les contrats du jour (réserve ordinaire + bonus de réputation). */
+export const ALL_DAILY_QUESTS: QuestDef[] = [...DAILY_QUESTS, ...EDDA_BONUS_DAILIES];
+
 export const QUESTS: QuestDef[] = [
   {
     id: 'q-bienvenue',
@@ -564,7 +628,7 @@ export const QUESTS: QuestDef[] = [
     objectives: [{ kind: 'deliver', target: 'rapport-du-veilleur', count: 1, label: 'Remettre le rapport au maire' }],
     rewards: { xp: 2250, gold: 150 },
   },
-  ...DAILY_QUESTS,
+  ...ALL_DAILY_QUESTS,
 ];
 
 export function questById(id: string): QuestDef | undefined { return QUESTS.find((q) => q.id === id); }
@@ -618,17 +682,25 @@ export function questReady(def: QuestDef, state: QuestState | undefined, items: 
  * contrat infaisable). Un genre déjà pris aujourd'hui (en cours ou terminé) n'est plus proposé,
  * même si le joueur change de tranche de niveau dans la journée. Déterministe : aucun état serveur.
  */
-export function dailyOffers(level: number, day: number, unlocked: readonly string[], quests: readonly QuestState[]): QuestDef[] {
+export function dailyOffers(level: number, day: number, unlocked: readonly string[], quests: readonly QuestState[], reputation = 0): QuestDef[] {
   const taken = new Set<string>();
+  const takenToday = new Set<string>();
   for (const q of quests) {
     const def = questById(q.id);
-    if (def?.daily && dayIndex(q.acceptedAt) === day) taken.add(def.objectives[0].kind);
+    if (def?.daily && dayIndex(q.acceptedAt) === day) {
+      if (!EDDA_BONUS_DAILIES.includes(def)) taken.add(def.objectives[0].kind);
+      takenToday.add(def.id);
+    }
   }
-  return (['kill', 'collect', 'deliver'] as const).flatMap((kind, k) => {
+  const offers = (['kill', 'collect', 'deliver'] as const).flatMap((kind, k) => {
     if (taken.has(kind)) return [];
     const pool = DAILY_QUESTS.filter((q) => q.objectives[0].kind === kind && q.minLevel! <= level && level <= q.maxLevel! && unlocked.includes(q.zone!));
     return pool.length > 0 ? [pool[Math.abs(day + k) % pool.length]] : [];
   });
+  const tier = reputationLevel(reputation);
+  if (tier >= 3 && !takenToday.has(EDDA_BONUS_DAILIES[0].id)) offers.push(EDDA_BONUS_DAILIES[0]);
+  if (tier >= 5 && !takenToday.has(EDDA_BONUS_DAILIES[1].id)) offers.push(EDDA_BONUS_DAILIES[1]);
+  return offers;
 }
 
 /**
@@ -690,8 +762,8 @@ export function acceptQuest(
   return { quests: [...quests.filter((q) => q.id !== def.id || isQuestCompleted(q)), state], items: nextItems };
 }
 
-/** Incrémente les objectifs « kill » des quêtes actives pour un type de mob vaincu. */
-export function recordKill(quests: readonly QuestState[], mobType: string): { quests: QuestState[]; touched: string[] } {
+/** Incrémente les objectifs « kill » des quêtes actives pour un type de mob vaincu, et la réputation d'Edda. */
+export function recordKill(quests: readonly QuestState[], mobType: string, reputation = 0): { quests: QuestState[]; touched: string[]; reputation: number } {
   const touched: string[] = [];
   const next = quests.map((state) => {
     if (isQuestCompleted(state)) return state;
@@ -709,22 +781,24 @@ export function recordKill(quests: readonly QuestState[], mobType: string): { qu
     touched.push(state.id);
     return { ...state, progress };
   });
-  return { quests: next, touched };
+  return { quests: next, touched, reputation: repPoints(reputation) + REPUTATION_EDDA.kill };
 }
 
-/** Valide une quête : consomme les objets des objectifs collect/deliver et la marque terminée. */
+/** Valide une quête : consomme les objets des objectifs collect/deliver, la marque terminée et crédite la réputation. */
 export function turnInQuest(
   quests: readonly QuestState[],
   def: QuestDef,
   items: Readonly<Record<string, number>>,
   now: number,
-): { quests: QuestState[]; items: Record<string, number> } {
+  reputation = 0,
+): { quests: QuestState[]; items: Record<string, number>; reputation: number } {
   let nextItems = { ...items };
   for (const o of def.objectives) {
     if (o.kind === 'collect' || o.kind === 'deliver') nextItems = removeItem(nextItems, o.target, o.count);
   }
   const questsNext = quests.map((q) => (q.id === def.id ? { ...q, completedAt: now } : q));
-  return { quests: questsNext, items: nextItems };
+  const gain = def.daily ? REPUTATION_EDDA.daily : REPUTATION_EDDA.quest;
+  return { quests: questsNext, items: nextItems, reputation: repPoints(reputation) + gain };
 }
 
 /** Applique les récompenses d'une quête (XP, or, objets) et résout les montées de niveau. */
@@ -734,14 +808,19 @@ export function applyQuestRewards(
   xp: number,
   gold: number,
   items: Readonly<Record<string, number>>,
+  reputation = 0,
 ): { level: number; xp: number; gold: number; items: Record<string, number>; leveledUp: boolean } {
   const next = awardXp(level, xp, def.rewards.xp);
   let nextItems = { ...items };
   for (const it of def.rewards.items ?? []) nextItems = addItem(nextItems, it.id, it.count);
+  const baseGold = Math.max(0, Math.round(def.rewards.gold));
+  const bonus = reputationQuestGoldBonus(reputation) > 0 && baseGold > 0
+    ? Math.max(1, Math.round(baseGold * REPUTATION_EDDA.questGoldBonus))
+    : 0;
   return {
     level: next.level,
     xp: next.xp,
-    gold: gold + Math.max(0, Math.round(def.rewards.gold)),
+    gold: gold + baseGold + bonus,
     items: nextItems,
     leveledUp: next.level > level,
   };
@@ -784,16 +863,26 @@ export const SHOPS: Record<string, ShopEntry[]> = {
 
 export function shopFor(npcId: string): ShopEntry[] { return Object.hasOwn(SHOPS, npcId) ? SHOPS[npcId] : []; }
 
+/** Prix d'achat effectif : les potions sont 10 % moins chères au palier 2 de réputation d'Edda. */
+export function buyPrice(entry: ShopEntry, reputation = 0): number {
+  const discount = reputationPotionDiscount(reputation) > 0 && Object.hasOwn(POTIONS, entry.item)
+    ? REPUTATION_EDDA.potionDiscount
+    : 0;
+  return Math.max(1, Math.round(entry.price * (1 - discount)));
+}
+
 export function buyItem(
   npcId: string,
   itemId: string,
   gold: number,
   items: Readonly<Record<string, number>>,
+  reputation = 0,
 ): { ok: boolean; gold: number; items: Record<string, number>; reason?: string } {
   const entry = shopFor(npcId).find((e) => e.item === itemId);
   if (!entry) return { ok: false, gold, items: { ...items }, reason: 'Article indisponible.' };
-  if (gold < entry.price) return { ok: false, gold, items: { ...items }, reason: `Il te faut ${entry.price} or.` };
-  return { ok: true, gold: gold - entry.price, items: addItem(items, itemId, 1) };
+  const price = buyPrice(entry, reputation);
+  if (gold < price) return { ok: false, gold, items: { ...items }, reason: `Il te faut ${price} or.` };
+  return { ok: true, gold: gold - price, items: addItem(items, itemId, 1) };
 }
 
 /**

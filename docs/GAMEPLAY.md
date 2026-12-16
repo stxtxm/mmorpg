@@ -199,6 +199,16 @@ futur : quête ordinaire = 18 % de `xpToNext(niveau requis)`, quête d'élite = 
 - À minuit UTC, les contrats de la veille (finis ou non) et le pli non remis sont retirés, et une
   nouvelle offre arrive. Au niveau maximal, ils rapportent encore l'or et les potions.
 
+### Réputation d'Edda
+
+- La réputation se gagne en jouant : **+1 par monstre tué**, **+5 par quête rendue**, **+3 par
+  contrat du jour rendu**. Elle baisse de **1 point par jour d'inactivité** (plancher 0).
+- Paliers : **25 pts** = potions 10 % moins chères chez Mira et Maëlle (11 or et 36 or) ;
+  **50 pts** = contrat bonus « Défi du jour » proposé par Edda ; **100 pts** = +5 % d'or sur les
+  quêtes rendues ; **200 pts** = contrat quotidien exclusif « Compagnon d'Edda » et titre associé.
+- Les contrats bonus s'ajoutent aux trois contrats ordinaires sans fermer leur genre ; ils se
+  retirent comme les autres à minuit UTC. La réputation reste un état serveur en mémoire.
+
 ## Économie : or, boutiques, revente, équipement
 
 - L'or vient des monstres, des quêtes, des contrats et de la revente.

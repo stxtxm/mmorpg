@@ -553,6 +553,92 @@ describe('boutique & potions', () => {
   });
 });
 
+describe('réputation d’Edda', () => {
+  const DAY = node.dayIndex(Date.UTC(2027, 0, 4, 12));
+  const at = (h: number): number => Date.UTC(2027, 0, 4, h);
+
+  it('points : +1 par monstre, +5 par quête, +3 par contrat du jour, −1 par jour d’inactivité', () => {
+    expect(node.REPUTATION_EDDA).toMatchObject({ kill: 1, quest: 5, daily: 3, inactivityDecayPerDay: 1 });
+    expect(node.recordKill([], 'sanglier').reputation).toBe(1);
+    expect(node.recordKill([], 'sanglier', 24).reputation).toBe(25);
+    expect(node.recordKill([], 'sanglier', -5).reputation).toBe(1);
+    const ordinary = node.questById('q-bienvenue')!;
+    const accepted = node.acceptQuest([], ordinary, {}, 1);
+    const turned = node.turnInQuest(accepted.quests, ordinary, accepted.items, 2, 10);
+    expect(turned.reputation).toBe(15);
+    const daily = node.questById('daily-chasse-lisiere')!;
+    const acceptedDaily = node.acceptQuest([], daily, {}, 1);
+    expect(node.turnInQuest(acceptedDaily.quests, daily, acceptedDaily.items, 2, 10).reputation).toBe(13);
+    expect(node.applyReputationDecay(10, 3)).toBe(7);
+    expect(node.applyReputationDecay(2, 5)).toBe(0);
+    expect(node.applyReputationDecay(10, 0)).toBe(10);
+    expect(node.applyReputationDecay(10, NaN)).toBe(10);
+    expect(cf.recordKill([], 'sanglier', 24).reputation).toBe(25);
+    expect(cf.applyReputationDecay(10, 3)).toBe(7);
+  });
+
+  it('paliers 25 / 50 / 100 / 200 : potions −10 %, Défi du jour, +5 % d’or, contrat exclusif et titre', () => {
+    expect([0, 24, 25, 49, 50, 99, 100, 199, 200, 500].map((p) => node.reputationLevel(p))).toEqual([1, 1, 2, 2, 3, 3, 4, 4, 5, 5]);
+    expect(node.reputationPotionDiscount(24)).toBe(0);
+    expect(node.reputationPotionDiscount(25)).toBe(0.1);
+    expect(node.reputationPotionDiscount(50)).toBe(0.1);
+    expect(node.reputationTitle(199)).toBeUndefined();
+    expect(node.reputationTitle(200)).toBe('Compagnon d’Edda');
+    expect(node.reputationQuestGoldBonus(99)).toBe(0);
+    expect(node.reputationQuestGoldBonus(100)).toBe(0.05);
+    expect(node.REPUTATION_THRESHOLDS.map((t) => [t.level, t.points])).toEqual([[2, 25], [3, 50], [4, 100], [5, 200]]);
+    expect(cf.reputationLevel(200)).toBe(5);
+    expect(cf.reputationTitle(200)).toBe('Compagnon d’Edda');
+  });
+
+  it('potions : −10 % au palier 2 dans les deux boutiques, prix entier et refus sans or suffisant', () => {
+    expect(node.buyPrice({ item: 'potion-soin', price: 12 }, 24)).toBe(12);
+    expect(node.buyPrice({ item: 'potion-soin', price: 12 }, 25)).toBe(11);
+    expect(node.buyPrice({ item: 'potion-majeure', price: 40 }, 25)).toBe(36);
+    expect(node.buyPrice({ item: 'croc-de-loup', price: 10 }, 25)).toBe(10);
+    for (const npc of ['npc-marchande', 'npc-passeuse']) {
+      expect(node.buyItem(npc, 'potion-soin', 11, {}, 25)).toEqual({ ok: true, gold: 0, items: { 'potion-soin': 1 } });
+      expect(node.buyItem(npc, 'potion-majeure', 35, {}, 25)).toEqual({ ok: false, gold: 35, items: {}, reason: 'Il te faut 36 or.' });
+      expect(node.buyItem(npc, 'potion-soin', 11, {}, 24)).toEqual({ ok: false, gold: 11, items: {}, reason: 'Il te faut 12 or.' });
+      expect(cf.buyItem(npc, 'potion-soin', 11, {}, 25)).toEqual({ ok: true, gold: 0, items: { 'potion-soin': 1 } });
+    }
+  });
+
+  it('quêtes : +5 % d’or au palier 4, arrondi, appliqué au rendu', () => {
+    const def = { ...node.questById('q-bienvenue')!, rewards: { xp: 40, gold: 100 } };
+    expect(node.applyQuestRewards(def, 1, 0, 7, {}, 99).gold).toBe(107);
+    expect(node.applyQuestRewards(def, 1, 0, 7, {}, 100).gold).toBe(112);
+    expect(node.applyQuestRewards({ ...def, rewards: { xp: 40, gold: 8 } }, 1, 0, 0, {}, 100).gold).toBe(9);
+    expect(cf.applyQuestRewards(def, 1, 0, 7, {}, 100).gold).toBe(112);
+  });
+
+  it('contrats bonus : Défi du jour à 50, exclusif à 200, sans bloquer les genres ordinaires', () => {
+    const base = node.dailyOffers(2, DAY, ['lisiere'], []);
+    expect(base.map((q) => q.id)).toEqual(['daily-chasse-lisiere', 'daily-recolte-lisiere', 'daily-pli-lisiere']);
+    expect(node.dailyOffers(2, DAY, ['lisiere'], [], 49).map((q) => q.id)).toEqual(base.map((q) => q.id));
+    const tier3 = node.dailyOffers(2, DAY, ['lisiere'], [], 50);
+    expect(tier3.map((q) => q.id)).toEqual([...base.map((q) => q.id), 'daily-defi-edda']);
+    expect(node.dailyOffers(2, DAY, ['lisiere'], [], 199).map((q) => q.id)).toEqual(tier3.map((q) => q.id));
+    const tier5 = node.dailyOffers(2, DAY, ['lisiere'], [], 200);
+    expect(tier5.map((q) => q.id)).toEqual([...tier3.map((q) => q.id), 'daily-compagnon-edda']);
+    expect(node.questById('daily-defi-edda')).toMatchObject({ title: 'Défi du jour', giver: 'npc-crieuse', daily: true });
+    expect(node.questById('daily-compagnon-edda')).toMatchObject({ title: 'Compagnon d’Edda', giver: 'npc-crieuse', daily: true });
+    expect(node.ALL_DAILY_QUESTS.length).toBe(node.DAILY_QUESTS.length + 2);
+    expect(node.QUESTS.filter((q) => q.daily).length).toBe(node.ALL_DAILY_QUESTS.length);
+    // Un bonus accepté aujourd'hui n'est plus proposé, mais ne ferme pas le contrat ordinaire du même genre.
+    const taken = [{ id: 'daily-defi-edda', progress: [0], acceptedAt: at(10) }];
+    const after = node.dailyOffers(2, DAY, ['lisiere'], taken, 200);
+    expect(after.map((q) => q.id)).toContain('daily-chasse-lisiere');
+    expect(after.map((q) => q.id)).toContain('daily-compagnon-edda');
+    expect(after.map((q) => q.id)).not.toContain('daily-defi-edda');
+    expect(after.length).toBe(4);
+    // Le lendemain, le bonus redevient disponible.
+    const yesterday = [{ id: 'daily-defi-edda', progress: [0], acceptedAt: (DAY - 1) * node.DAY_MS + 1000 }];
+    expect(node.dailyOffers(2, DAY, ['lisiere'], yesterday, 50).map((q) => q.id)).toContain('daily-defi-edda');
+    expect(cf.dailyOffers(2, DAY, ['lisiere'], [], 200).map((q) => q.id)).toEqual(tier5.map((q) => q.id));
+  });
+});
+
 describe('journal de collection (bestiaire / collection / exploration)', () => {
   it('rétroactivité : pré-remplit le bestiaire, les objets et l’exploration connus', () => {
     const log = node.retroCollectionLog({ 'defense-sanglier': 4, 'croc-de-loup': 2 }, [
