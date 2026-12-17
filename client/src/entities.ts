@@ -97,6 +97,7 @@ export function createMobSystem(scene: Scene, groundY: GroundY): MobSystem {
   hpFillMat.disableLighting = true;
   hpFillMat.diffuseColor = new Color3(0.75, 0.16, 0.12);
   hpFillMat.emissiveColor = new Color3(0.86, 0.18, 0.14);
+  hpFillMat.zOffset = -2;
   hpFillMat.freeze();
 
   const makeBar = (name: string, mat: StandardMaterial, width: number, height: number): Mesh => {
