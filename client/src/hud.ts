@@ -8,6 +8,7 @@ import { ABILITIES, type AbilityId } from './combat';
 import { HUD_LOG_LINES } from './combatlog';
 import { HUD_CSS } from './hud-styles';
 import type { GearTierView } from './protocol';
+import type { CollectionLogView, ItemView, MobTypeView, NpcView, ZoneView } from './protocol';
 import { pointInPolygon } from './zones';
 
 const STYLE_ID = 'hud-styles';
@@ -53,6 +54,8 @@ export interface JournalView {
   active: QuestFullView[];
   completed: QuestFullView[];
   items: JournalItemView[];
+  clog?: CollectionLogView | null;
+  catalog?: { zones: ZoneView[]; mobs: MobTypeView[]; items: ItemView[]; npcs: NpcView[] };
 }
 
 export interface JournalHandlers {
@@ -251,7 +254,9 @@ export class Hud {
   private modalMode: 'journal' | 'npc' | 'map' | null = null;
   private mapData: MapData | null = null;
   private mapLive: MapLive | null = null;
-  private journalTab: 'quests' | 'bag' = 'quests';
+  private journalTab: 'quests' | 'bag' | 'collection' = 'quests';
+  private clogTab: 'bestiary' | 'collection' | 'exploration' = 'bestiary';
+  private clogPage = 0;
   private lastJournal: JournalView | null = null;
   private lastNpc: NpcDialogView | null = null;
   private journalHandlers: JournalHandlers | null = null;
@@ -380,6 +385,7 @@ export class Hud {
     this.chatCloseEl.addEventListener('click', () => this.closeChat());
     this.interactEl.addEventListener('click', () => this.interactHandler?.());
     this.modalEl.addEventListener('click', (e) => this.onModalClick(e)); // un seul écouteur pour toutes les feuilles
+    this.modalEl.addEventListener('keydown', (e) => { if (this.modalMode !== 'journal' || this.journalTab !== 'collection' || (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight')) return; e.preventDefault(); this.changeClogPage(e.key === 'ArrowRight' ? 1 : -1); });
     this.chatForm.addEventListener('submit', (e) => {
       e.preventDefault();
       const value = this.chatInput.value.trim();
@@ -690,6 +696,7 @@ export class Hud {
   openJournal(view: JournalView, handlers: JournalHandlers): void {
     this.modalMode = 'journal';
     this.journalTab = 'quests';
+    try { const t = localStorage.getItem('mmo-journal-tab'); this.journalTab = t === 'bag' || t === 'collection' ? t : 'quests'; } catch { /* noop */ }
     this.lastJournal = view;
     this.journalHandlers = handlers;
     this.renderModal();
@@ -909,11 +916,48 @@ export class Hud {
         <div class="tabs">
           <button type="button" data-jtab="quests" aria-pressed="${this.journalTab === 'quests'}">Quêtes (${v.active.length})</button>
           <button type="button" data-jtab="bag" aria-pressed="${this.journalTab === 'bag'}">Sac (${v.items.length})</button>
+          <button type="button" data-jtab="collection" aria-pressed="${this.journalTab === 'collection'}">Collection (${v.clog?.discovered ?? 0}/${v.clog?.entries ?? 0})</button>
         </div>
-        <div class="body">${this.journalTab === 'quests' ? questBody + completed : bag}</div>
+        <div class="body">${this.journalTab === 'quests' ? questBody + completed : this.journalTab === 'bag' ? bag : this.collectionHtml(v)}</div>
       </div>`;
   }
 
+  private changeClogPage(d: number): void { const n = this.lastJournal?.catalog?.zones.length ?? 0; this.clogPage = Math.max(0, Math.min(Math.max(0, n - 1), this.clogPage + d)); if (this.modalMode === 'journal') this.renderModal(true); }
+  private collectionHtml(v: JournalView): string {
+    const log = v.clog, cat = v.catalog;
+    if (!log || !cat) return '<div class="empty">Collection indisponible : reconnecte-toi pour charger le journal.</div>';
+    const zones = cat.zones, zi = Math.max(0, Math.min(zones.length - 1, this.clogPage)), zone = zones[zi];
+    if (!zone) return '<div class="empty">Aucune zone.</div>';
+    const tabs = `<div class="tabs clog-tabs" role="tablist" aria-label="Sections de la collection">${([['bestiary', 'Bestiaire'], ['collection', 'Collection'], ['exploration', 'Exploration']] as const).map(([k, l]) => `<button type="button" role="tab" data-clog-tab="${k}" aria-selected="${this.clogTab === k}" aria-pressed="${this.clogTab === k}">${l}</button>`).join('')}</div>`;
+    const mobs = zone.mobs.map((zm) => {
+      const b = log.bestiary[zm.type], m = cat.mobs.find((x) => x.type === zm.type), seen = b?.seen === true;
+      const rare = m?.elite ? 'élite' : zm.level >= zone.levelMin + 2 ? 'rare' : 'commun', ico = m?.elite ? '★' : rare === 'rare' ? '◆' : '●';
+      const loots = b?.loots ?? [], detail = seen ? `Niv. ${zm.level} · ${rare}${m ? ` · PV ${m.maxHp}` : ''}${loots.length ? ` · Butins : ${loots.map((id) => escapeText(cat.items.find((i) => i.id === id)?.name ?? id)).join(', ')}` : ' · Aucun butin découvert'}` : `Niv. ${zm.level} · ${rare} · À découvrir`;
+      const label = seen ? `${zm.name}, ${rare}, vaincu ${b.kills} fois${loots.length ? `, butins : ${loots.join(', ')}` : ''}` : `${zm.name}, ${rare}, non découvert`;
+      return `<li class="inv-item clog-entry" aria-label="${escapeText(label)}"><span class="ico" aria-hidden="true">${ico}</span><div class="txt"><b>${escapeText(seen ? zm.name : '???')}${seen ? ` ×${b.kills}` : ''}</b><small>${escapeText(detail)}</small></div></li>`;
+    }).join('');
+    const seenCount = zone.mobs.filter((zm) => log.bestiary[zm.type]?.seen).length;
+    const zItems = log.zoneItems[zone.id] ?? [], foundItems = zItems.filter((id) => log.collection.includes(id)).length;
+    const items = zItems.map((id) => {
+      const it = cat.items.find((x) => x.id === id), has = log.collection.includes(id), gear = /^(arme|armure)-/.test(id);
+      const name = it?.name ?? (gear ? `${id.startsWith('arme') ? 'Arme' : 'Armure'} palier ${id.slice(-1)}` : id), icon = it?.icon ?? (id.startsWith('arme') ? '⚔️' : '🛡️');
+      return `<li class="inv-item clog-entry" aria-label="${escapeText(`${name}, ${has ? 'trouvé' : 'non trouvé'}`)}"><span class="ico" aria-hidden="true">${icon}</span><div class="txt"><b>${escapeText(has ? name : '???')}</b><small>${has ? 'Objet unique découvert' : 'À découvrir'}</small></div><span class="clog-count">${has ? '✓' : '—'}</span></li>`;
+    }).join('');
+    const pct = Math.round(log.exploration[zone.id] ?? 0), zNpcs = cat.npcs.filter((n) => n.zone === zone.id || (zone.id === 'lisiere' && !n.zone));
+    const metNpcs = zNpcs.filter((n) => log.npcs.includes(n.id)).length;
+    const npcs = zNpcs.map((n) => {
+      const met = log.npcs.includes(n.id);
+      return `<li class="inv-item clog-entry" aria-label="${escapeText(`${n.name}, ${met ? 'rencontré' : 'non rencontré'}`)}"><span class="ico" aria-hidden="true">${met ? '👤' : '?'}</span><div class="txt"><b>${escapeText(met ? n.name : '???')}</b><small>${escapeText(met ? n.role : 'PNJ à rencontrer')}</small></div></li>`;
+    }).join('');
+    const zname = escapeText(zone.name.split(' ')[0]);
+    const tiers = [25, 50, 75, 100].map((t) => `<span class="clog-tier" data-done="${log.rewards.includes(`${zone.id}:${t}`)}">${t} %</span>`).join('');
+    const body = this.clogTab === 'bestiary'
+      ? `<section role="group" aria-label="${bestiaryAria(zone.name, seenCount, zone.mobs.length)}"><h3 class="section-title">Bestiaire · ${escapeText(zone.name)} (${seenCount}/${zone.mobs.length})</h3><ul class="clog-list">${mobs || '<li class="empty">Aucun monstre.</li>'}</ul></section>`
+      : this.clogTab === 'collection'
+        ? `<section role="group" aria-label="Collection ${zname}, ${foundItems} sur ${zItems.length} objets uniques trouvés"><h3 class="section-title">Objets uniques · ${escapeText(zone.name)} (${foundItems}/${zItems.length})</h3><ul class="clog-list">${items || '<li class="empty">Aucun objet référencé.</li>'}</ul></section>`
+        : `<section role="group" aria-label="Exploration ${zname}, ${pct} % découverte, ${metNpcs} sur ${zNpcs.length} PNJ rencontrés"><h3 class="section-title">Exploration · ${escapeText(zone.name)}</h3><p class="reward">${pct} % de la zone découverte · ${metNpcs}/${zNpcs.length} PNJ rencontrés</p><ul class="clog-list">${npcs}</ul></section>`;
+    return `${tabs}<div class="clog-head"><b>${escapeText(zone.name)}</b> <span class="sub">${escapeText(zone.description)}</span></div><p class="clog-pager"><button type="button" class="btn" data-clog-page="-1" aria-label="Zone précédente"${zi === 0 ? ' aria-disabled="true"' : ''}>←</button> Zone ${zi + 1} / ${zones.length} <button type="button" class="btn" data-clog-page="1" aria-label="Zone suivante"${zi === zones.length - 1 ? ' aria-disabled="true"' : ''}>→</button></p><p class="clog-rewards">Complétion ${tiers}</p>${body}${log.medallion ? '<p class="reward">🏅 Médaillon du naturaliste — 6 zones complètes à 100 %.</p>' : ''}${log.titles.length ? `<p class="section-note">Titre : ${escapeText(log.titles.at(-1)!)}</p>` : ''}`;
+  }
   private npcHtml(v: NpcDialogView): string {
     const turnIns = v.turnIns.map((q) => this.questCardHtml(q, 'turnin')).join('');
     const offers = v.offers.map((q) => this.questCardHtml(q, 'accept')).join('');
@@ -997,7 +1041,9 @@ export class Hud {
       window.setTimeout(() => { d.armed = 'false'; b.textContent = label; if (aria) b.setAttribute('aria-label', aria); }, 4000);
       return;
     }
-    if (d.jtab) { this.journalTab = d.jtab === 'bag' ? 'bag' : 'quests'; this.renderModal(); }
+    if (d.jtab) { this.journalTab = d.jtab === 'collection' ? 'collection' : d.jtab === 'bag' ? 'bag' : 'quests'; try { localStorage.setItem('mmo-journal-tab', this.journalTab); } catch { /* noop */ } this.renderModal(); }
+    else if (d.clogTab === 'bestiary' || d.clogTab === 'collection' || d.clogTab === 'exploration') { this.clogTab = d.clogTab; this.renderModal(true); }
+    else if (d.clogPage) this.changeClogPage(Number(d.clogPage) || 0);
     else if (d.abandon) this.journalHandlers?.onAbandon(d.abandon);
     else if (d.use) this.journalHandlers?.onUse(d.use);
     else if (d.accept) this.npcHandlers?.onAccept(d.accept);
@@ -1104,4 +1150,5 @@ export class Hud {
   }
 }
 
+export function bestiaryAria(name: string, seen: number, total: number): string { return `Bestiaire ${name.split(' ')[0]}, ${seen} sur ${total} monstres découverts`; }
 function escapeText(s: string): string { return s.replace(/[&<>]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;" }[c] ?? c)); }

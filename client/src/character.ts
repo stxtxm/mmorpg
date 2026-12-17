@@ -15,7 +15,7 @@ import { CreatePolyhedron } from '@babylonjs/core/Meshes/Builders/polyhedronBuil
 import { CreateRibbon } from '@babylonjs/core/Meshes/Builders/ribbonBuilder';
 import { CreateSphere } from '@babylonjs/core/Meshes/Builders/sphereBuilder';
 import { CreateTorus } from '@babylonjs/core/Meshes/Builders/torusBuilder';
-import { colorize, mergeByBone, paint, paintMaterials, repaint, tone, type Paint, type Painted } from './paint';
+import { mergeByBone, paint, paintMaterials, repaint, tone, type Paint, type Painted } from './paint';
 
 export type BodyType = 'slim' | 'stocky';
 export type RaceStyle = 'human' | 'elf' | 'dwarf' | 'orc';
@@ -283,6 +283,8 @@ export interface Character {
   weaponPivot: TransformNode;
   design: CharacterDesign;
   applyDesign(d: CharacterDesign): void;
+  /** Affiche ou masque le médaillon cosmétique du naturaliste. */
+  setMedallion(on: boolean): void;
   update(dt: number, input: boolean | CharacterAnimInput, nowMs: number): void;
   dispose(): void;
 }
@@ -342,7 +344,6 @@ export function createCharacter(
   const pupilMat = tone(new Color3(0.05, 0.05, 0.07), 'skin');
   const ivoryMat = tone(new Color3(0.94, 0.91, 0.82), 'skin');
   const gem = tone(new Color3(0.42, 0.86, 1), 'skin');
-  const crystal = tone(new Color3(0.4, 0.88, 1), 'glow');
 
   const hipY = 0.86 * H;
   hips.position.y = hipY;
@@ -625,24 +626,31 @@ export function createCharacter(
   weaponPivot.position.set(0, -foreLen - 0.02 * H, 0.03);
   weaponPivot.rotation.x = ATTACK_WEAPON_X;
 
+  const medallionPivot = new TransformNode(`medallion_${id}`, scene);
+  medallionPivot.parent = body; medallionPivot.position.set(0, 0.68 * H, 0.17 * W);
+  const pendant = CreateSphere(`pendant_${id}`, { diameter: 0.11 * H, segments: 8 }, scene); pendant.parent = medallionPivot; pendant.scaling.z = 0.35; paint(pendant, gold);
+  const jewel = CreateSphere(`jewel_${id}`, { diameter: 0.055 * H, segments: 8 }, scene); jewel.parent = medallionPivot; jewel.position.z = 0.025 * H; jewel.scaling.z = 0.35; paint(jewel, gold);
   const offhandPivot = new TransformNode(`offhandPivot_${id}`, scene);
   offhandPivot.parent = elbowL;
   offhandPivot.position.set(0, -foreLen - 0.02 * H, 0.03);
 
   const mageCrystal = buildEquipment(scene, id, arch, H, weaponPivot, offhandPivot, { leather, metal, gold, accent, ivoryMat, gem });
-  if (mageCrystal) colorize(mageCrystal, crystal, mats.glow);
+  if (mageCrystal) paint(mageCrystal, gem);
 
   const bodyScaleY = design.bodyType === 'stocky' ? 0.96 : 1;
   body.scaling.set(1, bodyScaleY, 1);
 
   // Habillage propre à un PNJ (pièces peintes, fusionnées avec le reste), puis fusion par os : ~14 meshes.
   dress?.({ root, hips, body, head, armL, armR, elbowL, elbowR, legL, legR, kneeL, kneeR, capePivot, weaponPivot, offhandPivot, H, W });
-  const bones = [root, hips, body, head, armL, armR, elbowL, elbowR, legL, legR, kneeL, kneeR, capePivot, capeTail, weaponPivot, offhandPivot];
+  const bones = [root, hips, body, head, armL, armR, elbowL, elbowR, legL, legR, kneeL, kneeR, capePivot, capeTail, weaponPivot, offhandPivot, medallionPivot];
   const merged = mergeByBone(root, bones, mats, `char_${id}`);
   const painted: Painted[] = [...merged.values()].flat();
   const meshesOf = (...nodes: TransformNode[]): Mesh[] => nodes.flatMap((n) => (merged.get(n) ?? []).map((p) => p.mesh));
   const capeMeshes = meshesOf(capePivot, capeTail);
-  const weaponMeshes = [...meshesOf(weaponPivot, offhandPivot), ...(mageCrystal ? [mageCrystal] : [])];
+  const weaponMeshes = meshesOf(weaponPivot, offhandPivot);
+  const medallionMeshes = meshesOf(medallionPivot);
+  const setMedallion = (v: boolean): void => { for (const m of medallionMeshes) m.setEnabled(v); };
+  setMedallion(false);
   const setCapeVisible = (v: boolean): void => { for (const m of capeMeshes) m.setEnabled(v); };
   const setWeaponVisible = (v: boolean): void => { for (const m of weaponMeshes) m.setEnabled(v); };
   setCapeVisible(design.cape);
@@ -677,6 +685,7 @@ export function createCharacter(
     capePivot,
     weaponPivot,
     design: { ...design },
+    setMedallion,
     // Couleurs et accessoires seulement : un changement de peuple, d'archétype ou de coiffure reconstruit.
     applyDesign(d: CharacterDesign) {
       char.design = { ...d };
@@ -696,11 +705,6 @@ export function createCharacter(
       const action: CharacterAction = cfg.action ?? (cfg.moving ? 'walk' : 'idle');
       const p = cfg.actionProgress ?? 0;
       const k = Math.min(1, dt * 14);
-
-      if (mageCrystal) {
-        mageCrystal.rotation.y = t * 1.9;
-        mageCrystal.position.y = 0.72 * H + Math.sin(t * 3.1) * 0.03 * H;
-      }
 
       // Cibles de pose par état d'animation
       let tHipY = hipY;

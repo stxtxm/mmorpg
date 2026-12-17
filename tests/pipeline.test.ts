@@ -523,7 +523,8 @@ describe('intégrité pipeline & scripts AI', () => {
   it('CI, Pages, Cloudflare et watchdog : réglages verrouillés', () => {
     const read = (f: string) => readFileSync(resolve(root, '.github', f), 'utf8');
     const ciYml = read('workflows/ci.yml');
-    expect(ciYml).toContain('rhysd/actionlint:1.7.12');
+    expect(ciYml).toContain('releases/download/v1.7.12/actionlint_1.7.12_linux_amd64.tar.gz');
+    expect(ciYml).toContain('8aca8db96f1b94770f1b0d72b6dddcb1ebb8123cb3712530b08cc387b349a3d8');
     expect(ciYml).not.toContain('pyyaml');
     expect(ciYml).toContain('name: workflows YAML valides');
     expect(ciYml).toContain('npx tsc -p tsconfig.scripts.json');

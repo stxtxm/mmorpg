@@ -309,6 +309,70 @@ export const DAILY_QUESTS: QuestDef[] = [
   ];
 });
 
+// --- Réputation d'Edda -----------------------------------------------------
+// Points gagnés en jouant (monstres, quêtes, contrats du jour), paliers progressifs et effets
+// appliqués par le serveur (boutique, quêtes, offres de contrats). Le suivi vit dans l'état du
+// joueur côté moteur ; aucun champ de protocole ni de profil n'est ajouté.
+export const REPUTATION_EDDA = {
+  kill: 1, quest: 5, daily: 3, inactivityDecayPerDay: 1, potionDiscount: 0.1, questGoldBonus: 0.05,
+} as const;
+/** Alias de compatibilité pour le nom de l'énoncé. */
+export const REPUTATION_Edda = REPUTATION_EDDA;
+
+export const REPUTATION_THRESHOLDS: ReadonlyArray<{ level: number; points: number; unlock: string }> = [
+  { level: 2, points: 25, unlock: 'potions 10 % moins chères' },
+  { level: 3, points: 50, unlock: 'contrat bonus « Défi du jour »' },
+  { level: 4, points: 100, unlock: '+5 % d’or sur les quêtes rendues' },
+  { level: 5, points: 200, unlock: 'contrat exclusif et titre « Compagnon d’Edda »' },
+];
+
+/** Titre de journal débloqué au dernier palier. */
+export const REPUTATION_TITLE = 'Compagnon d’Edda';
+
+const repPoints = (v: number): number => (Number.isFinite(v) ? Math.max(0, Math.floor(v)) : 0);
+
+/** Palier de réputation (1 sans point, 2 à 25, 3 à 50, 4 à 100, 5 à 200). */
+export function reputationLevel(points: number): number {
+  const p = repPoints(points);
+  let level = 1;
+  for (const t of REPUTATION_THRESHOLDS) if (p >= t.points) level = t.level;
+  return level;
+}
+
+/** Titre débloqué au palier 5, sinon rien. */
+export const reputationTitle = (points: number): string | undefined => reputationLevel(points) >= 5 ? REPUTATION_TITLE : undefined;
+/** Remise sur les potions (10 % au palier 2, sinon 0). */
+export const reputationPotionDiscount = (points: number): number => reputationLevel(points) >= 2 ? REPUTATION_EDDA.potionDiscount : 0;
+/** Bonus d'or sur les remises de quête (5 % au palier 4, sinon 0). */
+export const reputationQuestGoldBonus = (points: number): number => reputationLevel(points) >= 4 ? REPUTATION_EDDA.questGoldBonus : 0;
+
+/** Réputation après `inactiveDays` jours sans connexion (1 point perdu par jour, plancher 0). */
+export function applyReputationDecay(points: number, inactiveDays: number): number {
+  const days = Number.isFinite(inactiveDays) ? Math.max(0, Math.floor(inactiveDays)) : 0;
+  return Math.max(0, repPoints(points) - days * REPUTATION_EDDA.inactivityDecayPerDay);
+}
+
+/** Contrats bonus d'Edda, hors réserve ordinaire : proposés selon le palier de réputation. */
+export const EDDA_BONUS_DAILIES: QuestDef[] = [
+  {
+    id: 'daily-defi-edda', title: 'Défi du jour',
+    summary: 'Edda lance un défi aux habitués : abats douze sangliers avant la nuit.',
+    giver: 'npc-crieuse', turnIn: 'npc-crieuse', zone: 'lisiere', minLevel: 1,
+    objectives: [{ kind: 'kill', target: 'sanglier', count: 12, label: 'Vaincre des sangliers' }],
+    rewards: { xp: 120, gold: 30 }, daily: true,
+  },
+  {
+    id: 'daily-compagnon-edda', title: REPUTATION_TITLE,
+    summary: 'Contrat de confiance réservé aux compagnons d’Edda : rapporte huit défenses de sanglier.',
+    giver: 'npc-crieuse', turnIn: 'npc-crieuse', zone: 'lisiere', minLevel: 1,
+    objectives: [{ kind: 'collect', target: 'defense-sanglier', count: 8, label: 'Récupérer des défenses de sanglier' }],
+    rewards: { xp: 300, gold: 80 }, daily: true,
+  },
+];
+
+/** Tous les contrats du jour (réserve ordinaire + bonus de réputation). */
+export const ALL_DAILY_QUESTS: QuestDef[] = [...DAILY_QUESTS, ...EDDA_BONUS_DAILIES];
+
 export const QUESTS: QuestDef[] = [
   {
     id: 'q-bienvenue',
@@ -488,6 +552,12 @@ export const QUESTS: QuestDef[] = [
     objectives: [{ kind: 'kill', target: 'loup-de-brume', count: 8, label: 'Vaincre des loups de brume' }, { kind: 'kill', target: 'ours-brun', count: 4, label: 'Vaincre des ours bruns' }],
     rewards: { xp: 880, gold: 45, items: [{ id: 'potion-soin', count: 1 }] },
   },
+  {
+    id: 'q-oeil-pale', title: 'Œil-Pâle', summary: 'Un loup de brume à l’œil délavé règne sur les hautes bruyères. Ysolde ne veut plus l’entendre hurler.',
+    giver: 'npc-ermite', turnIn: 'npc-ermite', zone: 'landes', minLevel: 9, requires: ['q-veillee'],
+    objectives: [{ kind: 'kill', target: 'oeil-pale', count: 1, label: 'Vaincre Œil-Pâle' }],
+    rewards: { xp: 2430, gold: 100, items: [{ id: 'potion-majeure', count: 2 }] },
+  },
   // --- Falaises du Sud (8-10)
   {
     id: 'q-plumes', title: 'Des plumes pour les flèches', summary: 'Cael empenne ses flèches avec des plumes de harfang. Elle en manque toujours.',
@@ -558,7 +628,7 @@ export const QUESTS: QuestDef[] = [
     objectives: [{ kind: 'deliver', target: 'rapport-du-veilleur', count: 1, label: 'Remettre le rapport au maire' }],
     rewards: { xp: 2250, gold: 150 },
   },
-  ...DAILY_QUESTS,
+  ...ALL_DAILY_QUESTS,
 ];
 
 export function questById(id: string): QuestDef | undefined { return QUESTS.find((q) => q.id === id); }
@@ -612,17 +682,25 @@ export function questReady(def: QuestDef, state: QuestState | undefined, items: 
  * contrat infaisable). Un genre déjà pris aujourd'hui (en cours ou terminé) n'est plus proposé,
  * même si le joueur change de tranche de niveau dans la journée. Déterministe : aucun état serveur.
  */
-export function dailyOffers(level: number, day: number, unlocked: readonly string[], quests: readonly QuestState[]): QuestDef[] {
+export function dailyOffers(level: number, day: number, unlocked: readonly string[], quests: readonly QuestState[], reputation = 0): QuestDef[] {
   const taken = new Set<string>();
+  const takenToday = new Set<string>();
   for (const q of quests) {
     const def = questById(q.id);
-    if (def?.daily && dayIndex(q.acceptedAt) === day) taken.add(def.objectives[0].kind);
+    if (def?.daily && dayIndex(q.acceptedAt) === day) {
+      if (!EDDA_BONUS_DAILIES.includes(def)) taken.add(def.objectives[0].kind);
+      takenToday.add(def.id);
+    }
   }
-  return (['kill', 'collect', 'deliver'] as const).flatMap((kind, k) => {
+  const offers = (['kill', 'collect', 'deliver'] as const).flatMap((kind, k) => {
     if (taken.has(kind)) return [];
     const pool = DAILY_QUESTS.filter((q) => q.objectives[0].kind === kind && q.minLevel! <= level && level <= q.maxLevel! && unlocked.includes(q.zone!));
     return pool.length > 0 ? [pool[Math.abs(day + k) % pool.length]] : [];
   });
+  const tier = reputationLevel(reputation);
+  if (tier >= 3 && !takenToday.has(EDDA_BONUS_DAILIES[0].id)) offers.push(EDDA_BONUS_DAILIES[0]);
+  if (tier >= 5 && !takenToday.has(EDDA_BONUS_DAILIES[1].id)) offers.push(EDDA_BONUS_DAILIES[1]);
+  return offers;
 }
 
 /**
@@ -684,8 +762,8 @@ export function acceptQuest(
   return { quests: [...quests.filter((q) => q.id !== def.id || isQuestCompleted(q)), state], items: nextItems };
 }
 
-/** Incrémente les objectifs « kill » des quêtes actives pour un type de mob vaincu. */
-export function recordKill(quests: readonly QuestState[], mobType: string): { quests: QuestState[]; touched: string[] } {
+/** Incrémente les objectifs « kill » des quêtes actives pour un type de mob vaincu, et la réputation d'Edda. */
+export function recordKill(quests: readonly QuestState[], mobType: string, reputation = 0): { quests: QuestState[]; touched: string[]; reputation: number } {
   const touched: string[] = [];
   const next = quests.map((state) => {
     if (isQuestCompleted(state)) return state;
@@ -703,22 +781,24 @@ export function recordKill(quests: readonly QuestState[], mobType: string): { qu
     touched.push(state.id);
     return { ...state, progress };
   });
-  return { quests: next, touched };
+  return { quests: next, touched, reputation: repPoints(reputation) + REPUTATION_EDDA.kill };
 }
 
-/** Valide une quête : consomme les objets des objectifs collect/deliver et la marque terminée. */
+/** Valide une quête : consomme les objets des objectifs collect/deliver, la marque terminée et crédite la réputation. */
 export function turnInQuest(
   quests: readonly QuestState[],
   def: QuestDef,
   items: Readonly<Record<string, number>>,
   now: number,
-): { quests: QuestState[]; items: Record<string, number> } {
+  reputation = 0,
+): { quests: QuestState[]; items: Record<string, number>; reputation: number } {
   let nextItems = { ...items };
   for (const o of def.objectives) {
     if (o.kind === 'collect' || o.kind === 'deliver') nextItems = removeItem(nextItems, o.target, o.count);
   }
   const questsNext = quests.map((q) => (q.id === def.id ? { ...q, completedAt: now } : q));
-  return { quests: questsNext, items: nextItems };
+  const gain = def.daily ? REPUTATION_EDDA.daily : REPUTATION_EDDA.quest;
+  return { quests: questsNext, items: nextItems, reputation: repPoints(reputation) + gain };
 }
 
 /** Applique les récompenses d'une quête (XP, or, objets) et résout les montées de niveau. */
@@ -728,14 +808,19 @@ export function applyQuestRewards(
   xp: number,
   gold: number,
   items: Readonly<Record<string, number>>,
+  reputation = 0,
 ): { level: number; xp: number; gold: number; items: Record<string, number>; leveledUp: boolean } {
   const next = awardXp(level, xp, def.rewards.xp);
   let nextItems = { ...items };
   for (const it of def.rewards.items ?? []) nextItems = addItem(nextItems, it.id, it.count);
+  const baseGold = Math.max(0, Math.round(def.rewards.gold));
+  const bonus = reputationQuestGoldBonus(reputation) > 0 && baseGold > 0
+    ? Math.max(1, Math.round(baseGold * REPUTATION_EDDA.questGoldBonus))
+    : 0;
   return {
     level: next.level,
     xp: next.xp,
-    gold: gold + Math.max(0, Math.round(def.rewards.gold)),
+    gold: gold + baseGold + bonus,
     items: nextItems,
     leveledUp: next.level > level,
   };
@@ -778,16 +863,26 @@ export const SHOPS: Record<string, ShopEntry[]> = {
 
 export function shopFor(npcId: string): ShopEntry[] { return Object.hasOwn(SHOPS, npcId) ? SHOPS[npcId] : []; }
 
+/** Prix d'achat effectif : les potions sont 10 % moins chères au palier 2 de réputation d'Edda. */
+export function buyPrice(entry: ShopEntry, reputation = 0): number {
+  const discount = reputationPotionDiscount(reputation) > 0 && Object.hasOwn(POTIONS, entry.item)
+    ? REPUTATION_EDDA.potionDiscount
+    : 0;
+  return Math.max(1, Math.round(entry.price * (1 - discount)));
+}
+
 export function buyItem(
   npcId: string,
   itemId: string,
   gold: number,
   items: Readonly<Record<string, number>>,
+  reputation = 0,
 ): { ok: boolean; gold: number; items: Record<string, number>; reason?: string } {
   const entry = shopFor(npcId).find((e) => e.item === itemId);
   if (!entry) return { ok: false, gold, items: { ...items }, reason: 'Article indisponible.' };
-  if (gold < entry.price) return { ok: false, gold, items: { ...items }, reason: `Il te faut ${entry.price} or.` };
-  return { ok: true, gold: gold - entry.price, items: addItem(items, itemId, 1) };
+  const price = buyPrice(entry, reputation);
+  if (gold < price) return { ok: false, gold, items: { ...items }, reason: `Il te faut ${price} or.` };
+  return { ok: true, gold: gold - price, items: addItem(items, itemId, 1) };
 }
 
 /**
@@ -894,4 +989,70 @@ export function usePotion(
   if (waitMs > 0) return no(`Potion prête dans ${Math.ceil(waitMs / 1000)} s.`);
   const healed = Math.min(POTIONS[item], maxHp - hp);
   return { ok: true, hp: hp + healed, items: removeItem(items, item, 1), healed };
+}
+
+// --- Journal de collection & bestiaire ---
+export interface BestiaryEntry { seen: boolean; kills: number; loots: string[]; }
+export interface CollectionLog { bestiary: Record<string, BestiaryEntry>; collection: Record<string, true>; exploration: Record<string, number>; npcs: Record<string, true>; rewards: string[]; medallion?: true; }
+export type CollectionEvent = { k: 'seen'; mob: string } | { k: 'kill'; mob: string; loots: readonly string[] } | { k: 'item'; id: string } | { k: 'explore'; zone: string; pct: number } | { k: 'npc'; id: string };
+export interface CollectionReward { zone: string; tier: number; gold: number; item?: string; title?: string; }
+export interface CollectionChange { log: CollectionLog; fresh: boolean; rewards: CollectionReward[]; medallion: boolean; }
+export const COLLECTION_TIERS = [25, 50, 75, 100] as const;
+export const ZONE_ITEMS: Record<string, string[]> = { lisiere: ['defense-sanglier', 'potion-soin', 'arme-1', 'armure-1', 'lettre-du-maire', 'lame-du-village'], 'bois-sombres': ['croc-de-loup', 'arme-2', 'armure-2', 'pli-scelle'], landes: ['essence-de-brume', 'arme-3', 'armure-3'], falaises: ['plume-de-harfang', 'griffe-d-ours', 'potion-majeure', 'arme-4', 'armure-4'], marais: ['ecaille-de-vipere', 'plaque-de-carapace', 'arme-5', 'armure-5'], cretes: ['fourrure-de-givre', 'bois-de-cerf', 'rapport-du-veilleur'] };
+export const ZONE_TITLES: Record<string, string> = { lisiere: 'Naturaliste de la Lisière', 'bois-sombres': 'Sentinelle des Ombres', landes: 'Veilleur des Landes', falaises: 'Guetteur des Falaises', marais: 'Passeur du Marais', cretes: 'Veilleur des Crêtes' };
+const KNOWN_MOBS = new Set(ZONES.flatMap((z) => z.spawns.map((s) => s.type)));
+const isCollectible = (id: string): boolean => Object.hasOwn(ITEMS, id) || /^(arme|armure)-[1-5]$/.test(id);
+export function emptyCollectionLog(): CollectionLog { return { bestiary: Object.create(null), collection: Object.create(null), exploration: Object.create(null), npcs: Object.create(null), rewards: [] }; }
+export function zoneCollection(zoneId: string): { mobs: string[]; items: string[]; total: number } { const mobs = zoneById(zoneId)?.spawns.map((s) => s.type) ?? [], items = ZONE_ITEMS[zoneId] ?? []; return { mobs, items, total: mobs.length + items.length + 1 }; }
+export function collectionEntries(): number { return ZONES.reduce((n, z) => n + zoneCollection(z.id).total, 0); }
+export function collectionPercent(log: CollectionLog, zoneId: string): number { const { mobs, items, total } = zoneCollection(zoneId), found = mobs.filter((m) => (log.bestiary[m]?.kills ?? 0) > 0).length + items.filter((i) => log.collection[i]).length + ((log.exploration[zoneId] ?? 0) >= 50 ? 1 : 0); return Math.round((found / total) * 100);
+}
+export function retroCollectionLog(items: Readonly<Record<string, number>>, quests: readonly QuestState[], exploration: Record<string, number>, gear?: Gear): CollectionLog {
+  const log = emptyCollectionLog();
+  for (const id of Object.keys(items)) if (Object.hasOwn(ITEMS, id)) log.collection[id] = true;
+  for (const slot of ['weapon', 'armor'] as const) for (let t = gear?.[slot] ?? 0; t >= 1; t--) log.collection[`${slot === 'weapon' ? 'arme' : 'armure'}-${t}`] = true;
+  for (const q of quests) { const def = questById(q.id); if (!def) continue; def.objectives.forEach((o, i) => { const n = Math.max(0, Math.floor(q.progress[i] ?? 0)); if (o.kind !== 'kill' || n <= 0) return; const e = (log.bestiary[o.target] ??= { seen: true, kills: 0, loots: [] }); e.seen = true; e.kills += n; }); }
+  for (const [z, pct] of Object.entries(exploration)) if (zoneById(z)) log.exploration[z] = Math.max(0, Math.min(100, Math.round(pct)));
+  for (const z of ZONES) for (const tier of COLLECTION_TIERS) if (collectionPercent(log, z.id) >= tier) log.rewards.push(`${z.id}:${tier}`);
+  if (ZONES.every((z) => collectionPercent(log, z.id) >= 100)) log.medallion = true;
+  return log;
+}
+export function sanitizeCollectionLog(raw: unknown): CollectionLog | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const r = raw as Record<string, unknown>, log = emptyCollectionLog(), num = (v: unknown): number => (typeof v === 'number' && Number.isFinite(v) ? v : 0);
+  if (r.bestiary && typeof r.bestiary === 'object') for (const [id, e] of Object.entries(r.bestiary as Record<string, unknown>)) if (e && typeof e === 'object' && KNOWN_MOBS.has(id) && id !== '__proto__' && id !== 'constructor' && id !== 'prototype') {
+    const v = e as Record<string, unknown>;
+    log.bestiary[id] = { seen: v.seen === true, kills: Math.max(0, Math.floor(num(v.kills))), loots: Array.isArray(v.loots) ? [...new Set(v.loots.filter((x): x is string => typeof x === 'string' && isCollectible(x)))] : [] };
+  }
+  if (r.collection && typeof r.collection === 'object') for (const [id, on] of Object.entries(r.collection as Record<string, unknown>)) if (on === true && isCollectible(id) && id !== '__proto__' && id !== 'constructor' && id !== 'prototype') log.collection[id] = true;
+  if (r.exploration && typeof r.exploration === 'object') for (const [id, pct] of Object.entries(r.exploration as Record<string, unknown>)) if (zoneById(id) && id !== '__proto__' && id !== 'constructor' && id !== 'prototype') log.exploration[id] = Math.max(0, Math.min(100, Math.round(num(pct))));
+  if (r.npcs && typeof r.npcs === 'object') for (const [id, on] of Object.entries(r.npcs as Record<string, unknown>)) if (on === true && NPCS.some((n) => n.id === id) && id !== '__proto__' && id !== 'constructor' && id !== 'prototype') log.npcs[id] = true;
+  if (Array.isArray(r.rewards)) log.rewards = [...new Set(r.rewards.filter((x): x is string => typeof x === 'string' && /^[a-z-]+:(25|50|75|100)$/.test(x)))];
+  if (r.medallion === true) log.medallion = true; return log;
+}
+export function updateCollectionLog(log: CollectionLog, ev: CollectionEvent, claim = true): CollectionChange {
+  let next = log, fresh = false;
+  if (ev.k === 'seen') { if (!next.bestiary[ev.mob]?.seen) { const cur = next.bestiary[ev.mob]; next = { ...next, bestiary: { ...next.bestiary, [ev.mob]: { seen: true, kills: cur?.kills ?? 0, loots: cur?.loots ?? [] } } }; fresh = true; } }
+  else if (ev.k === 'kill') {
+    const cur = next.bestiary[ev.mob] ?? { seen: false, kills: 0, loots: [] }, loots = [...cur.loots], collection = { ...next.collection };
+    for (const id of ev.loots) { if (!loots.includes(id)) loots.push(id); if (isCollectible(id) && !collection[id]) { collection[id] = true; fresh = true; } }
+    if (!cur.seen) fresh = true; next = { ...next, bestiary: { ...next.bestiary, [ev.mob]: { seen: true, kills: cur.kills + 1, loots } }, collection };
+  } else if (ev.k === 'item') { if (isCollectible(ev.id) && !next.collection[ev.id]) { next = { ...next, collection: { ...next.collection, [ev.id]: true } }; fresh = true; } }
+  else if (ev.k === 'explore') { if (zoneById(ev.zone)) { const pct = Math.max(0, Math.min(100, Math.round(ev.pct))), old = next.exploration[ev.zone] ?? -1; if (pct !== old) { next = { ...next, exploration: { ...next.exploration, [ev.zone]: pct } }; if (old < 0 || Math.floor(pct / 5) > Math.floor(old / 5)) fresh = true; } } }
+  else if (ev.k === 'npc' && NPCS.some((n) => n.id === ev.id) && !next.npcs[ev.id]) { next = { ...next, npcs: { ...next.npcs, [ev.id]: true } }; fresh = true; }
+  const rewards: CollectionReward[] = [];
+  if (claim) for (const z of ZONES) for (const tier of COLLECTION_TIERS) {
+    const key = `${z.id}:${tier}`;
+    if (collectionPercent(next, z.id) < tier || next.rewards.includes(key)) continue;
+    const gold = tier * 4 * (ZONES.indexOf(z) + 2), r: CollectionReward = { zone: z.id, tier, gold, item: tier === 25 ? 'potion-soin' : tier === 75 ? 'potion-majeure' : undefined, title: tier === 100 ? ZONE_TITLES[z.id] : undefined };
+    next = { ...next, rewards: [...next.rewards, key] }; rewards.push(r);
+  }
+  let medallion = false;
+  if (claim && !next.medallion && ZONES.every((z) => collectionPercent(next, z.id) >= 100)) { next = { ...next, medallion: true }; medallion = true; }
+  return { log: next, fresh: fresh || rewards.length > 0 || medallion, rewards, medallion };
+}
+export function collectionView(log: CollectionLog) {
+  const discovered = ZONES.reduce((n, z) => { const c = zoneCollection(z.id); return n + c.mobs.filter((m) => log.bestiary[m]?.seen).length + c.items.filter((i) => log.collection[i]).length; }, 0);
+  return { zones: ZONES.length, entries: collectionEntries(), discovered, bestiary: log.bestiary, collection: Object.keys(log.collection), exploration: log.exploration, npcs: Object.keys(log.npcs), rewards: log.rewards, medallion: log.medallion === true,
+    titles: log.rewards.flatMap((k) => { const [z, t] = k.split(':'); return Number(t) === 100 && ZONE_TITLES[z] ? [ZONE_TITLES[z]] : []; }), zoneItems: Object.fromEntries(ZONES.map((z) => [z.id, ZONE_ITEMS[z.id] ?? []])) };
 }
