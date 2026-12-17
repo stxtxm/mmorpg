@@ -8,7 +8,7 @@ import { Color3 } from '@babylonjs/core/Maths/math.color';
 import type { Vector3 } from '@babylonjs/core/Maths/math.vector';
 import { Mesh } from '@babylonjs/core/Meshes/mesh';
 import type { InstancedMesh } from '@babylonjs/core/Meshes/instancedMesh';
-import type { TransformNode } from '@babylonjs/core/Meshes/transformNode';
+import { TransformNode } from '@babylonjs/core/Meshes/transformNode';
 import { CreateGround } from '@babylonjs/core/Meshes/Builders/groundBuilder';
 import { CreatePlane } from '@babylonjs/core/Meshes/Builders/planeBuilder';
 // Effet de bord requis par createInstance (docs/ARCHITECTURE.md, « Imports Babylon.js »).
@@ -69,6 +69,7 @@ interface MobActor {
   model: UniqueMobModel;
   hpBg: Mesh;
   hpFill: Mesh;
+  barRoot: TransformNode;
   shadow: InstancedMesh;
   targetX: number;
   targetZ: number;
@@ -112,14 +113,20 @@ export function createMobSystem(scene: Scene, groundY: GroundY): MobSystem {
     const root = model.root;
 
     const barY = model.barY;
+    // La barre vit dans un nœud billboardé : le remplissage est ancré dans l'espace caméra,
+    // sinon il suit la rotation du mob et passe derrière son fond dès que le monstre fait
+    // face à la caméra (la barre paraît alors vide).
+    const barRoot = new TransformNode(`mobHpBar_${m.id}`, scene);
+    barRoot.parent = root;
+    barRoot.position.y = barY;
+    barRoot.billboardMode = TransformNode.BILLBOARDMODE_ALL;
     const hpBg = makeBar(`mobHpBg_${m.id}`, hpBgMat, 1.04, 0.14);
-    hpBg.parent = root;
-    hpBg.position.y = barY;
+    hpBg.parent = barRoot;
     hpBg.setEnabled(false);
 
     const hpFill = makeBar(`mobHpFill_${m.id}`, hpFillMat, 0.96, 0.09);
-    hpFill.parent = root;
-    hpFill.position.set(0, barY, -0.01);
+    hpFill.parent = barRoot;
+    hpFill.position.set(0, 0, 0.01);
     hpFill.setEnabled(false);
 
     return {
@@ -127,6 +134,7 @@ export function createMobSystem(scene: Scene, groundY: GroundY): MobSystem {
       model,
       hpBg,
       hpFill,
+      barRoot,
       shadow: addContactShadow(scene, root, 1.5),
       targetX: m.x,
       targetZ: m.z,
@@ -236,8 +244,7 @@ export function createMobSystem(scene: Scene, groundY: GroundY): MobSystem {
       a.hpFill.setEnabled(showBar);
       if (showBar) {
         const yBar = a.model.barY + Math.sin(nowMs / 400) * 0.025;
-        a.hpBg.position.y = yBar;
-        a.hpFill.position.y = yBar;
+        a.barRoot.position.y = yBar;
       }
     }
   };
