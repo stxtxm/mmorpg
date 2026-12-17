@@ -437,6 +437,19 @@ export const QUESTS: QuestDef[] = [
     rewards: { xp: 290, gold: 20 },
   },
   {
+    id: 'q-renfort',
+    title: 'Renfort aux Bois des Ombres',
+    summary: 'Tomas l’éclaireur manque de bras : la meute des Bois des Ombres grossit et les loups gris rôdent toujours plus près des sentiers.',
+    giver: 'npc-garde',
+    turnIn: 'npc-garde',
+    zone: 'bois-sombres',
+    minLevel: 4,
+    objectives: [
+      { kind: 'kill', target: 'loup-gris', count: 8, label: 'Vaincre des loups gris' },
+    ],
+    rewards: { xp: 290, gold: 20 },
+  },
+  {
     id: 'q-crocs',
     title: 'Trophées de meute',
     summary: 'Tomas veut des crocs de loup pour jauger la menace. Bruni les paiera au prix fort.',
