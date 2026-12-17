@@ -2,7 +2,7 @@ name: AI research
 run-name: "AI research (${{ inputs.dry_run && 'dry-run' || 'quotidien' }})"
 
 # Recherche produit quotidienne : stats des bots + état du jeu + recherche
-# externe (webfetch) → propositions d'évolution validées par
+# externe (index publics puis webfetch) → propositions d'évolution validées par
 # triage-publish.mjs (mêmes classes bug/contenu/innovation, mêmes plafonds et
 # dédoublonnage que le triage). Cron quotidien + déclenchement manuel.
 on:
@@ -124,6 +124,11 @@ jobs:
         with:
           name: research-bundle
           path: .
+      - name: découvrir des sources sur internet
+        run: |
+          set -euo pipefail
+          node scripts/ai/research-web.mjs > research-web.json
+          jq -r '.[] | "- \(.host) — **\(.query)** : \(.pages | length) résultat(s)"' research-web.json >> "$GITHUB_STEP_SUMMARY"
       - name: recherche + propositions par opencode
         id: opencode
         run: |
