@@ -162,13 +162,15 @@ describe('contenu RPG (village, objets, PNJ, quêtes)', () => {
     }
   });
 
-  it('quête d’élite Œil-Pâle : Ysolde, niveau 9, 30 % de xpToNext(9), grande potion', () => {
+  it('quête d’élite Œil-Pâle : Ysolde, niveau 9, récompense ajustée par la simulation, grande potion', () => {
     const q = node.questById('q-oeil-pale')!;
     expect(q).toMatchObject({
       giver: 'npc-ermite', turnIn: 'npc-ermite', zone: 'landes', minLevel: 9, requires: ['q-veillee'],
       objectives: [{ kind: 'kill', target: 'oeil-pale', count: 1, label: 'Vaincre Œil-Pâle' }],
     });
-    expect(q.rewards).toEqual({ xp: Math.round(0.3 * xpToNext(9)), gold: 100, items: [{ id: 'potion-majeure', count: 2 }] });
+    // −15 % par rapport aux 30 % de xpToNext(9) : réglage d’équilibrage du niveau 9 (docs/GAMEPLAY.md).
+    expect(q.rewards).toEqual({ xp: 2066, gold: 100, items: [{ id: 'potion-majeure', count: 2 }] });
+    expect(q.rewards.xp).toBeLessThan(Math.round(0.3 * xpToNext(9)));
     // Même palier que le Patriarche (élite de niveau voisin), une seule quête pour cette élite, placée après La veillée.
     expect(q.rewards).toEqual(node.questById('q-patriarche')!.rewards);
     expect(node.QUESTS.filter((x) => x.objectives.some((o) => o.target === 'oeil-pale')).map((x) => x.id)).toEqual(['q-oeil-pale']);
@@ -188,6 +190,18 @@ describe('contenu RPG (village, objets, PNJ, quêtes)', () => {
     expect(node.questReady(q, state, {})).toBe(true);
     expect(node.questTurnIns('npc-ermite', [state], {}).map((x) => x.id)).toContain('q-oeil-pale');
     expect(node.questTurnIns('npc-maire', [state], {}).map((x) => x.id)).not.toContain('q-oeil-pale');
+  });
+
+  it('quête Le repaire des vieux ours : niveau 9, récompense ajustée par la simulation (−15 %)', () => {
+    const q = node.questById('q-falaises')!;
+    expect(q).toMatchObject({
+      giver: 'npc-guetteur', turnIn: 'npc-guetteur', zone: 'falaises', minLevel: 9, requires: ['q-harfangs'],
+      objectives: [{ kind: 'kill', target: 'ours-des-falaises', count: 4, label: 'Vaincre des ours des falaises' }],
+    });
+    // −15 % par rapport aux 18 % de xpToNext(9) : réglage d’équilibrage du niveau 9 (docs/GAMEPLAY.md).
+    expect(q.rewards).toEqual({ xp: 1241, gold: 60, items: [{ id: 'potion-soin', count: 2 }] });
+    expect(q.rewards.xp).toBeLessThan(Math.round(0.18 * xpToNext(9)));
+    expect(cf.questById('q-falaises')).toEqual(q);
   });
 
   it('chaque zone a des mobs, un avant-poste et au moins une quête dédiée', () => {
