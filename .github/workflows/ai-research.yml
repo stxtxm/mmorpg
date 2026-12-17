@@ -2,7 +2,7 @@ name: AI research
 run-name: "AI research (${{ inputs.dry_run && 'dry-run' || 'quotidien' }})"
 
 # Recherche produit quotidienne : stats des bots + état du jeu + recherche
-# externe (webfetch/websearch) → propositions d'évolution validées par
+# externe (webfetch) → propositions d'évolution validées par
 # triage-publish.mjs (mêmes classes bug/contenu/innovation, mêmes plafonds et
 # dédoublonnage que le triage). Cron quotidien + déclenchement manuel.
 on:
@@ -108,12 +108,12 @@ jobs:
       # Configuration d'opencode figée dans /tmp, rien du dossier de travail (cf. ai-triage.yml).
       OPENCODE_CONFIG: /tmp/opencode.json
       OPENCODE_DISABLE_PROJECT_CONFIG: '1'
-      OPENCODE_TIMEOUT_MIN: '10'
-      OPENCODE_IDLE_S: '120'
+      OPENCODE_TIMEOUT_MIN: '7'
+      OPENCODE_IDLE_S: '90'
+      OPENCODE_LIMIT_RETRIES: '0'
       # Recherche web : budget plus large que le triage (plusieurs fetch).
       OPENCODE_BUDGET_S: '1500'
       OPENCODE_EXPECT_FILE: research-output.json
-      OPENCODE_EXPECT_RE: '"issues"'
       GIT_TERMINAL_PROMPT: '0'
     steps:
       - uses: actions/checkout@v4
@@ -129,9 +129,6 @@ jobs:
         run: |
           set -euo pipefail
           cp opencode.json /tmp/opencode.json
-          # La recherche externe est le but du workflow : websearch autorisé
-          # pour CE job seulement (le reste du pipeline garde le deny du repo).
-          sed -i 's/"websearch": "deny"/"websearch": "allow"/' /tmp/opencode.json
           { cat scripts/ai/research.md; printf '\n\n---\n# AGENTS.md (règles du projet)\n\n'; cat AGENTS.md; } > /tmp/research.md
           rm -f "$OPENCODE_EXPECT_FILE"
           scripts/ai/run-opencode.sh /tmp/research.md
@@ -146,7 +143,7 @@ jobs:
             head -c 4000 research-output.json >> "$GITHUB_STEP_SUMMARY"
           fi
       - uses: actions/upload-artifact@v4
-        if: always()
+        if: steps.opencode.outcome == 'success'
         with:
           name: research-output
           path: research-output.json
