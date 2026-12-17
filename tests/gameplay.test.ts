@@ -2,7 +2,7 @@ import { describe, it, expect } from 'vitest';
 import * as node from '../server/src/gameplay';
 import * as cf from '../server/cloudflare/src/gameplay';
 import * as mobs from '../server/src/mobs';
-import { ARMOR_HP, WEAPON_BONUS, deathFee, groupXpBonus, killShares, maxHpForLevel as nodeMaxHp, minShare, rollHit, xpToNext } from '../server/src/combat';
+import { ARMOR_HP, WEAPON_BONUS, awardXp, deathFee, groupXpBonus, killShares, maxHpForLevel as nodeMaxHp, minShare, rollHit, xpToNext } from '../server/src/combat';
 import * as cfCombat from '../server/cloudflare/src/combat';
 import { pointInPolygon } from '../server/src/zones';
 import { WORLD_RADIUS } from '../server/src/movement';
@@ -162,13 +162,15 @@ describe('contenu RPG (village, objets, PNJ, quêtes)', () => {
     }
   });
 
-  it('quête d’élite Œil-Pâle : Ysolde, niveau 9, 30 % de xpToNext(9), grande potion', () => {
+  it('quête d’élite Œil-Pâle : Ysolde, niveau 9, récompense ajustée par la simulation, grande potion', () => {
     const q = node.questById('q-oeil-pale')!;
     expect(q).toMatchObject({
       giver: 'npc-ermite', turnIn: 'npc-ermite', zone: 'landes', minLevel: 9, requires: ['q-veillee'],
       objectives: [{ kind: 'kill', target: 'oeil-pale', count: 1, label: 'Vaincre Œil-Pâle' }],
     });
-    expect(q.rewards).toEqual({ xp: Math.round(0.3 * xpToNext(9)), gold: 100, items: [{ id: 'potion-majeure', count: 2 }] });
+    // −15 % par rapport aux 30 % de xpToNext(9) : réglage d’équilibrage du niveau 9 (docs/GAMEPLAY.md).
+    expect(q.rewards).toEqual({ xp: 2066, gold: 100, items: [{ id: 'potion-majeure', count: 2 }] });
+    expect(q.rewards.xp).toBeLessThan(Math.round(0.3 * xpToNext(9)));
     // Même palier que le Patriarche (élite de niveau voisin), une seule quête pour cette élite, placée après La veillée.
     expect(q.rewards).toEqual(node.questById('q-patriarche')!.rewards);
     expect(node.QUESTS.filter((x) => x.objectives.some((o) => o.target === 'oeil-pale')).map((x) => x.id)).toEqual(['q-oeil-pale']);
@@ -188,6 +190,47 @@ describe('contenu RPG (village, objets, PNJ, quêtes)', () => {
     expect(node.questReady(q, state, {})).toBe(true);
     expect(node.questTurnIns('npc-ermite', [state], {}).map((x) => x.id)).toContain('q-oeil-pale');
     expect(node.questTurnIns('npc-maire', [state], {}).map((x) => x.id)).not.toContain('q-oeil-pale');
+  });
+
+  it('quête Le repaire des vieux ours : niveau 9, récompense ajustée par la simulation (−15 %)', () => {
+    const q = node.questById('q-falaises')!;
+    expect(q).toMatchObject({
+      giver: 'npc-guetteur', turnIn: 'npc-guetteur', zone: 'falaises', minLevel: 9, requires: ['q-harfangs'],
+      objectives: [{ kind: 'kill', target: 'ours-des-falaises', count: 4, label: 'Vaincre des ours des falaises' }],
+    });
+    // −15 % par rapport aux 18 % de xpToNext(9) : réglage d’équilibrage du niveau 9 (docs/GAMEPLAY.md).
+    expect(q.rewards).toEqual({ xp: 1241, gold: 60, items: [{ id: 'potion-soin', count: 2 }] });
+    expect(q.rewards.xp).toBeLessThan(Math.round(0.18 * xpToNext(9)));
+    expect(cf.questById('q-falaises')).toEqual(q);
+  });
+
+  it('Renfort aux Bois des Ombres : Tomas, niveau 4, 8 loups gris, 290 XP et 20 or, hors contrats du jour', () => {
+    const q = node.questById('q-renfort')!;
+    expect(q).toMatchObject({
+      title: 'Renfort aux Bois des Ombres', giver: 'npc-garde', turnIn: 'npc-garde', zone: 'bois-sombres', minLevel: 4,
+      objectives: [{ kind: 'kill', target: 'loup-gris', count: 8 }], rewards: { xp: 290, gold: 20 },
+    });
+    expect(q.daily).toBeUndefined();
+    expect(q.requires).toBeUndefined();
+    expect(cf.questById('q-renfort')).toEqual(q);
+    expect(node.ALL_DAILY_QUESTS.map((x) => x.id)).not.toContain('q-renfort');
+    expect(node.canAcceptQuest(q, [], 3).ok).toBe(false);
+    expect(node.canAcceptQuest(q, [], 4).ok).toBe(true);
+    expect(node.questOffers('npc-garde', [], 4).map((x) => x.id)).toContain('q-renfort');
+    expect(node.questOffers('npc-garde', [], 3).map((x) => x.id)).not.toContain('q-renfort');
+    for (let day = 0; day < 10; day++) {
+      expect(node.dailyOffers(4, day, ['lisiere', 'bois-sombres'], []).map((x) => x.id)).not.toContain('q-renfort');
+    }
+    let quests = node.acceptQuest([], q, {}, 1).quests;
+    for (let i = 0; i < 8; i++) quests = node.recordKill(quests, 'loup-gris').quests;
+    expect(quests[0].progress).toEqual([8]);
+    expect(node.questReady(q, quests[0], {})).toBe(true);
+    expect(node.questTurnIns('npc-garde', quests, {}).map((x) => x.id)).toContain('q-renfort');
+    const turned = node.turnInQuest(quests, q, {}, 2);
+    expect(turned.quests[0].completedAt).toBe(2);
+    const rewarded = node.applyQuestRewards(q, 4, 0, 0, {});
+    expect(rewarded.gold).toBe(20);
+    expect(awardXp(4, 0, 290).xp).toBe(rewarded.xp);
   });
 
   it('chaque zone a des mobs, un avant-poste et au moins une quête dédiée', () => {

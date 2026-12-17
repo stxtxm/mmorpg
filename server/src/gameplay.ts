@@ -437,6 +437,19 @@ export const QUESTS: QuestDef[] = [
     rewards: { xp: 290, gold: 20 },
   },
   {
+    id: 'q-renfort',
+    title: 'Renfort aux Bois des Ombres',
+    summary: 'Tomas l’éclaireur manque de bras : la meute des Bois des Ombres grossit et les loups gris rôdent toujours plus près des sentiers.',
+    giver: 'npc-garde',
+    turnIn: 'npc-garde',
+    zone: 'bois-sombres',
+    minLevel: 4,
+    objectives: [
+      { kind: 'kill', target: 'loup-gris', count: 8, label: 'Vaincre des loups gris' },
+    ],
+    rewards: { xp: 290, gold: 20 },
+  },
+  {
     id: 'q-crocs',
     title: 'Trophées de meute',
     summary: 'Tomas veut des crocs de loup pour jauger la menace. Bruni les paiera au prix fort.',
@@ -517,7 +530,7 @@ export const QUESTS: QuestDef[] = [
     objectives: [
       { kind: 'kill', target: 'ours-des-falaises', count: 4, label: 'Vaincre des ours des falaises' },
     ],
-    rewards: { xp: 1460, gold: 60, items: [{ id: 'potion-soin', count: 2 }] },
+    rewards: { xp: 1241, gold: 60, items: [{ id: 'potion-soin', count: 2 }] },
   },
   // --- Lisière (1-3) : Perrin l'éclaireur
   {
@@ -556,7 +569,7 @@ export const QUESTS: QuestDef[] = [
     id: 'q-oeil-pale', title: 'Œil-Pâle', summary: 'Un loup de brume à l’œil délavé règne sur les hautes bruyères. Ysolde ne veut plus l’entendre hurler.',
     giver: 'npc-ermite', turnIn: 'npc-ermite', zone: 'landes', minLevel: 9, requires: ['q-veillee'],
     objectives: [{ kind: 'kill', target: 'oeil-pale', count: 1, label: 'Vaincre Œil-Pâle' }],
-    rewards: { xp: 2430, gold: 100, items: [{ id: 'potion-majeure', count: 2 }] },
+    rewards: { xp: 2066, gold: 100, items: [{ id: 'potion-majeure', count: 2 }] },
   },
   // --- Falaises du Sud (8-10)
   {
@@ -569,7 +582,7 @@ export const QUESTS: QuestDef[] = [
     id: 'q-patriarche', title: 'Le Patriarche', summary: 'Le plus vieux des ours des falaises tient le col. Cael veut le passage libre vers l’ouest avant l’hiver.',
     giver: 'npc-guetteur', turnIn: 'npc-guetteur', zone: 'falaises', minLevel: 9, requires: ['q-falaises'],
     objectives: [{ kind: 'kill', target: 'patriarche', count: 1, label: 'Vaincre le Patriarche des falaises' }],
-    rewards: { xp: 2430, gold: 100, items: [{ id: 'potion-majeure', count: 2 }] },
+    rewards: { xp: 2066, gold: 100, items: [{ id: 'potion-majeure', count: 2 }] },
   },
   // --- Marais du Couchant (10-13) : chaîne de Maëlle
   {
