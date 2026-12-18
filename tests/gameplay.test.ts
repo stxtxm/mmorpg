@@ -233,6 +233,46 @@ describe('contenu RPG (village, objets, PNJ, quêtes)', () => {
     expect(awardXp(4, 0, 290).xp).toBe(rewarded.xp);
   });
 
+  it('Des crocs pour la forge : Bruni, niveau 5 après La lame du village et Sentiers sûrs, 6 crocs, 450 XP et 30 or', () => {
+    const q = node.questById('q-crocs-forge')!;
+    expect(q).toMatchObject({
+      title: 'Des crocs pour la forge',
+      summary: 'Bruni veut des crocs de loup pour denteler ses lames. Rapporte-lui-en de quoi travailler.',
+      giver: 'npc-forgeron', turnIn: 'npc-forgeron', minLevel: 5, requires: ['q-lame', 'q-sentiers'],
+      objectives: [{ kind: 'collect', target: 'croc-de-loup', count: 6, label: 'Récupérer des crocs de loup' }],
+      rewards: { xp: 450, gold: 30 },
+    });
+    expect(q.daily).toBeUndefined();
+    expect(q.rewards.xp).toBe(Math.round(0.18 * xpToNext(5)));
+    expect(cf.questById('q-crocs-forge')).toEqual(q);
+    const doneLame = [{ id: 'q-lame', progress: [1], acceptedAt: 1, completedAt: 2 }];
+    const doneBoth = [...doneLame, { id: 'q-sentiers', progress: [8, 3], acceptedAt: 1, completedAt: 2 }];
+    expect(node.canAcceptQuest(q, doneBoth, 4).ok).toBe(false);
+    expect(node.canAcceptQuest(q, doneBoth, 5).ok).toBe(true);
+    expect(node.canAcceptQuest(q, doneLame, 5).ok).toBe(false);
+    expect(node.canAcceptQuest(q, [], 5).ok).toBe(false);
+    expect(node.questOffers('npc-forgeron', doneBoth, 5).map((x) => x.id)).toContain('q-crocs-forge');
+    expect(node.questOffers('npc-forgeron', doneLame, 5).map((x) => x.id)).not.toContain('q-crocs-forge');
+    expect(node.questOffers('npc-forgeron', [], 5).map((x) => x.id)).not.toContain('q-crocs-forge');
+    expect(node.questOffers('npc-garde', doneBoth, 5).map((x) => x.id)).not.toContain('q-crocs-forge');
+    const accepted = node.acceptQuest(doneBoth, q, {}, 3);
+    const state = accepted.quests.find((x) => x.id === q.id)!;
+    expect(node.questReady(q, state, { 'croc-de-loup': 5 })).toBe(false);
+    expect(node.questReady(q, state, { 'croc-de-loup': 6 })).toBe(true);
+    expect(node.questTurnIns('npc-garde', accepted.quests, { 'croc-de-loup': 6 }).map((x) => x.id)).not.toContain('q-crocs-forge');
+    expect(node.questTurnIns('npc-forgeron', accepted.quests, { 'croc-de-loup': 6 }).map((x) => x.id)).toContain('q-crocs-forge');
+    const turned = node.turnInQuest(accepted.quests, q, { 'croc-de-loup': 6 }, 4, 0);
+    expect(turned.quests.find((x) => x.id === q.id)!.completedAt).toBe(4);
+    expect(turned.items['croc-de-loup']).toBeUndefined();
+    const rewarded = node.applyQuestRewards(q, 5, 0, 0, turned.items);
+    expect(rewarded.gold).toBe(30);
+    expect(awardXp(5, 0, 450).xp).toBe(rewarded.xp);
+    // Terminée : ni proposée ni rendable une seconde fois.
+    expect(node.questOffers('npc-forgeron', turned.quests, 5).map((x) => x.id)).not.toContain('q-crocs-forge');
+    expect(node.questTurnIns('npc-forgeron', turned.quests, { 'croc-de-loup': 6 }).map((x) => x.id)).not.toContain('q-crocs-forge');
+    expect(node.canAcceptQuest(q, turned.quests, 5).ok).toBe(false);
+  });
+
   it('chaque zone a des mobs, un avant-poste et au moins une quête dédiée', () => {
     for (const z of node.ZONES) {
       expect(node.NPCS.some((n) => n.zone === z.id), z.id).toBe(true);
