@@ -88,13 +88,20 @@ export function createMobSystem(scene: Scene, groundY: GroundY): MobSystem {
   const pendingSpawns = new Map<string, MobView>();
   const shared = createMobSharedAssets(scene);
 
-  const hpBgMat = new StandardMaterial('mobHpBgMat', scene);
-  hpBgMat.disableLighting = true;
-  hpBgMat.emissiveColor = new Color3(0.12, 0.13, 0.17);
-
-  const hpFillMat = new StandardMaterial('mobHpFillMat', scene);
-  hpFillMat.disableLighting = true;
-  hpFillMat.emissiveColor = new Color3(1, 0.26, 0.22);
+  // Couleur purement émissive (diffuse noir, comme les yeux des monstres) : la teinte ne dépend
+  // ni des lumières de la scène ni de leur absence. Deux faces : la barre suit la caméra, mais
+  // un plan reste visible quel que soit le sens du billboard.
+  const barMaterial = (name: string, color: Color3): StandardMaterial => {
+    const mat = new StandardMaterial(name, scene);
+    mat.disableLighting = true;
+    mat.emissiveColor = color;
+    mat.diffuseColor = Color3.Black();
+    mat.specularColor = Color3.Black();
+    mat.backFaceCulling = false;
+    return mat;
+  };
+  const hpBgMat = barMaterial('mobHpBgMat', new Color3(0.12, 0.13, 0.17));
+  const hpFillMat = barMaterial('mobHpFillMat', new Color3(1, 0.26, 0.22));
 
   // Deux segments adjacents, jamais superposés : le fond ne peut pas cacher le remplissage.
   const width = 1.04;
