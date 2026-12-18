@@ -579,6 +579,12 @@ export const QUESTS: QuestDef[] = [
     rewards: { xp: 1150, gold: 45 },
   },
   {
+    id: 'q-gardiens', title: 'Gardiens des falaises', summary: 'Harfangs et ours se disputent la crête. Cael veut une chasse qui rappelle aux deux espèces qui tient le sentier.',
+    giver: 'npc-guetteur', turnIn: 'npc-guetteur', zone: 'falaises', minLevel: 9, requires: ['q-harfangs'],
+    objectives: [{ kind: 'kill', target: 'harfang', count: 6, label: 'Vaincre des harfangs' }, { kind: 'kill', target: 'ours-des-falaises', count: 3, label: 'Vaincre des ours des falaises' }],
+    rewards: { xp: 1300, gold: 55, items: [{ id: 'potion-soin', count: 1 }] },
+  },
+  {
     id: 'q-patriarche', title: 'Le Patriarche', summary: 'Le plus vieux des ours des falaises tient le col. Cael veut le passage libre vers l’ouest avant l’hiver.',
     giver: 'npc-guetteur', turnIn: 'npc-guetteur', zone: 'falaises', minLevel: 9, requires: ['q-falaises'],
     objectives: [{ kind: 'kill', target: 'patriarche', count: 1, label: 'Vaincre le Patriarche des falaises' }],
