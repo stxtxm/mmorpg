@@ -12,20 +12,20 @@
 #   - une sortie attendue optionnelle (OPENCODE_EXPECT_FILE, et OPENCODE_EXPECT_RE qu'une de
 #     ses lignes doit vérifier) : un modèle qui termine sans l'avoir écrite n'a pas abouti,
 #     la chaîne passe au suivant (review : le verdict ; triage : les propositions).
-# Point d'entrée partagé de ai-triage / ai-dev / ai-review.
+# Point d'entrée partagé de ai-triage / ai-dev / ai-review / ai-research.
 set -uo pipefail
 
 # Chaînes par défaut, sans clé : deux fournisseurs indépendants, Zen (`opencode/*`, natif) et Kilo anonyme.
 # Zen est absent de la review : son palier gratuit refuse cette tâche dès la 2e requête
 # (0 run abouti sur 12 dans l'historique, 0 sur 4 à la sonde du 2026-12-12).
-KILO_FAST="kilo-free/nvidia/nemotron-3.5-lightning:free kilo-free/stealth/glyph-cluster"
-# `kilo-free/kilo-auto/free` a quitté le catalogue Kilo (sonde du 2026-12-13). Remplacé par
-# les candidats gratuits avec appel d'outil, en gardant les plus gros contextes pour le dev.
-KILO_CANDIDATES="kilo-free/nvidia/nemotron-3-ultra-550b-a55b:free kilo-free/meta/muse-ember-1.1:free"
+KILO_LIGHTNING="kilo-free/nvidia/nemotron-3.5-lightning:free"
+KILO_FAST="$KILO_LIGHTNING kilo-free/stealth/glyph-cluster"
+KILO_CANDIDATES="kilo-free/upstage/solar-mini-4-5-free kilo-free/z-ai/glm-5.3:free kilo-free/nvidia/nemotron-3-ultra-550b-a55b:free"
 case "${OPENCODE_ROLE:-}" in
-  dev)    DEFAULT_CHAIN="opencode/deepseek-v4.1-flash-free opencode/big-pickle $KILO_FAST $KILO_CANDIDATES kilo-free/recursive/flint-v1.1:free kilo-free/scaledown/toolcall:free opencode/nemotron-3.5-lightning-free" ;;
-  triage) DEFAULT_CHAIN="opencode/deepseek-v4.1-flash-free $KILO_FAST $KILO_CANDIDATES kilo-free/openrouter/free opencode/big-pickle" ;;
-  *)      DEFAULT_CHAIN="$KILO_FAST kilo-free/reflection/beam-contributor $KILO_CANDIDATES kilo-free/recursive/flint-v1.1:free kilo-free/scaledown/toolcall:free" ;;
+  dev)      DEFAULT_CHAIN="opencode/deepseek-v4.1-flash-free opencode/big-pickle $KILO_FAST $KILO_CANDIDATES kilo-free/recursive/flint-v1.1:free opencode/nemotron-3.5-lightning-free" ;;
+  triage)   DEFAULT_CHAIN="opencode/deepseek-v4.1-flash-free $KILO_FAST $KILO_CANDIDATES kilo-free/openrouter/free opencode/big-pickle" ;;
+  research) DEFAULT_CHAIN="$KILO_LIGHTNING opencode/deepseek-v4.1-flash-free kilo-free/stealth/glyph-cluster opencode/big-pickle kilo-free/upstage/solar-mini-4-5-free kilo-free/z-ai/glm-5.3:free" ;;
+  *)        DEFAULT_CHAIN="$KILO_FAST $KILO_CANDIDATES kilo-free/recursive/flint-v1.1:free" ;;
 esac
 
 if [ -n "${OPENCODE_MODELS:-}" ]; then
@@ -102,6 +102,10 @@ kill_tree() {
 
 expected_output_ok() {
   [ -n "${OPENCODE_EXPECT_FILE:-}" ] || return 0
+  if [ "${OPENCODE_ROLE:-}" = research ]; then
+    node "$(dirname -- "${BASH_SOURCE[0]}")/triage-publish.mjs" check-research-output "$OPENCODE_EXPECT_FILE"
+    return $?
+  fi
   [ -s "$OPENCODE_EXPECT_FILE" ] && grep -qiE -- "${OPENCODE_EXPECT_RE:-.}" "$OPENCODE_EXPECT_FILE"
 }
 
@@ -202,9 +206,21 @@ for MODEL in "${MODELS[@]}"; do
   while :; do
     t0=$(date +%s)
     echo "::group::opencode run -m $MODEL (modèle $n/$ATTEMPTS, timeout ${EFFECTIVE_TIMEOUT_S}s, idle ${IDLE_S}s)"
+    if [ "${OPENCODE_ROLE:-}" = research ] && [ -n "${OPENCODE_EXPECT_FILE:-}" ]; then
+      rm -f -- "$OPENCODE_EXPECT_FILE" || exit 1
+    fi
     run_with_watchdog "$MODEL" "$EFFECTIVE_TIMEOUT_S"
     status=$?
-    if [ "$status" -eq 0 ] && ! expected_output_ok; then
+    if [ "${OPENCODE_ROLE:-}" = research ] && [ -n "${OPENCODE_EXPECT_FILE:-}" ]; then
+      if expected_output_ok; then
+        if [ "$status" -ne 0 ]; then
+          echo "::warning::$MODEL s'est arrêté (code $status) après avoir écrit une sortie de recherche valide — sortie conservée"
+        fi
+        status=0
+      elif [ "$status" -eq 0 ]; then
+        status=65
+      fi
+    elif [ "$status" -eq 0 ] && ! expected_output_ok; then
       if recover_last_answer && expected_output_ok; then
         echo "::notice::$MODEL a affiché sa review sans l'écrire : dernière réponse reprise dans $OPENCODE_EXPECT_FILE"
       else
