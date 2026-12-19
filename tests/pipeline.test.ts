@@ -415,7 +415,7 @@ describe('intégrité pipeline & scripts AI', () => {
     const declared = Object.keys(JSON.parse(readFileSync(resolve(root, 'opencode.json'), 'utf8')).provider['kilo-free'].models);
     // kilo-auto/free a quitté le catalogue Kilo (issue #156) : ni déclaré, ni dans une chaîne.
     expect(declared).not.toContain('kilo-auto/free');
-    for (const role of ['dev', 'triage', 'review']) {
+    for (const role of ['dev', 'triage', 'review', 'research']) {
       const chain = execFileSync('bash', ['scripts/ai/run-opencode.sh', '--list-models'], {
         cwd: root, encoding: 'utf8', env: { ...process.env, OPENCODE_ROLE: role, OPENCODE_MODELS: '', OPENCODE_MODEL: '' },
       }).trim().split('\n');
@@ -709,6 +709,35 @@ describe('run-opencode.sh avec un faux opencode (stub PATH)', () => {
     // Fichier présent mais sans la ligne attendue : pas mieux qu'absent.
     writeFileSync(out, 'une review sans verdict\n');
     expect(() => run('a/plain-model')).toThrow();
+  }, 60_000);
+
+  it('recherche : valide les propositions et conserve une sortie exploitable malgré un arrêt du modèle', () => {
+    const s = makeStub();
+    const out = join(s.dir, 'research-output.json');
+    const proposal = JSON.stringify({ issues: [{ kind: 'contenu', title: 'Une quête de livraison', body: "## Critères d'acceptation\n- La quête peut être terminée." }] });
+    const stub = join(s.dir, 'opencode');
+    writeFileSync(stub, [
+      '#!/usr/bin/env bash',
+      'case "$*" in',
+      '  *invalid-json*) echo \'{"issues": [\' > "$STUB_OUT" ;;',
+      '  *invalid-issues*) echo \'{"issues":[{"kind":"innovation"}]}\' > "$STUB_OUT" ;;',
+      '  *valid-output*) printf "%s\\n" "$STUB_PROPOSAL" > "$STUB_OUT"; echo "Error: Cancelled a request for input this run cannot answer: Web Search"; exit 1 ;;',
+      '  *empty-output*) echo \'{"issues":[]}\' > "$STUB_OUT" ;;',
+      'esac',
+    ].join('\n'));
+    const run = (models: string) => execFileSync('bash', [resolve(root, 'scripts/ai/run-opencode.sh'), s.prompt], {
+      cwd: s.dir,
+      env: envFor(s, { OPENCODE_MODELS: models, OPENCODE_ROLE: 'research', OPENCODE_EXPECT_FILE: out, STUB_OUT: out, STUB_PROPOSAL: proposal }),
+      encoding: 'utf8',
+      stdio: 'pipe',
+    });
+    const meta = () => JSON.parse(readFileSync(join(s.dir, 'opencode-meta.json'), 'utf8'));
+    expect(run('a/invalid-json a/invalid-issues b/valid-output a/plain')).toContain('sortie conservée');
+    expect(meta()).toMatchObject({ model: 'b/valid-output', attempt: 3 });
+    expect(readFileSync(out, 'utf8').trim()).toBe(proposal);
+    expect(() => run('a/plain')).toThrow(); // Ne pas réutiliser le fichier produit plus tôt.
+    run('a/empty-output'); // Le repli explicite « aucune proposition » reste autorisé.
+    expect(meta().model).toBe('a/empty-output');
   }, 60_000);
 
   it('budget global : la tentative en cours est tuée au budget, pas au timeout du job', () => {

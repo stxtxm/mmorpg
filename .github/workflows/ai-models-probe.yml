@@ -1,6 +1,6 @@
 name: AI models probe
 
-# Vérifie depuis un runner GitHub que chaque modèle des chaînes par défaut (dev, triage, review)
+# Vérifie depuis un runner GitHub que chaque modèle des chaînes par défaut (dev, triage, review, research)
 # existe encore, est toujours gratuit et sait appeler un outil. Lancée par le watchdog quand
 # son dernier run a plus de 24 h (les crons GitHub sont trop souvent abandonnés), ou à la main.
 # Deux jobs : `probe` lance opencode sans aucun jeton ; `report`, seul à pouvoir écrire, ouvre
@@ -9,7 +9,7 @@ on:
   workflow_dispatch:
     inputs:
       models:
-        description: "Modèles à tester (vide = union des chaînes dev, triage et review)"
+        description: "Modèles à tester (vide = union des chaînes dev, triage, review et research)"
         required: false
         type: string
       timeout_seconds:
@@ -46,7 +46,7 @@ jobs:
         id: probe
         run: |
           set -uo pipefail
-          CHAIN=${MODELS:-$(for ROLE in dev triage review; do OPENCODE_ROLE=$ROLE OPENCODE_MODELS='' OPENCODE_MODEL='' scripts/ai/run-opencode.sh --list-models; done | sort -u)}
+          CHAIN=${MODELS:-$(for ROLE in dev triage review research; do OPENCODE_ROLE=$ROLE OPENCODE_MODELS='' OPENCODE_MODEL='' scripts/ai/run-opencode.sh --list-models; done | sort -u)}
           case "${PROBE_TIMEOUT:-}" in ''|*[!0-9]*) LIMIT=90 ;; *) LIMIT=$PROBE_TIMEOUT ;; esac
 
           # 1) Catalogues, sans aucune requête à un modèle : un modèle disparu ou devenu payant est mort.
