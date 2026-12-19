@@ -26,7 +26,7 @@ Un modèle lit du texte public (issues, diffs, rapports) : il peut être manipul
 `publish` tourne même quand le modèle a échoué (`always()`) :
 
 - **ai-triage** : `triage-output.json` (256 Kio au plus) → `scripts/ai/triage-publish.mjs`. Les constats calculés sont publiés même si aucun modèle n'a répondu.
-- **ai-research** : `research-output.json` (même schéma) → `triage-publish.mjs publish` sur un résumé factice sain : seuls les propositions du modèle sont publiées (plafonds, dédoublonnage et cooldown innovation identiques au triage). `websearch` n'est autorisé que pour ce job (le `opencode.json` du runner est retouché à la volée).
+- **ai-research** : `research-output.json` (même schéma) → `triage-publish.mjs publish` sur un résumé factice sain : seuls les propositions du modèle sont publiées (plafonds, dédoublonnage et cooldown innovation identiques au triage). La recherche externe lance des requêtes quotidiennes sur les index publics d'Old School RuneScape, de Baldur’s Gate 3 et de Wikipédia. Le modèle sélectionne les résultats pertinents et ouvre les pages avec `webfetch`, sans outil interactif. Si aucun index ne renvoie de résultat, le job échoue explicitement plutôt que de tourner sans recherche web. Si le modèle s'arrête après avoir écrit un résultat exploitable, la recherche le conserve au lieu de relancer un autre modèle.
 - **ai-review** : `.git/ai-review-output.md`, dont seule la dernière ligne `VERDICT: APPROVE|REQUEST_CHANGES` compte (jamais le journal du modèle ; seule sa dernière réponse peut remplacer le fichier, voir « Modèles et budgets ») → `scripts/ai/merge-guard.mjs`. Sans verdict : `unavailable`, ni merge ni renvoi.
 - **ai-dev** : tout l'arbre de travail figé en patch, plus le résumé `.git/ai-summary.md` → `scripts/ai/dev-patch.sh push`.
 
@@ -102,13 +102,14 @@ Durées mesurées en local (Intel i5-7500, une simulation par cœur) : `solo` 10
 
 ## Modèles et budgets
 
-Chaînes par défaut (`scripts/ai/run-opencode.sh --list-models`, avec `OPENCODE_ROLE`) ; les variables de dépôt `OPENCODE_DEV_MODELS`, `OPENCODE_TRIAGE_MODELS`, `OPENCODE_REVIEW_MODELS` (ou `OPENCODE_MODELS`) les remplacent, `OPENCODE_MODEL` passe un modèle en tête.
+`OPENCODE_ROLE=<rôle> scripts/ai/run-opencode.sh --list-models` affiche la chaîne exacte. Les variables de dépôt `OPENCODE_DEV_MODELS`, `OPENCODE_TRIAGE_MODELS`, `OPENCODE_REVIEW_MODELS` et `OPENCODE_RESEARCH_MODELS` (ou `OPENCODE_MODELS`) les remplacent ; `OPENCODE_MODEL` passe un modèle en tête de la chaîne par défaut.
 
-| Rôle | Chaîne | Par modèle | Muet | Chaîne entière | Job |
+| Rôle | Fournisseurs | Par modèle | Muet | Chaîne entière | Job |
 |---|---|---|---|---|---|
-| dev | `opencode/deepseek-v4.1-flash-free`, `opencode/big-pickle`, `kilo-free/nvidia/nemotron-3.5-lightning:free`, `kilo-free/stealth/glyph-cluster`, `kilo-free/nvidia/nemotron-3-ultra-550b-a55b:free`, `kilo-free/meta/muse-ember-1.1:free`, `kilo-free/recursive/flint-v1.1:free`, `kilo-free/scaledown/toolcall:free`, `opencode/nemotron-3.5-lightning-free` | 12 min | 120 s | 40 min (+ seconde passe : 20 min, 10 min par modèle) | 75 min |
-| triage | `opencode/deepseek-v4.1-flash-free`, les deux Kilo rapides, `kilo-free/nvidia/nemotron-3-ultra-550b-a55b:free`, `kilo-free/meta/muse-ember-1.1:free`, `kilo-free/openrouter/free`, `opencode/big-pickle` | 8 min | 90 s | 12 min | 20 min |
-| review | les deux Kilo rapides, `kilo-free/reflection/beam-contributor`, `kilo-free/nvidia/nemotron-3-ultra-550b-a55b:free`, `kilo-free/meta/muse-ember-1.1:free`, `kilo-free/recursive/flint-v1.1:free`, `kilo-free/scaledown/toolcall:free` (pas de Zen : son palier gratuit refuse la review) | 6 min | 60 s | 10 min | 15 min |
+| dev | Zen, Kilo | 12 min | 120 s | 40 min (+ seconde passe : 20 min, 10 min par modèle) | 75 min |
+| triage | Zen, Kilo | 8 min | 90 s | 12 min | 20 min |
+| review | Kilo (le palier gratuit de Zen refuse la review) | 6 min | 60 s | 10 min | 15 min |
+| research | Kilo et Zen en alternance sur les quatre premières tentatives | 7 min | 90 s | 25 min | 30 min |
 
 Un mur de quota (dont « Sign up for free to continue » de Kilo) fait sauter les autres modèles du même fournisseur. Un modèle qui termine sans écrire la sortie attendue (verdict, propositions) n'a pas abouti : la chaîne passe au suivant. Exception en review, où un modèle affichait parfois sa review sans l'écrire (run 49061526993) : sa dernière réponse est reprise si sa dernière ligne est le verdict et qu'elle ne contient aucune commande shell, dont la sortie pourrait recopier une ligne `VERDICT` du diff. `ai-models-probe.yml`, lancé par le watchdog toutes les 24 h, vérifie depuis un runner que chaque modèle existe, reste gratuit et sait appeler un outil, et ouvre une issue sinon.
 

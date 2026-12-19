@@ -8,7 +8,7 @@ import { Color3 } from '@babylonjs/core/Maths/math.color';
 import type { Vector3 } from '@babylonjs/core/Maths/math.vector';
 import { Mesh } from '@babylonjs/core/Meshes/mesh';
 import type { InstancedMesh } from '@babylonjs/core/Meshes/instancedMesh';
-import type { TransformNode } from '@babylonjs/core/Meshes/transformNode';
+import { TransformNode } from '@babylonjs/core/Meshes/transformNode';
 import { CreateGround } from '@babylonjs/core/Meshes/Builders/groundBuilder';
 import { CreatePlane } from '@babylonjs/core/Meshes/Builders/planeBuilder';
 // Effet de bord requis par createInstance (docs/ARCHITECTURE.md, « Imports Babylon.js »).
@@ -67,6 +67,7 @@ export interface MobSystem {
 interface MobActor {
   root: TransformNode;
   model: UniqueMobModel;
+  hpBar: TransformNode;
   hpBg: Mesh;
   hpFill: Mesh;
   shadow: InstancedMesh;
@@ -87,24 +88,28 @@ export function createMobSystem(scene: Scene, groundY: GroundY): MobSystem {
   const pendingSpawns = new Map<string, MobView>();
   const shared = createMobSharedAssets(scene);
 
-  const hpBgMat = new StandardMaterial('mobHpBgMat', scene);
-  hpBgMat.disableLighting = true;
-  hpBgMat.diffuseColor = new Color3(0.05, 0.06, 0.08);
-  hpBgMat.emissiveColor = new Color3(0.04, 0.04, 0.06);
-  hpBgMat.freeze();
+  // Couleur purement émissive (diffuse noir, comme les yeux des monstres) : la teinte ne dépend
+  // ni des lumières de la scène ni de leur absence. Deux faces : la barre suit la caméra, mais
+  // un plan reste visible quel que soit le sens du billboard.
+  const barMaterial = (name: string, color: Color3): StandardMaterial => {
+    const mat = new StandardMaterial(name, scene);
+    mat.disableLighting = true;
+    mat.emissiveColor = color;
+    mat.diffuseColor = Color3.Black();
+    mat.specularColor = Color3.Black();
+    mat.backFaceCulling = false;
+    return mat;
+  };
+  const hpBgMat = barMaterial('mobHpBgMat', new Color3(0.12, 0.13, 0.17));
+  const hpFillMat = barMaterial('mobHpFillMat', new Color3(1, 0.26, 0.22));
 
-  const hpFillMat = new StandardMaterial('mobHpFillMat', scene);
-  hpFillMat.disableLighting = true;
-  hpFillMat.diffuseColor = new Color3(0.75, 0.16, 0.12);
-  hpFillMat.emissiveColor = new Color3(0.86, 0.18, 0.14);
-  hpFillMat.zOffset = -2;
-  hpFillMat.freeze();
-
-  const makeBar = (name: string, mat: StandardMaterial, width: number, height: number): Mesh => {
-    const m = CreatePlane(name, { width, height }, scene);
+  // Deux segments adjacents, jamais superposés : le fond ne peut pas cacher le remplissage.
+  const width = 1.04;
+  const makeSegment = (name: string, mat: StandardMaterial, parent: TransformNode): Mesh => {
+    const m = CreatePlane(name, { width, height: 0.14 }, scene);
     m.material = mat;
     m.isPickable = false;
-    m.billboardMode = Mesh.BILLBOARDMODE_ALL;
+    m.parent = parent;
     return m;
   };
 
@@ -112,20 +117,16 @@ export function createMobSystem(scene: Scene, groundY: GroundY): MobSystem {
     const model = buildUniqueMobModel(scene, m.id, m.type, shared);
     const root = model.root;
 
-    const barY = model.barY;
-    const hpBg = makeBar(`mobHpBg_${m.id}`, hpBgMat, 1.04, 0.14);
-    hpBg.parent = root;
-    hpBg.position.y = barY;
-    hpBg.setEnabled(false);
-
-    const hpFill = makeBar(`mobHpFill_${m.id}`, hpFillMat, 0.96, 0.09);
-    hpFill.parent = root;
-    hpFill.position.set(0, barY, -0.01);
-    hpFill.setEnabled(false);
+    const hpBar = new TransformNode(`mobHpBar_${m.id}`, scene);
+    hpBar.billboardMode = Mesh.BILLBOARDMODE_ALL;
+    hpBar.setEnabled(false);
+    const hpBg = makeSegment(`mobHpBg_${m.id}`, hpBgMat, hpBar);
+    const hpFill = makeSegment(`mobHpFill_${m.id}`, hpFillMat, hpBar);
 
     return {
       root,
       model,
+      hpBar,
       hpBg,
       hpFill,
       shadow: addContactShadow(scene, root, 1.5),
@@ -182,8 +183,7 @@ export function createMobSystem(scene: Scene, groundY: GroundY): MobSystem {
         actor.dead = true;
         actor.state = 'dead';
         actor.deadSince = now;
-        actor.hpBg.setEnabled(false);
-        actor.hpFill.setEnabled(false);
+        actor.hpBar.setEnabled(false);
         actor.shadow.setEnabled(false);
       }
     }
@@ -230,15 +230,21 @@ export function createMobSystem(scene: Scene, groundY: GroundY): MobSystem {
       a.model.update(dt, nowMs, a.state, speed, nowMs < a.flashUntil);
 
       const ratio = Math.max(0, Math.min(1, a.targetHp / a.maxHp));
-      a.hpFill.scaling.x = ratio;
-      a.hpFill.position.x = -(1 - ratio) * 0.48;
       const showBar = ratio < 1 || a.state === 'chase';
-      a.hpBg.setEnabled(showBar);
-      a.hpFill.setEnabled(showBar);
+      a.hpBar.setEnabled(showBar);
       if (showBar) {
-        const yBar = a.model.barY + Math.sin(nowMs / 400) * 0.025;
-        a.hpBg.position.y = yBar;
-        a.hpFill.position.y = yBar;
+        // Seule la position du mob est suivie, jamais sa rotation.
+        a.hpBar.position.set(
+          a.root.position.x,
+          a.root.position.y + a.model.barY + Math.sin(nowMs / 400) * 0.025,
+          a.root.position.z,
+        );
+        a.hpFill.scaling.x = ratio;
+        a.hpFill.position.x = -(1 - ratio) * width / 2;
+        a.hpFill.setEnabled(ratio > 0);
+        a.hpBg.scaling.x = 1 - ratio;
+        a.hpBg.position.x = ratio * width / 2;
+        a.hpBg.setEnabled(ratio < 1);
       }
     }
   };
@@ -261,6 +267,7 @@ export function createMobSystem(scene: Scene, groundY: GroundY): MobSystem {
     actor.state = 'dead';
     actor.deadSince = -Infinity; // mort « depuis toujours » : pas d'animation, `sync` le réaffichera s'il revient
     actor.root.setEnabled(false);
+    actor.hpBar.setEnabled(false);
   };
 
   return {
@@ -273,7 +280,10 @@ export function createMobSystem(scene: Scene, groundY: GroundY): MobSystem {
     flash: (id) => { const a = actors.get(id); if (a) a.flashUntil = performance.now() + 140; },
     triggerAttack: (id) => { const a = actors.get(id); if (a && !a.dead) a.model.triggerAttack(performance.now()); },
     dispose: () => {
-      for (const [, a] of actors) a.model.dispose();
+      for (const [, a] of actors) {
+        a.hpBar.dispose();
+        a.model.dispose();
+      }
       actors.clear();
       pendingSpawns.clear();
       shared.dispose();
