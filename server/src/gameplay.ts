@@ -642,6 +642,19 @@ export const QUESTS: QuestDef[] = [
     rewards: { xp: 2250, gold: 150 },
   },
   ...ALL_DAILY_QUESTS,
+  {
+    id: 'q-crocs-forge',
+    title: 'Des crocs pour la forge',
+    summary: 'Bruni veut des crocs de loup pour denteler ses lames. Rapporte-lui-en de quoi travailler.',
+    giver: 'npc-forgeron',
+    turnIn: 'npc-forgeron',
+    minLevel: 5,
+    requires: ['q-lame', 'q-sentiers'],
+    objectives: [
+      { kind: 'collect', target: 'croc-de-loup', count: 6, label: 'Récupérer des crocs de loup' },
+    ],
+    rewards: { xp: 450, gold: 30 },
+  },
 ];
 
 export function questById(id: string): QuestDef | undefined { return QUESTS.find((q) => q.id === id); }
