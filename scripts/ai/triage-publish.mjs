@@ -8,7 +8,7 @@
 //   le modèle) et les propositions du modèle, lues comme des données.
 // - CLI : seul endroit qui écrit sur GitHub, par `gh` et des tableaux d'arguments (aucun shell).
 import { execFileSync } from 'node:child_process';
-import { existsSync, mkdtempSync, readFileSync, statSync, writeFileSync } from 'node:fs';
+import { existsSync, lstatSync, mkdtempSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -278,8 +278,16 @@ export function planIssues({ findings = [], proposals = null, existing = [], rep
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   const [cmd, summaryPath = '', reportName = '', outputPath = ''] = process.argv.slice(2);
   const readJson = (path) => { try { return JSON.parse(readFileSync(path, 'utf8')); } catch { return null; } };
-  const findings = computeFindings(readJson(summaryPath), reportName);
+  if (cmd === 'check-research-output') {
+    // Pas d'appel à GitHub : dédoublonnage et publication restent dans le job publish.
+    const file = lstatSync(summaryPath, { throwIfNoEntry: false });
+    const proposals = file?.isFile() && file.size <= MAX_OUTPUT_BYTES ? readJson(summaryPath) : null;
+    const list = proposals?.issues;
+    if (!Array.isArray(list) || (list.length > 0 && !planIssues({ proposals }).create.length)) process.exitCode = 1;
+    process.exit();
+  }
 
+  const findings = computeFindings(readJson(summaryPath), reportName);
   if (cmd === 'skip-model') {
     console.log(String(skipModel(readJson(summaryPath), { force: reportName === 'true', recentInnovations: Number(outputPath) || 0 })));
   } else if (cmd === 'findings') {
