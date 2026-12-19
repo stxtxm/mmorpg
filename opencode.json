@@ -18,10 +18,9 @@
       "models": {
         "nvidia/nemotron-3.5-lightning:free": { "name": "Nemotron 3.5 Lightning (Kilo gratuit)" },
         "stealth/glyph-cluster": { "name": "Glyph Cluster (Kilo gratuit, stealth)" },
-        "reflection/beam-contributor": { "name": "Beam Contributor (Kilo gratuit)" },
-        "meta/muse-ember-1.1:free": { "name": "Muse Ember 1.1 (Kilo gratuit)" },
+        "upstage/solar-mini-4-5-free": { "name": "Solar Mini 4.5 (Kilo gratuit)" },
+        "z-ai/glm-5.3:free": { "name": "GLM 5.3 (Kilo gratuit)" },
         "recursive/flint-v1.1:free": { "name": "Flint 1.1 (Kilo gratuit)" },
-        "scaledown/toolcall:free": { "name": "Scaledown Toolcall (Kilo gratuit)" },
         "nvidia/nemotron-3.5-super-vl:free": { "name": "Nemotron 3.5 Super VL (Kilo gratuit)" },
         "nvidia/nemotron-3-ultra-550b-a55b:free": { "name": "Nemotron 3 Ultra 550B (Kilo gratuit)" },
         "openrouter/free": { "name": "OpenRouter Free Router (Kilo gratuit)" }
