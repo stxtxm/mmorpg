@@ -378,6 +378,19 @@ describe('audit du monde (QA des bots)', () => {
     expect(codes).toContain('boss_never_engaged');
   });
 
+  it('totalPotions agrège toutes les potions de POTIONS et ignore le reste', () => {
+    const base: node.BotReportBotInput = {
+      name: 'Bot-Aria', level: 10, xp: 0, gold: 0, hp: 200, maxHp: 200, dead: false,
+      kills: 0, deaths: 0, questsDone: 0, potions: 0, distance: 0,
+    };
+    const withPotions = { ...base, items: { 'potion-soin': 2, 'potion-majeure': 4, 'croc-de-loup': 9, 'peau-de-sanglier': 3 } };
+    const t = node.buildBotsTelemetry([withPotions], 3_600_000, false);
+    expect(t.economy.totalPotions).toBe(6);
+    expect(cf.buildBotsTelemetry([withPotions], 3_600_000, false).economy.totalPotions).toBe(6);
+    const lootOnly = node.buildBotsTelemetry([{ ...base, items: { 'defense-sanglier': 5, 'croc-de-loup': 2 } }], 3_600_000, false);
+    expect(lootOnly.economy.totalPotions).toBe(0);
+  });
+
   it('signaux justes sous les nouvelles règles : une pile de 100 et une heure sans mort sont normales', () => {
     const bot: node.BotReportBotInput = {
       name: 'Bot-Aria', level: 6, xp: 0, gold: 50, hp: 200, maxHp: 200, dead: false,
