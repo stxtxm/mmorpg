@@ -4,7 +4,7 @@
 // politique est le BOT DE RÉFÉRENCE de l'équilibrage (docs/GAMEPLAY.md) : elle est figée.
 // IMPORTANT : server/cloudflare/src/bots.ts doit rester IDENTIQUE (test de parité).
 
-import { GEAR_NPC, SELL, ZONES, nextGear, questById, type Gear, type GearSlot } from './gameplay.js';
+import { GEAR_NPC, POTIONS, SELL, ZONES, nextGear, questById, type Gear, type GearSlot } from './gameplay.js';
 import { MAX_LEVEL, xpFactor } from './combat.js';
 import { MOB_TYPES, mobType } from './mobs.js';
 import { EXPLORE_CELL, isExplored, makeExploreGrid, type ExploreGrid } from './zones.js';
@@ -394,7 +394,7 @@ export function buildBotsTelemetry(
     damageDealt += b.damageDealt ?? 0;
     damageTaken += b.damageTaken ?? 0;
     totalGold += b.gold ?? 0;
-    totalPotions += b.items?.['potion-soin'] ?? 0;
+    for (const potion of Object.keys(POTIONS)) totalPotions += b.items?.[potion] ?? 0;
     shopBuys += b.shopBuys ?? 0;
     questsCompleted += (b.quests ?? []).filter((q) => q.done).length || b.questsDone || 0;
     for (const [id, count] of Object.entries(b.items ?? {})) {
