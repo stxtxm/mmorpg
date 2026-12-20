@@ -1,0 +1,1113 @@
+{
+  "startedAt": "2026-12-20T11-10-43-927Z",
+  "durationMs": 638,
+  "latencyMs": 638,
+  "status": "collected",
+  "paused": false,
+  "quotaExhausted": false,
+  "fatal": null,
+  "mode": "collect",
+  "source": "https://mmorpg-socket.sitizstorm.workers.dev/bots/report",
+  "botsPlanned": 0,
+  "botsConnected": 0,
+  "inGameBotsCount": 3,
+  "coverage": {
+    "inGameBots": true,
+    "combatActive": true,
+    "skillsUsed": true,
+    "dodgeUsed": true,
+    "potionUsed": true,
+    "shopUsed": true,
+    "questsProgressed": true,
+    "bossEnabled": false,
+    "bossEngaged": false,
+    "deathsOccurred": true,
+    "ok": true
+  },
+  "anomalyCount": 0,
+  "anomalies": [],
+  "delta": {
+    "against": "2026-12-20T06-38-58-50592184756",
+    "dtMs": 15404729,
+    "uptimeDeltaMs": 605212197,
+    "deltaTicks": 300573,
+    "ticksPerSec": 19.51,
+    "deltaKills": 84429,
+    "deltaXp": 7130,
+    "deltaGold": 244,
+    "deltaDeaths": 2783,
+    "deltaDistance": 1091238,
+    "newAnomalyCount": 0,
+    "newAnomalies": [],
+    "stalled": false,
+    "tickFrozen": false
+  },
+  "inGame": {
+    "at": 1797765044557,
+    "server": "cloudflare",
+    "uptimeMs": 606113840,
+    "tick": 318509,
+    "live": true,
+    "paused": false,
+    "simulation": {
+      "botsUntil": 1797762336216,
+      "humanSockets": 0,
+      "tickHz": 0.5
+    },
+    "world": {
+      "players": 3,
+      "bots": 3,
+      "mobs": 121,
+      "bossEnabled": false
+    },
+    "perf": {
+      "tickAvgMs": 0,
+      "tickMaxMs": 0,
+      "slowTicks": 0,
+      "wsPeakPlayers": 3,
+      "wsInvalidMsgs": 0,
+      "wsRateLimited": 0
+    },
+    "combat": {
+      "kills": 84804,
+      "deaths": 2783,
+      "skills": 248591,
+      "dodges": 42062,
+      "potionsUsed": 17784,
+      "bossHits": 0,
+      "damageDealt": 32843289,
+      "damageTaken": 14823259.494999992
+    },
+    "economy": {
+      "totalGold": 879,
+      "totalPotions": 2,
+      "shopBuys": 17066,
+      "topHoardedItem": {
+        "id": "fourrure-de-givre",
+        "maxStack": 51,
+        "total": 51
+      }
+    },
+    "coverage": {
+      "inGameBots": true,
+      "combatActive": true,
+      "skillsUsed": true,
+      "dodgeUsed": true,
+      "potionUsed": true,
+      "shopUsed": true,
+      "questsProgressed": true,
+      "bossEnabled": false,
+      "bossEngaged": false,
+      "deathsOccurred": true
+    },
+    "signals": [],
+    "balance": {
+      "bots": 3,
+      "hours": 498.89,
+      "lives": 20,
+      "killsPerHour": 169.99,
+      "deathsPerHour": 5.58,
+      "xpPerHour": 15264.75,
+      "questXpShare": 0.13,
+      "restShare": 0.36,
+      "fightShare": 0.51,
+      "potionsUsedPerHour": 35.65,
+      "potionsBoughtPerHour": 34.21,
+      "potionsLootedPerHour": 0.31,
+      "gold": {
+        "mob": 1526.91,
+        "quest": 97.43,
+        "sale": 296.64,
+        "potion": 1268.93,
+        "gear": 407.42,
+        "death": 239.92,
+        "spentRatio": 1
+      },
+      "maxStack": 98,
+      "stuck": 0,
+      "level10H": 2.01,
+      "capH": 8.3,
+      "doneH": 25.39,
+      "levels": {
+        "1": {
+          "n": 23,
+          "minutes": 0.73
+        },
+        "2": {
+          "n": 23,
+          "minutes": 1.31
+        },
+        "3": {
+          "n": 23,
+          "minutes": 6.18
+        },
+        "4": {
+          "n": 23,
+          "minutes": 7.58
+        },
+        "5": {
+          "n": 23,
+          "minutes": 17.91
+        },
+        "6": {
+          "n": 23,
+          "minutes": 11.86
+        },
+        "7": {
+          "n": 23,
+          "minutes": 20.36
+        },
+        "8": {
+          "n": 23,
+          "minutes": 26
+        },
+        "9": {
+          "n": 22,
+          "minutes": 29.99
+        },
+        "10": {
+          "n": 21,
+          "minutes": 26.64
+        },
+        "11": {
+          "n": 21,
+          "minutes": 54.8
+        },
+        "12": {
+          "n": 21,
+          "minutes": 71.93
+        },
+        "13": {
+          "n": 21,
+          "minutes": 53.87
+        },
+        "14": {
+          "n": 21,
+          "minutes": 76.54
+        },
+        "15": {
+          "n": 21,
+          "minutes": 98.65
+        }
+      },
+      "gear": {
+        "armor1": 0.13,
+        "armor2": 0.67,
+        "armor3": 3.08,
+        "armor4": 11.76,
+        "armor5": 25.39,
+        "weapon1": 0.1,
+        "weapon2": 0.39,
+        "weapon3": 2.12,
+        "weapon4": 6.97,
+        "weapon5": 18.65
+      },
+      "zones": {
+        "lisiere": {
+          "hours": 6.69,
+          "deaths": 0,
+          "deathsPerHour": 0,
+          "alive": 18,
+          "slots": 18,
+          "added": 0,
+          "hunters": 0.02,
+          "aliveRatio": 1
+        },
+        "bois-sombres": {
+          "hours": 11.73,
+          "deaths": 18,
+          "deathsPerHour": 1.53,
+          "alive": 19.99,
+          "slots": 20,
+          "added": 0,
+          "hunters": 0.03,
+          "aliveRatio": 1
+        },
+        "landes": {
+          "hours": 12.75,
+          "deaths": 12,
+          "deathsPerHour": 0.94,
+          "alive": 15.31,
+          "slots": 16,
+          "added": 0,
+          "hunters": 0.78,
+          "aliveRatio": 0.96
+        },
+        "falaises": {
+          "hours": 22.69,
+          "deaths": 637,
+          "deathsPerHour": 28.08,
+          "alive": 15.13,
+          "slots": 16,
+          "added": 0,
+          "hunters": 0.98,
+          "aliveRatio": 0.95
+        },
+        "marais": {
+          "hours": 62.58,
+          "deaths": 554,
+          "deathsPerHour": 8.85,
+          "alive": 23.95,
+          "slots": 24,
+          "added": 0,
+          "hunters": 0.09,
+          "aliveRatio": 1
+        },
+        "cretes": {
+          "hours": 350.76,
+          "deaths": 1518,
+          "deathsPerHour": 4.33,
+          "alive": 23.27,
+          "slots": 24,
+          "added": 0,
+          "hunters": 0.88,
+          "aliveRatio": 0.97
+        }
+      },
+      "mobs": {
+        "sanglier": {
+          "level": 2,
+          "elite": false,
+          "kills": 1383,
+          "deaths": 0,
+          "duels": 1267,
+          "ttkS": 5.57,
+          "hpLost": 0.2
+        },
+        "vieux-solitaire": {
+          "level": 3,
+          "elite": true,
+          "kills": 23,
+          "deaths": 0,
+          "duels": 21,
+          "ttkS": 17.69,
+          "hpLost": 0.79
+        },
+        "loup-gris": {
+          "level": 4,
+          "elite": false,
+          "kills": 1293,
+          "deaths": 13,
+          "duels": 1165,
+          "ttkS": 8.7,
+          "hpLost": 0.35
+        },
+        "ours-brun": {
+          "level": 6,
+          "elite": false,
+          "kills": 1289,
+          "deaths": 0,
+          "duels": 1255,
+          "ttkS": 11.87,
+          "hpLost": 0.46
+        },
+        "croc-noir": {
+          "level": 7,
+          "elite": true,
+          "kills": 22,
+          "deaths": 5,
+          "duels": 16,
+          "ttkS": 23.72,
+          "hpLost": 1.08
+        },
+        "loup-de-brume": {
+          "level": 7,
+          "elite": false,
+          "kills": 1966,
+          "deaths": 10,
+          "duels": 1758,
+          "ttkS": 9.12,
+          "hpLost": 0.32
+        },
+        "oeil-pale": {
+          "level": 9,
+          "elite": true,
+          "kills": 14,
+          "deaths": 3,
+          "duels": 12,
+          "ttkS": 26.92,
+          "hpLost": 1.19
+        },
+        "harfang": {
+          "level": 8,
+          "elite": false,
+          "kills": 2002,
+          "deaths": 624,
+          "duels": 1123,
+          "ttkS": 9.42,
+          "hpLost": 0.36
+        },
+        "ours-des-falaises": {
+          "level": 9,
+          "elite": false,
+          "kills": 1869,
+          "deaths": 10,
+          "duels": 1800,
+          "ttkS": 13.64,
+          "hpLost": 0.45
+        },
+        "patriarche": {
+          "level": 10,
+          "elite": true,
+          "kills": 23,
+          "deaths": 26,
+          "duels": 18,
+          "ttkS": 34.04,
+          "hpLost": 1.31
+        },
+        "vipere-des-roseaux": {
+          "level": 11,
+          "elite": false,
+          "kills": 5879,
+          "deaths": 462,
+          "duels": 4738,
+          "ttkS": 10.99,
+          "hpLost": 0.4
+        },
+        "tortue-des-vases": {
+          "level": 12,
+          "elite": false,
+          "kills": 3436,
+          "deaths": 21,
+          "duels": 3257,
+          "ttkS": 16.21,
+          "hpLost": 0.52
+        },
+        "vieille-ecaille": {
+          "level": 13,
+          "elite": true,
+          "kills": 21,
+          "deaths": 72,
+          "duels": 21,
+          "ttkS": 40.86,
+          "hpLost": 1.36
+        },
+        "lynx-des-neiges": {
+          "level": 14,
+          "elite": false,
+          "kills": 39946,
+          "deaths": 1107,
+          "duels": 22528,
+          "ttkS": 11.65,
+          "hpLost": 0.36
+        },
+        "cerf-de-givre": {
+          "level": 15,
+          "elite": false,
+          "kills": 25616,
+          "deaths": 14,
+          "duels": 16668,
+          "ttkS": 15.13,
+          "hpLost": 0.46
+        },
+        "griffe-blanche": {
+          "level": 16,
+          "elite": true,
+          "kills": 22,
+          "deaths": 416,
+          "duels": 0,
+          "ttkS": null,
+          "hpLost": null
+        }
+      }
+    },
+    "bots": [
+      {
+        "name": "Bot-Aria",
+        "level": 16,
+        "xp": 0,
+        "gold": 160,
+        "hp": 193,
+        "maxHp": 475,
+        "dead": false,
+        "kills": 28101,
+        "deaths": 1118,
+        "questsDone": 285,
+        "potions": 5692,
+        "skills": 83179,
+        "dodges": 14141,
+        "shopBuys": 5437,
+        "bossHits": 0,
+        "damageDealt": 10892478,
+        "damageTaken": 4869849.395,
+        "distance": 377809,
+        "lastAction": "attaque basic",
+        "quests": [
+          {
+            "id": "q-bienvenue",
+            "done": true,
+            "progress": [
+              0
+            ]
+          },
+          {
+            "id": "q-sangliers",
+            "done": true,
+            "progress": [
+              6
+            ]
+          },
+          {
+            "id": "daily-chasse-lisiere",
+            "done": true,
+            "progress": [
+              8
+            ]
+          },
+          {
+            "id": "daily-recolte-lisiere",
+            "done": true,
+            "progress": [
+              0
+            ]
+          },
+          {
+            "id": "daily-pli-lisiere",
+            "done": true,
+            "progress": [
+              0
+            ]
+          },
+          {
+            "id": "q-eclaireur",
+            "done": true,
+            "progress": [
+              10
+            ]
+          },
+          {
+            "id": "q-defenses",
+            "done": true,
+            "progress": [
+              0
+            ]
+          },
+          {
+            "id": "q-lame",
+            "done": true,
+            "progress": [
+              0
+            ]
+          },
+          {
+            "id": "q-solitaire",
+            "done": true,
+            "progress": [
+              1
+            ]
+          },
+          {
+            "id": "daily-defi-edda",
+            "done": true,
+            "progress": [
+              12
+            ]
+          },
+          {
+            "id": "q-loups",
+            "done": true,
+            "progress": [
+              6
+            ]
+          },
+          {
+            "id": "q-renfort",
+            "done": true,
+            "progress": [
+              8
+            ]
+          },
+          {
+            "id": "q-crocs",
+            "done": true,
+            "progress": [
+              0
+            ]
+          },
+          {
+            "id": "q-sentiers",
+            "done": true,
+            "progress": [
+              8,
+              3
+            ]
+          },
+          {
+            "id": "q-ours",
+            "done": true,
+            "progress": [
+              4
+            ]
+          },
+          {
+            "id": "q-alpha",
+            "done": true,
+            "progress": [
+              1
+            ]
+          },
+          {
+            "id": "q-brume",
+            "done": true,
+            "progress": [
+              6
+            ]
+          },
+          {
+            "id": "daily-compagnon-edda",
+            "done": true,
+            "progress": [
+              0
+            ]
+          },
+          {
+            "id": "q-essence",
+            "done": true,
+            "progress": [
+              0
+            ]
+          },
+          {
+            "id": "q-veillee",
+            "done": true,
+            "progress": [
+              8,
+              4
+            ]
+          },
+          {
+            "id": "q-harfangs",
+            "done": true,
+            "progress": [
+              5
+            ]
+          },
+          {
+            "id": "q-plumes",
+            "done": true,
+            "progress": [
+              0
+            ]
+          },
+          {
+            "id": "q-falaises",
+            "done": true,
+            "progress": [
+              4
+            ]
+          },
+          {
+            "id": "q-oeil-pale",
+            "done": true,
+            "progress": [
+              1
+            ]
+          },
+          {
+            "id": "q-patriarche",
+            "done": true,
+            "progress": [
+              1
+            ]
+          },
+          {
+            "id": "q-sifflantes",
+            "done": true,
+            "progress": [
+              8
+            ]
+          },
+          {
+            "id": "q-ecailles",
+            "done": true,
+            "progress": [
+              0
+            ]
+          },
+          {
+            "id": "q-dos-de-pierre",
+            "done": true,
+            "progress": [
+              6
+            ]
+          },
+          {
+            "id": "q-vieille-ecaille",
+            "done": true,
+            "progress": [
+              1
+            ]
+          },
+          {
+            "id": "q-ombres-blanches",
+            "done": true,
+            "progress": [
+              8
+            ]
+          },
+          {
+            "id": "q-fourrures",
+            "done": true,
+            "progress": [
+              0
+            ]
+          },
+          {
+            "id": "q-seigneurs",
+            "done": true,
+            "progress": [
+              6
+            ]
+          },
+          {
+            "id": "q-griffe-blanche",
+            "done": false,
+            "progress": [
+              0
+            ]
+          }
+        ],
+        "items": {
+          "plaque-de-carapace": 30,
+          "ecaille-de-vipere": 12,
+          "fourrure-de-givre": 51,
+          "bois-de-cerf": 45,
+          "potion-majeure": 2
+        }
+      },
+      {
+        "name": "Bot-Borin",
+        "level": 9,
+        "xp": 5420,
+        "gold": 458,
+        "hp": 97,
+        "maxHp": 305,
+        "dead": false,
+        "kills": 28357,
+        "deaths": 909,
+        "questsDone": 245,
+        "potions": 6140,
+        "skills": 83372,
+        "dodges": 14090,
+        "shopBuys": 5927,
+        "bossHits": 0,
+        "damageDealt": 11089295,
+        "damageTaken": 4970413.574999997,
+        "distance": 372685,
+        "lastAction": "attaque basic",
+        "quests": [
+          {
+            "id": "q-bienvenue",
+            "done": true,
+            "progress": [
+              0
+            ]
+          },
+          {
+            "id": "q-sangliers",
+            "done": true,
+            "progress": [
+              6
+            ]
+          },
+          {
+            "id": "daily-chasse-lisiere",
+            "done": true,
+            "progress": [
+              8
+            ]
+          },
+          {
+            "id": "daily-recolte-lisiere",
+            "done": true,
+            "progress": [
+              0
+            ]
+          },
+          {
+            "id": "daily-pli-lisiere",
+            "done": true,
+            "progress": [
+              0
+            ]
+          },
+          {
+            "id": "q-eclaireur",
+            "done": true,
+            "progress": [
+              10
+            ]
+          },
+          {
+            "id": "q-defenses",
+            "done": true,
+            "progress": [
+              0
+            ]
+          },
+          {
+            "id": "q-lame",
+            "done": true,
+            "progress": [
+              0
+            ]
+          },
+          {
+            "id": "q-solitaire",
+            "done": true,
+            "progress": [
+              1
+            ]
+          },
+          {
+            "id": "daily-defi-edda",
+            "done": true,
+            "progress": [
+              12
+            ]
+          },
+          {
+            "id": "q-loups",
+            "done": true,
+            "progress": [
+              6
+            ]
+          },
+          {
+            "id": "q-renfort",
+            "done": true,
+            "progress": [
+              8
+            ]
+          },
+          {
+            "id": "q-crocs",
+            "done": true,
+            "progress": [
+              0
+            ]
+          },
+          {
+            "id": "q-sentiers",
+            "done": true,
+            "progress": [
+              8,
+              3
+            ]
+          },
+          {
+            "id": "q-ours",
+            "done": true,
+            "progress": [
+              4
+            ]
+          },
+          {
+            "id": "q-alpha",
+            "done": false,
+            "progress": [
+              0
+            ]
+          },
+          {
+            "id": "q-brume",
+            "done": true,
+            "progress": [
+              6
+            ]
+          },
+          {
+            "id": "daily-compagnon-edda",
+            "done": true,
+            "progress": [
+              0
+            ]
+          },
+          {
+            "id": "q-essence",
+            "done": true,
+            "progress": [
+              0
+            ]
+          },
+          {
+            "id": "q-veillee",
+            "done": true,
+            "progress": [
+              8,
+              4
+            ]
+          },
+          {
+            "id": "q-harfangs",
+            "done": true,
+            "progress": [
+              5
+            ]
+          },
+          {
+            "id": "q-plumes",
+            "done": true,
+            "progress": [
+              0
+            ]
+          },
+          {
+            "id": "q-oeil-pale",
+            "done": false,
+            "progress": [
+              0
+            ]
+          },
+          {
+            "id": "q-falaises",
+            "done": true,
+            "progress": [
+              4
+            ]
+          },
+          {
+            "id": "q-patriarche",
+            "done": false,
+            "progress": [
+              0
+            ]
+          }
+        ],
+        "items": {
+          "potion-soin": 1,
+          "essence-de-brume": 51,
+          "griffe-d-ours": 9,
+          "plume-de-harfang": 15,
+          "potion-majeure": 4,
+          "croc-de-loup": 19
+        }
+      },
+      {
+        "name": "Bot-Selene",
+        "level": 10,
+        "xp": 4409,
+        "gold": 261,
+        "hp": 259,
+        "maxHp": 325,
+        "dead": false,
+        "kills": 28346,
+        "deaths": 756,
+        "questsDone": 280,
+        "potions": 5952,
+        "skills": 82040,
+        "dodges": 13831,
+        "shopBuys": 5702,
+        "bossHits": 0,
+        "damageDealt": 10861516,
+        "damageTaken": 4982996.524999995,
+        "distance": 344261,
+        "lastAction": "observe",
+        "quests": [
+          {
+            "id": "q-bienvenue",
+            "done": true,
+            "progress": [
+              0
+            ]
+          },
+          {
+            "id": "q-sangliers",
+            "done": true,
+            "progress": [
+              6
+            ]
+          },
+          {
+            "id": "daily-chasse-lisiere",
+            "done": true,
+            "progress": [
+              8
+            ]
+          },
+          {
+            "id": "daily-recolte-lisiere",
+            "done": true,
+            "progress": [
+              0
+            ]
+          },
+          {
+            "id": "daily-pli-lisiere",
+            "done": true,
+            "progress": [
+              0
+            ]
+          },
+          {
+            "id": "q-eclaireur",
+            "done": true,
+            "progress": [
+              10
+            ]
+          },
+          {
+            "id": "q-defenses",
+            "done": true,
+            "progress": [
+              0
+            ]
+          },
+          {
+            "id": "q-lame",
+            "done": true,
+            "progress": [
+              0
+            ]
+          },
+          {
+            "id": "q-solitaire",
+            "done": true,
+            "progress": [
+              1
+            ]
+          },
+          {
+            "id": "daily-defi-edda",
+            "done": true,
+            "progress": [
+              12
+            ]
+          },
+          {
+            "id": "q-loups",
+            "done": true,
+            "progress": [
+              6
+            ]
+          },
+          {
+            "id": "q-renfort",
+            "done": true,
+            "progress": [
+              8
+            ]
+          },
+          {
+            "id": "q-crocs",
+            "done": true,
+            "progress": [
+              0
+            ]
+          },
+          {
+            "id": "q-sentiers",
+            "done": true,
+            "progress": [
+              8,
+              3
+            ]
+          },
+          {
+            "id": "q-ours",
+            "done": true,
+            "progress": [
+              4
+            ]
+          },
+          {
+            "id": "q-alpha",
+            "done": true,
+            "progress": [
+              1
+            ]
+          },
+          {
+            "id": "q-brume",
+            "done": true,
+            "progress": [
+              6
+            ]
+          },
+          {
+            "id": "daily-compagnon-edda",
+            "done": true,
+            "progress": [
+              0
+            ]
+          },
+          {
+            "id": "q-essence",
+            "done": true,
+            "progress": [
+              0
+            ]
+          },
+          {
+            "id": "q-veillee",
+            "done": true,
+            "progress": [
+              8,
+              4
+            ]
+          },
+          {
+            "id": "q-harfangs",
+            "done": true,
+            "progress": [
+              5
+            ]
+          },
+          {
+            "id": "q-plumes",
+            "done": true,
+            "progress": [
+              0
+            ]
+          },
+          {
+            "id": "q-oeil-pale",
+            "done": true,
+            "progress": [
+              1
+            ]
+          },
+          {
+            "id": "q-falaises",
+            "done": true,
+            "progress": [
+              4
+            ]
+          },
+          {
+            "id": "q-patriarche",
+            "done": false,
+            "progress": [
+              0
+            ]
+          },
+          {
+            "id": "q-sifflantes",
+            "done": true,
+            "progress": [
+              8
+            ]
+          },
+          {
+            "id": "q-ecailles",
+            "done": true,
+            "progress": [
+              0
+            ]
+          }
+        ],
+        "items": {
+          "potion-soin": 1,
+          "plume-de-harfang": 15,
+          "griffe-d-ours": 8,
+          "potion-majeure": 2,
+          "ecaille-de-vipere": 1
+        }
+      }
+    ],
+    "anomalies": []
+  },
+  "bots": [],
+  "needsAiTriage": false,
+  "triageReasons": []
+}
