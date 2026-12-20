@@ -373,6 +373,41 @@ describe('cycle des quêtes', () => {
     expect(node.questTurnIns('npc-maire', r.quests, r.items)).toEqual([]);
     expect(node.questsInProgressAt('npc-marchande', r.quests).map((q) => q.id)).toEqual(['q-bienvenue']);
   });
+
+  it('avertissement de Tomas : livraison des Bois des Ombres vers Ysolde', () => {
+    const def = node.questById('q-avertissement-tomas')!;
+    expect(def).toMatchObject({
+      title: 'Avertissement pour les Landes',
+      giver: 'npc-garde', turnIn: 'npc-ermite', minLevel: 6, requires: ['q-ours'],
+      startItems: [{ id: 'avertissement-de-tomas', count: 1 }],
+      objectives: [{ kind: 'deliver', target: 'avertissement-de-tomas', count: 1 }],
+    });
+    expect(def.zone).toBeUndefined();
+    expect(def.rewards.xp).toBeGreaterThan(0);
+    expect(def.rewards.gold).toBeGreaterThan(0);
+    expect(def.rewards.items).toBeUndefined();
+    expect(node.ITEMS['avertissement-de-tomas']).toMatchObject({ name: expect.any(String), icon: expect.any(String), description: expect.any(String) });
+    expect(node.SELL['avertissement-de-tomas']).toBeUndefined();
+
+    const done = [{ id: 'q-ours', progress: [4], acceptedAt: 1, completedAt: 2 }];
+    expect(node.canAcceptQuest(def, [], 6).ok).toBe(false); // prérequis manquant
+    expect(node.canAcceptQuest(def, done, 5).ok).toBe(false); // niveau trop bas
+    expect(node.canAcceptQuest(def, done, 6).ok).toBe(true);
+    expect(node.questOffers('npc-garde', done, 6).map((q) => q.id)).toContain(def.id);
+
+    const accepted = node.acceptQuest(done, def, {}, 10);
+    expect(node.countItem(accepted.items, 'avertissement-de-tomas')).toBe(1);
+    expect(node.questTurnIns('npc-ermite', accepted.quests, accepted.items).map((q) => q.id)).toContain(def.id);
+    const turned = node.turnInQuest(accepted.quests, def, accepted.items, 20);
+    expect(node.countItem(turned.items, 'avertissement-de-tomas')).toBe(0);
+    expect(turned.quests.find((q) => q.id === def.id)?.completedAt).toBe(20);
+    const rewarded = node.applyQuestRewards(def, 6, 0, 0, turned.items);
+    expect(rewarded.xp).toBeGreaterThan(0);
+    expect(rewarded.gold).toBe(def.rewards.gold);
+    // Parité et absence de potion dans les récompenses.
+    expect(cf.questById(def.id)).toEqual(def);
+    expect(rewarded.items).toEqual(turned.items);
+  });
 });
 
 describe('combat à plusieurs : partage par contribution', () => {
