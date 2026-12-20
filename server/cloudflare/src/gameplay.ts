@@ -152,6 +152,10 @@ export const ITEMS: Record<string, ItemDef> = {
     id: 'pli-scelle', name: 'Pli scellé', icon: '✉️',
     description: 'Un pli cacheté par Edda la crieuse, à remettre en main propre aujourd’hui.',
   },
+  'avertissement-de-tomas': {
+    id: 'avertissement-de-tomas', name: 'Avertissement scellé', icon: '📜',
+    description: 'Un avertissement scellé de la garde Tomas, à remettre à Ysolde l’ermite dans les Landes de Brume.',
+  },
   'rapport-du-veilleur': {
     id: 'rapport-du-veilleur', name: 'Rapport du veilleur', icon: '🧾',
     description: 'Le rapport de Halvard sur les Crêtes de Givre, pour le maire Aldric.',
@@ -475,6 +479,20 @@ export const QUESTS: QuestDef[] = [
       { kind: 'kill', target: 'ours-brun', count: 4, label: 'Vaincre des ours bruns' },
     ],
     rewards: { xp: 650, gold: 35, items: [{ id: 'potion-soin', count: 2 }] },
+  },
+  {
+    id: 'q-avertissement-tomas',
+    title: 'Avertissement pour les Landes',
+    summary: 'Tomas te confie un avertissement scellé pour Ysolde l’ermite : la menace des Bois des Ombres gagne les Landes de Brume.',
+    giver: 'npc-garde',
+    turnIn: 'npc-ermite',
+    minLevel: 6,
+    requires: ['q-ours'],
+    startItems: [{ id: 'avertissement-de-tomas', count: 1 }],
+    objectives: [
+      { kind: 'deliver', target: 'avertissement-de-tomas', count: 1, label: 'Remettre l’avertissement à Ysolde' },
+    ],
+    rewards: { xp: 300, gold: 25 },
   },
   {
     id: 'q-brume',
