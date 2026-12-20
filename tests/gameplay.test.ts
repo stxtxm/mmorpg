@@ -233,6 +233,42 @@ describe('contenu RPG (village, objets, PNJ, quêtes)', () => {
     expect(awardXp(4, 0, 290).xp).toBe(rewarded.xp);
   });
 
+  it('quête Le rapport de l’éclaireur : Perrin → Aldric après le Vieux Solitaire', () => {
+    const q = node.questById('q-rapport-perrin')!;
+    expect(q).toMatchObject({
+      title: 'Le rapport de l’éclaireur', giver: 'npc-eclaireur', turnIn: 'npc-maire', minLevel: 3, requires: ['q-solitaire'],
+      startItems: [{ id: 'rapport-de-perrin', count: 1 }],
+      objectives: [{ kind: 'deliver', target: 'rapport-de-perrin', count: 1 }],
+      rewards: { xp: 90, gold: 15 },
+    });
+    const item = node.itemById('rapport-de-perrin')!;
+    expect(item).toMatchObject({ id: 'rapport-de-perrin', name: 'Rapport de Perrin', icon: '🧾' });
+    expect(item.description).toContain('Aldric');
+    expect(q.rewards.xp).toBe(Math.round(0.1 * xpToNext(3)));
+    expect(cf.questById('q-rapport-perrin')).toEqual(q);
+    expect(cf.itemById('rapport-de-perrin')).toEqual(item);
+    // Proposée par Perrin seulement une fois Le Vieux Solitaire terminé, au niveau 3.
+    expect(node.canAcceptQuest(q, [], 3).ok).toBe(false);
+    const done = [{ id: 'q-solitaire', progress: [1], acceptedAt: 1, completedAt: 2 }];
+    expect(node.canAcceptQuest(q, done, 2).ok).toBe(false);
+    expect(node.canAcceptQuest(q, done, 3).ok).toBe(true);
+    expect(node.questOffers('npc-eclaireur', done, 3).map((x) => x.id)).toContain('q-rapport-perrin');
+    expect(node.questOffers('npc-maire', done, 3).map((x) => x.id)).not.toContain('q-rapport-perrin');
+    // L'acceptation remet le rapport ; la remise à Aldric le consomme et accorde la récompense.
+    const accepted = node.acceptQuest(done, q, {}, 3);
+    expect(accepted.items['rapport-de-perrin']).toBe(1);
+    const state = accepted.quests.find((x) => x.id === q.id)!;
+    expect(node.questReady(q, state, accepted.items)).toBe(true);
+    expect(node.questTurnIns('npc-maire', accepted.quests, accepted.items).map((x) => x.id)).toContain('q-rapport-perrin');
+    expect(node.questTurnIns('npc-eclaireur', accepted.quests, accepted.items).map((x) => x.id)).not.toContain('q-rapport-perrin');
+    const turned = node.turnInQuest(accepted.quests, q, accepted.items, 4);
+    expect(turned.items['rapport-de-perrin']).toBeUndefined();
+    expect(turned.quests.find((x) => x.id === q.id)!.completedAt).toBe(4);
+    const rewarded = node.applyQuestRewards(q, 3, 0, 0, turned.items);
+    expect(rewarded.gold).toBe(15);
+    expect(rewarded.xp).toBe(awardXp(3, 0, 90).xp);
+  });
+
   it('chaque zone a des mobs, un avant-poste et au moins une quête dédiée', () => {
     for (const z of node.ZONES) {
       expect(node.NPCS.some((n) => n.zone === z.id), z.id).toBe(true);
