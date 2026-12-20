@@ -159,6 +159,7 @@ objets de départ et redevient disponible.
 | La lame du village | Bruni → Aldric | 1 | Les défenses du forgeron | remettre la lame du village | 150 XP, 25 or, potion de soin |
 | Tenir la lisière | Perrin | 2 | Sangliers en pagaille | vaincre 10 sangliers | 173 XP, 15 or, potion de soin |
 | Le Vieux Solitaire | Perrin | 3 | Tenir la lisière | vaincre le Vieux Solitaire | 270 XP, 30 or, 2 potions de soin |
+| Le rapport de l'éclaireur | Perrin → Aldric | 3 | Le Vieux Solitaire | remettre le rapport de Perrin | 90 XP, 15 or |
 | La meute des Ombres | Tomas | 4 | — | vaincre 6 loups gris | 290 XP, 20 or |
 | Renfort aux Bois des Ombres | Tomas | 4 | — | vaincre 8 loups gris | 290 XP, 20 or |
 | Trophées de meute | Tomas | 4 | — | rapporter 5 crocs de loup | 290 XP, 22 or |
@@ -183,7 +184,7 @@ objets de départ et redevient disponible.
 | Griffe-Blanche | Halvard | 15 | Les seigneurs des crêtes | vaincre Griffe-Blanche | 6 750 XP, 200 or, 3 grandes potions |
 | Le rapport du veilleur | Halvard → Aldric | 15 | Griffe-Blanche | remettre le rapport du veilleur | 2 250 XP, 150 or |
 
-Les 28 quêtes rapportent 42 373 XP, le tiers du chemin jusqu'au niveau 16. Règle pour le contenu
+Les 30 quêtes rapportent 42 753 XP, le tiers du chemin jusqu'au niveau 16. Règle pour le contenu
 futur : quête ordinaire = 18 % de `xpToNext(niveau requis)`, quête d'élite = 30 %, livraison = 10 %
 (les quatre quêtes du village gardent leurs valeurs ; les deux élites de niveau 9, Œil-Pâle et le
 Patriarche, sont à 2 066 XP, et « Le repaire des vieux ours » à 1 241 XP, après le réglage par la
