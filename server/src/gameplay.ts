@@ -156,6 +156,10 @@ export const ITEMS: Record<string, ItemDef> = {
     id: 'rapport-du-veilleur', name: 'Rapport du veilleur', icon: '🧾',
     description: 'Le rapport de Halvard sur les Crêtes de Givre, pour le maire Aldric.',
   },
+  'rapport-de-perrin': {
+    id: 'rapport-de-perrin', name: 'Rapport de Perrin', icon: '🧾',
+    description: 'Le compte-rendu de Perrin sur la Lisière, destiné au maire Aldric.',
+  },
 };
 
 export function itemById(id: string): ItemDef | undefined { return ITEMS[id]; }
@@ -544,6 +548,13 @@ export const QUESTS: QuestDef[] = [
     giver: 'npc-eclaireur', turnIn: 'npc-eclaireur', zone: 'lisiere', minLevel: 3, requires: ['q-eclaireur'],
     objectives: [{ kind: 'kill', target: 'vieux-solitaire', count: 1, label: 'Vaincre le Vieux Solitaire' }],
     rewards: { xp: 270, gold: 30, items: [{ id: 'potion-soin', count: 2 }] },
+  },
+  {
+    id: 'q-rapport-perrin', title: 'Le rapport de l’éclaireur', summary: 'La lisière est tenue. Perrin te confie son rapport sur la Lisière, à remettre au maire Aldric.',
+    giver: 'npc-eclaireur', turnIn: 'npc-maire', minLevel: 3, requires: ['q-solitaire'],
+    startItems: [{ id: 'rapport-de-perrin', count: 1 }],
+    objectives: [{ kind: 'deliver', target: 'rapport-de-perrin', count: 1, label: 'Remettre le rapport au maire' }],
+    rewards: { xp: 90, gold: 15 },
   },
   // --- Bois des Ombres (4-7)
   {
