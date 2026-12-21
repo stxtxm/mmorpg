@@ -239,6 +239,18 @@ describe('contenu RPG (village, objets, PNJ, quêtes)', () => {
     expect(cf.questById('q-falaises')).toEqual(q);
   });
 
+  it('quête La meute des Ombres : quête principale du niveau 4, XP ajustée par la simulation (−15 %)', () => {
+    const q = node.questById('q-loups')!;
+    expect(q).toMatchObject({
+      giver: 'npc-garde', turnIn: 'npc-garde', zone: 'bois-sombres', minLevel: 4,
+      objectives: [{ kind: 'kill', target: 'loup-gris', count: 6 }],
+      rewards: { xp: 245, gold: 20 },
+    });
+    // Réglage d’équilibrage : niveau 4 trop court (levels.4.minutes), −15 % sur la quête principale.
+    expect(q.rewards.xp).toBe(Math.round(290 * 0.85 / 5) * 5);
+    expect(cf.questById('q-loups')).toEqual(q);
+  });
+
   it('quête mixte Gardiens des falaises : Cael, niveau 9, harfangs et ours, 1 300 XP et 55 or', () => {
     const q = node.questById('q-gardiens')!;
     expect(q).toMatchObject({
