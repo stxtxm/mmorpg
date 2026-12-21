@@ -239,6 +239,59 @@ describe('contenu RPG (village, objets, PNJ, quêtes)', () => {
     expect(cf.questById('q-falaises')).toEqual(q);
   });
 
+  it('quête La meute des Ombres : quête principale du niveau 4, XP ajustée par la simulation (−15 %)', () => {
+    const q = node.questById('q-loups')!;
+    expect(q).toMatchObject({
+      giver: 'npc-garde', turnIn: 'npc-garde', zone: 'bois-sombres', minLevel: 4,
+      objectives: [{ kind: 'kill', target: 'loup-gris', count: 6 }],
+      rewards: { xp: 245, gold: 20 },
+    });
+    // Réglage d’équilibrage : niveau 4 trop court (levels.4.minutes), −15 % sur la quête principale.
+    expect(q.rewards.xp).toBe(Math.round(290 * 0.85 / 5) * 5);
+    expect(cf.questById('q-loups')).toEqual(q);
+  });
+
+  it('quête mixte Gardiens des falaises : Cael, niveau 9, harfangs et ours, 1 300 XP et 55 or', () => {
+    const q = node.questById('q-gardiens')!;
+    expect(q).toMatchObject({
+      title: 'Gardiens des falaises',
+      giver: 'npc-guetteur', turnIn: 'npc-guetteur', zone: 'falaises', minLevel: 9, requires: ['q-harfangs'],
+      objectives: [
+        { kind: 'kill', target: 'harfang', count: 6, label: 'Vaincre des harfangs' },
+        { kind: 'kill', target: 'ours-des-falaises', count: 3, label: 'Vaincre des ours des falaises' },
+      ],
+      rewards: { xp: 1300, gold: 55, items: [{ id: 'potion-soin', count: 1 }] },
+    });
+    expect(q.daily).toBeUndefined();
+    expect(cf.questById('q-gardiens')).toEqual(q);
+    // Une seule fois par personnage, après « Les messagers du vent » et au niveau 9.
+    const done = [{ id: 'q-harfangs', progress: [5], acceptedAt: 1, completedAt: 2 }];
+    expect(node.canAcceptQuest(q, [], 9).ok).toBe(false);
+    expect(node.canAcceptQuest(q, done, 8).ok).toBe(false);
+    expect(node.canAcceptQuest(q, done, 9).ok).toBe(true);
+    expect(node.questOffers('npc-guetteur', done, 9).map((x) => x.id)).toContain('q-gardiens');
+    expect(node.questOffers('npc-ermite', done, 9).map((x) => x.id)).not.toContain('q-gardiens');
+    // Les deux objectifs progressent indépendamment, à chaque tué de leur espèce.
+    let quests = node.acceptQuest(done, q, {}, 1).quests;
+    quests = node.recordKill(quests, 'harfang').quests;
+    quests = node.recordKill(quests, 'ours-des-falaises').quests;
+    quests = node.recordKill(quests, 'harfang').quests;
+    let state = quests.find((x) => x.id === q.id)!;
+    expect(state.progress).toEqual([2, 1]);
+    expect(node.questReady(q, state, {})).toBe(false);
+    for (let i = 0; i < 4; i++) quests = node.recordKill(quests, 'harfang').quests;
+    for (let i = 0; i < 2; i++) quests = node.recordKill(quests, 'ours-des-falaises').quests;
+    state = quests.find((x) => x.id === q.id)!;
+    expect(state.progress).toEqual([6, 3]);
+    expect(node.questReady(q, state, {})).toBe(true);
+    expect(node.questTurnIns('npc-guetteur', [state], {}).map((x) => x.id)).toContain('q-gardiens');
+    expect(node.turnInQuest(quests, q, {}, 3).quests.find((x) => x.id === q.id)!.completedAt).toBe(3);
+    const rewarded = node.applyQuestRewards(q, 9, 0, 0, {});
+    expect(rewarded.xp).toBe(awardXp(9, 0, 1300).xp);
+    expect(rewarded.gold).toBe(55);
+    expect(rewarded.items).toEqual({ 'potion-soin': 1 });
+  });
+
   it('Renfort aux Bois des Ombres : Tomas, niveau 4, 8 loups gris, 290 XP et 20 or, hors contrats du jour', () => {
     const q = node.questById('q-renfort')!;
     expect(q).toMatchObject({
@@ -302,6 +355,46 @@ describe('contenu RPG (village, objets, PNJ, quêtes)', () => {
     const rewarded = node.applyQuestRewards(q, 3, 0, 0, turned.items);
     expect(rewarded.gold).toBe(15);
     expect(rewarded.xp).toBe(awardXp(3, 0, 90).xp);
+  });
+
+  it('Des crocs pour la forge : Bruni, niveau 5 après La lame du village et Sentiers sûrs, 6 crocs, 450 XP et 30 or', () => {
+    const q = node.questById('q-crocs-forge')!;
+    expect(q).toMatchObject({
+      title: 'Des crocs pour la forge',
+      summary: 'Bruni veut des crocs de loup pour denteler ses lames. Rapporte-lui-en de quoi travailler.',
+      giver: 'npc-forgeron', turnIn: 'npc-forgeron', minLevel: 5, requires: ['q-lame', 'q-sentiers'],
+      objectives: [{ kind: 'collect', target: 'croc-de-loup', count: 6, label: 'Récupérer des crocs de loup' }],
+      rewards: { xp: 450, gold: 30 },
+    });
+    expect(q.daily).toBeUndefined();
+    expect(q.rewards.xp).toBe(Math.round(0.18 * xpToNext(5)));
+    expect(cf.questById('q-crocs-forge')).toEqual(q);
+    const doneLame = [{ id: 'q-lame', progress: [1], acceptedAt: 1, completedAt: 2 }];
+    const doneBoth = [...doneLame, { id: 'q-sentiers', progress: [8, 3], acceptedAt: 1, completedAt: 2 }];
+    expect(node.canAcceptQuest(q, doneBoth, 4).ok).toBe(false);
+    expect(node.canAcceptQuest(q, doneBoth, 5).ok).toBe(true);
+    expect(node.canAcceptQuest(q, doneLame, 5).ok).toBe(false);
+    expect(node.canAcceptQuest(q, [], 5).ok).toBe(false);
+    expect(node.questOffers('npc-forgeron', doneBoth, 5).map((x) => x.id)).toContain('q-crocs-forge');
+    expect(node.questOffers('npc-forgeron', doneLame, 5).map((x) => x.id)).not.toContain('q-crocs-forge');
+    expect(node.questOffers('npc-forgeron', [], 5).map((x) => x.id)).not.toContain('q-crocs-forge');
+    expect(node.questOffers('npc-garde', doneBoth, 5).map((x) => x.id)).not.toContain('q-crocs-forge');
+    const accepted = node.acceptQuest(doneBoth, q, {}, 3);
+    const state = accepted.quests.find((x) => x.id === q.id)!;
+    expect(node.questReady(q, state, { 'croc-de-loup': 5 })).toBe(false);
+    expect(node.questReady(q, state, { 'croc-de-loup': 6 })).toBe(true);
+    expect(node.questTurnIns('npc-garde', accepted.quests, { 'croc-de-loup': 6 }).map((x) => x.id)).not.toContain('q-crocs-forge');
+    expect(node.questTurnIns('npc-forgeron', accepted.quests, { 'croc-de-loup': 6 }).map((x) => x.id)).toContain('q-crocs-forge');
+    const turned = node.turnInQuest(accepted.quests, q, { 'croc-de-loup': 6 }, 4, 0);
+    expect(turned.quests.find((x) => x.id === q.id)!.completedAt).toBe(4);
+    expect(turned.items['croc-de-loup']).toBeUndefined();
+    const rewarded = node.applyQuestRewards(q, 5, 0, 0, turned.items);
+    expect(rewarded.gold).toBe(30);
+    expect(awardXp(5, 0, 450).xp).toBe(rewarded.xp);
+    // Terminée : ni proposée ni rendable une seconde fois.
+    expect(node.questOffers('npc-forgeron', turned.quests, 5).map((x) => x.id)).not.toContain('q-crocs-forge');
+    expect(node.questTurnIns('npc-forgeron', turned.quests, { 'croc-de-loup': 6 }).map((x) => x.id)).not.toContain('q-crocs-forge');
+    expect(node.canAcceptQuest(q, turned.quests, 5).ok).toBe(false);
   });
 
   it('Ordre pour les Bois des Ombres : Aldric → Tomas, niveau 4 après La lame, 160 XP et 20 or', () => {

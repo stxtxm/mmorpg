@@ -464,7 +464,7 @@ export const QUESTS: QuestDef[] = [
     objectives: [
       { kind: 'kill', target: 'loup-gris', count: 6, label: 'Vaincre des loups gris' },
     ],
-    rewards: { xp: 290, gold: 20 },
+    rewards: { xp: 245, gold: 20 },
   },
   {
     id: 'q-renfort',
@@ -595,7 +595,7 @@ export const QUESTS: QuestDef[] = [
     id: 'q-eclaireur', title: 'Tenir la lisière', summary: 'Perrin l’éclaireur veut une lisière dégagée avant la nuit. Éclaircis encore la harde.',
     giver: 'npc-eclaireur', turnIn: 'npc-eclaireur', zone: 'lisiere', minLevel: 2, requires: ['q-sangliers'],
     objectives: [{ kind: 'kill', target: 'sanglier', count: 10, label: 'Vaincre des sangliers' }],
-    rewards: { xp: 150, gold: 15, items: [{ id: 'potion-soin', count: 1 }] },
+    rewards: { xp: 173, gold: 15, items: [{ id: 'potion-soin', count: 1 }] },
   },
   {
     id: 'q-solitaire', title: 'Le Vieux Solitaire', summary: 'Un vieux mâle balafré retourne la lisière chaque nuit. Perrin te prévient : celui-là ne tombe pas en trois coups.',
@@ -642,6 +642,12 @@ export const QUESTS: QuestDef[] = [
     giver: 'npc-guetteur', turnIn: 'npc-guetteur', zone: 'falaises', minLevel: 8, requires: ['q-harfangs'],
     objectives: [{ kind: 'collect', target: 'plume-de-harfang', count: 6, label: 'Récupérer des plumes de harfang' }],
     rewards: { xp: 1150, gold: 45 },
+  },
+  {
+    id: 'q-gardiens', title: 'Gardiens des falaises', summary: 'Harfangs et ours se disputent la crête. Cael veut une chasse qui rappelle aux deux espèces qui tient le sentier.',
+    giver: 'npc-guetteur', turnIn: 'npc-guetteur', zone: 'falaises', minLevel: 9, requires: ['q-harfangs'],
+    objectives: [{ kind: 'kill', target: 'harfang', count: 6, label: 'Vaincre des harfangs' }, { kind: 'kill', target: 'ours-des-falaises', count: 3, label: 'Vaincre des ours des falaises' }],
+    rewards: { xp: 1300, gold: 55, items: [{ id: 'potion-soin', count: 1 }] },
   },
   {
     id: 'q-patriarche', title: 'Le Patriarche', summary: 'Le plus vieux des ours des falaises tient le col. Cael veut le passage libre vers l’ouest avant l’hiver.',
@@ -707,6 +713,19 @@ export const QUESTS: QuestDef[] = [
     rewards: { xp: 2250, gold: 150 },
   },
   ...ALL_DAILY_QUESTS,
+  {
+    id: 'q-crocs-forge',
+    title: 'Des crocs pour la forge',
+    summary: 'Bruni veut des crocs de loup pour denteler ses lames. Rapporte-lui-en de quoi travailler.',
+    giver: 'npc-forgeron',
+    turnIn: 'npc-forgeron',
+    minLevel: 5,
+    requires: ['q-lame', 'q-sentiers'],
+    objectives: [
+      { kind: 'collect', target: 'croc-de-loup', count: 6, label: 'Récupérer des crocs de loup' },
+    ],
+    rewards: { xp: 450, gold: 30 },
+  },
 ];
 
 export function questById(id: string): QuestDef | undefined { return QUESTS.find((q) => q.id === id); }

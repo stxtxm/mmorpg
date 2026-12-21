@@ -157,14 +157,16 @@ objets de départ et redevient disponible.
 | Sangliers en pagaille | Rowan | 1 | — | vaincre 6 sangliers | 90 XP, 12 or, potion de soin |
 | Les défenses du forgeron | Bruni | 1 | Sangliers en pagaille | rapporter 4 défenses de sanglier | 120 XP, 18 or |
 | La lame du village | Bruni → Aldric | 1 | Les défenses du forgeron | remettre la lame du village | 150 XP, 25 or, potion de soin |
-| Tenir la lisière | Perrin | 2 | Sangliers en pagaille | vaincre 10 sangliers | 150 XP, 15 or, potion de soin |
+| Tenir la lisière | Perrin | 2 | Sangliers en pagaille | vaincre 10 sangliers | 173 XP, 15 or, potion de soin |
 | Le Vieux Solitaire | Perrin | 3 | Tenir la lisière | vaincre le Vieux Solitaire | 270 XP, 30 or, 2 potions de soin |
 | Le rapport de l'éclaireur | Perrin → Aldric | 3 | Le Vieux Solitaire | remettre le rapport de Perrin | 90 XP, 15 or |
-| La meute des Ombres | Tomas | 4 | — | vaincre 6 loups gris | 290 XP, 20 or |
+| La meute des Ombres | Tomas | 4 | — | vaincre 6 loups gris | 245 XP, 20 or |
 | Renfort aux Bois des Ombres | Tomas | 4 | — | vaincre 8 loups gris | 290 XP, 20 or |
 | Trophées de meute | Tomas | 4 | — | rapporter 5 crocs de loup | 290 XP, 22 or |
 | Sentiers sûrs | Tomas | 5 | La meute des Ombres | vaincre 8 loups gris et 3 ours bruns | 450 XP, 30 or |
+| Des crocs pour la forge | Bruni | 5 | La lame du village, Sentiers sûrs | rapporter 6 crocs de loup | 450 XP, 30 or |
 | Le roi des Ombres | Tomas | 6 | La meute des Ombres | vaincre 4 ours bruns | 650 XP, 35 or, 2 potions de soin |
+| Avertissement pour les Landes | Tomas → Ysolde | 6 | Le roi des Ombres | remettre l'avertissement scellé | 300 XP, 25 or |
 | Croc-Noir | Tomas | 6 | Sentiers sûrs | vaincre Croc-Noir | 1 080 XP, 60 or, 2 potions de soin |
 | Avertissement pour les Landes | Tomas → Ysolde | 6 | Le roi des Ombres | remettre l'avertissement de Tomas | 300 XP, 20 or |
 | Les yeux pâles | Ysolde | 6 | Le roi des Ombres | vaincre 6 loups de brume | 650 XP, 40 or, potion de soin |
@@ -175,6 +177,7 @@ objets de départ et redevient disponible.
 | Les messagers du vent | Cael | 8 | La brume en flacon | vaincre 5 harfangs | 1 150 XP, 45 or, potion de soin |
 | Des plumes pour les flèches | Cael | 8 | Les messagers du vent | rapporter 6 plumes de harfang | 1 150 XP, 45 or |
 | Le repaire des vieux ours | Cael | 9 | Les messagers du vent | vaincre 4 ours des falaises | 1 241 XP, 60 or, 2 potions de soin |
+| Gardiens des falaises | Cael | 9 | Les messagers du vent | vaincre 6 harfangs et 3 ours des falaises | 1 300 XP, 55 or, potion de soin |
 | Le Patriarche | Cael | 9 | Le repaire des vieux ours | vaincre le Patriarche | 2 066 XP, 100 or, 2 grandes potions |
 | Les eaux qui sifflent | Maëlle | 10 | Le repaire des vieux ours | vaincre 8 vipères des roseaux | 1 800 XP, 70 or, grande potion |
 | Peaux de vipère | Maëlle | 10 | Les eaux qui sifflent | rapporter 6 écailles de vipère | 1 800 XP, 70 or |
@@ -186,7 +189,7 @@ objets de départ et redevient disponible.
 | Griffe-Blanche | Halvard | 15 | Les seigneurs des crêtes | vaincre Griffe-Blanche | 6 750 XP, 200 or, 3 grandes potions |
 | Le rapport du veilleur | Halvard → Aldric | 15 | Griffe-Blanche | remettre le rapport du veilleur | 2 250 XP, 150 or |
 
-Les 32 quêtes rapportent 43 693 XP, le tiers du chemin jusqu'au niveau 16. Règle pour le contenu
+Les 35 quêtes rapportent 45 558 XP, le tiers du chemin jusqu'au niveau 16. Règle pour le contenu
 futur : quête ordinaire = 18 % de `xpToNext(niveau requis)`, quête d'élite = 30 %, livraison = 10 %
 (les quatre quêtes du village gardent leurs valeurs ; les deux élites de niveau 9, Œil-Pâle et le
 Patriarche, sont à 2 066 XP, et « Le repaire des vieux ours » à 1 241 XP, après le réglage par la
