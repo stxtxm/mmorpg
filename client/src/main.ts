@@ -1517,7 +1517,7 @@ function journalView(): JournalView {
     .filter(([, count]) => count > 0)
     .map(([id, count]) => {
       const d = itemDef(id);
-      return { id, name: d?.name ?? id, icon: d?.icon ?? '•', description: d?.description ?? '', count, usable: (d?.heal ?? 0) > 0 };
+      return { id, name: d?.name ?? id, icon: d?.icon ?? '•', description: d?.description ?? '', count, usable: (d?.heal ?? 0) > 0 || d?.recall === true };
     });
   return { gold: myGold, active, completed, items, clog: myClog, catalog: catalog ? { zones: catalog.zones, mobs: catalog.mobs, items: catalog.items, npcs: catalog.npcs } : undefined };
 }

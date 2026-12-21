@@ -96,8 +96,10 @@ export interface ZoneView { id: string; name: string; description: string; level
 
 export interface ItemView {
   id: string; name: string; icon: string; description: string;
-  /** Potion : PV rendus par `use{item}` (absent = objet non utilisable). */
+  /** Potion : PV rendus par `use{item}` (absent = objet non utilisable en potion). */
   heal?: number;
+  /** Pierre de rappel : `use{item}` démarre une canalisation de retour au village. */
+  recall?: true;
   /** Prix de rachat par un marchand, en or (absent = invendable). */
   sell?: number;
 }

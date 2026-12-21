@@ -16,6 +16,12 @@ export const POTION_HEAL = 40;
 export const POTIONS: Record<string, number> = { 'potion-soin': POTION_HEAL, 'potion-majeure': 120 };
 /** Délai commun de réutilisation des potions : sans lui, une potion annule un combat. */
 export const POTION_COOLDOWN_MS = 15_000;
+/** Pierre de rappel : retour au village après une canalisation, interrompue par tout dégât ou déplacement. */
+export const RECALL_ITEM = 'pierre-rappel';
+/** Durée de la canalisation avant le retour au village (ms). */
+export const RECALL_CHANNEL_MS = 3_000;
+/** Délai après le dernier dégât ou la dernière poursuite pendant lequel le retour est refusé (ms). */
+export const RECALL_COMBAT_MS = 5_000;
 /** Nombre maximum de quêtes actives simultanément. */
 export const MAX_ACTIVE_QUESTS = 6;
 
@@ -115,6 +121,10 @@ export const ITEMS: Record<string, ItemDef> = {
   'potion-majeure': {
     id: 'potion-majeure', name: 'Grande potion de soin', icon: '⚗️',
     description: `Rend ${POTIONS['potion-majeure']} PV. Même délai que la potion de soin.`,
+  },
+  'pierre-rappel': {
+    id: 'pierre-rappel', name: 'Pierre de rappel', icon: '🪨',
+    description: `Retour au village après ${RECALL_CHANNEL_MS / 1000} s de canalisation. Annulé par un dégât ou un déplacement.`,
   },
   'lame-du-village': {
     id: 'lame-du-village', name: 'Lame du village', icon: '🗡️',
@@ -981,10 +991,12 @@ export const SHOPS: Record<string, ShopEntry[]> = {
   'npc-marchande': [
     { item: 'potion-soin', price: 12 },
     { item: 'potion-majeure', price: 40 },
+    { item: RECALL_ITEM, price: 30 },
   ],
   'npc-passeuse': [
     { item: 'potion-soin', price: 12 },
     { item: 'potion-majeure', price: 40 },
+    { item: RECALL_ITEM, price: 30 },
   ],
 };
 
@@ -1019,7 +1031,7 @@ export function buyItem(
 export const SELL: Record<string, number> = {
   'defense-sanglier': 1, 'croc-de-loup': 1, 'essence-de-brume': 2, 'plume-de-harfang': 2, 'griffe-d-ours': 2,
   'ecaille-de-vipere': 3, 'plaque-de-carapace': 3, 'fourrure-de-givre': 4, 'bois-de-cerf': 4,
-  'potion-soin': 4, 'potion-majeure': 13,
+  'potion-soin': 4, 'potion-majeure': 13, 'pierre-rappel': 10,
 };
 
 /** Revend `count` exemplaires (borné à ce que le joueur possède) à un PNJ qui tient boutique. */
@@ -1116,6 +1128,21 @@ export function usePotion(
   if (waitMs > 0) return no(`Potion prête dans ${Math.ceil(waitMs / 1000)} s.`);
   const healed = Math.min(POTIONS[item], maxHp - hp);
   return { ok: true, hp: hp + healed, items: removeItem(items, item, 1), healed };
+}
+
+/**
+ * Refus d'utilisation de la pierre de rappel (serveur autoritaire) : `null` = canalisation possible.
+ * `lastCombatAt` = dernier dégât subi ou dernière poursuite (0 = jamais).
+ */
+export function recallRefusal(input: {
+  hasItem: boolean; dead: boolean; x: number; z: number; now: number; lastCombatAt: number;
+}): string | null {
+  if (!input.hasItem) return 'Aucune pierre de rappel.';
+  if (input.dead) return 'Impossible en étant mort.';
+  if (Math.hypot(input.x - VILLAGE_CENTER.x, input.z - VILLAGE_CENTER.z) <= VILLAGE_SAFE_RADIUS) return 'Tu es déjà au village.';
+  const since = input.now - input.lastCombatAt;
+  if (input.lastCombatAt > 0 && since < RECALL_COMBAT_MS) return `Combat récent : retour impossible (${Math.ceil((RECALL_COMBAT_MS - since) / 1000)} s).`;
+  return null;
 }
 
 // --- Journal de collection & bestiaire ---
