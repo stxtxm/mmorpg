@@ -192,6 +192,41 @@ describe('contenu RPG (village, objets, PNJ, quêtes)', () => {
     expect(node.questTurnIns('npc-maire', [state], {}).map((x) => x.id)).not.toContain('q-oeil-pale');
   });
 
+  it('quête Le baume d’Ysolde : livraison niveau 8 d’Ysolde à Cael après La brume en flacon, 10 % de xpToNext(8)', () => {
+    const q = node.questById('q-baume-guette')!;
+    expect(node.ITEMS['baume-d-ysolde']).toMatchObject({ id: 'baume-d-ysolde', name: 'Baume d’Ysolde' });
+    expect(node.ITEMS['baume-d-ysolde'].icon.length).toBeGreaterThan(0);
+    expect(node.SELL['baume-d-ysolde']).toBeUndefined();
+    expect(q).toMatchObject({
+      giver: 'npc-ermite', turnIn: 'npc-guetteur', minLevel: 8, requires: ['q-essence'],
+      startItems: [{ id: 'baume-d-ysolde', count: 1 }],
+      objectives: [{ kind: 'deliver', target: 'baume-d-ysolde', count: 1, label: 'Remettre le baume à Cael' }],
+    });
+    expect(q.zone).toBeUndefined();
+    expect(q.rewards).toEqual({ xp: Math.round(0.1 * xpToNext(8)), gold: 30, items: [{ id: 'potion-soin', count: 1 }] });
+    expect(cf.ITEMS['baume-d-ysolde']).toEqual(node.ITEMS['baume-d-ysolde']);
+    expect(cf.questById('q-baume-guette')).toEqual(q);
+    // Proposée par Ysolde (et non par Cael) au niveau 8, une fois La brume en flacon terminée.
+    const done = [{ id: 'q-essence', progress: [4], acceptedAt: 1, completedAt: 2 }];
+    expect(node.canAcceptQuest(q, done, 7).ok).toBe(false);
+    expect(node.canAcceptQuest(q, done, 8).ok).toBe(true);
+    expect(node.canAcceptQuest(q, [], 8).ok).toBe(false);
+    expect(node.questOffers('npc-ermite', done, 8).map((x) => x.id)).toContain('q-baume-guette');
+    expect(node.questOffers('npc-guetteur', done, 8).map((x) => x.id)).not.toContain('q-baume-guette');
+    // Acceptation : le baume entre dans le sac ; remise près de Cael : consommé, récompense accordée.
+    const accepted = node.acceptQuest(done, q, {}, 4);
+    expect(accepted.items).toEqual({ 'baume-d-ysolde': 1 });
+    const state = accepted.quests.find((x) => x.id === q.id)!;
+    expect(node.objectiveProgress(q, state, accepted.items)).toEqual([1]);
+    expect(node.questReady(q, state, accepted.items)).toBe(true);
+    expect(node.questTurnIns('npc-guetteur', [state], accepted.items).map((x) => x.id)).toContain('q-baume-guette');
+    expect(node.questTurnIns('npc-ermite', [state], accepted.items).map((x) => x.id)).not.toContain('q-baume-guette');
+    const turned = node.turnInQuest(accepted.quests, q, accepted.items, 20);
+    expect(turned.items).toEqual({});
+    const rewarded = node.applyQuestRewards(q, 8, 0, 0, turned.items);
+    expect(rewarded).toMatchObject({ level: 8, xp: 640, gold: 30, items: { 'potion-soin': 1 } });
+  });
+
   it('quête Le repaire des vieux ours : niveau 9, récompense ajustée par la simulation (−15 %)', () => {
     const q = node.questById('q-falaises')!;
     expect(q).toMatchObject({
