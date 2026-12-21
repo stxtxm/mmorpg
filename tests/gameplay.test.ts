@@ -345,6 +345,56 @@ describe('contenu RPG (village, objets, PNJ, quêtes)', () => {
     expect(rewarded.xp).toBe(awardXp(3, 0, 90).xp);
   });
 
+  it('Ordre pour les Bois des Ombres : Aldric → Tomas, niveau 4 après La lame, 160 XP et 20 or', () => {
+    const item = node.itemById('ordre-du-maire')!;
+    expect(item).toMatchObject({ id: 'ordre-du-maire', name: 'Ordre scellé du maire', icon: '✉️' });
+    expect(item.description).toContain('Tomas');
+    expect(cf.itemById('ordre-du-maire')).toEqual(item);
+
+    const q = node.questById('q-ordre-tomas')!;
+    expect(q).toMatchObject({
+      title: 'Ordre pour les Bois des Ombres', giver: 'npc-maire', turnIn: 'npc-garde',
+      minLevel: 4, requires: ['q-lame'], startItems: [{ id: 'ordre-du-maire', count: 1 }],
+      objectives: [{ kind: 'deliver', target: 'ordre-du-maire', count: 1, label: 'Remettre l’ordre à Tomas' }],
+      rewards: { xp: 160, gold: 20 },
+    });
+    expect(q.summary).toContain('Tomas');
+    expect(cf.questById('q-ordre-tomas')).toEqual(q);
+
+    // Disponible chez Aldric seulement : niveau 4 et « La lame du village » terminée.
+    const done = [{ id: 'q-lame', progress: [1], acceptedAt: 1, completedAt: 2 }];
+    expect(node.canAcceptQuest(q, [], 4).ok).toBe(false);
+    expect(node.canAcceptQuest(q, done, 3).ok).toBe(false);
+    expect(node.canAcceptQuest(q, done, 4).ok).toBe(true);
+    expect(node.questOffers('npc-maire', done, 4).map((x) => x.id)).toContain('q-ordre-tomas');
+    expect(node.questOffers('npc-maire', done, 3).map((x) => x.id)).not.toContain('q-ordre-tomas');
+    expect(node.questOffers('npc-garde', done, 4).map((x) => x.id)).not.toContain('q-ordre-tomas');
+
+    // Acceptation : un ordre scellé ; remise à Tomas contre XP et or.
+    const accepted = node.acceptQuest(done, q, {}, 10);
+    expect(accepted.items).toEqual({ 'ordre-du-maire': 1 });
+    expect(node.countItem(accepted.items, 'ordre-du-maire')).toBe(1);
+    const state = accepted.quests.find((x) => x.id === q.id)!;
+    expect(node.questReady(q, state, accepted.items)).toBe(true);
+    expect(node.questTurnIns('npc-garde', accepted.quests, accepted.items).map((x) => x.id)).toContain('q-ordre-tomas');
+    expect(node.questTurnIns('npc-maire', accepted.quests, accepted.items).map((x) => x.id)).not.toContain('q-ordre-tomas');
+    const turned = node.turnInQuest(accepted.quests, q, accepted.items, 20);
+    expect(node.countItem(turned.items, 'ordre-du-maire')).toBe(0);
+    expect(turned.quests.find((x) => x.id === q.id)?.completedAt).toBe(20);
+    const rewarded = node.applyQuestRewards(q, 4, 0, 0, turned.items, turned.reputation);
+    expect(rewarded.gold).toBe(20);
+    expect(rewarded.xp).toBe(160);
+    expect(rewarded.level).toBe(4);
+
+    // Abandon : l'ordre non remis est retiré, la quête redevient acceptable chez Aldric.
+    let items = { ...accepted.items };
+    for (const it of q.startItems ?? []) items = node.removeItem(items, it.id, it.count);
+    const abandoned = accepted.quests.filter((x) => x.id !== q.id);
+    expect(node.countItem(items, 'ordre-du-maire')).toBe(0);
+    expect(node.canAcceptQuest(q, abandoned, 4).ok).toBe(true);
+    expect(node.questOffers('npc-maire', abandoned, 4).map((x) => x.id)).toContain('q-ordre-tomas');
+  });
+
   it('chaque zone a des mobs, un avant-poste et au moins une quête dédiée', () => {
     for (const z of node.ZONES) {
       expect(node.NPCS.some((n) => n.zone === z.id), z.id).toBe(true);
