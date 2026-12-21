@@ -74,9 +74,9 @@ export function xpFactor(playerLevel: number, mobLevel: number): number {
   return Math.max(0, Math.min(1, 1 - 0.25 * (playerLevel - mobLevel - 2)));
 }
 
-/** Bonus d'XP à plusieurs sur un même monstre : +15 % par contributeur supplémentaire, +45 % au plus. */
+/** Bonus d'XP à plusieurs sur un même monstre : +10 % par contributeur supplémentaire, +30 % au plus. */
 export function groupXpBonus(n: number): number {
-  return 1 + 0.15 * Math.min(3, Math.max(0, n - 1));
+  return 1 + 0.05 * Math.min(3, Math.max(0, n - 1));
 }
 
 /** Part minimale des dégâts pour être récompensé : 10 %, moins quand on est très nombreux (0,5 / n). */
