@@ -124,6 +124,10 @@ export const ITEMS: Record<string, ItemDef> = {
     id: 'essence-de-brume', name: 'Essence de brume', icon: '🌫️',
     description: 'Un filament de brouillard solidifié, prélevé sur un loup des Landes.',
   },
+  'baume-d-ysolde': {
+    id: 'baume-d-ysolde', name: 'Baume d’Ysolde', icon: '🌿',
+    description: 'Un baume tiède préparé par Ysolde pour apaiser les brûlures du vent, à porter à Cael la guetteuse.',
+  },
   'plume-de-harfang': {
     id: 'plume-de-harfang', name: 'Plume de harfang', icon: '🪶',
     description: 'Une plume lourde et claire, tombée des Falaises du Sud.',
@@ -159,6 +163,10 @@ export const ITEMS: Record<string, ItemDef> = {
   'rapport-du-veilleur': {
     id: 'rapport-du-veilleur', name: 'Rapport du veilleur', icon: '🧾',
     description: 'Le rapport de Halvard sur les Crêtes de Givre, pour le maire Aldric.',
+  },
+  'rapport-de-perrin': {
+    id: 'rapport-de-perrin', name: 'Rapport de Perrin', icon: '🧾',
+    description: 'Le compte-rendu de Perrin sur la Lisière, destiné au maire Aldric.',
   },
 };
 
@@ -523,6 +531,20 @@ export const QUESTS: QuestDef[] = [
     rewards: { xp: 880, gold: 32 },
   },
   {
+    id: 'q-baume-guette',
+    title: 'Le baume d’Ysolde',
+    summary: 'Ysolde prépare un baume pour les mains gercées de Cael la guetteuse, là-haut sur les Falaises du Sud. Porte-le-lui.',
+    giver: 'npc-ermite',
+    turnIn: 'npc-guetteur',
+    minLevel: 8,
+    requires: ['q-essence'],
+    startItems: [{ id: 'baume-d-ysolde', count: 1 }],
+    objectives: [
+      { kind: 'deliver', target: 'baume-d-ysolde', count: 1, label: 'Remettre le baume à Cael' },
+    ],
+    rewards: { xp: 640, gold: 30, items: [{ id: 'potion-soin', count: 1 }] },
+  },
+  {
     id: 'q-harfangs',
     title: 'Les messagers du vent',
     summary: 'Cael la guetteuse dit que les harfangs attaquent les voyageurs sur la crête. Abats-en quelques-uns pour rouvrir le sentier.',
@@ -562,6 +584,13 @@ export const QUESTS: QuestDef[] = [
     giver: 'npc-eclaireur', turnIn: 'npc-eclaireur', zone: 'lisiere', minLevel: 3, requires: ['q-eclaireur'],
     objectives: [{ kind: 'kill', target: 'vieux-solitaire', count: 1, label: 'Vaincre le Vieux Solitaire' }],
     rewards: { xp: 270, gold: 30, items: [{ id: 'potion-soin', count: 2 }] },
+  },
+  {
+    id: 'q-rapport-perrin', title: 'Le rapport de l’éclaireur', summary: 'La lisière est tenue. Perrin te confie son rapport sur la Lisière, à remettre au maire Aldric.',
+    giver: 'npc-eclaireur', turnIn: 'npc-maire', minLevel: 3, requires: ['q-solitaire'],
+    startItems: [{ id: 'rapport-de-perrin', count: 1 }],
+    objectives: [{ kind: 'deliver', target: 'rapport-de-perrin', count: 1, label: 'Remettre le rapport au maire' }],
+    rewards: { xp: 90, gold: 15 },
   },
   // --- Bois des Ombres (4-7)
   {
