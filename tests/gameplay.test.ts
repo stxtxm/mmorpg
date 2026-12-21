@@ -244,10 +244,10 @@ describe('contenu RPG (village, objets, PNJ, quêtes)', () => {
     expect(q).toMatchObject({
       giver: 'npc-garde', turnIn: 'npc-garde', zone: 'bois-sombres', minLevel: 4,
       objectives: [{ kind: 'kill', target: 'loup-gris', count: 6 }],
-      rewards: { xp: 245, gold: 20 },
+      rewards: { xp: 208, gold: 20 },
     });
     // Réglage d’équilibrage : niveau 4 trop court (levels.4.minutes), −15 % sur la quête principale.
-    expect(q.rewards.xp).toBe(Math.round(290 * 0.85 / 5) * 5);
+    expect(q.rewards.xp).toBe(Math.round(245 * 0.85));
     expect(cf.questById('q-loups')).toEqual(q);
   });
 

@@ -36,7 +36,7 @@ describe('simulation d’équilibrage', () => {
     let seed = 1;
     const rng = (): number => { seed = (seed * 1664525 + 1013904223) >>> 0; return seed / 4294967296; };
     const engine = new GameEngine({ send() {} }, { server: 'node', bots: 1, bossEnabled: false, rng, now: T0 });
-    const end = T0 + 15 * 60_000;
+    const end = T0 + 30 * 60_000;
     for (let now = T0 + 50; now <= end; now += 50) engine.step(now, 0.05);
 
     const bot = engine.report(end).bots[0];
@@ -50,9 +50,9 @@ describe('simulation d’équilibrage', () => {
     expect(sum(balance.killsBy)).toBe(kills);
     expect(sum(balance.deathsBy)).toBe(deaths);
     expect(sum(balance.deathsZone)).toBe(deaths);
-    // Temps vivant : les 15 minutes moins 5 s (et une décision : 200 ms à 20 Hz) par mort, réparti entre les zones.
-    expect(balance.ms.total).toBeLessThanOrEqual(15 * 60_000);
-    expect(balance.ms.total).toBeGreaterThanOrEqual(15 * 60_000 - 200 - deaths * 5400);
+    // Temps vivant : les 30 minutes moins 5 s (et une décision : 200 ms à 20 Hz) par mort, réparti entre les zones.
+    expect(balance.ms.total).toBeLessThanOrEqual(30 * 60_000);
+    expect(balance.ms.total).toBeGreaterThanOrEqual(30 * 60_000 - 200 - deaths * 5400);
     expect(sum(balance.zoneMs)).toBe(balance.ms.total);
     expect(balance.ms.fight + balance.ms.rest).toBeLessThan(balance.ms.total);
     expect(balance.levelAt.length).toBe(bot.level + 1);

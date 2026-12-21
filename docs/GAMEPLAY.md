@@ -160,7 +160,7 @@ objets de départ et redevient disponible.
 | Tenir la lisière | Perrin | 2 | Sangliers en pagaille | vaincre 10 sangliers | 150 XP, 15 or, potion de soin |
 | Le Vieux Solitaire | Perrin | 3 | Tenir la lisière | vaincre le Vieux Solitaire | 270 XP, 30 or, 2 potions de soin |
 | Le rapport de l'éclaireur | Perrin → Aldric | 3 | Le Vieux Solitaire | remettre le rapport de Perrin | 90 XP, 15 or |
-| La meute des Ombres | Tomas | 4 | — | vaincre 6 loups gris | 245 XP, 20 or |
+| La meute des Ombres | Tomas | 4 | — | vaincre 6 loups gris | 208 XP, 20 or |
 | Renfort aux Bois des Ombres | Tomas | 4 | — | vaincre 8 loups gris | 290 XP, 20 or |
 | Trophées de meute | Tomas | 4 | — | rapporter 5 crocs de loup | 290 XP, 22 or |
 | Sentiers sûrs | Tomas | 5 | La meute des Ombres | vaincre 8 loups gris et 3 ours bruns | 450 XP, 30 or |
