@@ -251,6 +251,47 @@ describe('contenu RPG (village, objets, PNJ, quêtes)', () => {
     expect(cf.questById('q-loups')).toEqual(q);
   });
 
+  it('quête mixte Gardiens des falaises : Cael, niveau 9, harfangs et ours, 1 300 XP et 55 or', () => {
+    const q = node.questById('q-gardiens')!;
+    expect(q).toMatchObject({
+      title: 'Gardiens des falaises',
+      giver: 'npc-guetteur', turnIn: 'npc-guetteur', zone: 'falaises', minLevel: 9, requires: ['q-harfangs'],
+      objectives: [
+        { kind: 'kill', target: 'harfang', count: 6, label: 'Vaincre des harfangs' },
+        { kind: 'kill', target: 'ours-des-falaises', count: 3, label: 'Vaincre des ours des falaises' },
+      ],
+      rewards: { xp: 1300, gold: 55, items: [{ id: 'potion-soin', count: 1 }] },
+    });
+    expect(q.daily).toBeUndefined();
+    expect(cf.questById('q-gardiens')).toEqual(q);
+    // Une seule fois par personnage, après « Les messagers du vent » et au niveau 9.
+    const done = [{ id: 'q-harfangs', progress: [5], acceptedAt: 1, completedAt: 2 }];
+    expect(node.canAcceptQuest(q, [], 9).ok).toBe(false);
+    expect(node.canAcceptQuest(q, done, 8).ok).toBe(false);
+    expect(node.canAcceptQuest(q, done, 9).ok).toBe(true);
+    expect(node.questOffers('npc-guetteur', done, 9).map((x) => x.id)).toContain('q-gardiens');
+    expect(node.questOffers('npc-ermite', done, 9).map((x) => x.id)).not.toContain('q-gardiens');
+    // Les deux objectifs progressent indépendamment, à chaque tué de leur espèce.
+    let quests = node.acceptQuest(done, q, {}, 1).quests;
+    quests = node.recordKill(quests, 'harfang').quests;
+    quests = node.recordKill(quests, 'ours-des-falaises').quests;
+    quests = node.recordKill(quests, 'harfang').quests;
+    let state = quests.find((x) => x.id === q.id)!;
+    expect(state.progress).toEqual([2, 1]);
+    expect(node.questReady(q, state, {})).toBe(false);
+    for (let i = 0; i < 4; i++) quests = node.recordKill(quests, 'harfang').quests;
+    for (let i = 0; i < 2; i++) quests = node.recordKill(quests, 'ours-des-falaises').quests;
+    state = quests.find((x) => x.id === q.id)!;
+    expect(state.progress).toEqual([6, 3]);
+    expect(node.questReady(q, state, {})).toBe(true);
+    expect(node.questTurnIns('npc-guetteur', [state], {}).map((x) => x.id)).toContain('q-gardiens');
+    expect(node.turnInQuest(quests, q, {}, 3).quests.find((x) => x.id === q.id)!.completedAt).toBe(3);
+    const rewarded = node.applyQuestRewards(q, 9, 0, 0, {});
+    expect(rewarded.xp).toBe(awardXp(9, 0, 1300).xp);
+    expect(rewarded.gold).toBe(55);
+    expect(rewarded.items).toEqual({ 'potion-soin': 1 });
+  });
+
   it('Renfort aux Bois des Ombres : Tomas, niveau 4, 8 loups gris, 290 XP et 20 or, hors contrats du jour', () => {
     const q = node.questById('q-renfort')!;
     expect(q).toMatchObject({
