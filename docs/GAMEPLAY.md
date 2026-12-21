@@ -177,7 +177,7 @@ objets de départ et redevient disponible.
 | Œil-Pâle | Ysolde | 9 | La veillée d'Ysolde | vaincre Œil-Pâle | 2 066 XP, 100 or, 2 grandes potions |
 | Les messagers du vent | Cael | 8 | La brume en flacon | vaincre 5 harfangs | 1 150 XP, 45 or, potion de soin |
 | Des plumes pour les flèches | Cael | 8 | Les messagers du vent | rapporter 6 plumes de harfang | 1 150 XP, 45 or |
-| Le repaire des vieux ours | Cael | 9 | Les messagers du vent | vaincre 4 ours des falaises | 1 241 XP, 60 or, 2 potions de soin |
+| Le repaire des vieux ours | Cael | 9 | Les messagers du vent | vaincre 4 ours des falaises | 762 XP, 60 or, 2 potions de soin |
 | Gardiens des falaises | Cael | 9 | Les messagers du vent | vaincre 6 harfangs et 3 ours des falaises | 1 300 XP, 55 or, potion de soin |
 | Le Patriarche | Cael | 9 | Le repaire des vieux ours | vaincre le Patriarche | 2 066 XP, 100 or, 2 grandes potions |
 | Avertissement pour le Marais | Cael → Maëlle | 10 | Le Patriarche | remettre l'avertissement de Cael | 1 000 XP, 40 or |
@@ -191,11 +191,11 @@ objets de départ et redevient disponible.
 | Griffe-Blanche | Halvard | 15 | Les seigneurs des crêtes | vaincre Griffe-Blanche | 6 750 XP, 200 or, 3 grandes potions |
 | Le rapport du veilleur | Halvard → Aldric | 15 | Griffe-Blanche | remettre le rapport du veilleur | 2 250 XP, 150 or |
 
-Les 37 quêtes rapportent 46 621 XP, le tiers du chemin jusqu'au niveau 16. Règle pour le contenu
+Les 37 quêtes rapportent 46 142 XP, le tiers du chemin jusqu'au niveau 16. Règle pour le contenu
 futur : quête ordinaire = 18 % de `xpToNext(niveau requis)`, quête d'élite = 30 %, livraison = 10 %
 (les quêtes du village gardent leurs valeurs ; les deux élites de niveau 9, Œil-Pâle et le
-Patriarche, sont à 2 066 XP, et « Le repaire des vieux ours » à 1 241 XP, après le réglage par la
-simulation, soit −15 %).
+Patriarche, sont à 2 066 XP, et « Le repaire des vieux ours » à 762 XP, après trois pas de réglage
+par la simulation, soit −15 % puis −15 % puis −15 %).
 
 « Un colis pour l'éclaireur » sert de transition : Mira, une fois « Bienvenue à Clairière-du-Vent »
 rendue, envoie le joueur porter son colis à Perrin, l'avant-poste de la Lisière, et le guide ainsi
