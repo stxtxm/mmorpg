@@ -573,6 +573,20 @@ describe('moteur : combat, quêtes, boutique', () => {
     expect(w.toasts(a).at(-1)).toBe('Quête non active.');
   });
 
+  it('colis de Mira : accepté chez Mira, l’abandon retire le colis', () => {
+    const w = makeWorld();
+    const welcomeDone = [{ id: 'q-bienvenue', progress: [1], acceptedAt: 1, completedAt: 2 }];
+    const a = w.join('Ana', KEY, profile({ level: 2, x: -5.5, z: 4, quests: welcomeDone }));
+    w.say(a, { t: 'quest', action: 'accept', id: 'q-colis-eclaireur', npc: 'npc-marchande' });
+    expect(w.last(a, 'progress').progress.items).toEqual({ 'colis-de-mira': 1 });
+    w.say(a, { t: 'quest', action: 'abandon', id: 'q-colis-eclaireur' });
+    expect(w.last(a, 'progress').progress.items).toEqual({});
+    expect(w.last(a, 'progress').progress.quests.map((q) => q.id)).toEqual(['q-bienvenue']);
+    // L'abandon rend la quête disponible et le colis repart avec une nouvelle acceptation.
+    w.say(a, { t: 'quest', action: 'accept', id: 'q-colis-eclaireur', npc: 'npc-marchande' });
+    expect(w.last(a, 'progress').progress.items).toEqual({ 'colis-de-mira': 1 });
+  });
+
   it('quête Le baume d’Ysolde : acceptation près d’Ysolde, abandon retire le baume, remise près de Cael', () => {
     const w = makeWorld();
     withoutMobs(w);

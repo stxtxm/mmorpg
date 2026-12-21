@@ -227,6 +227,42 @@ describe('contenu RPG (village, objets, PNJ, quêtes)', () => {
     expect(rewarded).toMatchObject({ level: 8, xp: 640, gold: 30, items: { 'potion-soin': 1 } });
   });
 
+  it('quête Avertissement pour le Marais : livraison niveau 10 de Cael à Maëlle après Le Patriarche, 10 % de xpToNext(10)', () => {
+    const q = node.questById('q-avertissement-cael')!;
+    expect(node.ITEMS['avertissement-de-cael']).toMatchObject({ id: 'avertissement-de-cael', name: 'Avertissement de Cael', icon: '📜' });
+    expect(node.ITEMS['avertissement-de-cael'].description).toContain('Maëlle');
+    expect(node.SELL['avertissement-de-cael']).toBeUndefined();
+    expect(q).toMatchObject({
+      title: 'Avertissement pour le Marais',
+      giver: 'npc-guetteur', turnIn: 'npc-passeuse', minLevel: 10, requires: ['q-patriarche'],
+      startItems: [{ id: 'avertissement-de-cael', count: 1 }],
+      objectives: [{ kind: 'deliver', target: 'avertissement-de-cael', count: 1, label: 'Remettre l’avertissement à Maëlle' }],
+    });
+    expect(q.zone).toBeUndefined();
+    expect(q.rewards).toEqual({ xp: Math.round(0.1 * xpToNext(10)), gold: 40 });
+    expect(cf.ITEMS['avertissement-de-cael']).toEqual(node.ITEMS['avertissement-de-cael']);
+    expect(cf.questById('q-avertissement-cael')).toEqual(q);
+    // Proposée par Cael (et non par Maëlle) au niveau 10, une fois Le Patriarche terminé.
+    const done = [{ id: 'q-patriarche', progress: [1], acceptedAt: 1, completedAt: 2 }];
+    expect(node.canAcceptQuest(q, done, 9).ok).toBe(false);
+    expect(node.canAcceptQuest(q, done, 10).ok).toBe(true);
+    expect(node.canAcceptQuest(q, [], 10).ok).toBe(false);
+    expect(node.questOffers('npc-guetteur', done, 10).map((x) => x.id)).toContain('q-avertissement-cael');
+    expect(node.questOffers('npc-passeuse', done, 10).map((x) => x.id)).not.toContain('q-avertissement-cael');
+    // Acceptation : l'avertissement entre dans le sac ; remise près de Maëlle : consommé, récompense accordée.
+    const accepted = node.acceptQuest(done, q, {}, 4);
+    expect(accepted.items).toEqual({ 'avertissement-de-cael': 1 });
+    const state = accepted.quests.find((x) => x.id === q.id)!;
+    expect(node.objectiveProgress(q, state, accepted.items)).toEqual([1]);
+    expect(node.questReady(q, state, accepted.items)).toBe(true);
+    expect(node.questTurnIns('npc-passeuse', [state], accepted.items).map((x) => x.id)).toContain('q-avertissement-cael');
+    expect(node.questTurnIns('npc-guetteur', [state], accepted.items).map((x) => x.id)).not.toContain('q-avertissement-cael');
+    const turned = node.turnInQuest(accepted.quests, q, accepted.items, 20);
+    expect(turned.items).toEqual({});
+    const rewarded = node.applyQuestRewards(q, 10, 0, 0, turned.items);
+    expect(rewarded).toMatchObject({ level: 10, xp: 1000, gold: 40, items: {} });
+  });
+
   it('quête Le repaire des vieux ours : niveau 9, récompense ajustée par la simulation (−15 %)', () => {
     const q = node.questById('q-falaises')!;
     expect(q).toMatchObject({
@@ -586,6 +622,50 @@ describe('cycle des quêtes', () => {
     // Parité et absence de potion dans les récompenses.
     expect(cf.questById(def.id)).toEqual(def);
     expect(rewarded.items).toEqual(turned.items);
+  });
+});
+
+describe('quête du colis de Mira pour Perrin (#193)', () => {
+  const colis = node.questById('q-colis-eclaireur')!;
+  const welcomeDone = [{ id: 'q-bienvenue', progress: [1], acceptedAt: 1, completedAt: 2 }];
+
+  it('objet de quête lisible, ni soin ni vendable', () => {
+    const item = node.ITEMS['colis-de-mira'];
+    expect(item).toMatchObject({ id: 'colis-de-mira', name: 'Colis de marchandises' });
+    expect(item.icon.length).toBeGreaterThan(0);
+    expect(item.description).toMatch(/Perrin/);
+    expect(node.POTIONS['colis-de-mira']).toBeUndefined();
+    expect(node.SELL['colis-de-mira']).toBeUndefined();
+    for (const entries of Object.values(node.SHOPS)) {
+      expect(entries.some((e) => e.item === 'colis-de-mira')).toBe(false);
+    }
+  });
+
+  it('Mira la propose après « Bienvenue » au niveau 2, Perrin la reçoit', () => {
+    expect(colis).toMatchObject({
+      giver: 'npc-marchande', turnIn: 'npc-eclaireur', minLevel: 2, requires: ['q-bienvenue'],
+      startItems: [{ id: 'colis-de-mira', count: 1 }],
+      objectives: [{ kind: 'deliver', target: 'colis-de-mira', count: 1 }],
+    });
+    expect(colis.zone).toBeUndefined();
+    expect(node.questOffers('npc-marchande', [], 2).map((q) => q.id)).not.toContain('q-colis-eclaireur');
+    expect(node.questOffers('npc-marchande', welcomeDone, 1).map((q) => q.id)).not.toContain('q-colis-eclaireur');
+    expect(node.questOffers('npc-marchande', welcomeDone, 2).map((q) => q.id)).toContain('q-colis-eclaireur');
+  });
+
+  it('livraison : 10 % de xpToNext(2), colis consommé au rendu', () => {
+    expect(colis.rewards).toEqual({ xp: 40, gold: 10 });
+    expect(colis.rewards.xp).toBe(Math.round(0.1 * xpToNext(2)));
+    const accepted = node.acceptQuest(welcomeDone, colis, {}, 10);
+    expect(node.countItem(accepted.items, 'colis-de-mira')).toBe(1);
+    const state = accepted.quests.find((q) => q.id === 'q-colis-eclaireur')!;
+    expect(node.questReady(colis, state, accepted.items)).toBe(true);
+    expect(node.questTurnIns('npc-eclaireur', accepted.quests, accepted.items).map((q) => q.id)).toContain('q-colis-eclaireur');
+    const turned = node.turnInQuest(accepted.quests, colis, accepted.items, 20);
+    expect(node.countItem(turned.items, 'colis-de-mira')).toBe(0);
+    expect(turned.quests.find((q) => q.id === 'q-colis-eclaireur')!.completedAt).toBe(20);
+    expect(cf.questById('q-colis-eclaireur')).toEqual(colis);
+    expect(cf.ITEMS['colis-de-mira']).toEqual(node.ITEMS['colis-de-mira']);
   });
 });
 

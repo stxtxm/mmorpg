@@ -33,7 +33,7 @@ describe('simulation d’équilibrage', () => {
 
   it('un bot seul : niveau 4 en 25 minutes, or conservé (gagné − sorti = porté), compteurs cohérents', () => {
     const T0 = Date.UTC(2026, 0, 1, 12);
-    let seed = 1;
+    let seed = 42;
     const rng = (): number => { seed = (seed * 1664525 + 1013904223) >>> 0; return seed / 4294967296; };
     const engine = new GameEngine({ send() {} }, { server: 'node', bots: 1, bossEnabled: false, rng, now: T0 });
     const end = T0 + 25 * 60_000;

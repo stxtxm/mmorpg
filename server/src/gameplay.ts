@@ -100,6 +100,10 @@ export const ITEMS: Record<string, ItemDef> = {
     id: 'lettre-du-maire', name: 'Lettre cachetée', icon: '✉',
     description: 'Une lettre du maire Aldric pour Mira la marchande.',
   },
+  'colis-de-mira': {
+    id: 'colis-de-mira', name: 'Colis de marchandises', icon: '📦',
+    description: 'Un colis ficelé par Mira, destiné à Perrin l’éclaireur, sur la Lisière.',
+  },
   'defense-sanglier': {
     id: 'defense-sanglier', name: 'Défense de sanglier', icon: '🦷',
     description: 'Une défense brute de sanglier. Bruni la forgeronne en fera bon usage.',
@@ -163,6 +167,10 @@ export const ITEMS: Record<string, ItemDef> = {
   'avertissement-de-tomas': {
     id: 'avertissement-de-tomas', name: 'Avertissement scellé', icon: '📜',
     description: 'Un avertissement scellé de la garde Tomas, à remettre à Ysolde l’ermite dans les Landes de Brume.',
+  },
+  'avertissement-de-cael': {
+    id: 'avertissement-de-cael', name: 'Avertissement de Cael', icon: '📜',
+    description: 'Un avertissement scellé de Cael la guetteuse, à remettre à Maëlle la passeuse au Marais du Couchant.',
   },
   'rapport-du-veilleur': {
     id: 'rapport-du-veilleur', name: 'Rapport du veilleur', icon: '🧾',
@@ -403,6 +411,21 @@ export const QUESTS: QuestDef[] = [
     rewards: { xp: 40, gold: 8 },
   },
   {
+    id: 'q-colis-eclaireur',
+    title: 'Un colis pour l’éclaireur',
+    summary: 'Mira la marchande confie un colis de marchandises à porter à Perrin l’éclaireur, sur la Lisière.',
+    giver: 'npc-marchande',
+    turnIn: 'npc-eclaireur',
+    requires: ['q-bienvenue'],
+    minLevel: 2,
+    startItems: [{ id: 'colis-de-mira', count: 1 }],
+    objectives: [
+      { kind: 'deliver', target: 'colis-de-mira', count: 1, label: 'Remettre le colis à Perrin' },
+    ],
+    // Livraison : 10 % de xpToNext(2) = 40 XP, plus une petite somme d'or du village.
+    rewards: { xp: 40, gold: 10 },
+  },
+  {
     id: 'q-sangliers',
     title: 'Sangliers en pagaille',
     summary: 'Rowan le chasseur veut que tu éclaircisses la harde qui entoure le village.',
@@ -464,7 +487,7 @@ export const QUESTS: QuestDef[] = [
     objectives: [
       { kind: 'kill', target: 'loup-gris', count: 6, label: 'Vaincre des loups gris' },
     ],
-    rewards: { xp: 50, gold: 20 },
+    rewards: { xp: 80, gold: 20 },
   },
   {
     id: 'q-renfort',
@@ -654,6 +677,13 @@ export const QUESTS: QuestDef[] = [
     giver: 'npc-guetteur', turnIn: 'npc-guetteur', zone: 'falaises', minLevel: 9, requires: ['q-falaises'],
     objectives: [{ kind: 'kill', target: 'patriarche', count: 1, label: 'Vaincre le Patriarche des falaises' }],
     rewards: { xp: 2066, gold: 100, items: [{ id: 'potion-majeure', count: 2 }] },
+  },
+  {
+    id: 'q-avertissement-cael', title: 'Avertissement pour le Marais', summary: 'Cael te confie un avertissement scellé pour Maëlle la passeuse : les falaises sont tenues, mais la menace descend vers le Marais du Couchant.',
+    giver: 'npc-guetteur', turnIn: 'npc-passeuse', minLevel: 10, requires: ['q-patriarche'],
+    startItems: [{ id: 'avertissement-de-cael', count: 1 }],
+    objectives: [{ kind: 'deliver', target: 'avertissement-de-cael', count: 1, label: 'Remettre l’avertissement à Maëlle' }],
+    rewards: { xp: 1000, gold: 40 },
   },
   // --- Marais du Couchant (10-13) : chaîne de Maëlle
   {
