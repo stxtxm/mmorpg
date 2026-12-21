@@ -183,9 +183,9 @@ export const HUD_CSS = `
 #hud .npc-label .npc-mark{display:none;font-size:13px;font-weight:900;line-height:1}
 #hud .npc-label[data-marker="available"] .npc-mark{display:inline;color:#ffd24d}
 #hud .npc-label[data-marker="turnin"] .npc-mark{display:inline;color:#7ad0ff}
-#hud .npc-label .npc-role{font-size:10px;font-weight:600;color:var(--dim)}
+#hud .npc-label .npc-role{font-size:11px;font-weight:600;color:var(--dim)}
 #hud .npc-label[data-near="true"]{border-color:rgba(247,200,90,.9);background:rgba(46,34,8,.9)}
-@media (max-width:640px){#hud .npc-label .npc-role{display:none}#hud .npc-label{font-size:10px;padding:1px 6px}}
+@media (max-width:640px){#hud .npc-label .npc-role{display:none}#hud .npc-label{font-size:11px;padding:1px 6px}}
 
 #hud .floats{position:absolute;inset:0;overflow:hidden;pointer-events:none}
 #hud .float{
