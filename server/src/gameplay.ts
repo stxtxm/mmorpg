@@ -124,7 +124,7 @@ export const ITEMS: Record<string, ItemDef> = {
   },
   'pierre-rappel': {
     id: 'pierre-rappel', name: 'Pierre de rappel', icon: '🪨',
-    description: `Retour au village après ${RECALL_CHANNEL_MS / 1000} s de canalisation. Annulé par un dégât ou un déplacement.`,
+    description: `S'achète chez Mira ou Maëlle (30 or). Retour au village après ${RECALL_CHANNEL_MS / 1000} s de canalisation, annulé par un dégât ou un déplacement.`,
   },
   'lame-du-village': {
     id: 'lame-du-village', name: 'Lame du village', icon: '🗡️',
@@ -213,7 +213,7 @@ export const NPCS: NpcDef[] = [
     greeting: 'Bienvenue à Clairière-du-Vent, voyageur. Le village a besoin de bras solides.',
   },
   {
-    id: 'npc-marchande', name: 'Mira la marchande', role: 'Marchande', x: -5.5, z: 4,
+    id: 'npc-marchande', name: 'Mira la marchande', role: 'Marchande', x: -1.8, z: 4.2,
     greeting: 'Des marchandises fraîches, et des histoires encore plus fraîches. Regarde donc mes potions.',
   },
   {

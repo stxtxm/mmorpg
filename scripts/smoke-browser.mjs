@@ -264,7 +264,7 @@ async function auditLayout(name) {
     const nameOf = (el) => el.id || (typeof el.className === 'string' && el.className) || el.tagName;
     // 1) Blocs du HUD : chaque enfant direct (sauf les couches plein écran), le joystick et chaque bouton
     //    d'action (en portrait, la potion sort de la colonne des capacités, à gauche de l'attaque).
-    const blocks = [...document.querySelectorAll('#hud > :not(.floats):not(.hurt):not(.modal):not(.touch), #hud .joystick, #hud .ability')].filter(visible);
+    const blocks = [...document.querySelectorAll('#hud > :not(.floats):not(.hurt):not(.modal):not(.touch):not(.npc-labels), #hud .joystick, #hud .ability')].filter(visible);
     for (let i = 0; i < blocks.length; i++) for (let j = i + 1; j < blocks.length; j++) {
       if (blocks[i].contains(blocks[j])) continue; // un bouton dans sa propre barre
       const a = blocks[i].getBoundingClientRect(), b = blocks[j].getBoundingClientRect();
