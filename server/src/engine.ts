@@ -22,9 +22,9 @@ import {
 } from './combat.js';
 import {
   ALL_DAILY_QUESTS, DAY_MS, GEAR, GEAR_NPC, ITEMS, NPCS, NPC_TALK_RANGE, POTIONS, POTION_COOLDOWN_MS, QUESTS,
-  REPUTATION_THRESHOLDS, SELL, SHOPS, VILLAGE_CENTER, VILLAGE_SAFE_RADIUS, ZONES,
+  RECALL_CHANNEL_MS, RECALL_ITEM, REPUTATION_THRESHOLDS, SELL, SHOPS, VILLAGE_CENTER, VILLAGE_SAFE_RADIUS, ZONES,
   acceptQuest, addItem, applyQuestRewards, applyReputationDecay, buyItem, canAcceptQuest, countItem, dailyOffers, dayIndex,
-  isQuestCompleted, purgeDailies, questById, questReady, recordKill, removeItem, reputationLevel, sellItem, shopFor,
+  isQuestCompleted, purgeDailies, questById, questReady, recallRefusal, recordKill, removeItem, reputationLevel, sellItem, shopFor,
   turnInQuest, upgradeGear, usePotion,
   type Gear, type QuestDef, type QuestState,
 } from './gameplay.js';
@@ -221,7 +221,7 @@ const CATALOG: GameCatalog = {
   // Les contrats du jour sont à part : un client qui ne les connaît pas ne les propose pas.
   quests: QUESTS.filter((q) => !q.daily).map(questView),
   dailies: ALL_DAILY_QUESTS.map(questView),
-  items: Object.values(ITEMS).map((i) => ({ id: i.id, name: i.name, icon: i.icon, description: i.description, heal: POTIONS[i.id], sell: SELL[i.id] })),
+  items: Object.values(ITEMS).map((i) => ({ id: i.id, name: i.name, icon: i.icon, description: i.description, heal: POTIONS[i.id], recall: i.id === RECALL_ITEM ? true : undefined, sell: SELL[i.id] })),
   npcs: NPCS.map((n) => ({ id: n.id, name: n.name, role: n.role, x: n.x, z: n.z, greeting: n.greeting, zone: n.zone })),
   mobs: Object.values(MOB_TYPES).map((m) => ({ type: m.type, name: m.name, level: m.level, maxHp: m.maxHp, elite: m.elite })),
   zones: ZONES.map((z) => ({
@@ -299,6 +299,8 @@ interface Player {
   deadUntil: number; lastDamagedAt: number;
   /** Dernier instant où un monstre le poursuivait (pas de régénération) ; fin du délai des potions. */
   lastThreatAt: number; potionReadyAt: number;
+  /** Canalisation de pierre de rappel en cours : échéance (0 = aucune) et position de départ. */
+  recallUntil: number; recallX: number; recallZ: number;
   gold: number; items: Record<string, number>; quests: QuestState[]; gear: Gear; collectionLog: CollectionLog;
   /** Jour UTC connu du joueur : ses contrats d'un autre jour ont été purgés. */
   day: number;
@@ -582,6 +584,7 @@ export class GameEngine {
           // Bornes : pas de NaN/Infinity, magnitude plafonnée à 1 (serveur autoritaire).
           p.dx = clamp(finite(msg.dx), -1, 1);
           p.dz = clamp(finite(msg.dz), -1, 1);
+          if (p.recallUntil > 0 && (p.dx !== 0 || p.dz !== 0)) this.cancelRecall(p, 'déplacement');
           const seq = finite(msg.seq);
           if (seq > p.ackSeq) { p.ackSeq = seq; p.ackMs = 0; }
           break;
@@ -610,6 +613,8 @@ export class GameEngine {
    * 0,5 s simulées.
    */
   step(now: number, dt = 1 / TICK_HZ): void {
+    // Canalisation de rappel : résolue à l'échéance ; une mort en cours annule.
+    this.recallPass(now);
     // Mort : aucune entrée appliquée ; réapparition AU CENTRE DU VILLAGE après RESPAWN_MS.
     const movers: Player[] = [];
     for (const p of this.players.values()) {
@@ -736,7 +741,41 @@ export class GameEngine {
     if (!Number.isNaN(rot)) p.rot = rot;
     p.x = after.x;
     p.z = after.z;
+    if (p.recallUntil > 0) this.cancelRecall(p, 'déplacement');
     this.discover(p);
+  }
+
+  /** Annule la canalisation de rappel en cours (dégât, déplacement, mort, nouvelle utilisation). */
+  private cancelRecall(p: Player, reason: string): void {
+    if (p.recallUntil <= 0) return;
+    p.recallUntil = 0;
+    this.toast(p, 'info', `Retour au village annulé : ${reason}.`);
+  }
+
+  /** Résout ou annule les canalisations de rappel arrivées à échéance. */
+  private recallPass(now: number): void {
+    for (const p of this.players.values()) {
+      if (p.recallUntil <= 0) continue;
+      if (p.deadUntil > 0) { this.cancelRecall(p, 'tu es tombé'); continue; }
+      if (p.x !== p.recallX || p.z !== p.recallZ) { this.cancelRecall(p, 'déplacement'); continue; }
+      if (now >= p.recallUntil) this.completeRecall(p);
+    }
+  }
+
+  /** Fin de canalisation : 1 pierre consommée, téléportation autoritaire au village, poursuites lâchées. */
+  private completeRecall(p: Player): void {
+    if (countItem(p.items, RECALL_ITEM) < 1) { this.cancelRecall(p, 'plus de pierre de rappel'); return; }
+    p.recallUntil = 0;
+    p.items = removeItem(p.items, RECALL_ITEM, 1);
+    p.x = VILLAGE_CENTER.x;
+    p.z = VILLAGE_CENTER.z;
+    p.dx = 0;
+    p.dz = 0;
+    for (let i = 0; i < this.mobs.length; i += 1) {
+      if (this.mobs[i].targetId === p.id) this.mobs[i] = { ...this.mobs[i], targetId: null, state: 'return' };
+    }
+    this.toast(p, 'info', 'Retour au village : 1 pierre de rappel consommée.');
+    this.progress(p);
   }
 
   /** Exploration : marque la cellule sous le joueur, déverrouille la suite si la chaîne est explorée. */
@@ -765,6 +804,7 @@ export class GameEngine {
     p.readyAt = { basic: 0, skill: 0, dodge: 0 };
     p.dx = 0;
     p.dz = 0;
+    p.recallUntil = 0;
     p.x = VILLAGE_CENTER.x;
     p.z = VILLAGE_CENTER.z;
   }
@@ -1063,6 +1103,7 @@ export class GameEngine {
   /** Coup reçu par un joueur : i-frames respectées, mort autoritaire, événement à diffuser. */
   private damagePlayer(target: Player, amount: number, attackerId: string, x: number, z: number, ability: DamageEvent['ability'], now: number): DamageEvent | null {
     if (target.deadUntil > 0 || target.iframesUntil > now) return null;
+    if (target.recallUntil > 0) this.cancelRecall(target, 'dégât reçu');
     const real = Math.min(target.hp, amount);
     target.hp = Math.max(0, target.hp - amount);
     target.lastDamagedAt = now;
@@ -1170,6 +1211,7 @@ export class GameEngine {
 
   /** `item` absent (client d'avant les deux tailles de potion) : potion de soin. */
   private use(p: Player, item: unknown, now: number): void {
+    if (item === RECALL_ITEM) { this.useRecall(p, now); return; }
     if (p.deadUntil > 0) return;
     const res = usePotion(p.hp, p.maxHp, p.items, item === undefined ? 'potion-soin' : item, p.potionReadyAt - now);
     if (!res.ok) { this.toast(p, 'danger', res.reason ?? 'Impossible.'); return; }
@@ -1178,6 +1220,20 @@ export class GameEngine {
     p.potionReadyAt = now + POTION_COOLDOWN_MS;
     this.toast(p, 'info', `Potion bue : +${res.healed} PV.`);
     this.progress(p);
+  }
+
+  /** Démarre (ou annule, si elle est déjà en cours) la canalisation de retour au village. */
+  private useRecall(p: Player, now: number): void {
+    if (p.recallUntil > 0) { this.cancelRecall(p, 'nouvelle utilisation'); return; }
+    const refusal = recallRefusal({
+      hasItem: countItem(p.items, RECALL_ITEM) > 0, dead: p.deadUntil > 0,
+      x: p.x, z: p.z, now, lastCombatAt: Math.max(p.lastDamagedAt, p.lastThreatAt),
+    });
+    if (refusal) { this.toast(p, 'danger', refusal); return; }
+    p.recallUntil = now + RECALL_CHANNEL_MS;
+    p.recallX = p.x;
+    p.recallZ = p.z;
+    this.toast(p, 'info', `Retour au village dans ${RECALL_CHANNEL_MS / 1000} s… Ne bouge pas et ne te fais pas frapper.`);
   }
 
   /**
@@ -1437,6 +1493,7 @@ export class GameEngine {
       lastDamagedAt: 0, lastThreatAt: 0,
       // Borné : une valeur corrompue ne prive pas de potions pour toujours.
       potionReadyAt: Math.min(profile?.potionReadyAt ?? 0, now + POTION_COOLDOWN_MS),
+      recallUntil: 0, recallX: 0, recallZ: 0,
       gold: profile?.gold ?? 0, items, quests, gear, day, reputation: 0, reputationDay: day,
       explored, unlocked: unlockedZones(GRID, explored), lastChatAt: 0, lastWarnAt: 0, collectionLog,
       dirty: false, fromX: x, fromZ: z, stuckMs: 0,

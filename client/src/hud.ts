@@ -505,11 +505,15 @@ export class Hud {
     this.potion = { count, wait, total: totalMs, sec };
   }
 
-  /** « Utiliser » du sac pendant le délai des potions : grisé, raison écrite à côté. */
+  /** « Utiliser » du sac : seules les potions suivent le délai commun ; la pierre de rappel reste active. */
   private paintBagWait(sec: number): void {
+    const items = this.lastJournal?.catalog?.items ?? [];
     for (const b of this.modalEl.querySelectorAll<HTMLElement>('[data-use]')) {
-      b.setAttribute('aria-disabled', String(sec > 0));
-      if (b.nextElementSibling) b.nextElementSibling.textContent = sec > 0 ? `Prête dans ${sec} s` : '';
+      const id = b.dataset.use;
+      const potion = (items.find((i) => i.id === id)?.heal ?? 0) > 0;
+      const blocked = potion && sec > 0;
+      b.setAttribute('aria-disabled', String(blocked));
+      if (b.nextElementSibling) b.nextElementSibling.textContent = blocked ? `Prête dans ${sec} s` : '';
     }
   }
 

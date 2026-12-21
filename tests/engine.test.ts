@@ -4,7 +4,7 @@ import type { MobView, ServerPlayer, ServerToClient } from '../server/src/protoc
 import { WORLD_RADIUS } from '../server/src/movement';
 import { MAX_LEVEL, RESPAWN_MS, maxHpForLevel } from '../server/src/combat';
 import { encodeBits, zoneIdAt } from '../server/src/zones';
-import { POTION_COOLDOWN_MS, QUESTS, ZONES } from '../server/src/gameplay';
+import { POTION_COOLDOWN_MS, QUESTS, RECALL_CHANNEL_MS, RECALL_ITEM, ZONES } from '../server/src/gameplay';
 import { newBotBalance } from '../server/src/bots';
 import type { Mob } from '../server/src/mobs';
 
@@ -891,6 +891,82 @@ describe('moteur : combat, quêtes, boutique', () => {
     const c = w.join('Zoé', `${KEY}-2`, profile({ hp: 10, items: { 'potion-soin': 1 }, potionReadyAt: 9e15 }));
     w.say(c, { t: 'use' });
     expect(w.toasts(c).at(-1)).toBe('Potion prête dans 15 s.');
+  });
+
+  it('pierre de rappel : canalisation 3 s, retour au village et pierre consommée', () => {
+    const w = makeWorld();
+    const a = w.join('Ana', KEY, profile({ x: 0, z: 40, items: { [RECALL_ITEM]: 1 } }));
+    const boar = w.place('sanglier', 0, 60);
+    const mobs = (w.engine as unknown as { mobs: Mob[] }).mobs;
+    const i = mobs.findIndex((m) => m.id === boar);
+    mobs[i] = { ...mobs[i], targetId: a, state: 'chase' }; // poursuite lointaine : ne frappe pas avant l'échéance
+    w.say(a, { t: 'use', item: RECALL_ITEM });
+    expect(w.toasts(a).at(-1)).toContain('Retour au village dans 3 s');
+    w.run(RECALL_CHANNEL_MS / 1000 - 0.1);
+    expect(w.me(a)).toMatchObject({ x: 0, z: 40 });
+    expect(w.all(a, 'progress')).toEqual([]); // pas encore consommée ni sauvegardée
+    expect(w.last(a, 'welcome').me?.items).toEqual({ [RECALL_ITEM]: 1 });
+    w.run(0.2);
+    expect(w.me(a)).toMatchObject({ x: 0, z: 0 });
+    expect(w.last(a, 'progress').progress.items).toEqual({});
+    expect(w.toasts(a).at(-1)).toBe('Retour au village : 1 pierre de rappel consommée.');
+    const after = (w.engine as unknown as { mobs: Mob[] }).mobs.find((m) => m.id === boar);
+    expect(after?.targetId).toBeNull(); // poursuite réinitialisée (le monstre rentre chez lui)
+  });
+
+  it('pierre de rappel : refus lisibles sans consommer la pierre', () => {
+    const w = makeWorld();
+    const village = w.join('Vil', `${KEY}-v`, profile({ items: { [RECALL_ITEM]: 1 } }));
+    w.say(village, { t: 'use', item: RECALL_ITEM });
+    expect(w.toasts(village).at(-1)).toBe('Tu es déjà au village.');
+    const dead = w.join('Mort', `${KEY}-d`, profile({ hp: 0, x: 0, z: 40, items: { [RECALL_ITEM]: 1 } }));
+    w.say(dead, { t: 'use', item: RECALL_ITEM });
+    expect(w.toasts(dead).at(-1)).toBe('Impossible en étant mort.');
+    const empty = w.join('Sans', `${KEY}-n`, profile({ x: 0, z: 40 }));
+    w.say(empty, { t: 'use', item: RECALL_ITEM });
+    expect(w.toasts(empty).at(-1)).toBe('Aucune pierre de rappel.');
+    const fighter = w.join('Combattant', `${KEY}-c`, profile({ x: 0, z: 40, items: { [RECALL_ITEM]: 1 } }));
+    const boar = w.place('sanglier', 0, 38);
+    w.say(fighter, { t: 'attack', ability: 'basic', target: boar });
+    w.run(0.05);
+    w.say(fighter, { t: 'use', item: RECALL_ITEM });
+    expect(w.toasts(fighter).at(-1)).toMatch(/^Combat récent : retour impossible/);
+    expect(w.all(fighter, 'progress')).toEqual([]);
+    expect(w.last(fighter, 'welcome').me?.items).toEqual({ [RECALL_ITEM]: 1 });
+  });
+
+  it('pierre de rappel : annulée par déplacement, dégât ou nouvelle utilisation, sans consommer', () => {
+    const w = makeWorld();
+    const mover = w.join('Marcheur', `${KEY}-m`, profile({ x: 0, z: 40, items: { [RECALL_ITEM]: 1 } }));
+    w.say(mover, { t: 'use', item: RECALL_ITEM });
+    w.say(mover, { t: 'input', dx: 1, dz: 0, seq: 1 });
+    expect(w.toasts(mover).at(-1)).toBe('Retour au village annulé : déplacement.');
+    w.run(0.05);
+    w.say(mover, { t: 'input', dx: 0, dz: 0, seq: 2 });
+    w.run(3.2);
+    expect(w.me(mover).x).toBeGreaterThan(0);
+    expect(w.last(mover, 'welcome').me?.items).toEqual({ [RECALL_ITEM]: 1 });
+
+    const hurt = w.join('Blessé', `${KEY}-h`, profile({ x: 0, z: 40, items: { [RECALL_ITEM]: 1 } }));
+    const boarId = w.place('sanglier', 0, 38.5);
+    const mobs = (w.engine as unknown as { mobs: Mob[] }).mobs;
+    const i = mobs.findIndex((m) => m.id === boarId);
+    w.say(hurt, { t: 'use', item: RECALL_ITEM });
+    // Le monstre l'engage une fois la canalisation commencée : le premier coup reçu l'annule.
+    mobs[i] = { ...mobs[i], targetId: hurt, state: 'chase', lastAttack: 0 };
+    w.run(0.2);
+    expect(w.toasts(hurt).at(-1)).toBe('Retour au village annulé : dégât reçu.');
+    w.run(3);
+    expect(w.me(hurt).z).toBeGreaterThan(17);
+    expect(w.last(hurt, 'welcome').me?.items).toEqual({ [RECALL_ITEM]: 1 });
+
+    const twice = w.join('DeuxFois', `${KEY}-t`, profile({ x: 0, z: 40, items: { [RECALL_ITEM]: 1 } }));
+    w.say(twice, { t: 'use', item: RECALL_ITEM });
+    w.say(twice, { t: 'use', item: RECALL_ITEM });
+    expect(w.toasts(twice).at(-1)).toBe('Retour au village annulé : nouvelle utilisation.');
+    w.run(3.2);
+    expect(w.me(twice)).toMatchObject({ x: 0, z: 40 });
+    expect(w.last(twice, 'welcome').me?.items).toEqual({ [RECALL_ITEM]: 1 });
   });
 
   it('ciblage : la cible demandée, sinon le monstre déjà en combat avec moi, sinon le plus proche', () => {

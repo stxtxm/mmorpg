@@ -139,6 +139,10 @@ gauche de l'écran) et `+Z` au **sud** (en bas).
   trousses** (on ne se soigne pas en promenant un ours).
 - **Potions** : potion de soin 40 PV, grande potion 120 PV, **délai commun de 15 s** (conservé à la
   reconnexion). Hors élites et quêtes, elles s'achètent.
+- **Pierre de rappel** : consommable acheté chez les marchandes, utilisable depuis le sac. Démarre une
+  **canalisation de 3 s** ; tout dégât reçu, tout déplacement, la mort ou une nouvelle utilisation
+  l'annule sans consommer la pierre. Refusée au village, en étant mort ou dans les 5 s après un
+  dégât ou une poursuite. À l'issue : retour au centre du village, 1 pierre consommée, poursuites lâchées.
 - **Mort** : K.O., plus de déplacement ni d'attaque, plus ciblé ; réapparition au centre du village
   5 s plus tard, PV pleins, brève invulnérabilité. **Frais de réapparition** : `min(10 % de l'or
   porté, 10 × niveau)` (160 or au plus). On ne perd jamais d'XP ni d'objet.
@@ -227,9 +231,9 @@ vers sa première zone de chasse.
 ## Économie : or, boutiques, revente, équipement
 
 - L'or vient des monstres, des quêtes, des contrats et de la revente.
-- **Mira** (village) et **Maëlle** (Marais) vendent la potion de soin (12 or) et la grande potion
-  (40 or), et **rachètent le butin** : défense, croc 1 or · essence, plume, griffe 2 · écaille,
-  plaque 3 · fourrure, bois de cerf 4 · potion de soin 4 · grande potion 13. Les objets de quête ne
+- **Mira** (village) et **Maëlle** (Marais) vendent la potion de soin (12 or), la grande potion
+  (40 or) et la pierre de rappel (30 or), et **rachètent le butin** : défense, croc 1 or · essence, plume, griffe 2 · écaille,
+  plaque 3 · fourrure, bois de cerf 4 · potion de soin 4 · grande potion 13 · pierre de rappel 10. Les objets de quête ne
   se vendent pas ; tout prix de rachat est inférieur au prix d'achat.
 - **Équipement** chez **Bruni la forgeronne** : deux emplacements, arme (bonus de dégâts) et armure
   (PV max), améliorés **palier par palier**, en or **et** en butin de la zone du palier. Pas d'objet

@@ -802,6 +802,23 @@ describe('boutique & potions', () => {
     expect(node.buyItem('npc-maire', 'potion-soin', 99, {}).ok).toBe(false);
   });
 
+  it('pierre de rappel : en vente chez les deux marchandes et règles de refus pures', () => {
+    for (const npc of ['npc-marchande', 'npc-passeuse']) {
+      const entry = node.shopFor(npc).find((e) => e.item === node.RECALL_ITEM);
+      expect(entry, npc).toBeDefined();
+      expect(entry!.price).toBeGreaterThan(node.SELL[node.RECALL_ITEM]);
+      const bought = node.buyItem(npc, node.RECALL_ITEM, entry!.price, {});
+      expect(bought.ok).toBe(true);
+      expect(node.countItem(bought.items, node.RECALL_ITEM)).toBe(1);
+    }
+    const base = { hasItem: true, dead: false, x: 0, z: 40, now: 10_000, lastCombatAt: 0 };
+    expect(node.recallRefusal({ ...base, hasItem: false })).toBe('Aucune pierre de rappel.');
+    expect(node.recallRefusal({ ...base, dead: true })).toBe('Impossible en étant mort.');
+    expect(node.recallRefusal({ ...base, x: 0, z: 0 })).toBe('Tu es déjà au village.');
+    expect(node.recallRefusal({ ...base, lastCombatAt: 8_000 })).toBe('Combat récent : retour impossible (3 s).');
+    expect(node.recallRefusal(base)).toBeNull();
+  });
+
   it('potion : soigne, plafonne aux PV max, consomme une potion', () => {
     const items = { 'potion-soin': 2 };
     const r = node.usePotion(30, 100, items);
