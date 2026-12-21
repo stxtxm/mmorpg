@@ -18,6 +18,14 @@ type ActionId = AbilityId | 'potion';
 const ACTION_ORDER: ActionId[] = [...ABILITY_ORDER, 'potion'];
 
 
+/** Étiquette de PNJ projetée à l'écran, dessinée au-dessus du décor (jamais masquée par les maisons). */
+export interface NpcLabelView {
+  id: string; name: string; role: string;
+  marker: 'available' | 'turnin' | 'none';
+  near: boolean;
+  x: number; y: number;
+}
+
 export interface HudOptions {
   onFullscreen?: () => void;
   onMenu?: () => void;
@@ -220,6 +228,8 @@ export class Hud {
   private retryHandler: (() => void) | null = null;
   private fpsEl: HTMLElement;
   private floatsEl: HTMLElement;
+  private npcLabelsEl: HTMLElement;
+  private npcLabelEls = new Map<string, { el: HTMLElement; mark: HTMLElement; name: HTMLElement; role: HTMLElement }>();
   private logEl: HTMLElement;
   private hurtEl: HTMLElement;
   private hpFill: HTMLElement;
@@ -341,6 +351,7 @@ export class Hud {
           </div>
         </div>
 
+        <div class="npc-labels" id="hud-npc-labels" aria-hidden="true"></div>
         <div class="floats" id="hud-floats" aria-hidden="true"></div>
         <div class="log" id="hud-log" role="log" aria-live="off" aria-label="Journal de combat"></div>
         <div class="hurt" id="hud-hurt" aria-hidden="true"></div>
@@ -354,6 +365,7 @@ export class Hud {
     this.retryEl = mount.querySelector('#hud-retry')!;
     this.retryEl.addEventListener('click', () => this.retryHandler?.());
     this.fpsEl = mount.querySelector('#hud-fps')!;
+    this.npcLabelsEl = mount.querySelector('#hud-npc-labels')!;
     this.floatsEl = mount.querySelector('#hud-floats')!;
     this.logEl = mount.querySelector('#hud-log')!;
     this.hurtEl = mount.querySelector('#hud-hurt')!;
@@ -636,6 +648,40 @@ export class Hud {
     this.toastsEl.appendChild(el);
     while (this.toastsEl.childElementCount > 4) this.toastsEl.firstElementChild?.remove();
     window.setTimeout(() => el.remove(), 5200);
+  }
+
+  /**
+   * Étiquettes de PNJ toujours visibles par-dessus le décor (maisons, rochers, arbres) : nom, rôle
+   * et marqueur de quête. Reconstruit uniquement les entrées nouvelles/disparues ; la position ne
+   * fait que bouger le transform (pas de churn DOM).
+   */
+  setNpcLabels(labels: ReadonlyArray<NpcLabelView>): void {
+    const seen = new Set<string>();
+    for (const l of labels) {
+      seen.add(l.id);
+      let n = this.npcLabelEls.get(l.id);
+      if (!n) {
+        const el = document.createElement('div');
+        el.className = 'npc-label';
+        const mark = document.createElement('span'); mark.className = 'npc-mark';
+        const name = document.createElement('span'); name.className = 'npc-name';
+        const role = document.createElement('span'); role.className = 'npc-role';
+        el.append(mark, name, role);
+        this.npcLabelsEl.appendChild(el);
+        n = { el, mark, name, role };
+        this.npcLabelEls.set(l.id, n);
+      }
+      if (n.name.textContent !== l.name) n.name.textContent = l.name;
+      if (n.role.textContent !== l.role) n.role.textContent = l.role;
+      const mark = l.marker === 'available' ? '!' : l.marker === 'turnin' ? '?' : '';
+      if (n.mark.textContent !== mark) n.mark.textContent = mark;
+      n.el.dataset.marker = l.marker;
+      n.el.dataset.near = String(l.near);
+      n.el.style.transform = `translate3d(${l.x.toFixed(1)}px, ${l.y.toFixed(1)}px, 0) translate(-50%, -100%)`;
+    }
+    for (const [id, n] of this.npcLabelEls) {
+      if (!seen.has(id)) { n.el.remove(); this.npcLabelEls.delete(id); }
+    }
   }
 
   /** Bouton contextuel « Parler à X » (null pour le cacher). */
@@ -1058,6 +1104,7 @@ export class Hud {
   }
 
   dispose(): void {
+    this.npcLabelEls.clear();
     this.closeModal();
     document.getElementById('hud-boss')?.remove();
     this.mount.innerHTML = '';

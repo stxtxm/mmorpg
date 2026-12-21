@@ -562,7 +562,7 @@ describe('moteur : combat, quêtes, boutique', () => {
     w.say(a, { t: 'quest', action: 'jeter', id: 'q-bienvenue' });
     w.say(a, { t: 'quest', action: 'accept', id: 'q-inconnue' });
     expect(w.toasts(a).at(-1)).toBe('Quête inconnue.');
-    w.walk(a, -5.5, 4, 2); // Mira la marchande
+    w.walk(a, -2, 3.4, 2); // Mira la marchande
     w.say(a, { t: 'quest', action: 'turnin', id: 'q-bienvenue', npc: 'npc-marchande' });
     const progress = w.last(a, 'progress').progress;
     expect(progress).toMatchObject({ gold: 8, items: {} });
@@ -576,7 +576,7 @@ describe('moteur : combat, quêtes, boutique', () => {
   it('colis de Mira : accepté chez Mira, l’abandon retire le colis', () => {
     const w = makeWorld();
     const welcomeDone = [{ id: 'q-bienvenue', progress: [1], acceptedAt: 1, completedAt: 2 }];
-    const a = w.join('Ana', KEY, profile({ level: 2, x: -5.5, z: 4, quests: welcomeDone }));
+    const a = w.join('Ana', KEY, profile({ level: 2, x: -2, z: 3.4, quests: welcomeDone }));
     w.say(a, { t: 'quest', action: 'accept', id: 'q-colis-eclaireur', npc: 'npc-marchande' });
     expect(w.last(a, 'progress').progress.items).toEqual({ 'colis-de-mira': 1 });
     w.say(a, { t: 'quest', action: 'abandon', id: 'q-colis-eclaireur' });
@@ -634,7 +634,7 @@ describe('moteur : combat, quêtes, boutique', () => {
       expect(w.toasts(a).at(-1), String(npc)).toBe('Va voir la personne indiquée pour rendre la quête.');
     }
     expect(w.last(a, 'progress').progress).toMatchObject({ gold: 0, items: { 'lettre-du-maire': 1 } });
-    w.walk(a, -5.5, 4, 2);
+    w.walk(a, -2, 3.4, 2);
     w.say(a, { t: 'quest', action: 'turnin', id: 'q-bienvenue', npc: 'npc-maire' }); // `npc` faux mais sans effet
     expect(w.last(a, 'progress').progress).toMatchObject({ gold: 8, items: {} });
   });
@@ -655,7 +655,7 @@ describe('moteur : combat, quêtes, boutique', () => {
 
   it('revente : or crédité au prix de rachat, quantité bornée au sac, objets de quête invendables', () => {
     const w = makeWorld();
-    const a = w.join('Ana', KEY, profile({ gold: 5, x: -5.5, z: 4, items: { 'croc-de-loup': 7, 'essence-de-brume': 2, 'lettre-du-maire': 1, 'potion-soin': 1 } }));
+    const a = w.join('Ana', KEY, profile({ gold: 5, x: -2, z: 3.4, items: { 'croc-de-loup': 7, 'essence-de-brume': 2, 'lettre-du-maire': 1, 'potion-soin': 1 } }));
     w.say(a, { t: 'shop', action: 'sell', item: 'croc-de-loup', count: 3, npc: 'npc-marchande' });
     expect(w.last(a, 'progress').progress).toMatchObject({ gold: 8, items: { 'croc-de-loup': 4 } });
     expect(w.toasts(a).at(-1)).toBe('Vendu : Croc de loup ×3 · +3 or.');
@@ -743,7 +743,7 @@ describe('moteur : combat, quêtes, boutique', () => {
       }
     });
     // Mort : ni achat, ni vente, ni amélioration.
-    const dead = w.join('Mort', `${KEY}-mort`, profile({ hp: 0, gold: 500, x: -5.5, z: 4, items: { 'croc-de-loup': 4 } }));
+    const dead = w.join('Mort', `${KEY}-mort`, profile({ hp: 0, gold: 500, x: -2, z: 3.4, items: { 'croc-de-loup': 4 } }));
     w.say(dead, { t: 'shop', item: 'potion-soin', npc: 'npc-marchande' });
     w.say(dead, { t: 'shop', action: 'sell', item: 'croc-de-loup', npc: 'npc-marchande' });
     expect(w.all(dead, 'progress')).toEqual([]);
@@ -841,12 +841,12 @@ describe('moteur : combat, quêtes, boutique', () => {
 
   it('achat en boutique : or débité, objet reçu, refus loin de la marchande ou sans or', () => {
     const w = makeWorld();
-    const a = w.join('Ana', KEY, profile({ gold: 20, x: -5.5, z: 4 }));
+    const a = w.join('Ana', KEY, profile({ gold: 20, x: -2, z: 3.4 }));
     w.say(a, { t: 'shop', action: 'buy', item: 'potion-soin', npc: 'npc-marchande' });
     expect(w.last(a, 'progress').progress).toMatchObject({ gold: 8, items: { 'potion-soin': 1 } });
     w.say(a, { t: 'shop', action: 'buy', item: 'potion-soin', npc: 'npc-marchande' });
     expect(w.toasts(a).at(-1)).toBe('Il te faut 12 or.');
-    const b = w.join('Bob', undefined, null);
+    const b = w.join('Bob', undefined, profile({ x: 20, z: 0 }));
     w.say(b, { t: 'shop', action: 'buy', item: 'potion-soin', npc: 'npc-marchande' });
     expect(w.toasts(b).at(-1)).toBe('Approche-toi de la marchande.');
     expect(w.all(b, 'progress')).toEqual([]);
@@ -1310,7 +1310,7 @@ describe('moteur : persistance des joueurs', () => {
   it('takeDirtyProfiles : seulement les progressions modifiées, une seule fois', () => {
     const w = makeWorld();
     w.join('Hérité');
-    const a = w.join('Ana', KEY, profile({ gold: 20, x: -5.5, z: 4 }));
+    const a = w.join('Ana', KEY, profile({ gold: 20, x: -2, z: 3.4 }));
     expect(w.engine.takeDirtyProfiles(w.now())).toEqual([]);
     w.say(a, { t: 'shop', action: 'buy', item: 'potion-soin', npc: 'npc-marchande' });
     expect(w.engine.takeDirtyProfiles(w.now())).toMatchObject([{ key: KEY, profile: { gold: 8, items: { 'potion-soin': 1 } } }]);
@@ -1526,7 +1526,7 @@ describe('moteur : réputation d’Edda', () => {
     // Quête ordinaire : +5.
     w.walk(a, 0, -4.5, 2);
     w.say(a, { t: 'quest', action: 'accept', id: 'q-bienvenue', npc: 'npc-maire' });
-    w.walk(a, -5.5, 4, 2);
+    w.walk(a, -2, 3.4, 2);
     w.say(a, { t: 'quest', action: 'turnin', id: 'q-bienvenue', npc: 'npc-marchande' });
     expect(p().reputation).toBe(5);
     expect(w.last(a, 'progress').progress.gold).toBe(8);
@@ -1552,7 +1552,7 @@ describe('moteur : réputation d’Edda', () => {
     const p = () => eng.players.get(a)!;
     // Palier 2 (25) : potions 10 % moins chères chez Mira.
     p().reputation = 25;
-    w.walk(a, -5.5, 4, 2);
+    w.walk(a, -2, 3.4, 2);
     w.say(a, { t: 'shop', action: 'buy', item: 'potion-soin', npc: 'npc-marchande' });
     expect(w.toasts(a).at(-1)).not.toBe('Il te faut 12 or.');
     expect(w.last(a, 'progress').progress).toMatchObject({ gold: 89, items: { 'potion-soin': 1, 'defense-sanglier': 13 } });

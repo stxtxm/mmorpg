@@ -22,7 +22,7 @@ import { DefaultRenderingPipeline } from '@babylonjs/core/PostProcesses/RenderPi
 
 import { InputManager } from './input';
 import type { CollectionLogView } from './protocol';
-import { Hud, forgeSlot, pickPotion, untilReset, type JournalView, type MapData, type MapLive, type NpcDialogView, type QuestFullView, type TrackedQuest } from './hud';
+import { Hud, forgeSlot, pickPotion, untilReset, type JournalView, type MapData, type MapLive, type NpcDialogView, type NpcLabelView, type QuestFullView, type TrackedQuest } from './hud';
 import { Launch } from './launch';
 import { Menu } from './menu';
 import { summarizeFrames, recommendQuality, describeSample, qualityLabel, shouldRemeasure, adaptiveDowngrade, MEASURE_MS } from './perf';
@@ -242,6 +242,8 @@ let myClog: CollectionLogView | null = null;
 let lastMobs: MobView[] = [];
 let currentNpcId: string | null = null;
 let lastPromptAt = 0;
+/** Marqueurs de quête des PNJ (! / ?), recalculés avec la progression et réutilisés par les étiquettes. */
+let npcMarkers: Record<string, MarkerState> = {};
 
 // cycle jour/nuit
 let hemiLight: HemisphericLight | null = null;
@@ -545,7 +547,7 @@ function leaveWorld(): void {
   bossInfo = null;
   mobSystem?.dispose(); mobSystem = null;
   npcSystem?.dispose(); npcSystem = null;
-  catalog = null; myGold = 0; myItems = {}; myQuests = []; myProgress = null; myClog = null; lastMobs = []; currentNpcId = null;
+  catalog = null; myGold = 0; myItems = {}; myQuests = []; myProgress = null; myClog = null; lastMobs = []; currentNpcId = null; npcMarkers = {};
   world?.dispose();
   world = null;
   pipeline?.dispose();
@@ -680,6 +682,9 @@ function onFrame(): void {
   const off = (camera as unknown as { _off: Vector3 })._off;
   camera.position = Vector3.Lerp(camera.position, target.add(off), settings.reducedMotion ? 1 : Math.min(1, dt * 6));
   camera.setTarget(target.add(new Vector3(0, 1.25, 0)));
+
+  // étiquettes de PNJ : projetées en 2D au-dessus du canvas, jamais cachées par les maisons
+  updateNpcLabels();
 
   // ambiance
   world?.update(dt, now);
@@ -1592,7 +1597,34 @@ function updateQuestUi(): void {
       || (catalog.dailies ?? []).some((d) => d.giver === npc.id && (myProgress?.dailies ?? []).includes(d.id));
     markers[npc.id] = turnIn ? 'turnin' : offer ? 'available' : 'none';
   }
+  npcMarkers = markers;
   npcSystem?.setMarkers(markers);
+}
+
+/**
+ * Projette les PNJ proches à l'écran pour dessiner leurs étiquettes dans le HUD (au-dessus du décor).
+ * Une étiquette reste visible même si le corps du PNJ est masqué par une maison ou un rocher.
+ */
+function updateNpcLabels(): void {
+  if (!scene || !camera || !hud || !catalog || !self) return;
+  const w = canvas.clientWidth, h = canvas.clientHeight;
+  if (w <= 0 || h <= 0) return;
+  const viewport = camera.viewport.toGlobal(w, h);
+  const matrix = scene.getTransformMatrix();
+  const labels: NpcLabelView[] = [];
+  for (const npc of catalog.npcs) {
+    const d = Math.hypot(npc.x - predicted.x, npc.z - predicted.z);
+    if (d > 34) continue;
+    const p = Vector3.Project(new Vector3(npc.x, groundY(npc.x, npc.z) + 3.05, npc.z), identityMatrix, matrix, viewport);
+    if (p.z < 0 || p.z > 1 || p.x < -40 || p.x > w + 40 || p.y < -40 || p.y > h + 40) continue;
+    labels.push({
+      id: npc.id, name: npc.name, role: npc.role,
+      marker: npcMarkers[npc.id] ?? 'none',
+      near: d <= 4.2,
+      x: p.x, y: p.y,
+    });
+  }
+  hud.setNpcLabels(labels);
 }
 
 /** Zones accessibles (exploration) : reçues du serveur, bloquent la prédiction comme le serveur. */

@@ -11,7 +11,9 @@ affiche, prédit son déplacement et envoie des intentions. Les nombres viennent
   (rayon 16) : les monstres n'y entrent jamais, même en poursuite, et on ne peut pas s'y battre.
 - Au village : **Maire Aldric**, **Mira la marchande**, **Rowan le chasseur**, **Bruni la
   forgeronne** et **Edda la crieuse**. Un marqueur flotte au-dessus des PNJ : `!` = quête
-  disponible, `?` = quête à rendre.
+  disponible, `?` = quête à rendre. Chaque PNJ proche porte aussi une **étiquette** (nom, rôle)
+  dessinée par-dessus le décor dans le HUD : même derrière une maison, on le repère et on sait à
+  qui parler. Mira se tient sur le bord de la place, près de son étal, bien dégagée.
 - Un avant-poste par zone : **Perrin l'éclaireur** (Lisière), **Garde Tomas** (Bois des Ombres),
   **Ysolde l'ermite** (Landes), **Cael la guetteuse** (Falaises), **Maëlle la passeuse** (Marais)
   et **Halvard le veilleur** (Crêtes).

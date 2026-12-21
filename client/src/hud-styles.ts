@@ -171,6 +171,22 @@ export const HUD_CSS = `
 #hud .ability[aria-disabled="true"]{filter:saturate(.55) brightness(.92)}
 
 /* ---------------- Dégâts flottants ---------------- */
+/* ---------------- Étiquettes de PNJ (toujours au-dessus du décor) ---------------- */
+#hud .npc-labels{position:absolute;inset:0;overflow:hidden;pointer-events:none;z-index:2}
+#hud .npc-label{
+  position:absolute;left:0;top:0;display:flex;align-items:center;gap:4px;
+  padding:2px 7px;border-radius:999px;background:rgba(8,12,24,.74);
+  border:1px solid rgba(255,255,255,.2);color:#fff;font-size:11px;font-weight:700;line-height:1.2;
+  white-space:nowrap;text-shadow:0 1px 2px rgba(0,0,0,.85);box-shadow:0 3px 10px rgba(0,0,0,.35);
+  transition:opacity .15s ease,border-color .15s ease;
+}
+#hud .npc-label .npc-mark{display:none;font-size:13px;font-weight:900;line-height:1}
+#hud .npc-label[data-marker="available"] .npc-mark{display:inline;color:#ffd24d}
+#hud .npc-label[data-marker="turnin"] .npc-mark{display:inline;color:#7ad0ff}
+#hud .npc-label .npc-role{font-size:10px;font-weight:600;color:var(--dim)}
+#hud .npc-label[data-near="true"]{border-color:rgba(247,200,90,.9);background:rgba(46,34,8,.9)}
+@media (max-width:640px){#hud .npc-label .npc-role{display:none}#hud .npc-label{font-size:10px;padding:1px 6px}}
+
 #hud .floats{position:absolute;inset:0;overflow:hidden;pointer-events:none}
 #hud .float{
   position:absolute;transform:translate(-50%,-50%);white-space:nowrap;
