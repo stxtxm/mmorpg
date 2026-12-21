@@ -116,6 +116,10 @@ export const ITEMS: Record<string, ItemDef> = {
     id: 'lame-du-village', name: 'Lame du village', icon: '🗡️',
     description: 'Une lame forgée par Bruni, à remettre au maire Aldric.',
   },
+  'ordre-du-maire': {
+    id: 'ordre-du-maire', name: 'Ordre scellé du maire', icon: '✉️',
+    description: 'Un ordre scellé du maire Aldric, à remettre au garde Tomas aux Bois des Ombres.',
+  },
   'croc-de-loup': {
     id: 'croc-de-loup', name: 'Croc de loup', icon: '🐺',
     description: 'Un croc acéré arraché à un loup gris des Bois des Ombres.',
@@ -434,6 +438,20 @@ export const QUESTS: QuestDef[] = [
       { kind: 'deliver', target: 'lame-du-village', count: 1, label: 'Remettre la lame au maire' },
     ],
     rewards: { xp: 150, gold: 25, items: [{ id: 'potion-soin', count: 1 }] },
+  },
+  {
+    id: 'q-ordre-tomas',
+    title: 'Ordre pour les Bois des Ombres',
+    summary: 'Le maire Aldric te confie un ordre scellé pour Tomas, aux Bois des Ombres : le garde doit signaler tout mouvement de meute.',
+    giver: 'npc-maire',
+    turnIn: 'npc-garde',
+    requires: ['q-lame'],
+    minLevel: 4,
+    startItems: [{ id: 'ordre-du-maire', count: 1 }],
+    objectives: [
+      { kind: 'deliver', target: 'ordre-du-maire', count: 1, label: 'Remettre l’ordre à Tomas' },
+    ],
+    rewards: { xp: 160, gold: 20 },
   },
   {
     id: 'q-loups',
