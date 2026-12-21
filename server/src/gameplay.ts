@@ -614,7 +614,7 @@ export const QUESTS: QuestDef[] = [
     id: 'q-eclaireur', title: 'Tenir la lisière', summary: 'Perrin l’éclaireur veut une lisière dégagée avant la nuit. Éclaircis encore la harde.',
     giver: 'npc-eclaireur', turnIn: 'npc-eclaireur', zone: 'lisiere', minLevel: 2, requires: ['q-sangliers'],
     objectives: [{ kind: 'kill', target: 'sanglier', count: 10, label: 'Vaincre des sangliers' }],
-    rewards: { xp: 150, gold: 15, items: [{ id: 'potion-soin', count: 1 }] },
+    rewards: { xp: 173, gold: 15, items: [{ id: 'potion-soin', count: 1 }] },
   },
   {
     id: 'q-solitaire', title: 'Le Vieux Solitaire', summary: 'Un vieux mâle balafré retourne la lisière chaque nuit. Perrin te prévient : celui-là ne tombe pas en trois coups.',
