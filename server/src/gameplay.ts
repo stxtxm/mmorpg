@@ -100,6 +100,10 @@ export const ITEMS: Record<string, ItemDef> = {
     id: 'lettre-du-maire', name: 'Lettre cachetée', icon: '✉',
     description: 'Une lettre du maire Aldric pour Mira la marchande.',
   },
+  'colis-de-mira': {
+    id: 'colis-de-mira', name: 'Colis de marchandises', icon: '📦',
+    description: 'Un colis ficelé par Mira, destiné à Perrin l’éclaireur, sur la Lisière.',
+  },
   'defense-sanglier': {
     id: 'defense-sanglier', name: 'Défense de sanglier', icon: '🦷',
     description: 'Une défense brute de sanglier. Bruni la forgeronne en fera bon usage.',
@@ -405,6 +409,21 @@ export const QUESTS: QuestDef[] = [
       { kind: 'deliver', target: 'lettre-du-maire', count: 1, label: 'Remettre la lettre à Mira' },
     ],
     rewards: { xp: 40, gold: 8 },
+  },
+  {
+    id: 'q-colis-eclaireur',
+    title: 'Un colis pour l’éclaireur',
+    summary: 'Mira la marchande confie un colis de marchandises à porter à Perrin l’éclaireur, sur la Lisière.',
+    giver: 'npc-marchande',
+    turnIn: 'npc-eclaireur',
+    requires: ['q-bienvenue'],
+    minLevel: 2,
+    startItems: [{ id: 'colis-de-mira', count: 1 }],
+    objectives: [
+      { kind: 'deliver', target: 'colis-de-mira', count: 1, label: 'Remettre le colis à Perrin' },
+    ],
+    // Livraison : 10 % de xpToNext(2) = 40 XP, plus une petite somme d'or du village.
+    rewards: { xp: 40, gold: 10 },
   },
   {
     id: 'q-sangliers',
