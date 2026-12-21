@@ -587,6 +587,32 @@ describe('moteur : combat, quêtes, boutique', () => {
     expect(w.last(a, 'progress').progress.items).toEqual({ 'colis-de-mira': 1 });
   });
 
+  it('quête Le baume d’Ysolde : acceptation près d’Ysolde, abandon retire le baume, remise près de Cael', () => {
+    const w = makeWorld();
+    withoutMobs(w);
+    const done = [{ id: 'q-essence', progress: [4], acceptedAt: 1, completedAt: 2 }];
+    const a = w.join('Ana', KEY, profile({ level: 8, hp: maxHpForLevel(8, 0), quests: done, explored: encodeBits(new Uint8Array(400).fill(255)), x: -65, z: -2 })); // près d’Ysolde
+    w.say(a, { t: 'quest', action: 'accept', id: 'q-baume-guette' });
+    expect(w.last(a, 'progress').progress.items).toEqual({ 'baume-d-ysolde': 1 });
+    // L’objet ne se remet pas loin de Cael.
+    w.say(a, { t: 'quest', action: 'turnin', id: 'q-baume-guette' });
+    expect(w.toasts(a).at(-1)).toBe('Va voir la personne indiquée pour rendre la quête.');
+    // Abandon : le baume de départ est retiré et la quête redevient disponible.
+    w.say(a, { t: 'quest', action: 'abandon', id: 'q-baume-guette' });
+    expect(w.last(a, 'progress').progress.items).toEqual({});
+    expect(w.toasts(a).at(-1)).toBe('Quête abandonnée : « Le baume d’Ysolde ».');
+    w.say(a, { t: 'quest', action: 'accept', id: 'q-baume-guette' });
+    expect(w.last(a, 'progress').progress.items).toEqual({ 'baume-d-ysolde': 1 });
+    // Remise près de Cael : le baume est consommé, XP + or + potion accordés.
+    w.walk(a, -48, 44, 3);
+    w.say(a, { t: 'quest', action: 'turnin', id: 'q-baume-guette' });
+    const progress = w.last(a, 'progress').progress;
+    expect(progress).toMatchObject({ gold: 30, items: { 'potion-soin': 1 } });
+    expect(progress.quests.find((q) => q.id === 'q-baume-guette')!.completedAt).toBe(w.now());
+    w.run(0.05);
+    expect(w.me(a)).toMatchObject({ level: 8, xp: 640 });
+  });
+
   it('quêtes : la proximité se vérifie sur le donneur et le receveur, pas sur le `npc` envoyé', () => {
     const w = makeWorld();
     const a = w.join('Ana'); // au centre du village, à 4,5 u du maire : trop loin

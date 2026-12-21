@@ -128,6 +128,10 @@ export const ITEMS: Record<string, ItemDef> = {
     id: 'essence-de-brume', name: 'Essence de brume', icon: '🌫️',
     description: 'Un filament de brouillard solidifié, prélevé sur un loup des Landes.',
   },
+  'baume-d-ysolde': {
+    id: 'baume-d-ysolde', name: 'Baume d’Ysolde', icon: '🌿',
+    description: 'Un baume tiède préparé par Ysolde pour apaiser les brûlures du vent, à porter à Cael la guetteuse.',
+  },
   'plume-de-harfang': {
     id: 'plume-de-harfang', name: 'Plume de harfang', icon: '🪶',
     description: 'Une plume lourde et claire, tombée des Falaises du Sud.',
@@ -544,6 +548,20 @@ export const QUESTS: QuestDef[] = [
       { kind: 'collect', target: 'essence-de-brume', count: 4, label: 'Récupérer des essences de brume' },
     ],
     rewards: { xp: 880, gold: 32 },
+  },
+  {
+    id: 'q-baume-guette',
+    title: 'Le baume d’Ysolde',
+    summary: 'Ysolde prépare un baume pour les mains gercées de Cael la guetteuse, là-haut sur les Falaises du Sud. Porte-le-lui.',
+    giver: 'npc-ermite',
+    turnIn: 'npc-guetteur',
+    minLevel: 8,
+    requires: ['q-essence'],
+    startItems: [{ id: 'baume-d-ysolde', count: 1 }],
+    objectives: [
+      { kind: 'deliver', target: 'baume-d-ysolde', count: 1, label: 'Remettre le baume à Cael' },
+    ],
+    rewards: { xp: 640, gold: 30, items: [{ id: 'potion-soin', count: 1 }] },
   },
   {
     id: 'q-harfangs',
