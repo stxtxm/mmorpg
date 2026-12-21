@@ -190,6 +190,10 @@ export const ITEMS: Record<string, ItemDef> = {
     id: 'rapport-de-perrin', name: 'Rapport de Perrin', icon: '🧾',
     description: 'Le compte-rendu de Perrin sur la Lisière, destiné au maire Aldric.',
   },
+  'rapport-de-rowan': {
+    id: 'rapport-de-rowan', name: 'Rapport de chasse', icon: '🧾',
+    description: 'Le rapport de chasse de Rowan sur la Lisière, à remettre au maire Aldric.',
+  },
 };
 
 export function itemById(id: string): ItemDef | undefined { return ITEMS[id]; }
@@ -446,6 +450,21 @@ export const QUESTS: QuestDef[] = [
       { kind: 'kill', target: 'sanglier', count: 6, label: 'Vaincre des sangliers' },
     ],
     rewards: { xp: 90, gold: 12, items: [{ id: 'potion-soin', count: 1 }] },
+  },
+  {
+    id: 'q-rapport-rowan',
+    title: 'Le rapport du chasseur',
+    summary: 'La harde est éclaircie. Rowan te confie son rapport de chasse, à remettre au maire Aldric.',
+    giver: 'npc-chasseur',
+    turnIn: 'npc-maire',
+    requires: ['q-sangliers'],
+    minLevel: 1,
+    startItems: [{ id: 'rapport-de-rowan', count: 1 }],
+    objectives: [
+      { kind: 'deliver', target: 'rapport-de-rowan', count: 1, label: 'Remettre le rapport au maire' },
+    ],
+    // Livraison de début de jeu : même barème que « Bienvenue à Clairière-du-Vent ».
+    rewards: { xp: 40, gold: 8 },
   },
   {
     id: 'q-defenses',
