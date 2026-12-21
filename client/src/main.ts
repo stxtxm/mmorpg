@@ -1620,7 +1620,7 @@ function updateNpcLabels(): void {
     labels.push({
       id: npc.id, name: npc.name, role: npc.role,
       marker: npcMarkers[npc.id] ?? 'none',
-      near: d <= 4.2,
+      near: d <= 4,
       x: p.x, y: p.y,
     });
   }

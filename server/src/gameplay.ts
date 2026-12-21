@@ -213,7 +213,7 @@ export const NPCS: NpcDef[] = [
     greeting: 'Bienvenue à Clairière-du-Vent, voyageur. Le village a besoin de bras solides.',
   },
   {
-    id: 'npc-marchande', name: 'Mira la marchande', role: 'Marchande', x: -2, z: 3.4,
+    id: 'npc-marchande', name: 'Mira la marchande', role: 'Marchande', x: -1.8, z: 4.2,
     greeting: 'Des marchandises fraîches, et des histoires encore plus fraîches. Regarde donc mes potions.',
   },
   {

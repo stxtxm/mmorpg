@@ -1552,8 +1552,8 @@ function buildVillage(
   embers.freezeWorldMatrix();
   meshes.push(embers);
 
-  // Étal & caisses de Mira (près de (-2, 3.4), sur le bord de la place)
-  const stallX = -3.9, stallZ = 4.6;
+  // Étal & caisses de Mira (près de (-1.8, 4.2), sur le bord de la place)
+  const stallX = -3.4, stallZ = 5.0;
   pushPart(woodMat, (() => { const m = CreateBox('stallCounter', { width: 1.65, height: 0.85, depth: 0.7 }, scene); m.position.set(stallX, 0.42, stallZ); m.rotation.y = -0.65; return m; })());
   pushPart(woodMat, (() => { const m = CreateBox('crate1', { width: 0.58, height: 0.58, depth: 0.58 }, scene); m.position.set(stallX + 1.15, 0.29, stallZ + 0.55); m.rotation.y = 0.3; return m; })());
   pushPart(darkWoodMat, (() => { const m = CreateCylinder('barrel1', { height: 0.78, diameter: 0.54, tessellation: 10 }, scene); m.position.set(stallX - 1.05, 0.39, stallZ - 0.65); return m; })());
