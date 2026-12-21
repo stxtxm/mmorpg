@@ -263,15 +263,15 @@ describe('contenu RPG (village, objets, PNJ, quêtes)', () => {
     expect(rewarded).toMatchObject({ level: 10, xp: 1000, gold: 40, items: {} });
   });
 
-  it('quête Le repaire des vieux ours : niveau 9, récompense ajustée par la simulation (−15 %)', () => {
+  it('quête Le repaire des vieux ours : niveau 9, récompense ajustée par la simulation (trois pas de −15 %)', () => {
     const q = node.questById('q-falaises')!;
     expect(q).toMatchObject({
       giver: 'npc-guetteur', turnIn: 'npc-guetteur', zone: 'falaises', minLevel: 9, requires: ['q-harfangs'],
       objectives: [{ kind: 'kill', target: 'ours-des-falaises', count: 4, label: 'Vaincre des ours des falaises' }],
     });
-    // −15 % par rapport aux 18 % de xpToNext(9) : réglage d’équilibrage du niveau 9 (docs/GAMEPLAY.md).
-    expect(q.rewards).toEqual({ xp: 1241, gold: 60, items: [{ id: 'potion-soin', count: 2 }] });
-    expect(q.rewards.xp).toBeLessThan(Math.round(0.18 * xpToNext(9)));
+    // Réglage d’équilibrage du niveau 9 (docs/GAMEPLAY.md) : XP réduite de trois pas (−15 % puis −15 % puis −15 %, arrondi).
+    expect(q.rewards).toEqual({ xp: 762, gold: 60, items: [{ id: 'potion-soin', count: 2 }] });
+    expect(q.rewards.xp).toBe(Math.round(1241 * 0.85 * 0.85 * 0.85));
     expect(cf.questById('q-falaises')).toEqual(q);
   });
 
