@@ -124,7 +124,7 @@ gauche de l'écran) et `+Z` au **sud** (en bas).
   jamais un monstre au repos.
 - **Combat à plusieurs** (partage par contribution) : à la mort d'un monstre, chaque joueur dont la
   part des dégâts atteint `min(10 %, 0,5 ÷ n)` reçoit `XP du monstre × part des dégâts ×
-  (1 + 0,2 × min(3, n − 1))` (seul : tout ; à deux : 60 % chacun ; +60 % au plus), sa part de l'or
+  (1 + 0,15 × min(3, n − 1))` (seul : tout ; à deux : 57,5 % chacun ; +45 % au plus), sa part de l'or
   au prorata (la somme est conservée) et le crédit de quête ; le butin va à un seul, tiré au sort
   selon les dégâts.
 

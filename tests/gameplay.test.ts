@@ -539,8 +539,8 @@ describe('cycle des quêtes', () => {
 describe('combat à plusieurs : partage par contribution', () => {
   const rng = (v: number) => () => v;
 
-  it('bonus de groupe (+20 % par contributeur, +60 % au plus) et part minimale (10 %, 0,5 / n en foule)', () => {
-    expect([1, 2, 3, 4, 5, 20].map(groupXpBonus)).toEqual([1, 1.2, 1.4, 1.6, 1.6, 1.6]);
+  it('bonus de groupe (+15 % par contributeur, +45 % au plus) et part minimale (10 %, 0,5 / n en foule)', () => {
+    expect([1, 2, 3, 4, 5, 20].map(groupXpBonus)).toEqual([1, 1.15, 1.3, 1.45, 1.45, 1.45]);
     expect([1, 2, 5, 10, 20].map(minShare)).toEqual([0.1, 0.1, 0.1, 0.05, 0.025]);
   });
 
@@ -552,11 +552,11 @@ describe('combat à plusieurs : partage par contribution', () => {
     expect(killShares({ p1: 0 }, 3, rng(0.5))).toEqual([]);
   });
 
-  it('à deux : XP à la part des dégâts × 1,2, or au prorata sans en créer, butin à un seul', () => {
+  it('à deux : XP à la part des dégâts × 1,15, or au prorata sans en créer, butin à un seul', () => {
     const shares = killShares({ p1: 90, p2: 30 }, 7, rng(0.8));
     expect(shares).toEqual([
-      { id: 'p1', xp: 0.75 * 1.2, gold: 5, loot: false },
-      { id: 'p2', xp: 0.25 * 1.2, gold: 2, loot: true }, // tirage 0,8 × 120 = 96 > 90 : le second
+      { id: 'p1', xp: 0.75 * 1.15, gold: 5, loot: false },
+      { id: 'p2', xp: 0.25 * 1.15, gold: 2, loot: true }, // tirage 0,8 × 120 = 96 > 90 : le second
     ]);
     expect(killShares({ p1: 90, p2: 30 }, 7, rng(0.1)).map((s) => s.loot)).toEqual([true, false]);
     for (const gold of [0, 1, 2, 7, 13, 66]) {
@@ -573,7 +573,7 @@ describe('combat à plusieurs : partage par contribution', () => {
     const crowd = Object.fromEntries(Array.from({ length: 20 }, (_, i) => [`p${i}`, 5]));
     const split = killShares(crowd, 40, rng(0.5));
     expect(split.length).toBe(20);
-    expect(split.every((s) => Math.abs(s.xp - 0.05 * 1.6) < 1e-12 && s.gold === 2)).toBe(true);
+    expect(split.every((s) => Math.abs(s.xp - 0.05 * 1.45) < 1e-12 && s.gold === 2)).toBe(true);
     expect(cfCombat.killShares({ p1: 90, p2: 30 }, 7, rng(0.8))).toEqual(killShares({ p1: 90, p2: 30 }, 7, rng(0.8)));
   });
 });
