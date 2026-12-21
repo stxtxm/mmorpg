@@ -164,6 +164,10 @@ export const ITEMS: Record<string, ItemDef> = {
     id: 'avertissement-de-tomas', name: 'Avertissement scellé', icon: '📜',
     description: 'Un avertissement scellé de la garde Tomas, à remettre à Ysolde l’ermite dans les Landes de Brume.',
   },
+  'avertissement-de-cael': {
+    id: 'avertissement-de-cael', name: 'Avertissement de Cael', icon: '📜',
+    description: 'Un avertissement scellé de Cael la guetteuse, à remettre à Maëlle la passeuse au Marais du Couchant.',
+  },
   'rapport-du-veilleur': {
     id: 'rapport-du-veilleur', name: 'Rapport du veilleur', icon: '🧾',
     description: 'Le rapport de Halvard sur les Crêtes de Givre, pour le maire Aldric.',
@@ -654,6 +658,13 @@ export const QUESTS: QuestDef[] = [
     giver: 'npc-guetteur', turnIn: 'npc-guetteur', zone: 'falaises', minLevel: 9, requires: ['q-falaises'],
     objectives: [{ kind: 'kill', target: 'patriarche', count: 1, label: 'Vaincre le Patriarche des falaises' }],
     rewards: { xp: 2066, gold: 100, items: [{ id: 'potion-majeure', count: 2 }] },
+  },
+  {
+    id: 'q-avertissement-cael', title: 'Avertissement pour le Marais', summary: 'Cael te confie un avertissement scellé pour Maëlle la passeuse : les falaises sont tenues, mais la menace descend vers le Marais du Couchant.',
+    giver: 'npc-guetteur', turnIn: 'npc-passeuse', minLevel: 10, requires: ['q-patriarche'],
+    startItems: [{ id: 'avertissement-de-cael', count: 1 }],
+    objectives: [{ kind: 'deliver', target: 'avertissement-de-cael', count: 1, label: 'Remettre l’avertissement à Maëlle' }],
+    rewards: { xp: 1000, gold: 40 },
   },
   // --- Marais du Couchant (10-13) : chaîne de Maëlle
   {
