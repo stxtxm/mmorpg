@@ -1009,7 +1009,7 @@ describe('moteur : combat, quêtes, boutique', () => {
     expect(w.all(b, 'damage').flatMap((m) => m.events).filter((e) => e.attacker === b)).toEqual([]);
   });
 
-  it('combat à plusieurs : XP à la part des dégâts (+15 % à deux), or partagé sans en créer, quête créditée à chacun', () => {
+  it('combat à plusieurs : XP à la part des dégâts (+10 % à deux), or partagé sans en créer, quête créditée à chacun', () => {
     const w = makeWorld();
     const boar = w.place('sanglier', 0, 40);
     const hunt = { quests: [{ id: 'q-sangliers', progress: [0], acceptedAt: 1 }] };
@@ -1022,8 +1022,8 @@ describe('moteur : combat, quêtes, boutique', () => {
     expect(dealt.a + dealt.b).toBe(120);
     expect(dealt.b).toBeGreaterThanOrEqual(30);
     const xp = (id: string): number => w.me(id).xp!;
-    expect(xp(a)).toBe(Math.round(20 * (dealt.a / 120) * 1.15));
-    expect(xp(b)).toBe(Math.round(20 * (dealt.b / 120) * 1.15));
+    expect(xp(a)).toBe(Math.round(20 * (dealt.a / 120) * 1.1));
+    expect(xp(b)).toBe(Math.round(20 * (dealt.b / 120) * 1.1));
     const pa = w.last(a, 'progress').progress;
     const pb = w.last(b, 'progress').progress;
     expect(pa.gold + pb.gold).toBeGreaterThanOrEqual(1);
