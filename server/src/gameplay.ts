@@ -497,7 +497,7 @@ export const QUESTS: QuestDef[] = [
     objectives: [
       { kind: 'kill', target: 'loup-gris', count: 6, label: 'Vaincre des loups gris' },
     ],
-    rewards: { xp: 80, gold: 20 },
+    rewards: { xp: 15, gold: 20 },
   },
   {
     id: 'q-renfort',

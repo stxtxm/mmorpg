@@ -275,16 +275,19 @@ describe('contenu RPG (village, objets, PNJ, quêtes)', () => {
     expect(cf.questById('q-falaises')).toEqual(q);
   });
 
-  it('quête La meute des Ombres : quête principale du niveau 4, XP ajustée par la simulation (sept pas de −15 %)', () => {
+  it('quête La meute des Ombres : quête principale du niveau 4, XP ajustée par la simulation (dix-sept pas de −15 %)', () => {
     const q = node.questById('q-loups')!;
     expect(q).toMatchObject({
       giver: 'npc-garde', turnIn: 'npc-garde', zone: 'bois-sombres', minLevel: 4,
       objectives: [{ kind: 'kill', target: 'loup-gris', count: 6 }],
-      rewards: { xp: 80, gold: 20 },
+      rewards: { xp: 15, gold: 20 },
     });
-    // Réglage d’équilibrage : niveau 4 trop court (levels.4.minutes), sept pas de −15 % sur la quête principale.
+    // Réglage d’équilibrage : niveau 4 trop court (levels.4.minutes), dix-sept pas de −15 % sur la quête principale (plancher 15 XP).
     const step15 = (xp: number): number => Math.round(xp * 0.85 / 5) * 5;
-    expect(q.rewards.xp).toBe(step15(step15(step15(step15(step15(step15(step15(245))))))));
+    let xp = 245;
+    for (let i = 0; i < 17; i += 1) xp = step15(xp);
+    expect(xp).toBe(15);
+    expect(q.rewards.xp).toBe(xp);
     expect(cf.questById('q-loups')).toEqual(q);
   });
 
