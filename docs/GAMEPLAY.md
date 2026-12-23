@@ -145,6 +145,12 @@ gauche de l'écran) et `+Z` au **sud** (en bas).
   **canalisation de 3 s** ; tout dégât reçu, tout déplacement, la mort ou une nouvelle utilisation
   l'annule sans consommer la pierre. Refusée au village, en étant mort ou dans les 5 s après un
   dégât ou une poursuite. À l'issue : retour au centre du village, 1 pierre consommée, poursuites lâchées.
+- **Waypoints rapides** : la carte (M) affiche une pastille dorée cliquable au centre de chaque zone
+  **explorée à 50 %** (ainsi que le bouton « Se téléporter » de sa fiche). Le clic téléporte au centre
+  de la zone, lâche les poursuites et marque l'arrivée explorée. Cooldown commun de **3 s** avec la
+  pierre de rappel après chaque téléportation (ni waypoint ni rappel pendant ce délai). L'état des
+  waypoints est déduit de l'exploration (aucune persistance dédiée) et transite par le journal de
+  collection déjà envoyé au client ; la demande passe par le message `use` existant (`waypoint:<zone>`).
 - **Mort** : K.O., plus de déplacement ni d'attaque, plus ciblé ; réapparition au centre du village
   5 s plus tard, PV pleins, brève invulnérabilité. **Frais de réapparition** : `min(10 % de l'or
   porté, 10 × niveau)` (160 or au plus). On ne perd jamais d'XP ni d'objet.
