@@ -375,12 +375,15 @@ describe('contenu RPG (village, objets, PNJ, quêtes)', () => {
     expect(rewarded.items).toEqual({ 'potion-soin': 1 });
   });
 
-  it('Renfort aux Bois des Ombres : Tomas, niveau 4, 8 loups gris, 290 XP et 20 or, hors contrats du jour', () => {
+  it('Renfort aux Bois des Ombres : Tomas, niveau 4, 8 loups gris, 245 XP (−15 %) et 20 or, hors contrats du jour', () => {
     const q = node.questById('q-renfort')!;
     expect(q).toMatchObject({
       title: 'Renfort aux Bois des Ombres', giver: 'npc-garde', turnIn: 'npc-garde', zone: 'bois-sombres', minLevel: 4,
-      objectives: [{ kind: 'kill', target: 'loup-gris', count: 8 }], rewards: { xp: 290, gold: 20 },
+      objectives: [{ kind: 'kill', target: 'loup-gris', count: 8 }], rewards: { xp: 245, gold: 20 },
     });
+    // Réglage d’équilibrage du niveau 4 (levels.4.minutes) : un pas de −15 % sur la quête, arrondi au pas de 5.
+    expect(q.rewards.xp).toBe(Math.round(290 * 0.85 / 5) * 5);
+    expect(q.rewards.xp).toBeLessThan(290);
     expect(q.daily).toBeUndefined();
     expect(q.requires).toBeUndefined();
     expect(cf.questById('q-renfort')).toEqual(q);
@@ -401,7 +404,7 @@ describe('contenu RPG (village, objets, PNJ, quêtes)', () => {
     expect(turned.quests[0].completedAt).toBe(2);
     const rewarded = node.applyQuestRewards(q, 4, 0, 0, {});
     expect(rewarded.gold).toBe(20);
-    expect(awardXp(4, 0, 290).xp).toBe(rewarded.xp);
+    expect(awardXp(4, 0, 245).xp).toBe(rewarded.xp);
   });
 
   it('quête Tenir la lisière : quête principale du niveau 2, XP ajustée par la simulation (trois pas de +15 %)', () => {
