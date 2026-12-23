@@ -126,7 +126,7 @@ gauche de l'écran) et `+Z` au **sud** (en bas).
   jamais un monstre au repos.
 - **Combat à plusieurs** (partage par contribution) : à la mort d'un monstre, chaque joueur dont la
   part des dégâts atteint `min(10 %, 0,5 ÷ n)` reçoit `XP du monstre × part des dégâts ×
-  (1 + 0,15 × min(3, n − 1))` (seul : tout ; à deux : 57,5 % chacun ; +45 % au plus), sa part de l'or
+  (1 + 0,10 × min(3, n − 1))` (seul : tout ; à deux : 55 % chacun ; +30 % au plus), sa part de l'or
   au prorata (la somme est conservée) et le crédit de quête ; le butin va à un seul, tiré au sort
   selon les dégâts.
 
@@ -162,12 +162,13 @@ objets de départ et redevient disponible.
 | Bienvenue à Clairière-du-Vent | Aldric → Mira | 1 | — | remettre la lettre cachetée | 40 XP, 8 or |
 | Un colis pour l'éclaireur | Mira → Perrin | 2 | Bienvenue à Clairière-du-Vent | remettre le colis de marchandises | 40 XP, 10 or |
 | Sangliers en pagaille | Rowan | 1 | — | vaincre 6 sangliers | 90 XP, 12 or, potion de soin |
+| Le rapport du chasseur | Rowan → Aldric | 1 | Sangliers en pagaille | remettre le rapport de chasse | 40 XP, 8 or |
 | Les défenses du forgeron | Bruni | 1 | Sangliers en pagaille | rapporter 4 défenses de sanglier | 120 XP, 18 or |
 | La lame du village | Bruni → Aldric | 1 | Les défenses du forgeron | remettre la lame du village | 150 XP, 25 or, potion de soin |
 | Tenir la lisière | Perrin | 2 | Sangliers en pagaille | vaincre 10 sangliers | 173 XP, 15 or, potion de soin |
 | Le Vieux Solitaire | Perrin | 3 | Tenir la lisière | vaincre le Vieux Solitaire | 270 XP, 30 or, 2 potions de soin |
 | Le rapport de l'éclaireur | Perrin → Aldric | 3 | Le Vieux Solitaire | remettre le rapport de Perrin | 90 XP, 15 or |
-| La meute des Ombres | Tomas | 4 | — | vaincre 6 loups gris | 80 XP, 20 or |
+| La meute des Ombres | Tomas | 4 | — | vaincre 6 loups gris | 15 XP, 20 or |
 | Renfort aux Bois des Ombres | Tomas | 4 | — | vaincre 8 loups gris | 290 XP, 20 or |
 | Trophées de meute | Tomas | 4 | — | rapporter 5 crocs de loup | 290 XP, 22 or |
 | Sentiers sûrs | Tomas | 5 | La meute des Ombres | vaincre 8 loups gris et 3 ours bruns | 450 XP, 30 or |
@@ -180,12 +181,12 @@ objets de départ et redevient disponible.
 | La brume en flacon | Ysolde | 7 | Les yeux pâles | rapporter 4 essences de brume | 880 XP, 32 or |
 | Le baume d'Ysolde | Ysolde → Cael | 8 | La brume en flacon | remettre le baume d'Ysolde | 640 XP, 30 or, potion de soin |
 | La veillée d'Ysolde | Ysolde | 7 | Les yeux pâles | vaincre 8 loups de brume et 4 ours bruns | 880 XP, 45 or, potion de soin |
-| Œil-Pâle | Ysolde | 9 | La veillée d'Ysolde | vaincre Œil-Pâle | 2 066 XP, 100 or, 2 grandes potions |
+| Œil-Pâle | Ysolde | 9 | La veillée d'Ysolde | vaincre Œil-Pâle | 1 756 XP, 100 or, 2 grandes potions |
 | Les messagers du vent | Cael | 8 | La brume en flacon | vaincre 5 harfangs | 1 150 XP, 45 or, potion de soin |
 | Des plumes pour les flèches | Cael | 8 | Les messagers du vent | rapporter 6 plumes de harfang | 1 150 XP, 45 or |
 | Le repaire des vieux ours | Cael | 9 | Les messagers du vent | vaincre 4 ours des falaises | 762 XP, 60 or, 2 potions de soin |
 | Gardiens des falaises | Cael | 9 | Les messagers du vent | vaincre 6 harfangs et 3 ours des falaises | 1 300 XP, 55 or, potion de soin |
-| Le Patriarche | Cael | 9 | Le repaire des vieux ours | vaincre le Patriarche | 2 066 XP, 100 or, 2 grandes potions |
+| Le Patriarche | Cael | 9 | Le repaire des vieux ours | vaincre le Patriarche | 1 756 XP, 100 or, 2 grandes potions |
 | Avertissement pour le Marais | Cael → Maëlle | 10 | Le Patriarche | remettre l'avertissement de Cael | 1 000 XP, 40 or |
 | Les eaux qui sifflent | Maëlle | 10 | Le repaire des vieux ours | vaincre 8 vipères des roseaux | 1 800 XP, 70 or, grande potion |
 | Peaux de vipère | Maëlle | 10 | Les eaux qui sifflent | rapporter 6 écailles de vipère | 1 800 XP, 70 or |
@@ -198,11 +199,11 @@ objets de départ et redevient disponible.
 | Griffe-Blanche | Halvard | 15 | Les seigneurs des crêtes | vaincre Griffe-Blanche | 6 750 XP, 200 or, 3 grandes potions |
 | Le rapport du veilleur | Halvard → Aldric | 15 | Griffe-Blanche | remettre le rapport du veilleur | 2 250 XP, 150 or |
 
-Les 38 quêtes rapportent 48 157 XP, le tiers du chemin jusqu'au niveau 16. Règle pour le contenu
+Les 39 quêtes rapportent 47 512 XP, le tiers du chemin jusqu'au niveau 16. Règle pour le contenu
 futur : quête ordinaire = 18 % de `xpToNext(niveau requis)`, quête d'élite = 30 %, livraison = 10 %
 (les quêtes du village gardent leurs valeurs ; les deux élites de niveau 9, Œil-Pâle et le
-Patriarche, sont à 2 066 XP, et « Le repaire des vieux ours » à 762 XP, après trois pas de réglage
-par la simulation, soit −15 % puis −15 % puis −15 %).
+Patriarche, sont à 1 756 XP, et « Le repaire des vieux ours » à 762 XP, après réglage par la
+simulation).
 
 « Un colis pour l'éclaireur » sert de transition : Mira, une fois « Bienvenue à Clairière-du-Vent »
 rendue, envoie le joueur porter son colis à Perrin, l'avant-poste de la Lisière, et le guide ainsi

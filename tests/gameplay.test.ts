@@ -170,8 +170,10 @@ describe('contenu RPG (village, objets, PNJ, quêtes)', () => {
       giver: 'npc-ermite', turnIn: 'npc-ermite', zone: 'landes', minLevel: 9, requires: ['q-veillee'],
       objectives: [{ kind: 'kill', target: 'oeil-pale', count: 1, label: 'Vaincre Œil-Pâle' }],
     });
-    // −15 % par rapport aux 30 % de xpToNext(9) : réglage d’équilibrage du niveau 9 (docs/GAMEPLAY.md).
-    expect(q.rewards).toEqual({ xp: 2066, gold: 100, items: [{ id: 'potion-majeure', count: 2 }] });
+    // Deux pas de −15 % par rapport aux 30 % de xpToNext(9) : réglage d’équilibrage du niveau 9 (docs/GAMEPLAY.md).
+    expect(q.rewards).toEqual({ xp: 1756, gold: 100, items: [{ id: 'potion-majeure', count: 2 }] });
+    const step15 = (xp: number): number => Math.round(xp * 0.85);
+    expect(q.rewards.xp).toBe(step15(step15(Math.round(0.3 * xpToNext(9)))));
     expect(q.rewards.xp).toBeLessThan(Math.round(0.3 * xpToNext(9)));
     // Même palier que le Patriarche (élite de niveau voisin), une seule quête pour cette élite, placée après La veillée.
     expect(q.rewards).toEqual(node.questById('q-patriarche')!.rewards);
@@ -277,16 +279,19 @@ describe('contenu RPG (village, objets, PNJ, quêtes)', () => {
     expect(cf.questById('q-falaises')).toEqual(q);
   });
 
-  it('quête La meute des Ombres : quête principale du niveau 4, XP ajustée par la simulation (sept pas de −15 %)', () => {
+  it('quête La meute des Ombres : quête principale du niveau 4, XP ajustée par la simulation (dix-sept pas de −15 %)', () => {
     const q = node.questById('q-loups')!;
     expect(q).toMatchObject({
       giver: 'npc-garde', turnIn: 'npc-garde', zone: 'bois-sombres', minLevel: 4,
       objectives: [{ kind: 'kill', target: 'loup-gris', count: 6 }],
-      rewards: { xp: 80, gold: 20 },
+      rewards: { xp: 15, gold: 20 },
     });
-    // Réglage d’équilibrage : niveau 4 trop court (levels.4.minutes), sept pas de −15 % sur la quête principale.
+    // Réglage d’équilibrage : niveau 4 trop court (levels.4.minutes), dix-sept pas de −15 % sur la quête principale (plancher 15 XP).
     const step15 = (xp: number): number => Math.round(xp * 0.85 / 5) * 5;
-    expect(q.rewards.xp).toBe(step15(step15(step15(step15(step15(step15(step15(245))))))));
+    let xp = 245;
+    for (let i = 0; i < 17; i += 1) xp = step15(xp);
+    expect(xp).toBe(15);
+    expect(q.rewards.xp).toBe(xp);
     expect(cf.questById('q-loups')).toEqual(q);
   });
 
@@ -394,6 +399,40 @@ describe('contenu RPG (village, objets, PNJ, quêtes)', () => {
     const rewarded = node.applyQuestRewards(q, 3, 0, 0, turned.items);
     expect(rewarded.gold).toBe(15);
     expect(rewarded.xp).toBe(awardXp(3, 0, 90).xp);
+  });
+
+  it('quête Le rapport du chasseur : Rowan → Aldric après Sangliers en pagaille', () => {
+    const q = node.questById('q-rapport-rowan')!;
+    expect(q).toMatchObject({
+      title: 'Le rapport du chasseur', giver: 'npc-chasseur', turnIn: 'npc-maire', minLevel: 1, requires: ['q-sangliers'],
+      startItems: [{ id: 'rapport-de-rowan', count: 1 }],
+      objectives: [{ kind: 'deliver', target: 'rapport-de-rowan', count: 1 }],
+      rewards: { xp: 40, gold: 8 },
+    });
+    const item = node.itemById('rapport-de-rowan')!;
+    expect(item).toMatchObject({ id: 'rapport-de-rowan', name: 'Rapport de chasse', icon: '🧾' });
+    expect(item.description).toContain('Aldric');
+    expect(cf.questById('q-rapport-rowan')).toEqual(q);
+    expect(cf.itemById('rapport-de-rowan')).toEqual(item);
+    // Proposée par Rowan seulement une fois « Sangliers en pagaille » terminée.
+    expect(node.canAcceptQuest(q, [], 1).ok).toBe(false);
+    const done = [{ id: 'q-sangliers', progress: [6], acceptedAt: 1, completedAt: 2 }];
+    expect(node.canAcceptQuest(q, done, 1).ok).toBe(true);
+    expect(node.questOffers('npc-chasseur', done, 1).map((x) => x.id)).toContain('q-rapport-rowan');
+    expect(node.questOffers('npc-maire', done, 1).map((x) => x.id)).not.toContain('q-rapport-rowan');
+    // L'acceptation remet le rapport ; seul le maire peut le recevoir, et il est consommé.
+    const accepted = node.acceptQuest(done, q, {}, 3);
+    expect(accepted.items['rapport-de-rowan']).toBe(1);
+    const state = accepted.quests.find((x) => x.id === q.id)!;
+    expect(node.questReady(q, state, accepted.items)).toBe(true);
+    expect(node.questTurnIns('npc-maire', accepted.quests, accepted.items).map((x) => x.id)).toContain('q-rapport-rowan');
+    expect(node.questTurnIns('npc-chasseur', accepted.quests, accepted.items).map((x) => x.id)).not.toContain('q-rapport-rowan');
+    const turned = node.turnInQuest(accepted.quests, q, accepted.items, 4);
+    expect(turned.items['rapport-de-rowan']).toBeUndefined();
+    expect(turned.quests.find((x) => x.id === q.id)!.completedAt).toBe(4);
+    const rewarded = node.applyQuestRewards(q, 1, 0, 0, turned.items);
+    expect(rewarded.gold).toBe(8);
+    expect(rewarded.xp).toBe(awardXp(1, 0, 40).xp);
   });
 
   it('Des crocs pour la forge : Bruni, niveau 5 après La lame du village et Sentiers sûrs, 6 crocs, 450 XP et 30 or', () => {
@@ -708,8 +747,8 @@ describe('quête du colis de Mira pour Perrin (#193)', () => {
 describe('combat à plusieurs : partage par contribution', () => {
   const rng = (v: number) => () => v;
 
-  it('bonus de groupe (+15 % par contributeur, +45 % au plus) et part minimale (10 %, 0,5 / n en foule)', () => {
-    expect([1, 2, 3, 4, 5, 20].map(groupXpBonus)).toEqual([1, 1.15, 1.3, 1.45, 1.45, 1.45]);
+  it('bonus de groupe (+10 % par contributeur, +30 % au plus) et part minimale (10 %, 0,5 / n en foule)', () => {
+    expect([1, 2, 3, 4, 5, 20].map(groupXpBonus)).toEqual([1, 1.1, 1.2, 1.3, 1.3, 1.3]);
     expect([1, 2, 5, 10, 20].map(minShare)).toEqual([0.1, 0.1, 0.1, 0.05, 0.025]);
   });
 
@@ -721,11 +760,11 @@ describe('combat à plusieurs : partage par contribution', () => {
     expect(killShares({ p1: 0 }, 3, rng(0.5))).toEqual([]);
   });
 
-  it('à deux : XP à la part des dégâts × 1,15, or au prorata sans en créer, butin à un seul', () => {
+  it('à deux : XP à la part des dégâts × 1,10, or au prorata sans en créer, butin à un seul', () => {
     const shares = killShares({ p1: 90, p2: 30 }, 7, rng(0.8));
     expect(shares).toEqual([
-      { id: 'p1', xp: 0.75 * 1.15, gold: 5, loot: false },
-      { id: 'p2', xp: 0.25 * 1.15, gold: 2, loot: true }, // tirage 0,8 × 120 = 96 > 90 : le second
+      { id: 'p1', xp: 0.75 * 1.1, gold: 5, loot: false },
+      { id: 'p2', xp: 0.25 * 1.1, gold: 2, loot: true }, // tirage 0,8 × 120 = 96 > 90 : le second
     ]);
     expect(killShares({ p1: 90, p2: 30 }, 7, rng(0.1)).map((s) => s.loot)).toEqual([true, false]);
     for (const gold of [0, 1, 2, 7, 13, 66]) {
@@ -742,7 +781,7 @@ describe('combat à plusieurs : partage par contribution', () => {
     const crowd = Object.fromEntries(Array.from({ length: 20 }, (_, i) => [`p${i}`, 5]));
     const split = killShares(crowd, 40, rng(0.5));
     expect(split.length).toBe(20);
-    expect(split.every((s) => Math.abs(s.xp - 0.05 * 1.45) < 1e-12 && s.gold === 2)).toBe(true);
+    expect(split.every((s) => Math.abs(s.xp - 0.05 * 1.3) < 1e-12 && s.gold === 2)).toBe(true);
     expect(cfCombat.killShares({ p1: 90, p2: 30 }, 7, rng(0.8))).toEqual(killShares({ p1: 90, p2: 30 }, 7, rng(0.8)));
   });
 });

@@ -190,6 +190,10 @@ export const ITEMS: Record<string, ItemDef> = {
     id: 'rapport-de-perrin', name: 'Rapport de Perrin', icon: '🧾',
     description: 'Le compte-rendu de Perrin sur la Lisière, destiné au maire Aldric.',
   },
+  'rapport-de-rowan': {
+    id: 'rapport-de-rowan', name: 'Rapport de chasse', icon: '🧾',
+    description: 'Le rapport de chasse de Rowan sur la Lisière, à remettre au maire Aldric.',
+  },
 };
 
 export function itemById(id: string): ItemDef | undefined { return ITEMS[id]; }
@@ -448,6 +452,21 @@ export const QUESTS: QuestDef[] = [
     rewards: { xp: 90, gold: 12, items: [{ id: 'potion-soin', count: 1 }] },
   },
   {
+    id: 'q-rapport-rowan',
+    title: 'Le rapport du chasseur',
+    summary: 'La harde est éclaircie. Rowan te confie son rapport de chasse, à remettre au maire Aldric.',
+    giver: 'npc-chasseur',
+    turnIn: 'npc-maire',
+    requires: ['q-sangliers'],
+    minLevel: 1,
+    startItems: [{ id: 'rapport-de-rowan', count: 1 }],
+    objectives: [
+      { kind: 'deliver', target: 'rapport-de-rowan', count: 1, label: 'Remettre le rapport au maire' },
+    ],
+    // Livraison de début de jeu : même barème que « Bienvenue à Clairière-du-Vent ».
+    rewards: { xp: 40, gold: 8 },
+  },
+  {
     id: 'q-defenses',
     title: 'Les défenses du forgeron',
     summary: 'Bruni la forgeronne a besoin de défenses de sanglier pour son travail.',
@@ -497,7 +516,7 @@ export const QUESTS: QuestDef[] = [
     objectives: [
       { kind: 'kill', target: 'loup-gris', count: 6, label: 'Vaincre des loups gris' },
     ],
-    rewards: { xp: 80, gold: 20 },
+    rewards: { xp: 15, gold: 20 },
   },
   {
     id: 'q-renfort',
@@ -667,7 +686,7 @@ export const QUESTS: QuestDef[] = [
     id: 'q-oeil-pale', title: 'Œil-Pâle', summary: 'Un loup de brume à l’œil délavé règne sur les hautes bruyères. Ysolde ne veut plus l’entendre hurler.',
     giver: 'npc-ermite', turnIn: 'npc-ermite', zone: 'landes', minLevel: 9, requires: ['q-veillee'],
     objectives: [{ kind: 'kill', target: 'oeil-pale', count: 1, label: 'Vaincre Œil-Pâle' }],
-    rewards: { xp: 2066, gold: 100, items: [{ id: 'potion-majeure', count: 2 }] },
+    rewards: { xp: 1756, gold: 100, items: [{ id: 'potion-majeure', count: 2 }] },
   },
   // --- Falaises du Sud (8-10)
   {
@@ -686,7 +705,7 @@ export const QUESTS: QuestDef[] = [
     id: 'q-patriarche', title: 'Le Patriarche', summary: 'Le plus vieux des ours des falaises tient le col. Cael veut le passage libre vers l’ouest avant l’hiver.',
     giver: 'npc-guetteur', turnIn: 'npc-guetteur', zone: 'falaises', minLevel: 9, requires: ['q-falaises'],
     objectives: [{ kind: 'kill', target: 'patriarche', count: 1, label: 'Vaincre le Patriarche des falaises' }],
-    rewards: { xp: 2066, gold: 100, items: [{ id: 'potion-majeure', count: 2 }] },
+    rewards: { xp: 1756, gold: 100, items: [{ id: 'potion-majeure', count: 2 }] },
   },
   {
     id: 'q-avertissement-cael', title: 'Avertissement pour le Marais', summary: 'Cael te confie un avertissement scellé pour Maëlle la passeuse : les falaises sont tenues, mais la menace descend vers le Marais du Couchant.',
