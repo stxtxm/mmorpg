@@ -4,7 +4,7 @@ import type { MobView, ServerPlayer, ServerToClient } from '../server/src/protoc
 import { WORLD_RADIUS } from '../server/src/movement';
 import { MAX_LEVEL, RESPAWN_MS, maxHpForLevel } from '../server/src/combat';
 import { encodeBits, zoneIdAt } from '../server/src/zones';
-import { POTION_COOLDOWN_MS, QUESTS, RECALL_CHANNEL_MS, RECALL_ITEM, ZONES } from '../server/src/gameplay';
+import { POTION_COOLDOWN_MS, QUESTS, RECALL_CHANNEL_MS, RECALL_ITEM, WAYPOINT_COOLDOWN_MS, ZONES, zoneCenter } from '../server/src/gameplay';
 import { newBotBalance } from '../server/src/bots';
 import type { Mob } from '../server/src/mobs';
 
@@ -967,6 +967,47 @@ describe('moteur : combat, quêtes, boutique', () => {
     w.run(3.2);
     expect(w.me(twice)).toMatchObject({ x: 0, z: 40 });
     expect(w.last(twice, 'welcome').me?.items).toEqual({ [RECALL_ITEM]: 1 });
+  });
+
+  it('waypoints : téléport au centre d’une zone explorée à 50 %, cooldown partagé de 3 s avec la pierre de rappel', () => {
+    const w = makeWorld();
+    const everywhere = encodeBits(new Uint8Array(400).fill(255));
+    const a = w.join('Ana', KEY, profile({ x: 0, z: 40, explored: everywhere }));
+    // White-box : ininvulnérable pendant le test (les mobs des zones ne doivent pas interférer).
+    const players = (w.engine as unknown as { players: Map<string, { iframesUntil: number }> }).players;
+    players.get(a)!.iframesUntil = w.now() + 60_000;
+    w.say(a, { t: 'use', item: 'waypoint:inconnue' });
+    expect(w.toasts(a).at(-1)).toBe('Zone inconnue.');
+    const c = zoneCenter(ZONES.find((z) => z.id === 'falaises')!);
+    w.say(a, { t: 'use', item: 'waypoint:falaises' });
+    expect(w.toasts(a).at(-1)).toBe('Waypoint : Falaises du Sud.');
+    w.run(0.05);
+    expect(w.me(a).x).toBeCloseTo(c.x, 5); // positions arrondies dans le `state` diffusé
+    expect(w.me(a).z).toBeCloseTo(c.z, 5);
+    // Cooldown partagé : second waypoint refusé… et la pierre de rappel aussi.
+    w.say(a, { t: 'use', item: 'waypoint:marais' });
+    expect(w.toasts(a).at(-1)).toBe('Téléportation recharge dans 3 s.');
+    const b = w.join('Bob', `${KEY}-b`, profile({ x: 0, z: 40, explored: everywhere, items: { [RECALL_ITEM]: 1 } }));
+    players.get(b)!.iframesUntil = w.now() + 60_000;
+    w.say(b, { t: 'use', item: 'waypoint:marais' });
+    w.say(b, { t: 'use', item: RECALL_ITEM });
+    expect(w.toasts(b).at(-1)).toBe('Téléportation recharge dans 3 s.');
+    expect(w.last(b, 'welcome').me?.items).toEqual({ [RECALL_ITEM]: 1 }); // pierre non consommée
+    w.run(WAYPOINT_COOLDOWN_MS / 1000 + 0.1);
+    w.say(b, { t: 'use', item: 'waypoint:falaises' });
+    expect(w.toasts(b).at(-1)).toBe('Waypoint : Falaises du Sud.');
+  });
+
+  it('waypoints : verrouillés tant que la zone elle-même n’est pas explorée à 50 %', () => {
+    const w = makeWorld();
+    const a = w.join('Ana', KEY, profile({ x: 0, z: 40 })); // exploration vide
+    w.say(a, { t: 'use', item: 'waypoint:lisiere' });
+    expect(w.toasts(a).at(-1)).toBe('Waypoint verrouillé : explore Lisière de Clairière à 50 %.');
+    w.run(0.05);
+    expect(w.me(a)).toMatchObject({ x: 0, z: 40 }); // pas bougé
+    const dead = w.join('Mort', `${KEY}-d`, profile({ hp: 0, x: 0, z: 40, explored: encodeBits(new Uint8Array(400).fill(255)) }));
+    w.say(dead, { t: 'use', item: 'waypoint:lisiere' });
+    expect(w.toasts(dead).at(-1)).toBe('Impossible en étant mort.');
   });
 
   it('ciblage : la cible demandée, sinon le monstre déjà en combat avec moi, sinon le plus proche', () => {

@@ -315,6 +315,8 @@ async function enterWorld(design: CharacterDesign, name: string, token: string):
     onJournal: () => toggleJournal(),
     onMap: () => toggleMap(),
     onPotion: () => drinkPotion(),
+    // Waypoint : id factice dans le message `use` existant (aucun changement de protocole).
+    onWaypoint: (zoneId) => send({ t: 'use', item: `waypoint:${zoneId}` }),
   });
   hud.bindChat((text) => send({ t: 'chat', text }));
 
@@ -1714,6 +1716,8 @@ function mapData(): MapData | null {
     safeRadius: cat.village.safeRadius,
     worldRadius,
     unlocked: unlockedZoneIds ?? cat.zones.filter((z) => !z.from).map((z) => z.id),
+    // Waypoints ouverts : la zone elle-même explorée à 50 % (journal de collection, déjà envoyé).
+    waypoints: cat.zones.filter((z) => (myClog?.exploration[z.id] ?? 0) >= 50).map((z) => z.id),
   };
 }
 

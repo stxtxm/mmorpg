@@ -3,6 +3,7 @@
 // IMPORTANT : server/cloudflare/src/gameplay.ts doit rester IDENTIQUE (test de parité).
 
 import { ARMOR_HP, WEAPON_BONUS, awardXp, xpToNext } from './combat.js';
+import { UNLOCK_RATIO } from './zones.js';
 
 /** Centre du village : point d'apparition (et de réapparition) de tous les joueurs. */
 export const VILLAGE_CENTER = { x: 0, z: 0 } as const;
@@ -22,6 +23,10 @@ export const RECALL_ITEM = 'pierre-rappel';
 export const RECALL_CHANNEL_MS = 3_000;
 /** Délai après le dernier dégât ou la dernière poursuite pendant lequel le retour est refusé (ms). */
 export const RECALL_COMBAT_MS = 5_000;
+/** Waypoints rapides : id factice dans `use{item}` (`waypoint:<zoneId>`) demandant un téléport vers une zone. */
+export const WAYPOINT_PREFIX = 'waypoint:';
+/** Cooldown commun aux waypoints et à la pierre de rappel après une téléportation (ms, anti-spam). */
+export const WAYPOINT_COOLDOWN_MS = 3_000;
 /** Nombre maximum de quêtes actives simultanément. */
 export const MAX_ACTIVE_QUESTS = 6;
 
@@ -181,6 +186,10 @@ export const ITEMS: Record<string, ItemDef> = {
   'avertissement-de-cael': {
     id: 'avertissement-de-cael', name: 'Avertissement de Cael', icon: '📜',
     description: 'Un avertissement scellé de Cael la guetteuse, à remettre à Maëlle la passeuse au Marais du Couchant.',
+  },
+  'avertissement-de-maelle': {
+    id: 'avertissement-de-maelle', name: 'Avertissement de Maëlle', icon: '📜',
+    description: 'Un avertissement scellé de Maëlle la passeuse, à remettre à Halvard le veilleur aux Crêtes de Givre.',
   },
   'rapport-du-veilleur': {
     id: 'rapport-du-veilleur', name: 'Rapport du veilleur', icon: '🧾',
@@ -648,7 +657,7 @@ export const QUESTS: QuestDef[] = [
     id: 'q-eclaireur', title: 'Tenir la lisière', summary: 'Perrin l’éclaireur veut une lisière dégagée avant la nuit. Éclaircis encore la harde.',
     giver: 'npc-eclaireur', turnIn: 'npc-eclaireur', zone: 'lisiere', minLevel: 2, requires: ['q-sangliers'],
     objectives: [{ kind: 'kill', target: 'sanglier', count: 10, label: 'Vaincre des sangliers' }],
-    rewards: { xp: 173, gold: 15, items: [{ id: 'potion-soin', count: 1 }] },
+    rewards: { xp: 229, gold: 15, items: [{ id: 'potion-soin', count: 1 }] },
   },
   {
     id: 'q-solitaire', title: 'Le Vieux Solitaire', summary: 'Un vieux mâle balafré retourne la lisière chaque nuit. Perrin te prévient : celui-là ne tombe pas en trois coups.',
@@ -745,6 +754,13 @@ export const QUESTS: QuestDef[] = [
     giver: 'npc-passeuse', turnIn: 'npc-passeuse', zone: 'marais', minLevel: 12, requires: ['q-dos-de-pierre'],
     objectives: [{ kind: 'kill', target: 'vieille-ecaille', count: 1, label: 'Vaincre la Vieille Écaille' }],
     rewards: { xp: 4320, gold: 150, items: [{ id: 'potion-majeure', count: 2 }] },
+  },
+  {
+    id: 'q-avertissement-maelle', title: 'Avertissement pour les Crêtes', summary: 'Le marais est tenu, mais la menace remonte vers les Crêtes de Givre. Maëlle te confie un pli scellé pour Halvard le veilleur.',
+    giver: 'npc-passeuse', turnIn: 'npc-veilleur', minLevel: 13, requires: ['q-vieille-ecaille'],
+    startItems: [{ id: 'avertissement-de-maelle', count: 1 }],
+    objectives: [{ kind: 'deliver', target: 'avertissement-de-maelle', count: 1, label: 'Remettre l’avertissement à Halvard' }],
+    rewards: { xp: 1690, gold: 55 },
   },
   // --- Crêtes de Givre (13-16) : chaîne de Halvard
   {
@@ -1363,6 +1379,31 @@ export function recallRefusal(input: {
   if (Math.hypot(input.x - VILLAGE_CENTER.x, input.z - VILLAGE_CENTER.z) <= VILLAGE_SAFE_RADIUS) return 'Tu es déjà au village.';
   const since = input.now - input.lastCombatAt;
   if (input.lastCombatAt > 0 && since < RECALL_COMBAT_MS) return `Combat récent : retour impossible (${Math.ceil((RECALL_COMBAT_MS - since) / 1000)} s).`;
+  return null;
+}
+
+/** Centre d'une zone (moyenne de ses sommets) : point d'arrivée du téléport waypoint. */
+export function zoneCenter(z: ZoneDef): { x: number; z: number } {
+  const n = Math.max(1, z.poly.length);
+  return {
+    x: z.poly.reduce((a, p) => a + p[0], 0) / n,
+    z: z.poly.reduce((a, p) => a + p[1], 0) / n,
+  };
+}
+
+/**
+ * Refus de téléport waypoint (serveur autoritaire) : `null` = téléport possible.
+ * Le waypoint d'une zone s'ouvre quand CETTE zone est explorée à UNLOCK_RATIO (50 %) — état dérivé
+ * de la grille d'exploration, aucune persistance dédiée. `readyAt` = fin du cooldown partagé
+ * avec la pierre de rappel (téléportation précédente + WAYPOINT_COOLDOWN_MS).
+ */
+export function waypointRefusal(input: {
+  zone: ZoneDef | null; dead: boolean; progress: number; now: number; readyAt: number;
+}): string | null {
+  if (!input.zone) return 'Zone inconnue.';
+  if (input.dead) return 'Impossible en étant mort.';
+  if (input.progress < UNLOCK_RATIO) return `Waypoint verrouillé : explore ${input.zone.name} à ${Math.round(UNLOCK_RATIO * 100)} %.`;
+  if (input.now < input.readyAt) return `Téléportation recharge dans ${Math.ceil((input.readyAt - input.now) / 1000)} s.`;
   return null;
 }
 
