@@ -1,0 +1,16 @@
+# Contexte de build du serveur Node : uniquement ce que copie server/Dockerfile.
+.git
+.github
+node_modules
+**/node_modules
+**/dist
+tests
+docs
+scripts
+deploy
+*.md
+client/*
+!client/package.json
+server/cloudflare
+server/src/*.js
+server/src/*.tsbuildinfo

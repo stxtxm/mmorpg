@@ -1,4 +1,6 @@
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi, afterEach } from 'vitest';
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 import * as node from '../server/src/gameplay';
 import * as cf from '../server/cloudflare/src/gameplay';
 import * as mobs from '../server/src/mobs';
@@ -1153,5 +1155,122 @@ describe('journal de collection (bestiaire / collection / exploration)', () => {
     expect(log?.exploration.nowhere).toBeUndefined();
     expect(log?.rewards).toEqual(['lisiere:25']);
     expect(log?.npcs['npc-maire']).toBe(true);
+  });
+});
+
+describe('événements aléatoires (parité Node / Cloudflare)', () => {
+  const modules = [['Node', node], ['Cloudflare', cf]] as const;
+
+  afterEach(() => {
+    node.activeRandomEvents.length = 0;
+    cf.activeRandomEvents.length = 0;
+    vi.restoreAllMocks();
+  });
+
+  it('copies serveur Node et Cloudflare de gameplay.ts identiques', () => {
+    const src = readFileSync(resolve(import.meta.dirname, '../server/src/gameplay.ts'), 'utf8');
+    const worker = readFileSync(resolve(import.meta.dirname, '../server/cloudflare/src/gameplay.ts'), 'utf8');
+    expect(worker).toBe(src);
+  });
+
+  it('modèles : trois actions, cibles valides, durée de vie de 2 min', () => {
+    for (const [, mod] of modules) {
+      expect(mod.RANDOM_EVENT_ACTIONS).toEqual(['collect', 'kill', 'question']);
+      expect(mod.RANDOM_EVENT_TEMPLATES.map((t) => t.action)).toEqual(['collect', 'kill', 'question']);
+      for (const t of mod.RANDOM_EVENT_TEMPLATES) {
+        expect(t.timeoutMs).toBe(2 * 60_000);
+        if (t.action === 'collect') expect(mod.itemById(t.target!)).toBeDefined();
+        if (t.action === 'kill') expect(mobs.MOB_TYPES[t.target!]).toBeDefined();
+      }
+    }
+  });
+
+  it('trySpawnRandomEvent : fréquence, position à 10-50 u du village, expiration, anti-doublon proche', () => {
+    const now = 1_800_000_000_000;
+    vi.spyOn(Date, 'now').mockReturnValue(now);
+    const rnd = vi.spyOn(Math, 'random');
+    for (const [, mod] of modules) {
+      // Premier tirage au-delà de la chance par tick : aucun événement.
+      rnd.mockReturnValue(0.5);
+      expect(mod.trySpawnRandomEvent(1, [], 0, 0)).toBeNull();
+      expect(mod.activeRandomEvents).toHaveLength(0);
+
+      // Tirage nul : chance réussie, modèle 0, angle 0, distance 10 u.
+      rnd.mockReturnValue(0);
+      const ev = mod.trySpawnRandomEvent(1, [], 0, 0);
+      expect(ev).not.toBeNull();
+      expect(ev!.def).toMatchObject({
+        name: 'Rapporter un objet',
+        action: 'collect',
+        target: 'colis-de-mira',
+        timeoutMs: 120_000,
+      });
+      expect(ev!.def.x).toBeCloseTo(10, 6);
+      expect(ev!.def.z).toBeCloseTo(0, 6);
+      expect(ev!.expiresAt).toBe(now + 120_000);
+      expect(mod.activeRandomEvents).toEqual([ev]);
+
+      // Un événement actif à moins de 30 u du joueur bloque le spawn suivant.
+      rnd.mockReturnValue(0);
+      expect(mod.trySpawnRandomEvent(1, [], 10, 5)).toBeNull();
+      expect(mod.activeRandomEvents).toHaveLength(1);
+      mod.activeRandomEvents.length = 0;
+    }
+  });
+
+  it('interactRandomEvent : récompense or / XP / potion, message selon action, retrait de l’événement', () => {
+    const now = 1_800_000_000_000;
+    const rnd = vi.spyOn(Math, 'random');
+    for (const [, mod] of modules) {
+      const [collect, kill, question] = mod.RANDOM_EVENT_TEMPLATES;
+      for (const t of mod.RANDOM_EVENT_TEMPLATES) {
+        mod.activeRandomEvents.push({ def: { ...t, x: 15, z: 5 }, expiresAt: now + 120_000 });
+      }
+
+      rnd.mockReturnValueOnce(0).mockReturnValueOnce(0); // or : 10-50, ici 10
+      const gold = mod.interactRandomEvent(collect.id, 3);
+      expect(gold).toMatchObject({ ok: true, reward: { gold: 10, xp: 0 } });
+      expect(gold?.reason).toContain('objet');
+
+      rnd.mockReturnValueOnce(0.5).mockReturnValueOnce(0); // XP : 50-200, ici 50
+      const xp = mod.interactRandomEvent(kill.id, 3);
+      expect(xp).toMatchObject({ ok: true, reward: { gold: 0, xp: 50 } });
+      expect(xp?.reason).toContain('monstre');
+
+      rnd.mockReturnValueOnce(0.9); // potion mineure
+      const item = mod.interactRandomEvent(question.id, 3);
+      expect(item).toMatchObject({ ok: true, reward: { gold: 0, xp: 0, item: 'potion-soin' } });
+      expect(item?.reason).toContain('question');
+
+      expect(mod.activeRandomEvents).toHaveLength(0);
+      expect(mod.interactRandomEvent(question.id, 3)).toBeNull();
+    }
+  });
+
+  it('updateRandomEvents : retire les événements expirés et plafonne à 5 actifs', () => {
+    for (const [, mod] of modules) {
+      const tpl = mod.RANDOM_EVENT_TEMPLATES[0];
+      const mk = (id: string, expiresAt: number) => ({ def: { ...tpl, id, x: 10, z: 0 }, expiresAt });
+      mod.activeRandomEvents.push(mk('expire', 1_000), mk('garde', 5_000));
+      mod.updateRandomEvents(2_000);
+      expect(mod.activeRandomEvents.map((e) => e.def.id)).toEqual(['garde']);
+
+      mod.activeRandomEvents.length = 0;
+      for (let i = 0; i < 7; i++) mod.activeRandomEvents.push(mk(`e${i}`, 5_000));
+      mod.updateRandomEvents(2_000);
+      expect(mod.activeRandomEvents).toHaveLength(5);
+      expect(mod.activeRandomEvents.map((e) => e.def.id)).toEqual(['e0', 'e1', 'e2', 'e3', 'e4']);
+      mod.activeRandomEvents.length = 0;
+    }
+  });
+
+  it('isPlayerNearRandomEvent : anneau de 10 à 50 u autour du village', () => {
+    for (const [, mod] of modules) {
+      expect(mod.isPlayerNearRandomEvent(0, 0)).toBe(false);
+      expect(mod.isPlayerNearRandomEvent(9.9, 0)).toBe(false);
+      expect(mod.isPlayerNearRandomEvent(10, 0)).toBe(true);
+      expect(mod.isPlayerNearRandomEvent(0, 50)).toBe(true);
+      expect(mod.isPlayerNearRandomEvent(0, 50.1)).toBe(false);
+    }
   });
 });
