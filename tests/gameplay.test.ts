@@ -404,6 +404,18 @@ describe('contenu RPG (village, objets, PNJ, quêtes)', () => {
     expect(awardXp(4, 0, 290).xp).toBe(rewarded.xp);
   });
 
+  it('quête Tenir la lisière : quête principale du niveau 2, XP ajustée par la simulation (trois pas de +15 %)', () => {
+    const q = node.questById('q-eclaireur')!;
+    expect(q).toMatchObject({
+      title: 'Tenir la lisière', giver: 'npc-eclaireur', turnIn: 'npc-eclaireur', zone: 'lisiere', minLevel: 2, requires: ['q-sangliers'],
+      objectives: [{ kind: 'kill', target: 'sanglier', count: 10 }],
+      rewards: { xp: 229, gold: 15, items: [{ id: 'potion-soin', count: 1 }] },
+    });
+    // Réglage d’équilibrage : niveau 2 trop long (levels.2.minutes), trois pas de +15 % sur la quête principale.
+    expect(q.rewards.xp).toBe(Math.round(Math.round(Math.round(150 * 1.15) * 1.15) * 1.15));
+    expect(cf.questById('q-eclaireur')).toEqual(q);
+  });
+
   it('quête Le rapport de l’éclaireur : Perrin → Aldric après le Vieux Solitaire', () => {
     const q = node.questById('q-rapport-perrin')!;
     expect(q).toMatchObject({
