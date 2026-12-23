@@ -399,6 +399,40 @@ describe('contenu RPG (village, objets, PNJ, quêtes)', () => {
     expect(rewarded.xp).toBe(awardXp(3, 0, 90).xp);
   });
 
+  it('quête Le rapport du chasseur : Rowan → Aldric après Sangliers en pagaille', () => {
+    const q = node.questById('q-rapport-rowan')!;
+    expect(q).toMatchObject({
+      title: 'Le rapport du chasseur', giver: 'npc-chasseur', turnIn: 'npc-maire', minLevel: 1, requires: ['q-sangliers'],
+      startItems: [{ id: 'rapport-de-rowan', count: 1 }],
+      objectives: [{ kind: 'deliver', target: 'rapport-de-rowan', count: 1 }],
+      rewards: { xp: 40, gold: 8 },
+    });
+    const item = node.itemById('rapport-de-rowan')!;
+    expect(item).toMatchObject({ id: 'rapport-de-rowan', name: 'Rapport de chasse', icon: '🧾' });
+    expect(item.description).toContain('Aldric');
+    expect(cf.questById('q-rapport-rowan')).toEqual(q);
+    expect(cf.itemById('rapport-de-rowan')).toEqual(item);
+    // Proposée par Rowan seulement une fois « Sangliers en pagaille » terminée.
+    expect(node.canAcceptQuest(q, [], 1).ok).toBe(false);
+    const done = [{ id: 'q-sangliers', progress: [6], acceptedAt: 1, completedAt: 2 }];
+    expect(node.canAcceptQuest(q, done, 1).ok).toBe(true);
+    expect(node.questOffers('npc-chasseur', done, 1).map((x) => x.id)).toContain('q-rapport-rowan');
+    expect(node.questOffers('npc-maire', done, 1).map((x) => x.id)).not.toContain('q-rapport-rowan');
+    // L'acceptation remet le rapport ; seul le maire peut le recevoir, et il est consommé.
+    const accepted = node.acceptQuest(done, q, {}, 3);
+    expect(accepted.items['rapport-de-rowan']).toBe(1);
+    const state = accepted.quests.find((x) => x.id === q.id)!;
+    expect(node.questReady(q, state, accepted.items)).toBe(true);
+    expect(node.questTurnIns('npc-maire', accepted.quests, accepted.items).map((x) => x.id)).toContain('q-rapport-rowan');
+    expect(node.questTurnIns('npc-chasseur', accepted.quests, accepted.items).map((x) => x.id)).not.toContain('q-rapport-rowan');
+    const turned = node.turnInQuest(accepted.quests, q, accepted.items, 4);
+    expect(turned.items['rapport-de-rowan']).toBeUndefined();
+    expect(turned.quests.find((x) => x.id === q.id)!.completedAt).toBe(4);
+    const rewarded = node.applyQuestRewards(q, 1, 0, 0, turned.items);
+    expect(rewarded.gold).toBe(8);
+    expect(rewarded.xp).toBe(awardXp(1, 0, 40).xp);
+  });
+
   it('Des crocs pour la forge : Bruni, niveau 5 après La lame du village et Sentiers sûrs, 6 crocs, 450 XP et 30 or', () => {
     const q = node.questById('q-crocs-forge')!;
     expect(q).toMatchObject({
