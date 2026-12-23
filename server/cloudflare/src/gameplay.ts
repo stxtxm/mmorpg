@@ -715,6 +715,12 @@ export const QUESTS: QuestDef[] = [
     rewards: { xp: 2180, gold: 85, items: [{ id: 'potion-majeure', count: 1 }] },
   },
   {
+    id: 'q-plaques-carapace', title: 'Plaques pour le bac', summary: 'Les plaques des tortues des vases ne se fendent pas. Maëlle veut en renforcer le bac : le passage sera sûr.',
+    giver: 'npc-passeuse', turnIn: 'npc-passeuse', zone: 'marais', minLevel: 11, requires: ['q-dos-de-pierre'],
+    objectives: [{ kind: 'collect', target: 'plaque-de-carapace', count: 6, label: 'Récupérer des plaques de carapace' }],
+    rewards: { xp: 2180, gold: 70 },
+  },
+  {
     id: 'q-vieille-ecaille', title: 'La Vieille Écaille', summary: 'Au cœur du marais dort une tortue plus vieille que le village. Maëlle veut traverser sans la réveiller ; il est trop tard pour ça.',
     giver: 'npc-passeuse', turnIn: 'npc-passeuse', zone: 'marais', minLevel: 12, requires: ['q-dos-de-pierre'],
     objectives: [{ kind: 'kill', target: 'vieille-ecaille', count: 1, label: 'Vaincre la Vieille Écaille' }],

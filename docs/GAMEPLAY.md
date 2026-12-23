@@ -126,7 +126,7 @@ gauche de l'écran) et `+Z` au **sud** (en bas).
   jamais un monstre au repos.
 - **Combat à plusieurs** (partage par contribution) : à la mort d'un monstre, chaque joueur dont la
   part des dégâts atteint `min(10 %, 0,5 ÷ n)` reçoit `XP du monstre × part des dégâts ×
-  (1 + 0,15 × min(3, n − 1))` (seul : tout ; à deux : 57,5 % chacun ; +45 % au plus), sa part de l'or
+  (1 + 0,10 × min(3, n − 1))` (seul : tout ; à deux : 55 % chacun ; +30 % au plus), sa part de l'or
   au prorata (la somme est conservée) et le crédit de quête ; le butin va à un seul, tiré au sort
   selon les dégâts.
 
@@ -190,6 +190,7 @@ objets de départ et redevient disponible.
 | Les eaux qui sifflent | Maëlle | 10 | Le repaire des vieux ours | vaincre 8 vipères des roseaux | 1 800 XP, 70 or, grande potion |
 | Peaux de vipère | Maëlle | 10 | Les eaux qui sifflent | rapporter 6 écailles de vipère | 1 800 XP, 70 or |
 | Les dos de pierre | Maëlle | 11 | Les eaux qui sifflent | vaincre 6 tortues des vases | 2 180 XP, 85 or, grande potion |
+| Plaques pour le bac | Maëlle | 11 | Les dos de pierre | rapporter 6 plaques de carapace | 2 180 XP, 70 or |
 | La Vieille Écaille | Maëlle | 12 | Les dos de pierre | vaincre la Vieille Écaille | 4 320 XP, 150 or, 2 grandes potions |
 | Ombres blanches | Halvard | 13 | La Vieille Écaille | vaincre 8 lynx des neiges | 3 040 XP, 100 or, grande potion |
 | Fourrures pour l'hiver | Halvard | 13 | Ombres blanches | rapporter 6 fourrures de givre | 3 040 XP, 100 or |
@@ -197,7 +198,7 @@ objets de départ et redevient disponible.
 | Griffe-Blanche | Halvard | 15 | Les seigneurs des crêtes | vaincre Griffe-Blanche | 6 750 XP, 200 or, 3 grandes potions |
 | Le rapport du veilleur | Halvard → Aldric | 15 | Griffe-Blanche | remettre le rapport du veilleur | 2 250 XP, 150 or |
 
-Les 37 quêtes rapportent 45 357 XP, le tiers du chemin jusqu'au niveau 16. Règle pour le contenu
+Les 38 quêtes rapportent 47 537 XP, le tiers du chemin jusqu'au niveau 16. Règle pour le contenu
 futur : quête ordinaire = 18 % de `xpToNext(niveau requis)`, quête d'élite = 30 %, livraison = 10 %
 (les quêtes du village gardent leurs valeurs ; les deux élites de niveau 9, Œil-Pâle et le
 Patriarche, sont à 1 756 XP, et « Le repaire des vieux ours » à 762 XP, après réglage par la
