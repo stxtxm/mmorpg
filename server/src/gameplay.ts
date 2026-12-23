@@ -667,7 +667,7 @@ export const QUESTS: QuestDef[] = [
     id: 'q-oeil-pale', title: 'Œil-Pâle', summary: 'Un loup de brume à l’œil délavé règne sur les hautes bruyères. Ysolde ne veut plus l’entendre hurler.',
     giver: 'npc-ermite', turnIn: 'npc-ermite', zone: 'landes', minLevel: 9, requires: ['q-veillee'],
     objectives: [{ kind: 'kill', target: 'oeil-pale', count: 1, label: 'Vaincre Œil-Pâle' }],
-    rewards: { xp: 2066, gold: 100, items: [{ id: 'potion-majeure', count: 2 }] },
+    rewards: { xp: 1756, gold: 100, items: [{ id: 'potion-majeure', count: 2 }] },
   },
   // --- Falaises du Sud (8-10)
   {
@@ -686,7 +686,7 @@ export const QUESTS: QuestDef[] = [
     id: 'q-patriarche', title: 'Le Patriarche', summary: 'Le plus vieux des ours des falaises tient le col. Cael veut le passage libre vers l’ouest avant l’hiver.',
     giver: 'npc-guetteur', turnIn: 'npc-guetteur', zone: 'falaises', minLevel: 9, requires: ['q-falaises'],
     objectives: [{ kind: 'kill', target: 'patriarche', count: 1, label: 'Vaincre le Patriarche des falaises' }],
-    rewards: { xp: 2066, gold: 100, items: [{ id: 'potion-majeure', count: 2 }] },
+    rewards: { xp: 1756, gold: 100, items: [{ id: 'potion-majeure', count: 2 }] },
   },
   {
     id: 'q-avertissement-cael', title: 'Avertissement pour le Marais', summary: 'Cael te confie un avertissement scellé pour Maëlle la passeuse : les falaises sont tenues, mais la menace descend vers le Marais du Couchant.',
@@ -713,6 +713,12 @@ export const QUESTS: QuestDef[] = [
     giver: 'npc-passeuse', turnIn: 'npc-passeuse', zone: 'marais', minLevel: 11, requires: ['q-sifflantes'],
     objectives: [{ kind: 'kill', target: 'tortue-des-vases', count: 6, label: 'Vaincre des tortues des vases' }],
     rewards: { xp: 2180, gold: 85, items: [{ id: 'potion-majeure', count: 1 }] },
+  },
+  {
+    id: 'q-plaques-carapace', title: 'Plaques pour le bac', summary: 'Les plaques des tortues des vases ne se fendent pas. Maëlle veut en renforcer le bac : le passage sera sûr.',
+    giver: 'npc-passeuse', turnIn: 'npc-passeuse', zone: 'marais', minLevel: 11, requires: ['q-dos-de-pierre'],
+    objectives: [{ kind: 'collect', target: 'plaque-de-carapace', count: 6, label: 'Récupérer des plaques de carapace' }],
+    rewards: { xp: 2180, gold: 70 },
   },
   {
     id: 'q-vieille-ecaille', title: 'La Vieille Écaille', summary: 'Au cœur du marais dort une tortue plus vieille que le village. Maëlle veut traverser sans la réveiller ; il est trop tard pour ça.',
