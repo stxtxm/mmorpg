@@ -1,11 +1,27 @@
+/// <reference types="node" />
 import { defineConfig } from 'vite';
 import { VitePWA } from 'vite-plugin-pwa';
+import { execSync } from 'node:child_process';
+
+// Version du build : court SHA + date du commit, injectée dans le bundle et affichée
+// dans le menu (onglets Infos et Notes de patch) pour identifier la version en jeu.
+// Repli « dev » hors checkout git (éditeur sans .git, archive source).
+function buildInfo(): string {
+  try {
+    const sha = execSync('git rev-parse --short HEAD', { stdio: ['ignore', 'pipe', 'ignore'] }).toString().trim();
+    const date = execSync('git log -1 --format=%cs', { stdio: ['ignore', 'pipe', 'ignore'] }).toString().trim();
+    return `${sha} · ${date}`;
+  } catch {
+    return 'dev';
+  }
+}
 
 // PWA "propre" : installable, fullscreen, hors-ligne pour le shell, mises à jour auto.
 // NB accessibilité : on ne bloque PAS le zoom utilisateur (pas de maximum-scale/user-scalable=no).
 // Le canvas seul a touch-action:none pour éviter le pinch-zoom sur le jeu.
 export default defineConfig({
   base: './',
+  define: { __BUILD_INFO__: JSON.stringify(buildInfo()) },
   server: { host: true, port: 5173 },
   build: {
     target: 'es2022',

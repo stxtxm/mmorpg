@@ -873,15 +873,22 @@ export class Hud {
       const [x, y] = mapPos(n.x, n.z);
       return `<path d="M${x} ${y - 2.4}L${x + 2.4} ${y}L${x} ${y + 2.4}L${x - 2.4} ${y}Z" class="map-npc"><title>${escapeText(n.name)} · ${escapeText(n.where)}</title></path>`;
     }).join('');
-    // Waypoints ouverts (zone explorée à 50 %) : pastille dorée cliquable au centre de la zone.
-    const wps = zones.filter((z) => waypoints.has(z.id)).map((z) => {
+    // Waypoints : pastille au centre de CHAQUE zone — grise verrouillée (exploration < 50 %),
+    // dorée cliquable quand le waypoint est ouvert. Le joueur voit la mécanique dès la première carte.
+    const wps = zones.map((z) => {
       const [x, y] = mapPos(...zoneCenter(z.poly));
-      return `<circle cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="2.4" class="map-waypoint" data-waypoint="${escapeText(z.id)}"><title>Waypoint · ${escapeText(z.name)} — clic pour téléporter</title></circle>`;
+      const open = waypoints.has(z.id);
+      const title = open
+        ? `Waypoint · ${z.name} — clic pour téléporter`
+        : `Waypoint verrouillé · ${z.name} : explore la zone à 50 %`;
+      return open
+        ? `<circle cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="2.4" class="map-waypoint" data-waypoint="${escapeText(z.id)}"><title>${escapeText(title)}</title></circle>`
+        : `<circle cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="2" class="map-waypoint" data-locked="true"><title>${escapeText(title)}</title></circle>`;
     }).join('');
     const levels = zones.map((z) => z.levelMin);
     const maxLevel = Math.max(...zones.map((z) => z.levelMax));
     const svg = `
-      <svg class="map-svg" viewBox="${view.x.toFixed(1)} ${view.y.toFixed(1)} ${view.size.toFixed(1)} ${view.size.toFixed(1)}" role="img" aria-label="Carte du monde, le nord en haut : le village, les zones de chasse en couleur autour, les habitants en losange, les monstres proches de vous en rouge, les waypoints ouverts en doré, et vous en blanc.">
+      <svg class="map-svg" viewBox="${view.x.toFixed(1)} ${view.y.toFixed(1)} ${view.size.toFixed(1)} ${view.size.toFixed(1)}" role="img" aria-label="Carte du monde, le nord en haut : le village, les zones de chasse en couleur autour, les habitants en losange, les monstres proches de vous en rouge, les waypoints (dorés ouverts, gris verrouillés), et vous en blanc.">
         <defs>
           <pattern id="map-locked" width="7" height="7" patternUnits="userSpaceOnUse" patternTransform="rotate(35)">
             <rect width="7" height="7" fill="rgba(14,20,38,.72)"/>
@@ -922,7 +929,7 @@ export class Hud {
         <div class="body">
           <div class="map-fig">${svg}<div aria-hidden="true">${tags}<span class="map-north">N</span></div></div>
           <p class="map-where" data-map-where aria-live="polite"></p>
-          <p class="map-legend"><span>◆ habitants</span><span>● monstres proches</span><span>◉ vous</span><span>▨ zone verrouillée</span><span>✦ waypoint (clic pour téléporter)</span><span>50 % d'exploration ouvre la zone suivante</span></p>
+          <p class="map-legend"><span>◆ habitants</span><span>● monstres proches</span><span>◉ vous</span><span>▨ zone verrouillée</span><span>✦ waypoint ouvert (clic pour téléporter)</span><span>○ waypoint verrouillé (explore la zone à 50 %)</span><span>50 % d'exploration ouvre la zone suivante</span></p>
           <h3>Zones de chasse</h3>
           <ul class="map-list map-zones">${zoneList}</ul>
           <h3>Repères</h3>
