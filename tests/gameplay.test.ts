@@ -168,8 +168,10 @@ describe('contenu RPG (village, objets, PNJ, quêtes)', () => {
       giver: 'npc-ermite', turnIn: 'npc-ermite', zone: 'landes', minLevel: 9, requires: ['q-veillee'],
       objectives: [{ kind: 'kill', target: 'oeil-pale', count: 1, label: 'Vaincre Œil-Pâle' }],
     });
-    // −15 % par rapport aux 30 % de xpToNext(9) : réglage d’équilibrage du niveau 9 (docs/GAMEPLAY.md).
-    expect(q.rewards).toEqual({ xp: 2066, gold: 100, items: [{ id: 'potion-majeure', count: 2 }] });
+    // Deux pas de −15 % par rapport aux 30 % de xpToNext(9) : réglage d’équilibrage du niveau 9 (docs/GAMEPLAY.md).
+    expect(q.rewards).toEqual({ xp: 1756, gold: 100, items: [{ id: 'potion-majeure', count: 2 }] });
+    const step15 = (xp: number): number => Math.round(xp * 0.85);
+    expect(q.rewards.xp).toBe(step15(step15(Math.round(0.3 * xpToNext(9)))));
     expect(q.rewards.xp).toBeLessThan(Math.round(0.3 * xpToNext(9)));
     // Même palier que le Patriarche (élite de niveau voisin), une seule quête pour cette élite, placée après La veillée.
     expect(q.rewards).toEqual(node.questById('q-patriarche')!.rewards);

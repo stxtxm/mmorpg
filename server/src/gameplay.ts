@@ -667,7 +667,7 @@ export const QUESTS: QuestDef[] = [
     id: 'q-oeil-pale', title: 'Œil-Pâle', summary: 'Un loup de brume à l’œil délavé règne sur les hautes bruyères. Ysolde ne veut plus l’entendre hurler.',
     giver: 'npc-ermite', turnIn: 'npc-ermite', zone: 'landes', minLevel: 9, requires: ['q-veillee'],
     objectives: [{ kind: 'kill', target: 'oeil-pale', count: 1, label: 'Vaincre Œil-Pâle' }],
-    rewards: { xp: 2066, gold: 100, items: [{ id: 'potion-majeure', count: 2 }] },
+    rewards: { xp: 1756, gold: 100, items: [{ id: 'potion-majeure', count: 2 }] },
   },
   // --- Falaises du Sud (8-10)
   {
@@ -686,7 +686,7 @@ export const QUESTS: QuestDef[] = [
     id: 'q-patriarche', title: 'Le Patriarche', summary: 'Le plus vieux des ours des falaises tient le col. Cael veut le passage libre vers l’ouest avant l’hiver.',
     giver: 'npc-guetteur', turnIn: 'npc-guetteur', zone: 'falaises', minLevel: 9, requires: ['q-falaises'],
     objectives: [{ kind: 'kill', target: 'patriarche', count: 1, label: 'Vaincre le Patriarche des falaises' }],
-    rewards: { xp: 2066, gold: 100, items: [{ id: 'potion-majeure', count: 2 }] },
+    rewards: { xp: 1756, gold: 100, items: [{ id: 'potion-majeure', count: 2 }] },
   },
   {
     id: 'q-avertissement-cael', title: 'Avertissement pour le Marais', summary: 'Cael te confie un avertissement scellé pour Maëlle la passeuse : les falaises sont tenues, mais la menace descend vers le Marais du Couchant.',
