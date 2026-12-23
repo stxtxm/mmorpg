@@ -168,8 +168,10 @@ describe('contenu RPG (village, objets, PNJ, quêtes)', () => {
       giver: 'npc-ermite', turnIn: 'npc-ermite', zone: 'landes', minLevel: 9, requires: ['q-veillee'],
       objectives: [{ kind: 'kill', target: 'oeil-pale', count: 1, label: 'Vaincre Œil-Pâle' }],
     });
-    // −15 % par rapport aux 30 % de xpToNext(9) : réglage d’équilibrage du niveau 9 (docs/GAMEPLAY.md).
-    expect(q.rewards).toEqual({ xp: 2066, gold: 100, items: [{ id: 'potion-majeure', count: 2 }] });
+    // Deux pas de −15 % par rapport aux 30 % de xpToNext(9) : réglage d’équilibrage du niveau 9 (docs/GAMEPLAY.md).
+    expect(q.rewards).toEqual({ xp: 1756, gold: 100, items: [{ id: 'potion-majeure', count: 2 }] });
+    const step15 = (xp: number): number => Math.round(xp * 0.85);
+    expect(q.rewards.xp).toBe(step15(step15(Math.round(0.3 * xpToNext(9)))));
     expect(q.rewards.xp).toBeLessThan(Math.round(0.3 * xpToNext(9)));
     // Même palier que le Patriarche (élite de niveau voisin), une seule quête pour cette élite, placée après La veillée.
     expect(q.rewards).toEqual(node.questById('q-patriarche')!.rewards);
@@ -275,16 +277,19 @@ describe('contenu RPG (village, objets, PNJ, quêtes)', () => {
     expect(cf.questById('q-falaises')).toEqual(q);
   });
 
-  it('quête La meute des Ombres : quête principale du niveau 4, XP ajustée par la simulation (sept pas de −15 %)', () => {
+  it('quête La meute des Ombres : quête principale du niveau 4, XP ajustée par la simulation (dix-sept pas de −15 %)', () => {
     const q = node.questById('q-loups')!;
     expect(q).toMatchObject({
       giver: 'npc-garde', turnIn: 'npc-garde', zone: 'bois-sombres', minLevel: 4,
       objectives: [{ kind: 'kill', target: 'loup-gris', count: 6 }],
-      rewards: { xp: 80, gold: 20 },
+      rewards: { xp: 15, gold: 20 },
     });
-    // Réglage d’équilibrage : niveau 4 trop court (levels.4.minutes), sept pas de −15 % sur la quête principale.
+    // Réglage d’équilibrage : niveau 4 trop court (levels.4.minutes), dix-sept pas de −15 % sur la quête principale (plancher 15 XP).
     const step15 = (xp: number): number => Math.round(xp * 0.85 / 5) * 5;
-    expect(q.rewards.xp).toBe(step15(step15(step15(step15(step15(step15(step15(245))))))));
+    let xp = 245;
+    for (let i = 0; i < 17; i += 1) xp = step15(xp);
+    expect(xp).toBe(15);
+    expect(q.rewards.xp).toBe(xp);
     expect(cf.questById('q-loups')).toEqual(q);
   });
 
@@ -466,6 +471,40 @@ describe('contenu RPG (village, objets, PNJ, quêtes)', () => {
     expect(node.questOffers('npc-forgeron', turned.quests, 5).map((x) => x.id)).not.toContain('q-crocs-forge');
     expect(node.questTurnIns('npc-forgeron', turned.quests, { 'croc-de-loup': 6 }).map((x) => x.id)).not.toContain('q-crocs-forge');
     expect(node.canAcceptQuest(q, turned.quests, 5).ok).toBe(false);
+  });
+
+  it('Plaques pour le bac : Maëlle, niveau 11 après Les dos de pierre, 6 plaques, 2 180 XP et 70 or', () => {
+    const q = node.questById('q-plaques-carapace')!;
+    expect(q).toMatchObject({
+      title: 'Plaques pour le bac',
+      giver: 'npc-passeuse', turnIn: 'npc-passeuse', zone: 'marais', minLevel: 11, requires: ['q-dos-de-pierre'],
+      objectives: [{ kind: 'collect', target: 'plaque-de-carapace', count: 6 }],
+      rewards: { xp: 2180, gold: 70 },
+    });
+    expect(q.daily).toBeUndefined();
+    expect(q.rewards.xp).toBe(Math.round(0.18 * xpToNext(11) / 5) * 5);
+    expect(cf.questById('q-plaques-carapace')).toEqual(q);
+    const done = [{ id: 'q-dos-de-pierre', progress: [6], acceptedAt: 1, completedAt: 2 }];
+    expect(node.canAcceptQuest(q, done, 10).ok).toBe(false);
+    expect(node.canAcceptQuest(q, [], 11).ok).toBe(false);
+    expect(node.canAcceptQuest(q, done, 11).ok).toBe(true);
+    expect(node.questOffers('npc-passeuse', done, 11).map((x) => x.id)).toContain('q-plaques-carapace');
+    expect(node.questOffers('npc-maire', done, 11).map((x) => x.id)).not.toContain('q-plaques-carapace');
+    const accepted = node.acceptQuest(done, q, {}, 3);
+    const state = accepted.quests.find((x) => x.id === q.id)!;
+    expect(node.questReady(q, state, { 'plaque-de-carapace': 5 })).toBe(false);
+    expect(node.questReady(q, state, { 'plaque-de-carapace': 6 })).toBe(true);
+    expect(node.objectiveProgress(q, state, { 'plaque-de-carapace': 6 })).toEqual([6]);
+    expect(node.questTurnIns('npc-maire', accepted.quests, { 'plaque-de-carapace': 6 }).map((x) => x.id)).not.toContain('q-plaques-carapace');
+    expect(node.questTurnIns('npc-passeuse', accepted.quests, { 'plaque-de-carapace': 6 }).map((x) => x.id)).toContain('q-plaques-carapace');
+    const turned = node.turnInQuest(accepted.quests, q, { 'plaque-de-carapace': 6 }, 4, 0);
+    expect(turned.quests.find((x) => x.id === q.id)!.completedAt).toBe(4);
+    expect(turned.items['plaque-de-carapace']).toBeUndefined();
+    const rewarded = node.applyQuestRewards(q, 11, 0, 0, turned.items);
+    expect(rewarded.gold).toBe(70);
+    expect(awardXp(11, 0, 2180).xp).toBe(rewarded.xp);
+    expect(node.questOffers('npc-passeuse', turned.quests, 11).map((x) => x.id)).not.toContain('q-plaques-carapace');
+    expect(node.canAcceptQuest(q, turned.quests, 11).ok).toBe(false);
   });
 
   it('Ordre pour les Bois des Ombres : Aldric → Tomas, niveau 4 après La lame, 160 XP et 20 or', () => {
@@ -706,8 +745,8 @@ describe('quête du colis de Mira pour Perrin (#193)', () => {
 describe('combat à plusieurs : partage par contribution', () => {
   const rng = (v: number) => () => v;
 
-  it('bonus de groupe (+15 % par contributeur, +45 % au plus) et part minimale (10 %, 0,5 / n en foule)', () => {
-    expect([1, 2, 3, 4, 5, 20].map(groupXpBonus)).toEqual([1, 1.15, 1.3, 1.45, 1.45, 1.45]);
+  it('bonus de groupe (+10 % par contributeur, +30 % au plus) et part minimale (10 %, 0,5 / n en foule)', () => {
+    expect([1, 2, 3, 4, 5, 20].map(groupXpBonus)).toEqual([1, 1.1, 1.2, 1.3, 1.3, 1.3]);
     expect([1, 2, 5, 10, 20].map(minShare)).toEqual([0.1, 0.1, 0.1, 0.05, 0.025]);
   });
 
@@ -719,11 +758,11 @@ describe('combat à plusieurs : partage par contribution', () => {
     expect(killShares({ p1: 0 }, 3, rng(0.5))).toEqual([]);
   });
 
-  it('à deux : XP à la part des dégâts × 1,15, or au prorata sans en créer, butin à un seul', () => {
+  it('à deux : XP à la part des dégâts × 1,10, or au prorata sans en créer, butin à un seul', () => {
     const shares = killShares({ p1: 90, p2: 30 }, 7, rng(0.8));
     expect(shares).toEqual([
-      { id: 'p1', xp: 0.75 * 1.15, gold: 5, loot: false },
-      { id: 'p2', xp: 0.25 * 1.15, gold: 2, loot: true }, // tirage 0,8 × 120 = 96 > 90 : le second
+      { id: 'p1', xp: 0.75 * 1.1, gold: 5, loot: false },
+      { id: 'p2', xp: 0.25 * 1.1, gold: 2, loot: true }, // tirage 0,8 × 120 = 96 > 90 : le second
     ]);
     expect(killShares({ p1: 90, p2: 30 }, 7, rng(0.1)).map((s) => s.loot)).toEqual([true, false]);
     for (const gold of [0, 1, 2, 7, 13, 66]) {
@@ -740,7 +779,7 @@ describe('combat à plusieurs : partage par contribution', () => {
     const crowd = Object.fromEntries(Array.from({ length: 20 }, (_, i) => [`p${i}`, 5]));
     const split = killShares(crowd, 40, rng(0.5));
     expect(split.length).toBe(20);
-    expect(split.every((s) => Math.abs(s.xp - 0.05 * 1.45) < 1e-12 && s.gold === 2)).toBe(true);
+    expect(split.every((s) => Math.abs(s.xp - 0.05 * 1.3) < 1e-12 && s.gold === 2)).toBe(true);
     expect(cfCombat.killShares({ p1: 90, p2: 30 }, 7, rng(0.8))).toEqual(killShares({ p1: 90, p2: 30 }, 7, rng(0.8)));
   });
 });
