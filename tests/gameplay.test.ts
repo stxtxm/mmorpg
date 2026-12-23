@@ -434,6 +434,40 @@ describe('contenu RPG (village, objets, PNJ, quêtes)', () => {
     expect(node.canAcceptQuest(q, turned.quests, 5).ok).toBe(false);
   });
 
+  it('Plaques pour le bac : Maëlle, niveau 11 après Les dos de pierre, 6 plaques, 2 180 XP et 70 or', () => {
+    const q = node.questById('q-plaques-carapace')!;
+    expect(q).toMatchObject({
+      title: 'Plaques pour le bac',
+      giver: 'npc-passeuse', turnIn: 'npc-passeuse', zone: 'marais', minLevel: 11, requires: ['q-dos-de-pierre'],
+      objectives: [{ kind: 'collect', target: 'plaque-de-carapace', count: 6 }],
+      rewards: { xp: 2180, gold: 70 },
+    });
+    expect(q.daily).toBeUndefined();
+    expect(q.rewards.xp).toBe(Math.round(0.18 * xpToNext(11) / 5) * 5);
+    expect(cf.questById('q-plaques-carapace')).toEqual(q);
+    const done = [{ id: 'q-dos-de-pierre', progress: [6], acceptedAt: 1, completedAt: 2 }];
+    expect(node.canAcceptQuest(q, done, 10).ok).toBe(false);
+    expect(node.canAcceptQuest(q, [], 11).ok).toBe(false);
+    expect(node.canAcceptQuest(q, done, 11).ok).toBe(true);
+    expect(node.questOffers('npc-passeuse', done, 11).map((x) => x.id)).toContain('q-plaques-carapace');
+    expect(node.questOffers('npc-maire', done, 11).map((x) => x.id)).not.toContain('q-plaques-carapace');
+    const accepted = node.acceptQuest(done, q, {}, 3);
+    const state = accepted.quests.find((x) => x.id === q.id)!;
+    expect(node.questReady(q, state, { 'plaque-de-carapace': 5 })).toBe(false);
+    expect(node.questReady(q, state, { 'plaque-de-carapace': 6 })).toBe(true);
+    expect(node.objectiveProgress(q, state, { 'plaque-de-carapace': 6 })).toEqual([6]);
+    expect(node.questTurnIns('npc-maire', accepted.quests, { 'plaque-de-carapace': 6 }).map((x) => x.id)).not.toContain('q-plaques-carapace');
+    expect(node.questTurnIns('npc-passeuse', accepted.quests, { 'plaque-de-carapace': 6 }).map((x) => x.id)).toContain('q-plaques-carapace');
+    const turned = node.turnInQuest(accepted.quests, q, { 'plaque-de-carapace': 6 }, 4, 0);
+    expect(turned.quests.find((x) => x.id === q.id)!.completedAt).toBe(4);
+    expect(turned.items['plaque-de-carapace']).toBeUndefined();
+    const rewarded = node.applyQuestRewards(q, 11, 0, 0, turned.items);
+    expect(rewarded.gold).toBe(70);
+    expect(awardXp(11, 0, 2180).xp).toBe(rewarded.xp);
+    expect(node.questOffers('npc-passeuse', turned.quests, 11).map((x) => x.id)).not.toContain('q-plaques-carapace');
+    expect(node.canAcceptQuest(q, turned.quests, 11).ok).toBe(false);
+  });
+
   it('Ordre pour les Bois des Ombres : Aldric → Tomas, niveau 4 après La lame, 160 XP et 20 or', () => {
     const item = node.itemById('ordre-du-maire')!;
     expect(item).toMatchObject({ id: 'ordre-du-maire', name: 'Ordre scellé du maire', icon: '✉️' });
