@@ -182,6 +182,10 @@ export const ITEMS: Record<string, ItemDef> = {
     id: 'avertissement-de-cael', name: 'Avertissement de Cael', icon: '📜',
     description: 'Un avertissement scellé de Cael la guetteuse, à remettre à Maëlle la passeuse au Marais du Couchant.',
   },
+  'avertissement-de-maelle': {
+    id: 'avertissement-de-maelle', name: 'Avertissement de Maëlle', icon: '📜',
+    description: 'Un avertissement scellé de Maëlle la passeuse, à remettre à Halvard le veilleur aux Crêtes de Givre.',
+  },
   'rapport-du-veilleur': {
     id: 'rapport-du-veilleur', name: 'Rapport du veilleur', icon: '🧾',
     description: 'Le rapport de Halvard sur les Crêtes de Givre, pour le maire Aldric.',
@@ -744,6 +748,13 @@ export const QUESTS: QuestDef[] = [
     giver: 'npc-passeuse', turnIn: 'npc-passeuse', zone: 'marais', minLevel: 12, requires: ['q-dos-de-pierre'],
     objectives: [{ kind: 'kill', target: 'vieille-ecaille', count: 1, label: 'Vaincre la Vieille Écaille' }],
     rewards: { xp: 4320, gold: 150, items: [{ id: 'potion-majeure', count: 2 }] },
+  },
+  {
+    id: 'q-avertissement-maelle', title: 'Avertissement pour les Crêtes', summary: 'Le marais est tenu, mais la menace remonte vers les Crêtes de Givre. Maëlle te confie un pli scellé pour Halvard le veilleur.',
+    giver: 'npc-passeuse', turnIn: 'npc-veilleur', minLevel: 13, requires: ['q-vieille-ecaille'],
+    startItems: [{ id: 'avertissement-de-maelle', count: 1 }],
+    objectives: [{ kind: 'deliver', target: 'avertissement-de-maelle', count: 1, label: 'Remettre l’avertissement à Halvard' }],
+    rewards: { xp: 1690, gold: 55 },
   },
   // --- Crêtes de Givre (13-16) : chaîne de Halvard
   {
