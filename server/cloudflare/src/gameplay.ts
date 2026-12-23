@@ -3,6 +3,7 @@
 // IMPORTANT : server/cloudflare/src/gameplay.ts doit rester IDENTIQUE (test de parité).
 
 import { ARMOR_HP, WEAPON_BONUS, awardXp, xpToNext } from './combat.js';
+import { UNLOCK_RATIO } from './zones.js';
 
 /** Centre du village : point d'apparition (et de réapparition) de tous les joueurs. */
 export const VILLAGE_CENTER = { x: 0, z: 0 } as const;
@@ -22,6 +23,10 @@ export const RECALL_ITEM = 'pierre-rappel';
 export const RECALL_CHANNEL_MS = 3_000;
 /** Délai après le dernier dégât ou la dernière poursuite pendant lequel le retour est refusé (ms). */
 export const RECALL_COMBAT_MS = 5_000;
+/** Waypoints rapides : id factice dans `use{item}` (`waypoint:<zoneId>`) demandant un téléport vers une zone. */
+export const WAYPOINT_PREFIX = 'waypoint:';
+/** Cooldown commun aux waypoints et à la pierre de rappel après une téléportation (ms, anti-spam). */
+export const WAYPOINT_COOLDOWN_MS = 3_000;
 /** Nombre maximum de quêtes actives simultanément. */
 export const MAX_ACTIVE_QUESTS = 6;
 
@@ -1362,6 +1367,31 @@ export function recallRefusal(input: {
   if (Math.hypot(input.x - VILLAGE_CENTER.x, input.z - VILLAGE_CENTER.z) <= VILLAGE_SAFE_RADIUS) return 'Tu es déjà au village.';
   const since = input.now - input.lastCombatAt;
   if (input.lastCombatAt > 0 && since < RECALL_COMBAT_MS) return `Combat récent : retour impossible (${Math.ceil((RECALL_COMBAT_MS - since) / 1000)} s).`;
+  return null;
+}
+
+/** Centre d'une zone (moyenne de ses sommets) : point d'arrivée du téléport waypoint. */
+export function zoneCenter(z: ZoneDef): { x: number; z: number } {
+  const n = Math.max(1, z.poly.length);
+  return {
+    x: z.poly.reduce((a, p) => a + p[0], 0) / n,
+    z: z.poly.reduce((a, p) => a + p[1], 0) / n,
+  };
+}
+
+/**
+ * Refus de téléport waypoint (serveur autoritaire) : `null` = téléport possible.
+ * Le waypoint d'une zone s'ouvre quand CETTE zone est explorée à UNLOCK_RATIO (50 %) — état dérivé
+ * de la grille d'exploration, aucune persistance dédiée. `readyAt` = fin du cooldown partagé
+ * avec la pierre de rappel (téléportation précédente + WAYPOINT_COOLDOWN_MS).
+ */
+export function waypointRefusal(input: {
+  zone: ZoneDef | null; dead: boolean; progress: number; now: number; readyAt: number;
+}): string | null {
+  if (!input.zone) return 'Zone inconnue.';
+  if (input.dead) return 'Impossible en étant mort.';
+  if (input.progress < UNLOCK_RATIO) return `Waypoint verrouillé : explore ${input.zone.name} à ${Math.round(UNLOCK_RATIO * 100)} %.`;
+  if (input.now < input.readyAt) return `Téléportation recharge dans ${Math.ceil((input.readyAt - input.now) / 1000)} s.`;
   return null;
 }
 

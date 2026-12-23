@@ -895,6 +895,23 @@ describe('boutique & potions', () => {
     expect(node.recallRefusal(base)).toBeNull();
   });
 
+  it('waypoints : centre de zone et règles de refus pures (Node / Cloudflare identiques)', () => {
+    const lisiere = node.ZONES.find((z) => z.id === 'lisiere')!;
+    const c = node.zoneCenter(lisiere);
+    const n = lisiere.poly.length;
+    expect(c.x).toBeCloseTo(lisiere.poly.reduce((a, p) => a + p[0], 0) / n, 9);
+    expect(c.z).toBeCloseTo(lisiere.poly.reduce((a, p) => a + p[1], 0) / n, 9);
+    expect(cf.zoneCenter(lisiere)).toEqual(c);
+    const base = { zone: lisiere, dead: false, progress: 1, now: 10_000, readyAt: 0 };
+    expect(node.waypointRefusal({ ...base, zone: null })).toBe('Zone inconnue.');
+    expect(node.waypointRefusal({ ...base, dead: true })).toBe('Impossible en étant mort.');
+    expect(node.waypointRefusal({ ...base, progress: 0.49 })).toBe('Waypoint verrouillé : explore Lisière de Clairière à 50 %.');
+    expect(node.waypointRefusal({ ...base, progress: 0.5 })).toBeNull(); // seuil exact : ouvert
+    expect(node.waypointRefusal({ ...base, now: 11_000, readyAt: 12_000 })).toBe('Téléportation recharge dans 1 s.');
+    expect(node.waypointRefusal(base)).toBeNull();
+    expect(cf.waypointRefusal(base)).toBeNull();
+  });
+
   it('potion : soigne, plafonne aux PV max, consomme une potion', () => {
     const items = { 'potion-soin': 2 };
     const r = node.usePotion(30, 100, items);

@@ -411,6 +411,7 @@ export const HUD_CSS = `
 #hud .map-north{top:8px;right:10px;display:grid;justify-items:center;font-size:12px;font-weight:800}
 #hud .map-north::before{content:"▲";font-size:9px}
 #hud .map-npc{fill:#f0c85a;stroke:#2a1e04;stroke-width:.35}
+#hud .map-waypoint{fill:var(--gold,#f0c85a);stroke:#2a1e04;stroke-width:.4;cursor:pointer;filter:drop-shadow(0 0 2px rgba(240,200,90,.8))}
 #hud .map-mob{fill:#ff6b5a;stroke:#2a0606;stroke-width:.35}
 #hud .map-player{fill:#fff;stroke:#0b1020;stroke-width:.8}
 #hud .map-where{display:flex;align-items:center;gap:7px;margin:0;font-size:13px;font-weight:700;min-height:18px}
