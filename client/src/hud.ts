@@ -32,6 +32,8 @@ export interface HudOptions {
   onJournal?: () => void;
   onMap?: () => void;
   onPotion?: () => void;
+  /** Téléport waypoint demandé depuis la carte (icône dorée ou bouton « Se téléporter »). */
+  onWaypoint?: (zoneId: string) => void;
 }
 
 export type ConnectionState = 'connecting' | 'online' | 'offline';
@@ -156,7 +158,7 @@ export interface MapMob { type: string; name: string; level: number; }
 export interface MapZone { id: string; name: string; description: string; levelMin: number; levelMax: number; poly: Array<[number, number]>; from?: string; mobs: MapMob[]; }
 export interface MapQuest { id: string; title: string; minLevel: number; zone: string; }
 export interface MapPoint { id: string; name: string; where: string; x: number; z: number; }
-export interface MapData { zones: MapZone[]; npcs: MapPoint[]; quests: MapQuest[]; safeRadius: number; worldRadius: number; unlocked: string[]; }
+export interface MapData { zones: MapZone[]; npcs: MapPoint[]; quests: MapQuest[]; safeRadius: number; worldRadius: number; unlocked: string[]; /** Zones dont le waypoint est ouvert (exploration ≥ 50 %). */ waypoints: string[]; }
 /** Positions vivantes (joueur, monstres proches), rafraîchies pendant l'ouverture. */
 export interface MapLive { player: { x: number; z: number }; mobs: { id: string; x: number; z: number }[]; }
 
@@ -853,6 +855,7 @@ export class Hud {
 
   private mapHtml(d: MapData): string {
     const unlocked = new Set(d.unlocked);
+    const waypoints = new Set(d.waypoints);
     const zones = [...d.zones].sort((a, b) => a.levelMin - b.levelMin);
     const { view, labels } = mapLayout(zones, d.safeRadius, d.npcs);
     const zonePaths = zones.map((z, i) => {
@@ -870,10 +873,15 @@ export class Hud {
       const [x, y] = mapPos(n.x, n.z);
       return `<path d="M${x} ${y - 2.4}L${x + 2.4} ${y}L${x} ${y + 2.4}L${x - 2.4} ${y}Z" class="map-npc"><title>${escapeText(n.name)} · ${escapeText(n.where)}</title></path>`;
     }).join('');
+    // Waypoints ouverts (zone explorée à 50 %) : pastille dorée cliquable au centre de la zone.
+    const wps = zones.filter((z) => waypoints.has(z.id)).map((z) => {
+      const [x, y] = mapPos(...zoneCenter(z.poly));
+      return `<circle cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="2.4" class="map-waypoint" data-waypoint="${escapeText(z.id)}"><title>Waypoint · ${escapeText(z.name)} — clic pour téléporter</title></circle>`;
+    }).join('');
     const levels = zones.map((z) => z.levelMin);
     const maxLevel = Math.max(...zones.map((z) => z.levelMax));
     const svg = `
-      <svg class="map-svg" viewBox="${view.x.toFixed(1)} ${view.y.toFixed(1)} ${view.size.toFixed(1)} ${view.size.toFixed(1)}" role="img" aria-label="Carte du monde, le nord en haut : le village, les zones de chasse en couleur autour, les habitants en losange, les monstres proches de vous en rouge, et vous en blanc.">
+      <svg class="map-svg" viewBox="${view.x.toFixed(1)} ${view.y.toFixed(1)} ${view.size.toFixed(1)} ${view.size.toFixed(1)}" role="img" aria-label="Carte du monde, le nord en haut : le village, les zones de chasse en couleur autour, les habitants en losange, les monstres proches de vous en rouge, les waypoints ouverts en doré, et vous en blanc.">
         <defs>
           <pattern id="map-locked" width="7" height="7" patternUnits="userSpaceOnUse" patternTransform="rotate(35)">
             <rect width="7" height="7" fill="rgba(14,20,38,.72)"/>
@@ -884,10 +892,12 @@ export class Hud {
         ${zonePaths}
         <path d="${circlePath(d.safeRadius)}" class="map-village"/>
         ${npcs}
+        ${wps}
         <g data-map-live></g>
       </svg>`;
     const zoneList = zones.map((z) => {
       const locked = !unlocked.has(z.id);
+      const wp = waypoints.has(z.id);
       const parent = z.from ? zones.find((p) => p.id === z.from) : undefined;
       const mobs = (z.mobs ?? []).map((m) => `${escapeText(m.name)} · niv. ${m.level}`).join(', ');
       const quests = d.quests.filter((q) => q.zone === z.id);
@@ -897,7 +907,9 @@ export class Hud {
           <p class="map-note">${escapeText(z.description)}</p>
           <p class="map-note"><span class="map-k">Monstres</span> ${escapeText(mobs || 'aucun')}</p>
           <p class="map-note"><span class="map-k">Quêtes</span> ${escapeText(quests.map((q) => q.title).join(' · ') || 'aucune')}</p>
-          ${locked ? `<p class="map-lock">🔒 À débloquer : explore <b>${escapeText(parent?.name ?? z.from ?? 'la zone précédente')}</b> à 50 %.</p>` : ''}
+          ${locked ? `<p class="map-lock">🔒 À débloquer : explore <b>${escapeText(parent?.name ?? z.from ?? 'la zone précédente')}</b> à 50 %.</p>` : wp
+            ? `<p class="map-note"><button type="button" class="btn primary" data-waypoint="${escapeText(z.id)}">Se téléporter au centre de ${escapeText(z.name)}</button></p>`
+            : `<p class="map-note"><span class="map-k">Waypoint</span> explore cette zone à 50 % pour le débloquer.</p>`}
         </li>`;
     }).join('');
     const npcList = d.npcs.map((n) => `<li><b>${escapeText(n.name)}</b> · ${escapeText(n.where)}</li>`).join('');
@@ -910,7 +922,7 @@ export class Hud {
         <div class="body">
           <div class="map-fig">${svg}<div aria-hidden="true">${tags}<span class="map-north">N</span></div></div>
           <p class="map-where" data-map-where aria-live="polite"></p>
-          <p class="map-legend"><span>◆ habitants</span><span>● monstres proches</span><span>◉ vous</span><span>▨ zone verrouillée</span><span>50 % d'exploration ouvre la zone suivante</span></p>
+          <p class="map-legend"><span>◆ habitants</span><span>● monstres proches</span><span>◉ vous</span><span>▨ zone verrouillée</span><span>✦ waypoint (clic pour téléporter)</span><span>50 % d'exploration ouvre la zone suivante</span></p>
           <h3>Zones de chasse</h3>
           <ul class="map-list map-zones">${zoneList}</ul>
           <h3>Repères</h3>
@@ -1078,6 +1090,9 @@ export class Hud {
   private onModalClick(e: MouseEvent): void {
     const t = e.target as HTMLElement;
     if (t === this.modalEl || t.closest('.close')) { this.closeModal(); return; }
+    // Waypoint (icône dorée de la carte ou bouton « Se téléporter ») : téléport puis fermeture de la carte.
+    const wp = t.closest<HTMLElement>('[data-waypoint]');
+    if (wp?.dataset.waypoint) { this.opts.onWaypoint?.(wp.dataset.waypoint); this.closeModal(); return; }
     const b = t.closest<HTMLButtonElement>('button');
     if (!b || b.getAttribute('aria-disabled') === 'true') return;
     const d = b.dataset;

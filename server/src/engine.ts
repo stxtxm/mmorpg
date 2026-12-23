@@ -22,10 +22,10 @@ import {
 } from './combat.js';
 import {
   ALL_DAILY_QUESTS, DAY_MS, GEAR, GEAR_NPC, ITEMS, NPCS, NPC_TALK_RANGE, POTIONS, POTION_COOLDOWN_MS, QUESTS,
-  RECALL_CHANNEL_MS, RECALL_ITEM, REPUTATION_THRESHOLDS, SELL, SHOPS, VILLAGE_CENTER, VILLAGE_SAFE_RADIUS, ZONES,
+  RECALL_CHANNEL_MS, RECALL_ITEM, REPUTATION_THRESHOLDS, SELL, SHOPS, VILLAGE_CENTER, VILLAGE_SAFE_RADIUS, WAYPOINT_COOLDOWN_MS, WAYPOINT_PREFIX, ZONES,
   acceptQuest, addItem, applyQuestRewards, applyReputationDecay, buyItem, canAcceptQuest, countItem, dailyOffers, dayIndex,
   isQuestCompleted, purgeDailies, questById, questReady, recallRefusal, recordKill, removeItem, reputationLevel, sellItem, shopFor,
-  turnInQuest, upgradeGear, usePotion,
+  turnInQuest, upgradeGear, usePotion, waypointRefusal, zoneCenter,
   type Gear, type QuestDef, type QuestState,
 } from './gameplay.js';
 import {
@@ -301,6 +301,8 @@ interface Player {
   lastThreatAt: number; potionReadyAt: number;
   /** Canalisation de pierre de rappel en cours : échéance (0 = aucune) et position de départ. */
   recallUntil: number; recallX: number; recallZ: number;
+  /** Fin du cooldown partagé waypoints / pierre de rappel après une téléportation (0 = prêt). */
+  teleportReadyAt: number;
   gold: number; items: Record<string, number>; quests: QuestState[]; gear: Gear; collectionLog: CollectionLog;
   /** Jour UTC connu du joueur : ses contrats d'un autre jour ont été purgés. */
   day: number;
@@ -758,12 +760,12 @@ export class GameEngine {
       if (p.recallUntil <= 0) continue;
       if (p.deadUntil > 0) { this.cancelRecall(p, 'tu es tombé'); continue; }
       if (p.x !== p.recallX || p.z !== p.recallZ) { this.cancelRecall(p, 'déplacement'); continue; }
-      if (now >= p.recallUntil) this.completeRecall(p);
+      if (now >= p.recallUntil) this.completeRecall(p, now);
     }
   }
 
   /** Fin de canalisation : 1 pierre consommée, téléportation autoritaire au village, poursuites lâchées. */
-  private completeRecall(p: Player): void {
+  private completeRecall(p: Player, now: number): void {
     if (countItem(p.items, RECALL_ITEM) < 1) { this.cancelRecall(p, 'plus de pierre de rappel'); return; }
     p.recallUntil = 0;
     p.items = removeItem(p.items, RECALL_ITEM, 1);
@@ -771,6 +773,7 @@ export class GameEngine {
     p.z = VILLAGE_CENTER.z;
     p.dx = 0;
     p.dz = 0;
+    p.teleportReadyAt = now + WAYPOINT_COOLDOWN_MS;
     for (let i = 0; i < this.mobs.length; i += 1) {
       if (this.mobs[i].targetId === p.id) this.mobs[i] = { ...this.mobs[i], targetId: null, state: 'return' };
     }
@@ -1211,6 +1214,7 @@ export class GameEngine {
 
   /** `item` absent (client d'avant les deux tailles de potion) : potion de soin. */
   private use(p: Player, item: unknown, now: number): void {
+    if (typeof item === 'string' && item.startsWith(WAYPOINT_PREFIX)) { this.useWaypoint(p, item.slice(WAYPOINT_PREFIX.length), now); return; }
     if (item === RECALL_ITEM) { this.useRecall(p, now); return; }
     if (p.deadUntil > 0) return;
     const res = usePotion(p.hp, p.maxHp, p.items, item === undefined ? 'potion-soin' : item, p.potionReadyAt - now);
@@ -1225,6 +1229,7 @@ export class GameEngine {
   /** Démarre (ou annule, si elle est déjà en cours) la canalisation de retour au village. */
   private useRecall(p: Player, now: number): void {
     if (p.recallUntil > 0) { this.cancelRecall(p, 'nouvelle utilisation'); return; }
+    if (now < p.teleportReadyAt) { this.toast(p, 'danger', `Téléportation recharge dans ${Math.ceil((p.teleportReadyAt - now) / 1000)} s.`); return; }
     const refusal = recallRefusal({
       hasItem: countItem(p.items, RECALL_ITEM) > 0, dead: p.deadUntil > 0,
       x: p.x, z: p.z, now, lastCombatAt: Math.max(p.lastDamagedAt, p.lastThreatAt),
@@ -1234,6 +1239,29 @@ export class GameEngine {
     p.recallX = p.x;
     p.recallZ = p.z;
     this.toast(p, 'info', `Retour au village dans ${RECALL_CHANNEL_MS / 1000} s… Ne bouge pas et ne te fais pas frapper.`);
+  }
+
+  /** Téléport waypoint : au centre d'une zone explorée à 50 % (`use{item: 'waypoint:<zoneId>'}`, sans changement de protocole). */
+  private useWaypoint(p: Player, zoneId: string, now: number): void {
+    const zone = ZONES.find((z) => z.id === zoneId) ?? null;
+    const refusal = waypointRefusal({
+      zone, dead: p.deadUntil > 0, now, readyAt: p.teleportReadyAt,
+      progress: zone ? zoneProgress(GRID, p.explored, zone.id) : 0,
+    });
+    if (refusal) { this.toast(p, 'danger', refusal); return; }
+    if (p.recallUntil > 0) this.cancelRecall(p, 'téléport waypoint');
+    const c = zoneCenter(zone!);
+    p.x = c.x;
+    p.z = c.z;
+    p.dx = 0;
+    p.dz = 0;
+    p.teleportReadyAt = now + WAYPOINT_COOLDOWN_MS;
+    for (let i = 0; i < this.mobs.length; i += 1) {
+      if (this.mobs[i].targetId === p.id) this.mobs[i] = { ...this.mobs[i], targetId: null, state: 'return' };
+    }
+    this.toast(p, 'info', `Waypoint : ${zone!.name}.`);
+    this.discover(p);
+    this.progress(p);
   }
 
   /**
@@ -1493,7 +1521,7 @@ export class GameEngine {
       lastDamagedAt: 0, lastThreatAt: 0,
       // Borné : une valeur corrompue ne prive pas de potions pour toujours.
       potionReadyAt: Math.min(profile?.potionReadyAt ?? 0, now + POTION_COOLDOWN_MS),
-      recallUntil: 0, recallX: 0, recallZ: 0,
+      recallUntil: 0, recallX: 0, recallZ: 0, teleportReadyAt: 0,
       gold: profile?.gold ?? 0, items, quests, gear, day, reputation: 0, reputationDay: day,
       explored, unlocked: unlockedZones(GRID, explored), lastChatAt: 0, lastWarnAt: 0, collectionLog,
       dirty: false, fromX: x, fromZ: z, stuckMs: 0,

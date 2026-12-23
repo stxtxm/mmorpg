@@ -267,6 +267,45 @@ describe('contenu RPG (village, objets, PNJ, quêtes)', () => {
     expect(rewarded).toMatchObject({ level: 10, xp: 1000, gold: 40, items: {} });
   });
 
+  it('quête Avertissement pour les Crêtes : livraison niveau 13 de Maëlle à Halvard après La Vieille Écaille, 10 % de xpToNext(13)', () => {
+    const q = node.questById('q-avertissement-maelle')!;
+    expect(node.ITEMS['avertissement-de-maelle']).toMatchObject({ id: 'avertissement-de-maelle', name: 'Avertissement de Maëlle', icon: '📜' });
+    expect(node.ITEMS['avertissement-de-maelle'].description).toContain('Halvard');
+    expect(node.SELL['avertissement-de-maelle']).toBeUndefined();
+    expect(q).toMatchObject({
+      title: 'Avertissement pour les Crêtes',
+      giver: 'npc-passeuse', turnIn: 'npc-veilleur', minLevel: 13, requires: ['q-vieille-ecaille'],
+      startItems: [{ id: 'avertissement-de-maelle', count: 1 }],
+      objectives: [{ kind: 'deliver', target: 'avertissement-de-maelle', count: 1, label: 'Remettre l’avertissement à Halvard' }],
+    });
+    expect(q.zone).toBeUndefined();
+    expect(q.rewards).toEqual({ xp: Math.round(0.1 * xpToNext(13)), gold: 55 });
+    expect(q.rewards.items).toBeUndefined();
+    expect(cf.ITEMS['avertissement-de-maelle']).toEqual(node.ITEMS['avertissement-de-maelle']);
+    expect(cf.questById('q-avertissement-maelle')).toEqual(q);
+    // Proposée par Maëlle (et non par Halvard) au niveau 13, une fois La Vieille Écaille terminée.
+    const done = [{ id: 'q-vieille-ecaille', progress: [1], acceptedAt: 1, completedAt: 2 }];
+    expect(node.canAcceptQuest(q, done, 12).ok).toBe(false);
+    expect(node.canAcceptQuest(q, done, 13).ok).toBe(true);
+    expect(node.canAcceptQuest(q, [], 13).ok).toBe(false);
+    expect(node.questOffers('npc-passeuse', done, 13).map((x) => x.id)).toContain('q-avertissement-maelle');
+    expect(node.questOffers('npc-veilleur', done, 13).map((x) => x.id)).not.toContain('q-avertissement-maelle');
+    // Chaîne des Crêtes indépendante : la nouvelle quête ne bloque pas Ombres blanches.
+    expect(node.canAcceptQuest(node.questById('q-ombres-blanches')!, done, 13).ok).toBe(true);
+    // Acceptation : l'avertissement entre dans le sac ; remise près de Halvard : consommé, récompense accordée.
+    const accepted = node.acceptQuest(done, q, {}, 4);
+    expect(accepted.items).toEqual({ 'avertissement-de-maelle': 1 });
+    const state = accepted.quests.find((x) => x.id === q.id)!;
+    expect(node.objectiveProgress(q, state, accepted.items)).toEqual([1]);
+    expect(node.questReady(q, state, accepted.items)).toBe(true);
+    expect(node.questTurnIns('npc-veilleur', [state], accepted.items).map((x) => x.id)).toContain('q-avertissement-maelle');
+    expect(node.questTurnIns('npc-passeuse', [state], accepted.items).map((x) => x.id)).not.toContain('q-avertissement-maelle');
+    const turned = node.turnInQuest(accepted.quests, q, accepted.items, 20);
+    expect(turned.items).toEqual({});
+    const rewarded = node.applyQuestRewards(q, 13, 0, 0, turned.items);
+    expect(rewarded).toMatchObject({ level: 13, xp: 1690, gold: 55, items: {} });
+  });
+
   it('quête Le repaire des vieux ours : niveau 9, récompense ajustée par la simulation (trois pas de −15 %)', () => {
     const q = node.questById('q-falaises')!;
     expect(q).toMatchObject({
@@ -905,6 +944,23 @@ describe('boutique & potions', () => {
     expect(node.recallRefusal({ ...base, x: 0, z: 0 })).toBe('Tu es déjà au village.');
     expect(node.recallRefusal({ ...base, lastCombatAt: 8_000 })).toBe('Combat récent : retour impossible (3 s).');
     expect(node.recallRefusal(base)).toBeNull();
+  });
+
+  it('waypoints : centre de zone et règles de refus pures (Node / Cloudflare identiques)', () => {
+    const lisiere = node.ZONES.find((z) => z.id === 'lisiere')!;
+    const c = node.zoneCenter(lisiere);
+    const n = lisiere.poly.length;
+    expect(c.x).toBeCloseTo(lisiere.poly.reduce((a, p) => a + p[0], 0) / n, 9);
+    expect(c.z).toBeCloseTo(lisiere.poly.reduce((a, p) => a + p[1], 0) / n, 9);
+    expect(cf.zoneCenter(lisiere)).toEqual(c);
+    const base = { zone: lisiere, dead: false, progress: 1, now: 10_000, readyAt: 0 };
+    expect(node.waypointRefusal({ ...base, zone: null })).toBe('Zone inconnue.');
+    expect(node.waypointRefusal({ ...base, dead: true })).toBe('Impossible en étant mort.');
+    expect(node.waypointRefusal({ ...base, progress: 0.49 })).toBe('Waypoint verrouillé : explore Lisière de Clairière à 50 %.');
+    expect(node.waypointRefusal({ ...base, progress: 0.5 })).toBeNull(); // seuil exact : ouvert
+    expect(node.waypointRefusal({ ...base, now: 11_000, readyAt: 12_000 })).toBe('Téléportation recharge dans 1 s.');
+    expect(node.waypointRefusal(base)).toBeNull();
+    expect(cf.waypointRefusal(base)).toBeNull();
   });
 
   it('potion : soigne, plafonne aux PV max, consomme une potion', () => {

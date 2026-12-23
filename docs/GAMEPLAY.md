@@ -145,6 +145,12 @@ gauche de l'écran) et `+Z` au **sud** (en bas).
   **canalisation de 3 s** ; tout dégât reçu, tout déplacement, la mort ou une nouvelle utilisation
   l'annule sans consommer la pierre. Refusée au village, en étant mort ou dans les 5 s après un
   dégât ou une poursuite. À l'issue : retour au centre du village, 1 pierre consommée, poursuites lâchées.
+- **Waypoints rapides** : la carte (M) affiche une pastille dorée cliquable au centre de chaque zone
+  **explorée à 50 %** (ainsi que le bouton « Se téléporter » de sa fiche). Le clic téléporte au centre
+  de la zone, lâche les poursuites et marque l'arrivée explorée. Cooldown commun de **3 s** avec la
+  pierre de rappel après chaque téléportation (ni waypoint ni rappel pendant ce délai). L'état des
+  waypoints est déduit de l'exploration (aucune persistance dédiée) et transite par le journal de
+  collection déjà envoyé au client ; la demande passe par le message `use` existant (`waypoint:<zone>`).
 - **Mort** : K.O., plus de déplacement ni d'attaque, plus ciblé ; réapparition au centre du village
   5 s plus tard, PV pleins, brève invulnérabilité. **Frais de réapparition** : `min(10 % de l'or
   porté, 10 × niveau)` (160 or au plus). On ne perd jamais d'XP ni d'objet.
@@ -193,13 +199,14 @@ objets de départ et redevient disponible.
 | Les dos de pierre | Maëlle | 11 | Les eaux qui sifflent | vaincre 6 tortues des vases | 2 180 XP, 85 or, grande potion |
 | Plaques pour le bac | Maëlle | 11 | Les dos de pierre | rapporter 6 plaques de carapace | 2 180 XP, 70 or |
 | La Vieille Écaille | Maëlle | 12 | Les dos de pierre | vaincre la Vieille Écaille | 4 320 XP, 150 or, 2 grandes potions |
+| Avertissement pour les Crêtes | Maëlle → Halvard | 13 | La Vieille Écaille | remettre l'avertissement de Maëlle | 1 690 XP, 55 or |
 | Ombres blanches | Halvard | 13 | La Vieille Écaille | vaincre 8 lynx des neiges | 3 040 XP, 100 or, grande potion |
 | Fourrures pour l'hiver | Halvard | 13 | Ombres blanches | rapporter 6 fourrures de givre | 3 040 XP, 100 or |
 | Les seigneurs des crêtes | Halvard | 14 | Ombres blanches | vaincre 6 cerfs de givre | 3 530 XP, 115 or, grande potion |
 | Griffe-Blanche | Halvard | 15 | Les seigneurs des crêtes | vaincre Griffe-Blanche | 6 750 XP, 200 or, 3 grandes potions |
 | Le rapport du veilleur | Halvard → Aldric | 15 | Griffe-Blanche | remettre le rapport du veilleur | 2 250 XP, 150 or |
 
-Les 39 quêtes rapportent 47 538 XP, le tiers du chemin jusqu'au niveau 16. Règle pour le contenu
+Les 40 quêtes rapportent 49 258 XP, le tiers du chemin jusqu'au niveau 16. Règle pour le contenu
 futur : quête ordinaire = 18 % de `xpToNext(niveau requis)`, quête d'élite = 30 %, livraison = 10 %
 (les quêtes du village gardent leurs valeurs ; les deux élites de niveau 9, Œil-Pâle et le
 Patriarche, sont à 1 756 XP, et « Le repaire des vieux ours » à 762 XP, après réglage par la
