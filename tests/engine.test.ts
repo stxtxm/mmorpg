@@ -653,6 +653,32 @@ describe('moteur : combat, quêtes, boutique', () => {
     expect(w.all(a, 'progress')).toEqual([]);
   });
 
+  it('boutique de Halvard aux Crêtes : achat et revente à portée, refus hors portée, catalogue client', () => {
+    const w = makeWorld();
+    const far = w.join('Loin', `${KEY}-loin`, profile({ gold: 100, x: 0, z: 0, items: { 'croc-de-loup': 2 } }));
+    w.say(far, { t: 'shop', item: 'potion-soin', npc: 'npc-veilleur' });
+    w.say(far, { t: 'shop', action: 'sell', item: 'croc-de-loup', count: 1, npc: 'npc-veilleur' });
+    expect(w.toasts(far)).toEqual(['Approche-toi de la marchande.', 'Approche-toi de la marchande.']);
+    expect(w.all(far, 'progress')).toEqual([]);
+
+    const a = w.join('Ana', KEY, profile({ gold: 100, x: 29, z: -50, items: { 'croc-de-loup': 2 } }));
+    const welcome = w.last(a, 'welcome');
+    expect(welcome.catalog?.shops.find((s) => s.npc === 'npc-veilleur')?.items).toEqual([
+      { item: 'potion-soin', price: 12 },
+      { item: 'potion-majeure', price: 40 },
+      { item: 'pierre-rappel', price: 30 },
+    ]);
+    expect(welcome.catalog?.shops.find((s) => s.npc === 'npc-maire')).toBeUndefined();
+    w.say(a, { t: 'shop', item: 'potion-soin', npc: 'npc-veilleur' });
+    expect(w.last(a, 'progress').progress).toMatchObject({ gold: 88, items: { 'potion-soin': 1, 'croc-de-loup': 2 } });
+    expect(w.toasts(a).at(-1)).toBe('Achat : Potion de soin.');
+    w.say(a, { t: 'shop', action: 'sell', item: 'croc-de-loup', count: 1, npc: 'npc-veilleur' });
+    expect(w.last(a, 'progress').progress).toMatchObject({ gold: 89, items: { 'potion-soin': 1, 'croc-de-loup': 1 } });
+    expect(w.toasts(a).at(-1)).toBe('Vendu : Croc de loup ×1 · +1 or.');
+    w.say(a, { t: 'shop', item: 'potion-soin', npc: 'npc-maire' }); // PNJ sans boutique : refusé même à portée de Halvard
+    expect(w.toasts(a).at(-1)).toBe('Approche-toi de la marchande.');
+  });
+
   it('revente : or crédité au prix de rachat, quantité bornée au sac, objets de quête invendables', () => {
     const w = makeWorld();
     const a = w.join('Ana', KEY, profile({ gold: 5, x: -1.8, z: 4.2, items: { 'croc-de-loup': 7, 'essence-de-brume': 2, 'lettre-du-maire': 1, 'potion-soin': 1 } }));
