@@ -808,6 +808,20 @@ export const QUESTS: QuestDef[] = [
     ],
     rewards: { xp: 450, gold: 30 },
   },
+  {
+    id: 'q-griffes-forge',
+    title: 'Griffes pour l\'établi',
+    summary: 'Bruni renforce son établi et ses outils avec des griffes d\'ours des falaises. Rapporte-lui-en six.',
+    giver: 'npc-forgeron',
+    turnIn: 'npc-forgeron',
+    minLevel: 9,
+    zone: 'falaises',
+    requires: ['q-crocs-forge'],
+    objectives: [
+      { kind: 'collect', target: 'griffe-d-ours', count: 6, label: 'Récupérer des griffes d\'ours' },
+    ],
+    rewards: { xp: 1150, gold: 45, items: [{ id: 'potion-majeure', count: 1 }] },
+  },
 ];
 
 export function questById(id: string): QuestDef | undefined { return QUESTS.find((q) => q.id === id); }
