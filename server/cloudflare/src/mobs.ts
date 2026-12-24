@@ -63,7 +63,7 @@ export const MOB_TYPES: Record<string, MobTypeDef> = {
     drops: [{ item: 'croc-de-loup', chance: 1, count: 4 }, { item: 'potion-soin', chance: 1, count: 2 }],
   },
   'loup-de-brume': {
-    type: 'loup-de-brume', name: 'Loup de brume', level: 7, maxHp: 230, damage: 11, speed: 6.2, aggroRange: 0, assistRange: 3,
+    type: 'loup-de-brume', name: 'Loup de brume', level: 7, maxHp: 230, damage: 11, speed: 6.2, aggroRange: 0, assistRange: 2,
     attackRange: 2.0, attackCooldownMs: 1150, leashRange: 12, xp: 46, goldMin: 3, goldMax: 6, respawnMs: 15000, wanderRadius: 5,
     drops: [{ item: 'essence-de-brume', chance: 0.55, count: 1 }, { item: 'croc-de-loup', chance: 0.25, count: 1 }],
   },

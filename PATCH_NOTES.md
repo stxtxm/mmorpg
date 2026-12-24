@@ -4,6 +4,9 @@ Entrées les plus récentes d'abord. **À mettre à jour dans CHAQUE PR** (consi
 ajouter une entrée en tête avec la date, le sujet et le numéro de PR, puis une puce par changement.
 Cet fichier alimente l'onglet « Notes de patch » du menu en jeu.
 
+## 2026-12-24 · Équilibrage : Landes moins meurtrières (#253)
+- Loup de brume : rayon d’appel de meute réduit de 3 à 2 u (`assistRange`) pour ramener les morts/h dans les Landes de Brume sous 4.
+
 ## 2026-12-23 · Waypoints rapides (#247)
 - Carte (M) : pastille au centre de chaque zone — grise verrouillée, dorée cliquable une fois la zone explorée à 50 %.
 - Bouton « Se téléporter » dans la fiche de zone (tactile inclus) ; cooldown de 3 s partagé avec la pierre de rappel.
