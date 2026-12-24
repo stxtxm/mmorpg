@@ -1288,10 +1288,14 @@ function showDamage(events: DamageEvent[]): void {
       if (self && !isDead) triggerActorAction(self, 'hurt', 220, now);
       vfxSystem?.spawnHit(predicted.x, groundY(predicted.x, predicted.z), predicted.z, e.crit);
     } else if (mobSystem?.positionOf(e.target)) {
-      // Coup porté à un mob : nombre flottant au-dessus de lui + flash du modèle + étincelles.
+      // Coup porté à un mob : nombre flottant au-dessus de lui + flash du modèle + étincelles + recul visuel.
       const pos = mobSystem.positionOf(e.target)!;
       spawnWorldFloat(pos.add(new Vector3(0, 1.9, 0)), e.crit ? `${e.amount} CRIT` : `-${e.amount}`, e.crit ? 'crit' : 'hit');
       mobSystem.flash(e.target);
+      const kx = pos.x - predicted.x;
+      const kz = pos.z - predicted.z;
+      const kd = Math.hypot(kx, kz) || 1;
+      mobSystem.kick(e.target, kx / kd, kz / kd);
       vfxSystem?.spawnHit(pos.x, pos.y, pos.z, e.crit);
     } else {
       // Dégâts subis par un autre joueur : visible au-dessus de sa position autoritaire.

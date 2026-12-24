@@ -4,6 +4,12 @@ Entrées les plus récentes d'abord. **À mettre à jour dans CHAQUE PR** (consi
 ajouter une entrée en tête avec la date, le sujet et le numéro de PR, puis une puce par changement.
 Cet fichier alimente l'onglet « Notes de patch » du menu en jeu.
 
+## 2026-12-23 · Combat de foule : balayage et zone élargis
+- **Attaque de base en balayage** : la cible prend plein dégât, les monstres adjacents (1,8 u) en prennent 50 % — tape plusieurs mobs d'un coup.
+- **Compétence en zone** : touche tous les monstres dans le rayon, au repos comme en combat (avant : seuls ceux déjà en combat).
+- **Animations** : chaque monstre touché réagit (flash, nombres flottants, recul visuel).
+- CI : timeout du test des modèles de PNJ relevé (flake sous charge).
+
 ## 2026-12-23 · Waypoints rapides (#247)
 - Carte (M) : pastille au centre de chaque zone — grise verrouillée, dorée cliquable une fois la zone explorée à 50 %.
 - Bouton « Se téléporter » dans la fiche de zone (tactile inclus) ; cooldown de 3 s partagé avec la pierre de rappel.
