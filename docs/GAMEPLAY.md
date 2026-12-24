@@ -203,10 +203,11 @@ objets de départ et redevient disponible.
 | Ombres blanches | Halvard | 13 | La Vieille Écaille | vaincre 8 lynx des neiges | 3 040 XP, 100 or, grande potion |
 | Fourrures pour l'hiver | Halvard | 13 | Ombres blanches | rapporter 6 fourrures de givre | 3 040 XP, 100 or |
 | Les seigneurs des crêtes | Halvard | 14 | Ombres blanches | vaincre 6 cerfs de givre | 3 530 XP, 115 or, grande potion |
+| Des bois pour les lances | Halvard | 14 | Les seigneurs des crêtes | rapporter 6 bois de cerf givré | 3 530 XP, 100 or |
 | Griffe-Blanche | Halvard | 15 | Les seigneurs des crêtes | vaincre Griffe-Blanche | 6 750 XP, 200 or, 3 grandes potions |
 | Le rapport du veilleur | Halvard → Aldric | 15 | Griffe-Blanche | remettre le rapport du veilleur | 2 250 XP, 150 or |
 
-Les 40 quêtes rapportent 49 099 XP, le tiers du chemin jusqu'au niveau 16. Règle pour le contenu
+Les 41 quêtes rapportent 52 629 XP, le tiers du chemin jusqu'au niveau 16. Règle pour le contenu
 futur : quête ordinaire = 18 % de `xpToNext(niveau requis)`, quête d'élite = 30 %, livraison = 10 %
 (les quêtes du village gardent leurs valeurs ; les deux élites de niveau 9, Œil-Pâle et le
 Patriarche, sont à 1 756 XP, « Le repaire des vieux ours » à 648 XP et « Renfort aux Bois des
