@@ -529,6 +529,40 @@ describe('contenu RPG (village, objets, PNJ, quêtes)', () => {
     expect(node.canAcceptQuest(q, turned.quests, 5).ok).toBe(false);
   });
 
+  it('Griffes pour l\'établi : Bruni, niveau 9 après Des crocs pour la forge, 6 griffes, 1 150 XP, 45 or et une potion majeure', () => {
+    const q = node.questById('q-griffes-forge')!;
+    expect(q).toMatchObject({
+      title: 'Griffes pour l\'établi',
+      giver: 'npc-forgeron', turnIn: 'npc-forgeron', zone: 'falaises', minLevel: 9, requires: ['q-crocs-forge'],
+      objectives: [{ kind: 'collect', target: 'griffe-d-ours', count: 6 }],
+      rewards: { xp: 1150, gold: 45, items: [{ id: 'potion-majeure', count: 1 }] },
+    });
+    expect(q.daily).toBeUndefined();
+    expect(cf.questById('q-griffes-forge')).toEqual(q);
+    const doneCrocs = [{ id: 'q-crocs-forge', progress: [6], acceptedAt: 1, completedAt: 2 }];
+    expect(node.canAcceptQuest(q, doneCrocs, 8).ok).toBe(false);
+    expect(node.canAcceptQuest(q, [], 9).ok).toBe(false);
+    expect(node.canAcceptQuest(q, doneCrocs, 9).ok).toBe(true);
+    expect(node.questOffers('npc-forgeron', doneCrocs, 9).map((x) => x.id)).toContain('q-griffes-forge');
+    expect(node.questOffers('npc-forgeron', [], 9).map((x) => x.id)).not.toContain('q-griffes-forge');
+    expect(node.questOffers('npc-garde', doneCrocs, 9).map((x) => x.id)).not.toContain('q-griffes-forge');
+    const accepted = node.acceptQuest(doneCrocs, q, {}, 3);
+    const state = accepted.quests.find((x) => x.id === q.id)!;
+    expect(node.questReady(q, state, { 'griffe-d-ours': 5 })).toBe(false);
+    expect(node.questReady(q, state, { 'griffe-d-ours': 6 })).toBe(true);
+    expect(node.questTurnIns('npc-garde', accepted.quests, { 'griffe-d-ours': 6 }).map((x) => x.id)).not.toContain('q-griffes-forge');
+    expect(node.questTurnIns('npc-forgeron', accepted.quests, { 'griffe-d-ours': 6 }).map((x) => x.id)).toContain('q-griffes-forge');
+    const turned = node.turnInQuest(accepted.quests, q, { 'griffe-d-ours': 6 }, 4, 0);
+    expect(turned.quests.find((x) => x.id === q.id)!.completedAt).toBe(4);
+    expect(turned.items['griffe-d-ours']).toBeUndefined();
+    const rewarded = node.applyQuestRewards(q, 9, 0, 0, turned.items);
+    expect(rewarded.gold).toBe(45);
+    expect(rewarded.items['potion-majeure']).toBe(1);
+    expect(awardXp(9, 0, 1150).xp).toBe(rewarded.xp);
+    expect(node.questOffers('npc-forgeron', turned.quests, 9).map((x) => x.id)).not.toContain('q-griffes-forge');
+    expect(node.canAcceptQuest(q, turned.quests, 9).ok).toBe(false);
+  });
+
   it('Plaques pour le bac : Maëlle, niveau 11 après Les dos de pierre, 6 plaques, 2 180 XP et 70 or', () => {
     const q = node.questById('q-plaques-carapace')!;
     expect(q).toMatchObject({
