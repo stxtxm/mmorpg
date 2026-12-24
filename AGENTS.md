@@ -54,6 +54,11 @@ npm run sim         # équilibrage sur le vrai moteur (scénarios dans scripts/b
 ```
 Serveur CF : `cd server/cloudflare && npm ci && npx wrangler deploy` (auth CF hors repo).
 
+## Notes de patch (obligatoire à chaque PR)
+- **`PATCH_NOTES.md` (racine du repo)** est l'historique des changements, consultable en jeu dans le menu (Échap → onglet « Notes de patch »), alimenté par import `?raw`.
+- **Chaque PR ajoute une entrée en tête** : `## AAAA-MM-JJ · Sujet (#PR)` puis une puce `-` par changement. Les agents (humain ou pipeline AI) le font dans la PR elle-même, comme n'importe quel fichier de code.
+- Le fichier est en Markdown simple (titres `##`, puces `-`) : le client l'échappe et le rend (voir `client/src/patchnotes.ts`, testé).
+
 ## Sync (ne pas casser le contrat) — voir docs/PERF_SYNC.md
 - **Toute règle de jeu se modifie dans `server/src/engine.ts`, puis se recopie telle quelle** dans `server/cloudflare/src/engine.ts` (`cp` ; la parité est testée). Les adaptateurs (`server.ts`, `cloudflare/src/index.ts`) ne contiennent aucune règle. Le moteur est pur : pas de `Date.now()`, `Math.random()`, timer ni E/S (tout passe par `now`, `rng` et l'hôte).
 - WS JSON. Client→serveur `hello{name,token?,v?}`,`input{dx,dz,seq}`,`attack{ability,target?}`,`ping`. Serveur→client `welcome`,`join`,`leave`,`state`,`damage`,`bossDefeated`,`pong` ; pour une session v2, `s` remplace `state`,`join`,`leave` et `damage`.
