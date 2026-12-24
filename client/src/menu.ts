@@ -5,6 +5,8 @@ import type { GameSettings, Quality } from './settings';
 import { QUALITY_PRESETS, clampCam } from './settings';
 import type { KeyAction, Keymap } from './input';
 import { backClose, backOpen, keyLabel } from './input';
+import { renderPatchNotes } from './patchnotes';
+import patchNotesMd from '../../PATCH_NOTES.md?raw';
 
 export interface MenuStats {
   fps: number;
@@ -155,7 +157,7 @@ const ACTION_LABELS: Record<KeyAction, string> = {
 
 export class Menu {
   private root: HTMLElement;
-  private tab: 'game' | 'display' | 'controls' | 'info' = 'game';
+  private tab: 'game' | 'display' | 'controls' | 'info' | 'notes' = 'game';
   private stats: MenuStats = { fps: 0, p95Ms: 0, lastMeasure: '', ping: -1, online: false, players: 0, x: 0, z: 0, boss: null, quality: 'medium', timeOfDay: 'Jour', combatLog: [] };
   private capturing: KeyAction | null = null;
   private keyCaptureHandler: ((e: KeyboardEvent) => void) | null = null;
@@ -248,6 +250,7 @@ export class Menu {
             <button role="tab" data-tab="display" aria-selected="${this.tab === 'display'}">Affichage</button>
             <button role="tab" data-tab="controls" aria-selected="${this.tab === 'controls'}">Commandes</button>
             <button role="tab" data-tab="info" aria-selected="${this.tab === 'info'}">Infos</button>
+            <button role="tab" data-tab="notes" aria-selected="${this.tab === 'notes'}">Notes de patch</button>
           </div>
           <button type="button" class="close" id="m-close" aria-label="Fermer le menu">✕</button>
         </div>
@@ -268,6 +271,7 @@ export class Menu {
     if (this.tab === 'game') body.innerHTML = this.gameTab();
     else if (this.tab === 'display') body.innerHTML = this.displayTab(s);
     else if (this.tab === 'controls') body.innerHTML = this.controlsTab();
+    else if (this.tab === 'notes') body.innerHTML = this.notesTab();
     else body.innerHTML = this.infoTab();
 
     this.wire(s);
@@ -354,6 +358,19 @@ export class Menu {
       </fieldset>`;
   }
 
+  /** Notes de patch : historique PATCH_NOTES.md (racine du repo, à jour à chaque PR) + version du build. */
+  private notesTab(): string {
+    return `
+      <fieldset>
+        <legend>Version du build</legend>
+        <p class="note">Build en cours : <b>${escapeHtml(__BUILD_INFO__)}</b>. Si le jeu semble ancien, ferme l'onglet puis rouvre-le : la PWA recharge quand une nouvelle version est prête.</p>
+      </fieldset>
+      <fieldset>
+        <legend>Notes de patch</legend>
+        ${renderPatchNotes(patchNotesMd)}
+      </fieldset>`;
+  }
+
   private paintInfo(): void {
     const host = this.root.querySelector<HTMLElement>('#menu-info');
     if (!host) return;
@@ -371,6 +388,7 @@ export class Menu {
           <div class="stat"><b>${st.x.toFixed(1)} / ${st.z.toFixed(1)}</b><span>Position X / Z</span></div>
           <div class="stat"><b>${escapeHtml(st.boss ?? 'aucun')}</b><span>Boss</span></div>
           <div class="stat"><b>${escapeHtml(st.timeOfDay)}</b><span>Moment</span></div>
+          <div class="stat"><b title="${escapeHtml(__BUILD_INFO__)}">${escapeHtml(__BUILD_INFO__)}</b><span>Build</span></div>
         </div>
       </fieldset>
       <fieldset>

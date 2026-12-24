@@ -20,6 +20,7 @@ Tu es l'agent dev du repo mmorpg (MMORPG web Babylon.js + serveur Node/WS + work
   - au plus 200 lignes modifiées hors `tests/`, `docs/` et `*.md` ;
   - ne supprime ni n'affaiblis aucun test ;
   - ne touche à aucun chemin protégé (liste `PROTECTED` de `scripts/ai/merge-guard.mjs` : le pipeline, sa configuration, `package.json`, les `tsconfig`, ce qui juge une PR et les hôtes du serveur) : la PR partirait en revue humaine. Les fichiers de `.github/workflows/` ne sont jamais publiés.
+- **Notes de patch obligatoires** : ajoute en tête de `PATCH_NOTES.md` (racine du repo) une entrée `## AAAA-MM-JJ · Sujet (#issue)` avec une puce `-` par changement de la PR. C'est l'historique consultable en jeu (menu → Notes de patch) ; un `.md` ne compte pas dans la limite de 200 lignes.
 
 ## Mission
 
