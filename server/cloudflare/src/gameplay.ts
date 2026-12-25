@@ -794,6 +794,12 @@ export const QUESTS: QuestDef[] = [
     rewards: { xp: 3530, gold: 115, items: [{ id: 'potion-majeure', count: 1 }] },
   },
   {
+    id: 'q-bois-cerf', title: 'Des bois pour les lances', summary: 'Halvard veut armer les veilleurs de lances solides ; les cerfs de givre fournissent le bois.',
+    giver: 'npc-veilleur', turnIn: 'npc-veilleur', zone: 'cretes', minLevel: 14, requires: ['q-seigneurs'],
+    objectives: [{ kind: 'collect', target: 'bois-de-cerf', count: 6, label: 'Récupérer des bois de cerf givré' }],
+    rewards: { xp: 3530, gold: 100 },
+  },
+  {
     id: 'q-griffe-blanche', title: 'Griffe-Blanche', summary: 'Une femelle lynx grande comme un poney règne sur la crête. Halvard ne dort plus. Va, et reviens.',
     giver: 'npc-veilleur', turnIn: 'npc-veilleur', zone: 'cretes', minLevel: 15, requires: ['q-seigneurs'],
     objectives: [{ kind: 'kill', target: 'griffe-blanche', count: 1, label: 'Vaincre Griffe-Blanche' }],
