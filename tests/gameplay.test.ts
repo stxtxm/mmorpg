@@ -740,6 +740,61 @@ describe('contenu RPG (village, objets, PNJ, quêtes)', () => {
   });
 });
 
+describe('quête de collecte « Des bois pour les lances » (#257)', () => {
+  const q = node.questById('q-bois-cerf')!;
+  const done = [{ id: 'q-seigneurs', progress: [6], acceptedAt: 1, completedAt: 2 }];
+
+  it('définition : Halvard, niveau 14 après « Les seigneurs des crêtes », 6 bois, 3 530 XP et 100 or', () => {
+    expect(q).toMatchObject({
+      id: 'q-bois-cerf',
+      title: 'Des bois pour les lances',
+      giver: 'npc-veilleur',
+      turnIn: 'npc-veilleur',
+      zone: 'cretes',
+      minLevel: 14,
+      requires: ['q-seigneurs'],
+      objectives: [{ kind: 'collect', target: 'bois-de-cerf', count: 6, label: 'Récupérer des bois de cerf givré' }],
+      rewards: { xp: 3530, gold: 100 },
+    });
+    expect(q.summary).toContain('Halvard');
+    expect(q.rewards.items).toBeUndefined();
+    expect(q.rewards.xp).toBe(Math.round(0.18 * xpToNext(14) / 5) * 5);
+    expect(cf.questById('q-bois-cerf')).toEqual(q);
+    expect(cf.QUESTS).toEqual(node.QUESTS);
+  });
+
+  it('prérequis : refusée avant le niveau 14, avant « Les seigneurs des crêtes » ou journal plein ; acceptée ensuite', () => {
+    const full = Array.from({ length: node.MAX_ACTIVE_QUESTS }, (_, i) => ({ id: `x${i}`, progress: [], acceptedAt: 0 }));
+    expect(node.canAcceptQuest(q, done, 13).ok).toBe(false);
+    expect(node.canAcceptQuest(q, [], 14).ok).toBe(false);
+    expect(node.canAcceptQuest(q, [...done, ...full], 14).ok).toBe(false);
+    expect(node.canAcceptQuest(q, done, 14).ok).toBe(true);
+    expect(node.questOffers('npc-veilleur', done, 14).map((x) => x.id)).toContain('q-bois-cerf');
+    expect(node.questOffers('npc-veilleur', done, 13).map((x) => x.id)).not.toContain('q-bois-cerf');
+    expect(node.questOffers('npc-veilleur', [], 14).map((x) => x.id)).not.toContain('q-bois-cerf');
+    expect(node.questOffers('npc-passeuse', done, 14).map((x) => x.id)).not.toContain('q-bois-cerf');
+  });
+
+  it('rendu : 6 bois consommés, 3 530 XP, 100 or et +5 de réputation d’Edda', () => {
+    const accepted = node.acceptQuest(done, q, { 'bois-de-cerf': 7 }, 10);
+    const state = accepted.quests.find((x) => x.id === q.id)!;
+    expect(node.questReady(q, state, { 'bois-de-cerf': 5 })).toBe(false);
+    expect(node.objectiveProgress(q, state, { 'bois-de-cerf': 7 })).toEqual([6]);
+    expect(node.questReady(q, state, { 'bois-de-cerf': 6 })).toBe(true);
+    expect(node.questTurnIns('npc-veilleur', accepted.quests, accepted.items).map((x) => x.id)).toContain('q-bois-cerf');
+    expect(node.questTurnIns('npc-passeuse', accepted.quests, accepted.items).map((x) => x.id)).not.toContain('q-bois-cerf');
+    const turned = node.turnInQuest(accepted.quests, q, accepted.items, 20);
+    expect(turned.quests.find((x) => x.id === q.id)?.completedAt).toBe(20);
+    expect(node.countItem(turned.items, 'bois-de-cerf')).toBe(1);
+    expect(turned.reputation).toBe(5);
+    const rewarded = node.applyQuestRewards(q, 14, 0, 0, turned.items);
+    expect(rewarded.xp).toBe(3530);
+    expect(rewarded.level).toBe(14);
+    expect(rewarded.gold).toBe(100);
+    expect(rewarded.items).toEqual(turned.items);
+  });
+});
+
 describe('inventaire', () => {
   it('ajout, retrait, comptage borné', () => {
     let items: Record<string, number> = {};
