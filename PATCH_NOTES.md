@@ -1,5 +1,13 @@
 # Notes de patch
 
+## 2026-12-25 · Équilibrage : dégâts du sanglier (#278)
+- Dégâts du Sanglier des bois ramenés de 6 à 5 dans `server/src/mobs.ts` (copie identique dans le worker Cloudflare) : la simulation solo ramène les morts en Lisière dans leur fourchette (≤ 0 par heure).
+- `docs/GAMEPLAY.md` et test du moteur mis à jour avec la nouvelle valeur.
+
+## 2026-12-25 · Équilibrage : dégâts du sanglier (#275)
+- Dégâts du Sanglier des bois ramenés de 7 à 6 dans `server/src/mobs.ts` (copie identique dans le worker Cloudflare) : la simulation solo ramène les morts en Lisière dans leur fourchette (≤ 0 par heure).
+- `docs/GAMEPLAY.md` et test du moteur mis à jour avec la nouvelle valeur.
+
 ## 2026-12-25 · Quête Bruni : des essences pour la forge (#271)
 - Nouvelle quête « Des essences pour la forge » chez Bruni (niveau 7, Landes de Brume, après « Des crocs pour la forge » et « La brume en flacon ») : rapporter 6 essences de brume pour 880 XP et 40 or.
 - Documentation `docs/GAMEPLAY.md` mise à jour (table des quêtes et total d’XP).

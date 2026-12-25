@@ -548,7 +548,7 @@ describe('moteur : combat, quêtes, boutique', () => {
     expect(progress.gold).toBeGreaterThanOrEqual(1);
     expect(progress.quests).toMatchObject([{ id: 'q-sangliers', progress: [1] }]);
     // Le sanglier a riposté : dégâts décidés serveur, diffusés avec la cible.
-    expect(w.all(a, 'damage').flatMap((m) => m.events).some((e) => e.target === a && e.ability === 'mob' && e.amount === 7)).toBe(true);
+    expect(w.all(a, 'damage').flatMap((m) => m.events).some((e) => e.target === a && e.ability === 'mob' && e.amount === 5)).toBe(true);
   });
 
   it('quête de livraison : acceptée près du donneur, rendue contre or et XP ; action inconnue ignorée', () => {
@@ -1226,7 +1226,7 @@ describe('moteur : combat, quêtes, boutique', () => {
     w.run(3);
     const bitten = 112 - w.me(a).hp!;
     expect(bitten).toBeGreaterThan(0);
-    expect(bitten % 7).toBe(0); // en combat : aucun soin, seulement les morsures (7 PV)
+    expect(bitten % 5).toBe(0); // en combat : aucun soin, seulement les morsures (5 PV)
     w.kill(a, boar);
     const after = w.me(a).hp!;
     w.run(4.8);
@@ -1240,7 +1240,7 @@ describe('moteur : combat, quêtes, boutique', () => {
     const scout = w.join('Éclaireur');
     const boar = w.boar(scout);
     const a = w.join('Ana', KEY, profile({ hp: 5, x: boar.x - 1.5, z: boar.z, items: { 'potion-soin': 1 } }));
-    w.say(a, { t: 'attack', ability: 'basic' }); // le sanglier riposte : 7 dégâts pour 5 PV
+    w.say(a, { t: 'attack', ability: 'basic' }); // le sanglier riposte : 5 dégâts pour 5 PV
     w.run(0.05);
     expect(w.me(a)).toMatchObject({ dead: true, hp: 0 });
     expect(w.me(a).respawnIn).toBeGreaterThan(RESPAWN_MS - 200);
@@ -1557,11 +1557,11 @@ describe('moteur : bots habitants et rapport', () => {
     w.say(a, { t: 'attack', ability: 'basic' }); // le sanglier riposte : il poursuit Ana
     w.engine.step(w.now(), 2);
     // En un seul pas de 2 s, il sautait 6,2 u (par-dessus Ana) sans frapper. Par sous-pas : il
-    // s'arrête à portée (1,9 u) et frappe deux fois (7 PV, toutes les 1,3 s).
+    // s'arrête à portée (1,9 u) et frappe deux fois (5 PV, toutes les 1,3 s).
     const me = w.me(a);
     const mob = w.mobs(a).find((m) => m.id === boar.id)!;
     expect(Math.hypot(mob.x - me.x, mob.z - me.z)).toBeLessThanOrEqual(1.91);
-    expect(me.hp).toBe(100 - 14);
+    expect(me.hp).toBe(100 - 10);
   });
 
   it('régime « bots seuls » (pas de 2 s) : les bots jouent encore, et la sauvegarde du monde les restaure', () => {
