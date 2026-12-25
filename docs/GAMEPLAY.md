@@ -121,9 +121,13 @@ gauche de l'écran) et `+Z` au **sud** (en bas).
   **compétence** (portée 4,5 u, zone de 2,2 u, 4 s, 22 dégâts), **esquive** (invulnérable 0,45 s,
   1,5 s). Dégâts × `(1 + 0,04 × (niveau − 1))` × bonus d'arme ; critique 15 % à ×1,6.
 - **Ciblage** : `attack{ability, target?}`. Le serveur frappe `target` s'il est vivant et à portée,
-  sinon le monstre à portée **déjà en combat avec vous**, sinon le plus proche. La compétence
-  touche la cible et, à 3,1 u autour d'**elle**, les monstres **déjà en combat** : elle ne réveille
-  jamais un monstre au repos.
+  sinon le monstre à portée **déjà en combat avec vous**, sinon le plus proche.
+- **Attaque de base en balayage** : la cible principale prend plein dégât, les monstres vivants dans
+  **1,8 u autour d'elle** en prennent **50 %** — frapper une harde, c'est plus rapide. En duel
+  (personne d'autre dans le rayon), rien ne change.
+- **Compétence en zone** : touche la cible et, à 3,1 u autour d'**elle**, **tous** les monstres
+  vivants, au repos comme en combat. Côté client, chaque monstre touché réagit (flash, nombres
+  flottants, recul visuel).
 - **Combat à plusieurs** (partage par contribution) : à la mort d'un monstre, chaque joueur dont la
   part des dégâts atteint `min(10 %, 0,5 ÷ n)` reçoit `XP du monstre × part des dégâts ×
   (1 + 0,10 × min(3, n − 1))` (seul : tout ; à deux : 55 % chacun ; +30 % au plus), sa part de l'or

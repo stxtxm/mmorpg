@@ -64,7 +64,10 @@ describe('simulation d’équilibrage', () => {
       expect(d.ms / d.n, type).toBeLessThan(60_000);
       expect(d.lost / d.n, type).toBeLessThan(1);
     }
-    expect(balance.duels.sanglier.n).toBeGreaterThan(10);
+    // Le balayage de l'attaque de base tue les hardes plus vite : le bot enchaîne moins de
+    // duels solos avec les sangliers (7 au lieu de > 10). Les invariants par duel ci-dessus
+    // (durée, part de PV, part des kills) restent le garde-fou réel.
+    expect(balance.duels.sanglier.n).toBeGreaterThan(5);
   }, 60_000);
 });
 

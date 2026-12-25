@@ -8,6 +8,12 @@ Cet fichier alimente l'onglet « Notes de patch » du menu en jeu.
 - Le Worker Cloudflare peut désormais relancer le pipeline AI 4 fois par jour (cron fiable) : le jeton GitHub est publié sur le Worker par le workflow `worker-secret.yml` (secret du dépôt `PIPELINE_DISPATCH_TOKEN` -> secret Worker `GITHUB_DISPATCH_TOKEN`).
 - Aucun jeton dans les logs : seule l'étape `wrangler secret put` le voit ; le workflow échoue bruyamment si la publication est impossible.
 
+## 2026-12-23 · Combat de foule : balayage et zone élargis
+- **Attaque de base en balayage** : la cible prend plein dégât, les monstres adjacents (1,8 u) en prennent 50 % — tape plusieurs mobs d'un coup.
+- **Compétence en zone** : touche tous les monstres dans le rayon, au repos comme en combat (avant : seuls ceux déjà en combat).
+- **Animations** : chaque monstre touché réagit (flash, nombres flottants, recul visuel).
+- CI : timeout du test des modèles de PNJ relevé (flake sous charge).
+
 ## 2026-12-23 · Waypoints rapides (#247)
 - Carte (M) : pastille au centre de chaque zone — grise verrouillée, dorée cliquable une fois la zone explorée à 50 %.
 - Bouton « Se téléporter » dans la fiche de zone (tactile inclus) ; cooldown de 3 s partagé avec la pierre de rappel.

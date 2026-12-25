@@ -16,7 +16,7 @@ import { collectionView, retroCollectionLog, sanitizeCollectionLog, updateCollec
 import { zoneProgress } from './zones.js';
 import { RateLimiter } from './ratelimit.js';
 import {
-  ABILITY, BOSS_WINDUP_MS, MAX_LEVEL, REGEN_DELAY_MS, REGEN_RATIO, RESPAWN_MS, awardXp, canRespawn, canStartStrike,
+  ABILITY, BOSS_WINDUP_MS, CLEAVE_RADIUS, CLEAVE_RATIO, MAX_LEVEL, REGEN_DELAY_MS, REGEN_RATIO, RESPAWN_MS, awardXp, canRespawn, canStartStrike,
   deathFee, dist, hitsAtImpact, killShares, leaderboard, makeBoss, maxHpForLevel, rollHit, xpFactor, xpReward, xpToNext,
   type AbilityId, type Boss,
 } from './combat.js';
@@ -962,17 +962,19 @@ export class GameEngine {
         if (first.hp === first.maxHp) p.brain.duel = { id: first.id, at: now, taken: p.brain.stats.damageTaken };
         else if (p.brain.duel?.id !== first.id || first.targetId !== p.id) p.brain.duel = null;
       }
-      const hit = ability === 'skill' ? splashTargets(this.mobs, index, (ab.aoe ?? 0) + MOB_HIT_RADIUS) : [index];
-      for (const i of hit) this.hitMob(p, i, ability, now);
+      const hit = ability === 'skill'
+        ? splashTargets(this.mobs, index, (ab.aoe ?? 0) + MOB_HIT_RADIUS)
+        : splashTargets(this.mobs, index, CLEAVE_RADIUS); // balayage : voisins à moitié dégât
+      for (const i of hit) this.hitMob(p, i, ability, now, ability === 'skill' || i === index ? 1 : CLEAVE_RATIO);
       return;
     }
     if (this.opts.bossEnabled) this.attackBoss(p, ability);
   }
 
-  private hitMob(p: Player, index: number, ability: AbilityId, now: number): void {
+  private hitMob(p: Player, index: number, ability: AbilityId, now: number, scale = 1): void {
     const mob = this.mobs[index];
     const hit = rollHit(ability, p.level, mob.level, this.opts.rng(), p.gear.weapon);
-    const amount = Math.min(hit.amount, mob.hp);
+    const amount = Math.min(Math.max(1, Math.round(hit.amount * scale)), mob.hp);
     if (p.brain) p.brain.stats.damageDealt += amount;
     const { mob: next, killed } = damageMob(mob, amount, p.id, now, this.respawnScale[zoneIdAt(ZONES, mob.homeX, mob.homeZ) ?? ''] ?? 1);
     this.mobs[index] = next;
