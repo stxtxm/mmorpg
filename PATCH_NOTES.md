@@ -1,5 +1,9 @@
 # Notes de patch
 
+## 2026-12-25 · Quête « Le rapport du garde » (#266)
+- Nouvelle quête de livraison `q-rapport-tomas` : après Croc-Noir, Tomas confie son « Rapport du garde » (`rapport-de-tomas`) à remettre au maire Aldric (niveau 6, 360 XP, 25 or).
+- Documentation `docs/GAMEPLAY.md` mise à jour (table des quêtes et total d’XP).
+
 Entrées les plus récentes d'abord. **À mettre à jour dans CHAQUE PR** (consigne AGENTS.md) :
 ajouter une entrée en tête avec la date, le sujet et le numéro de PR, puis une puce par changement.
 Cet fichier alimente l'onglet « Notes de patch » du menu en jeu.
