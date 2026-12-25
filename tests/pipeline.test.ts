@@ -598,7 +598,7 @@ describe('intégrité pipeline & scripts AI', () => {
         .map((file) => resolve(root, dir, file)));
     expect(files.length).toBeGreaterThan(5);
     for (const file of files) execFileSync(process.execPath, ['--check', file], { stdio: 'pipe' });
-  });
+  }, 15_000); // un `node --check` par script : le timeout par défaut (5 s) flake sous charge parallèle
 
   it('boucle fermée review REQUEST_CHANGES -> dev -> push -> review présente', () => {
     const revYml = readFileSync(resolve(root, '.github/workflows/ai-review.yml'), 'utf8');

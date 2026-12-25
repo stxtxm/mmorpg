@@ -203,6 +203,10 @@ export const ITEMS: Record<string, ItemDef> = {
     id: 'rapport-de-rowan', name: 'Rapport de chasse', icon: '🧾',
     description: 'Le rapport de chasse de Rowan sur la Lisière, à remettre au maire Aldric.',
   },
+  'rapport-de-tomas': {
+    id: 'rapport-de-tomas', name: 'Rapport du garde', icon: '🧾',
+    description: 'Le rapport de Tomas sur les Bois des Ombres, destiné au maire Aldric.',
+  },
 };
 
 export function itemById(id: string): ItemDef | undefined { return ITEMS[id]; }
@@ -686,6 +690,13 @@ export const QUESTS: QuestDef[] = [
     objectives: [{ kind: 'kill', target: 'croc-noir', count: 1, label: 'Vaincre Croc-Noir' }],
     rewards: { xp: 1080, gold: 60, items: [{ id: 'potion-soin', count: 2 }] },
   },
+  {
+    id: 'q-rapport-tomas', title: 'Le rapport du garde', summary: 'Les Bois des Ombres sont tenus. Tomas te confie son rapport, à remettre au maire Aldric.',
+    giver: 'npc-garde', turnIn: 'npc-maire', minLevel: 6, requires: ['q-alpha'],
+    startItems: [{ id: 'rapport-de-tomas', count: 1 }],
+    objectives: [{ kind: 'deliver', target: 'rapport-de-tomas', count: 1, label: 'Remettre le rapport au maire' }],
+    rewards: { xp: 360, gold: 25 },
+  },
   // --- Landes de Brume (6-9)
   {
     id: 'q-veillee', title: 'La veillée d’Ysolde', summary: 'Ysolde veut passer une nuit sans hurlement. Repousse les loups de brume et les ours qui rôdent autour de son feu.',
@@ -822,6 +833,20 @@ export const QUESTS: QuestDef[] = [
       { kind: 'collect', target: 'griffe-d-ours', count: 6, label: 'Récupérer des griffes d\'ours' },
     ],
     rewards: { xp: 1150, gold: 45, items: [{ id: 'potion-majeure', count: 1 }] },
+  },
+  {
+    id: 'q-plaques-forge',
+    title: 'Des plaques pour la forge',
+    summary: 'Bruni veut des plaques de carapace pour éprouver ses cuirasses d\'écailles. Rapporte-lui-en huit.',
+    giver: 'npc-forgeron',
+    turnIn: 'npc-forgeron',
+    zone: 'marais',
+    minLevel: 11,
+    requires: ['q-griffes-forge'],
+    objectives: [
+      { kind: 'collect', target: 'plaque-de-carapace', count: 8, label: 'Récupérer des plaques de carapace' },
+    ],
+    rewards: { xp: 2180, gold: 70, items: [{ id: 'potion-majeure', count: 1 }] },
   },
 ];
 
@@ -1051,6 +1076,11 @@ export const SHOPS: Record<string, ShopEntry[]> = {
     { item: RECALL_ITEM, price: 30 },
   ],
   'npc-passeuse': [
+    { item: 'potion-soin', price: 12 },
+    { item: 'potion-majeure', price: 40 },
+    { item: RECALL_ITEM, price: 30 },
+  ],
+  'npc-veilleur': [
     { item: 'potion-soin', price: 12 },
     { item: 'potion-majeure', price: 40 },
     { item: RECALL_ITEM, price: 30 },

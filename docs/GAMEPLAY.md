@@ -121,9 +121,13 @@ gauche de l'écran) et `+Z` au **sud** (en bas).
   **compétence** (portée 4,5 u, zone de 2,2 u, 4 s, 22 dégâts), **esquive** (invulnérable 0,45 s,
   1,5 s). Dégâts × `(1 + 0,04 × (niveau − 1))` × bonus d'arme ; critique 15 % à ×1,6.
 - **Ciblage** : `attack{ability, target?}`. Le serveur frappe `target` s'il est vivant et à portée,
-  sinon le monstre à portée **déjà en combat avec vous**, sinon le plus proche. La compétence
-  touche la cible et, à 3,1 u autour d'**elle**, les monstres **déjà en combat** : elle ne réveille
-  jamais un monstre au repos.
+  sinon le monstre à portée **déjà en combat avec vous**, sinon le plus proche.
+- **Attaque de base en balayage** : la cible principale prend plein dégât, les monstres vivants dans
+  **1,8 u autour d'elle** en prennent **50 %** — frapper une harde, c'est plus rapide. En duel
+  (personne d'autre dans le rayon), rien ne change.
+- **Compétence en zone** : touche la cible et, à 3,1 u autour d'**elle**, **tous** les monstres
+  vivants, au repos comme en combat. Côté client, chaque monstre touché réagit (flash, nombres
+  flottants, recul visuel).
 - **Combat à plusieurs** (partage par contribution) : à la mort d'un monstre, chaque joueur dont la
   part des dégâts atteint `min(10 %, 0,5 ÷ n)` reçoit `XP du monstre × part des dégâts ×
   (1 + 0,10 × min(3, n − 1))` (seul : tout ; à deux : 55 % chacun ; +30 % au plus), sa part de l'or
@@ -182,6 +186,7 @@ objets de départ et redevient disponible.
 | Le roi des Ombres | Tomas | 6 | La meute des Ombres | vaincre 4 ours bruns | 650 XP, 35 or, 2 potions de soin |
 | Avertissement pour les Landes | Tomas → Ysolde | 6 | Le roi des Ombres | remettre l'avertissement scellé | 300 XP, 25 or |
 | Croc-Noir | Tomas | 6 | Sentiers sûrs | vaincre Croc-Noir | 1 080 XP, 60 or, 2 potions de soin |
+| Le rapport du garde | Tomas → Aldric | 6 | Croc-Noir | remettre le rapport du garde | 360 XP, 25 or |
 | Avertissement pour les Landes | Tomas → Ysolde | 6 | Le roi des Ombres | remettre l'avertissement de Tomas | 300 XP, 20 or |
 | Les yeux pâles | Ysolde | 6 | Le roi des Ombres | vaincre 6 loups de brume | 650 XP, 40 or, potion de soin |
 | La brume en flacon | Ysolde | 7 | Les yeux pâles | rapporter 4 essences de brume | 880 XP, 32 or |
@@ -198,6 +203,7 @@ objets de départ et redevient disponible.
 | Peaux de vipère | Maëlle | 10 | Les eaux qui sifflent | rapporter 6 écailles de vipère | 1 800 XP, 70 or |
 | Les dos de pierre | Maëlle | 11 | Les eaux qui sifflent | vaincre 6 tortues des vases | 2 180 XP, 85 or, grande potion |
 | Plaques pour le bac | Maëlle | 11 | Les dos de pierre | rapporter 6 plaques de carapace | 2 180 XP, 70 or |
+| Des plaques pour la forge | Bruni | 11 | Griffes pour l'établi | rapporter 8 plaques de carapace | 2 180 XP, 70 or, grande potion |
 | La Vieille Écaille | Maëlle | 12 | Les dos de pierre | vaincre la Vieille Écaille | 4 320 XP, 150 or, 2 grandes potions |
 | Avertissement pour les Crêtes | Maëlle → Halvard | 13 | La Vieille Écaille | remettre l'avertissement de Maëlle | 1 690 XP, 55 or |
 | Ombres blanches | Halvard | 13 | La Vieille Écaille | vaincre 8 lynx des neiges | 3 040 XP, 100 or, grande potion |
@@ -206,7 +212,7 @@ objets de départ et redevient disponible.
 | Griffe-Blanche | Halvard | 15 | Les seigneurs des crêtes | vaincre Griffe-Blanche | 6 750 XP, 200 or, 3 grandes potions |
 | Le rapport du veilleur | Halvard → Aldric | 15 | Griffe-Blanche | remettre le rapport du veilleur | 2 250 XP, 150 or |
 
-Les 40 quêtes rapportent 49 002 XP, le tiers du chemin jusqu'au niveau 16. Règle pour le contenu
+Les 41 quêtes rapportent 49 459 XP, le tiers du chemin jusqu'au niveau 16. Règle pour le contenu
 futur : quête ordinaire = 18 % de `xpToNext(niveau requis)`, quête d'élite = 30 %, livraison = 10 %
 (les quêtes du village gardent leurs valeurs ; les deux élites de niveau 9, Œil-Pâle et le
 Patriarche, sont à 1 756 XP, « Le repaire des vieux ours » à 551 XP et « Renfort aux Bois des
@@ -233,7 +239,7 @@ vers sa première zone de chasse.
 
 - La réputation se gagne en jouant : **+1 par monstre tué**, **+5 par quête rendue**, **+3 par
   contrat du jour rendu**. Elle baisse de **1 point par jour d'inactivité** (plancher 0).
-- Paliers : **25 pts** = potions 10 % moins chères chez Mira et Maëlle (11 or et 36 or) ;
+- Paliers : **25 pts** = potions 10 % moins chères chez Mira, Maëlle et Halvard (11 or et 36 or) ;
   **50 pts** = contrat bonus « Défi du jour » proposé par Edda ; **100 pts** = +5 % d'or sur les
   quêtes rendues ; **200 pts** = contrat quotidien exclusif « Compagnon d'Edda » et titre associé.
 - Les contrats bonus s'ajoutent aux trois contrats ordinaires sans fermer leur genre ; ils se
@@ -242,10 +248,12 @@ vers sa première zone de chasse.
 ## Économie : or, boutiques, revente, équipement
 
 - L'or vient des monstres, des quêtes, des contrats et de la revente.
-- **Mira** (village) et **Maëlle** (Marais) vendent la potion de soin (12 or), la grande potion
-  (40 or) et la pierre de rappel (30 or), et **rachètent le butin** : défense, croc 1 or · essence, plume, griffe 2 · écaille,
-  plaque 3 · fourrure, bois de cerf 4 · potion de soin 4 · grande potion 13 · pierre de rappel 10. Les objets de quête ne
-  se vendent pas ; tout prix de rachat est inférieur au prix d'achat.
+- **Mira** (village), **Maëlle** (Marais) et **Halvard** (Crêtes) vendent la potion de soin
+  (12 or), la grande potion (40 or) et la pierre de rappel (30 or), et **rachètent le butin** :
+  défense, croc 1 or · essence, plume, griffe 2 · écaille, plaque 3 · fourrure, bois de cerf 4 ·
+  potion de soin 4 · grande potion 13 · pierre de rappel 10. Les objets de quête ne se vendent
+  pas ; tout prix de rachat est inférieur au prix d'achat. Halvard tient le dépôt marchand des
+  Crêtes de Givre : mêmes prix et même revente que les autres marchandes, sans nouveau barème.
 - **Équipement** chez **Bruni la forgeronne** : deux emplacements, arme (bonus de dégâts) et armure
   (PV max), améliorés **palier par palier**, en or **et** en butin de la zone du palier. Pas d'objet
   à équiper ni à comparer : deux nombres dans le profil.

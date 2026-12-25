@@ -1,8 +1,28 @@
 # Notes de patch
 
+## 2026-12-25 · Quête « Le rapport du garde » (#266)
+- Nouvelle quête de livraison `q-rapport-tomas` : après Croc-Noir, Tomas confie son « Rapport du garde » (`rapport-de-tomas`) à remettre au maire Aldric (niveau 6, 360 XP, 25 or).
+- Documentation `docs/GAMEPLAY.md` mise à jour (table des quêtes et total d’XP).
+
 Entrées les plus récentes d'abord. **À mettre à jour dans CHAQUE PR** (consigne AGENTS.md) :
 ajouter une entrée en tête avec la date, le sujet et le numéro de PR, puis une puce par changement.
 Cet fichier alimente l'onglet « Notes de patch » du menu en jeu.
+
+## 2026-12-24 · Rappel du pipeline par le cron Cloudflare (#265)
+- Le Worker Cloudflare peut désormais relancer le pipeline AI 4 fois par jour (cron fiable) : le jeton GitHub est publié sur le Worker par le workflow `worker-secret.yml` (secret du dépôt `PIPELINE_DISPATCH_TOKEN` -> secret Worker `GITHUB_DISPATCH_TOKEN`).
+- Aucun jeton dans les logs : seule l'étape `wrangler secret put` le voit ; le workflow échoue bruyamment si la publication est impossible.
+
+## 2026-12-23 · Combat de foule : balayage et zone élargis
+- **Attaque de base en balayage** : la cible prend plein dégât, les monstres adjacents (1,8 u) en prennent 50 % — tape plusieurs mobs d'un coup.
+- **Compétence en zone** : touche tous les monstres dans le rayon, au repos comme en combat (avant : seuls ceux déjà en combat).
+- **Animations** : chaque monstre touché réagit (flash, nombres flottants, recul visuel).
+- CI : timeout du test des modèles de PNJ relevé (flake sous charge).
+
+## 2026-12-24 · Quête Bruni : des plaques pour la forge (#263)
+- Nouvelle quête « Des plaques pour la forge » chez Bruni (niveau 11, Marais du Couchant, après « Griffes pour l'établi ») : rapporter 8 plaques de carapace pour 2 180 XP, 70 or et une grande potion.
+
+## 2026-12-24 · Halvard tient un dépôt marchand aux Crêtes (#260)
+- Halvard le veilleur vend désormais potion de soin (12 or), grande potion (40 or) et pierre de rappel (30 or) aux Crêtes de Givre, et rachète le butin au même barème que Mira et Maëlle ; remise de réputation d'Edda comprise, sans nouveau panneau HUD.
 
 ## 2026-12-24 · Équilibrage du niveau 9 (#254)
 - « Le repaire des vieux ours » : XP réduite d'un pas de 15 % (648 → 551 XP) pour rallonger le niveau 9 vers sa cible.
