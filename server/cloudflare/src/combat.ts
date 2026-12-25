@@ -7,6 +7,14 @@ export const ABILITY: Record<AbilityId, { range: number; cooldownMs: number; dam
   dodge: { range: 0, cooldownMs: 1500, damage: 1, iframesMs: 450 },
 };
 
+/**
+ * Attaque de base en balayage : la cible principale prend plein dégât, les monstres vivants
+ * dans `CLEAVE_RADIUS` autour D'ELLE en prennent `CLEAVE_RATIO`. Un duel reste inchangé
+ * (personne d'autre dans le rayon) : le temps de tuer en duel ne bouge pas.
+ */
+export const CLEAVE_RADIUS = 1.8;
+export const CLEAVE_RATIO = 0.5;
+
 // Coups critiques : décidés SERVEUR (le client ne fait que les afficher).
 export const CRIT_CHANCE = 0.15;
 export const CRIT_MULT = 1.6;
