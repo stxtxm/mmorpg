@@ -4,6 +4,9 @@
 - Nouvelle quête « Des essences pour la forge » chez Bruni (niveau 7, Landes de Brume, après « Des crocs pour la forge » et « La brume en flacon ») : rapporter 6 essences de brume pour 880 XP et 40 or.
 - Documentation `docs/GAMEPLAY.md` mise à jour (table des quêtes et total d’XP).
 
+## 2026-12-25 · Équilibrage du niveau 9 : réglage confirmé (#254)
+- « Le repaire des vieux ours » reste à 551 XP : la simulation de référence mesure `levels.9.minutes` à 10,02 min (fourchette 9,8 à 20,3) ; le pas supplémentaire à 468 XP faisait sortir `levels.2.minutes` de sa fourchette.
+
 ## 2026-12-25 · Quête Bruni : des plaques pour la forge (#263)
 - Nouvelle quête « Des plaques pour la forge » chez Bruni (niveau 11, Marais du Couchant, après « Griffes pour l'établi ») : rapporter 8 plaques de carapace pour 2 180 XP, 70 or et une grande potion.
 

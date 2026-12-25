@@ -654,7 +654,8 @@ export const QUESTS: QuestDef[] = [
     objectives: [
       { kind: 'kill', target: 'ours-des-falaises', count: 4, label: 'Vaincre des ours des falaises' },
     ],
-    // Réglage d’équilibrage du niveau 9 (levels.9.minutes) : un pas de −15 %, arrondi.
+    // Réglage d’équilibrage du niveau 9 (levels.9.minutes) : le pas de −15 % (648 → 551) place la cible
+    // dans sa fourchette (mesure de référence 10,02 min pour 9,8 à 20,3) ; un pas de plus en sort levels.2.
     rewards: { xp: 551, gold: 60, items: [{ id: 'potion-soin', count: 2 }] },
   },
   // --- Lisière (1-3) : Perrin l'éclaireur
