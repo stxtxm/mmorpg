@@ -84,7 +84,7 @@ gauche de l'écran) et `+Z` au **sud** (en bas).
 | Loup gris | 4 | 187 | 9 / 1,2 s | 4,2 | passif, meute (2 u) | 34 | 2-5 | croc de loup (81 %) | 14 s |
 | Ours brun | 6 | 260 | 13 / 1,6 s | 2,9 | passif | 58 | 4-8 | croc de loup (30 %) | 22 s |
 | **Croc-Noir, alpha de la meute** | 7 | 520 | 14 / 1,3 s | 4,4 | élite, passif, meute (5 u) | 140 | 16-26 | 4 crocs, 2 potions de soin | 120 s |
-| Loup de brume | 7 | 230 | 11 / 1,15 s | 6,2 | passif, meute (3 u) | 46 | 3-6 | essence de brume (55 %), croc de loup (25 %) | 15 s |
+| Loup de brume | 7 | 230 | 11 / 1,15 s | 6,2 | passif, meute (2 u) | 46 | 3-6 | essence de brume (55 %), croc de loup (25 %) | 15 s |
 | **Œil-Pâle** | 9 | 700 | 17 / 1,2 s | 6,2 | élite, passif | 170 | 20-32 | 4 essences, grande potion | 150 s |
 | Harfang des falaises | 8 | 250 | 12 / 1,1 s | 6,2 | passif, meute (4 u) | 54 | 3-7 | plume de harfang (70 %) | 16 s |
 | Ours des falaises | 9 | 350 | 17 / 1,7 s | 3 | passif | 76 | 5-9 | griffe d'ours (60 %) | 24 s |
@@ -371,7 +371,7 @@ Réglages faits par la simulation (une constante, un pas ; les autres valeurs so
 | PV du loup gris | 170 → 187 | combat de 4,9 s, sous les 5 s → 5,4 s |
 | Meute du harfang | 0 → 3 → 4 u | harfangs passifs : Falaises sans risque (0 mort en 11,8 h) ; encore 0 à 3 u (essai court) ; 1,1 mort/h à 4 u |
 | Meute du loup gris | 3 → 2 u | Bois : 4,4 morts/h (après les PV) → 0,8 |
-| Meute du loup de brume | 4 → 3 u | Landes : 4,2 morts/h → 1,5 |
+| Meute du loup de brume | 4 → 3 → 2 u | Landes : 4,2 morts/h → 1,5 → 4,96 ramené sous 4 |
 | Dégâts de la Vieille Écaille | 28 → 25 | 96 % des PV perdus → 84 % |
 
 ## Sauvegarde du personnage
