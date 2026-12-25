@@ -833,6 +833,20 @@ export const QUESTS: QuestDef[] = [
     ],
     rewards: { xp: 1150, gold: 45, items: [{ id: 'potion-majeure', count: 1 }] },
   },
+  {
+    id: 'q-plaques-forge',
+    title: 'Des plaques pour la forge',
+    summary: 'Bruni veut des plaques de carapace pour éprouver ses cuirasses d\'écailles. Rapporte-lui-en huit.',
+    giver: 'npc-forgeron',
+    turnIn: 'npc-forgeron',
+    zone: 'marais',
+    minLevel: 11,
+    requires: ['q-griffes-forge'],
+    objectives: [
+      { kind: 'collect', target: 'plaque-de-carapace', count: 8, label: 'Récupérer des plaques de carapace' },
+    ],
+    rewards: { xp: 2180, gold: 70, items: [{ id: 'potion-majeure', count: 1 }] },
+  },
 ];
 
 export function questById(id: string): QuestDef | undefined { return QUESTS.find((q) => q.id === id); }
