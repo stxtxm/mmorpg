@@ -455,6 +455,42 @@ describe('contenu RPG (village, objets, PNJ, quêtes)', () => {
     expect(rewarded.xp).toBe(awardXp(3, 0, 90).xp);
   });
 
+  it('quête Le rapport du garde : Tomas → Aldric après Croc-Noir', () => {
+    const q = node.questById('q-rapport-tomas')!;
+    expect(q).toMatchObject({
+      title: 'Le rapport du garde', giver: 'npc-garde', turnIn: 'npc-maire', minLevel: 6, requires: ['q-alpha'],
+      startItems: [{ id: 'rapport-de-tomas', count: 1 }],
+      objectives: [{ kind: 'deliver', target: 'rapport-de-tomas', count: 1 }],
+      rewards: { xp: 360, gold: 25 },
+    });
+    const item = node.itemById('rapport-de-tomas')!;
+    expect(item).toMatchObject({ id: 'rapport-de-tomas', name: 'Rapport du garde', icon: '🧾' });
+    expect(item.description).toContain('Aldric');
+    expect(q.rewards.xp).toBe(Math.round(0.1 * xpToNext(6)));
+    expect(cf.questById('q-rapport-tomas')).toEqual(q);
+    expect(cf.itemById('rapport-de-tomas')).toEqual(item);
+    // Proposée par Tomas seulement une fois Croc-Noir vaincu, au niveau 6.
+    expect(node.canAcceptQuest(q, [], 6).ok).toBe(false);
+    const done = [{ id: 'q-alpha', progress: [1], acceptedAt: 1, completedAt: 2 }];
+    expect(node.canAcceptQuest(q, done, 5).ok).toBe(false);
+    expect(node.canAcceptQuest(q, done, 6).ok).toBe(true);
+    expect(node.questOffers('npc-garde', done, 6).map((x) => x.id)).toContain('q-rapport-tomas');
+    expect(node.questOffers('npc-maire', done, 6).map((x) => x.id)).not.toContain('q-rapport-tomas');
+    // L'acceptation remet le rapport ; la remise au maire le consomme et accorde la récompense.
+    const accepted = node.acceptQuest(done, q, {}, 6);
+    expect(accepted.items['rapport-de-tomas']).toBe(1);
+    const state = accepted.quests.find((x) => x.id === q.id)!;
+    expect(node.questReady(q, state, accepted.items)).toBe(true);
+    expect(node.questTurnIns('npc-maire', accepted.quests, accepted.items).map((x) => x.id)).toContain('q-rapport-tomas');
+    expect(node.questTurnIns('npc-garde', accepted.quests, accepted.items).map((x) => x.id)).not.toContain('q-rapport-tomas');
+    const turned = node.turnInQuest(accepted.quests, q, accepted.items, 4);
+    expect(turned.items['rapport-de-tomas']).toBeUndefined();
+    expect(turned.quests.find((x) => x.id === q.id)!.completedAt).toBe(4);
+    const rewarded = node.applyQuestRewards(q, 6, 0, 0, turned.items);
+    expect(rewarded.gold).toBe(25);
+    expect(rewarded.xp).toBe(awardXp(6, 0, 360).xp);
+  });
+
   it('quête Le rapport du chasseur : Rowan → Aldric après Sangliers en pagaille', () => {
     const q = node.questById('q-rapport-rowan')!;
     expect(q).toMatchObject({

@@ -203,6 +203,10 @@ export const ITEMS: Record<string, ItemDef> = {
     id: 'rapport-de-rowan', name: 'Rapport de chasse', icon: '🧾',
     description: 'Le rapport de chasse de Rowan sur la Lisière, à remettre au maire Aldric.',
   },
+  'rapport-de-tomas': {
+    id: 'rapport-de-tomas', name: 'Rapport du garde', icon: '🧾',
+    description: 'Le rapport de Tomas sur les Bois des Ombres, destiné au maire Aldric.',
+  },
 };
 
 export function itemById(id: string): ItemDef | undefined { return ITEMS[id]; }
@@ -684,6 +688,13 @@ export const QUESTS: QuestDef[] = [
     giver: 'npc-garde', turnIn: 'npc-garde', zone: 'bois-sombres', minLevel: 6, requires: ['q-sentiers'],
     objectives: [{ kind: 'kill', target: 'croc-noir', count: 1, label: 'Vaincre Croc-Noir' }],
     rewards: { xp: 1080, gold: 60, items: [{ id: 'potion-soin', count: 2 }] },
+  },
+  {
+    id: 'q-rapport-tomas', title: 'Le rapport du garde', summary: 'Les Bois des Ombres sont tenus. Tomas te confie son rapport, à remettre au maire Aldric.',
+    giver: 'npc-garde', turnIn: 'npc-maire', minLevel: 6, requires: ['q-alpha'],
+    startItems: [{ id: 'rapport-de-tomas', count: 1 }],
+    objectives: [{ kind: 'deliver', target: 'rapport-de-tomas', count: 1, label: 'Remettre le rapport au maire' }],
+    rewards: { xp: 360, gold: 25 },
   },
   // --- Landes de Brume (6-9)
   {

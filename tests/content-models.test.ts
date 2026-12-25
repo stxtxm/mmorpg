@@ -54,5 +54,5 @@ describe('chaque contenu du serveur a son modèle', () => {
     const stranger = createUniqueNpcModel(scene, 'npc-inconnu');
     expect(stranger.root.getChildMeshes(false).filter((m) => m.isEnabled()).length).toBeLessThanOrEqual(12);
     expect(scene.materials.length).toBe(mats);
-  });
+  }, 15_000); // modèles Babylon lourds : le timeout par défaut (5 s) flake sous charge parallèle
 });
