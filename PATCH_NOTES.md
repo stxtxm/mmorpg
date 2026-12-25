@@ -1,5 +1,8 @@
 # Notes de patch
 
+## 2026-12-25 · Équilibrage du niveau 9 : réglage confirmé (#254)
+- « Le repaire des vieux ours » reste à 551 XP : la simulation de référence mesure `levels.9.minutes` à 10,02 min (fourchette 9,8 à 20,3) ; le pas supplémentaire à 468 XP faisait sortir `levels.2.minutes` de sa fourchette.
+
 ## 2026-12-25 · Quête Bruni : des plaques pour la forge (#263)
 - Nouvelle quête « Des plaques pour la forge » chez Bruni (niveau 11, Marais du Couchant, après « Griffes pour l'établi ») : rapporter 8 plaques de carapace pour 2 180 XP, 70 or et une grande potion.
 
