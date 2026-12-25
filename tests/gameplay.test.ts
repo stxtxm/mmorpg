@@ -565,6 +565,50 @@ describe('contenu RPG (village, objets, PNJ, quêtes)', () => {
     expect(node.canAcceptQuest(q, turned.quests, 5).ok).toBe(false);
   });
 
+  it('Des essences pour la forge : Bruni, niveau 7 dans les Landes après Des crocs et La brume en flacon, 6 essences, 880 XP et 40 or', () => {
+    const q = node.questById('q-essences-forge')!;
+    expect(q).toMatchObject({
+      title: 'Des essences pour la forge',
+      giver: 'npc-forgeron', turnIn: 'npc-forgeron', zone: 'landes', minLevel: 7,
+      requires: ['q-crocs-forge', 'q-essence'],
+      objectives: [{ kind: 'collect', target: 'essence-de-brume', count: 6, label: 'Récupérer des essences de brume' }],
+      rewards: { xp: 880, gold: 40 },
+    });
+    expect(q.daily).toBeUndefined();
+    expect(q.rewards.xp).toBe(Math.round(0.18 * xpToNext(7) / 5) * 5);
+    expect(cf.questById('q-essences-forge')).toEqual(q);
+    const crocs = { id: 'q-crocs-forge', progress: [6], acceptedAt: 1, completedAt: 2 };
+    const essence = { id: 'q-essence', progress: [4], acceptedAt: 1, completedAt: 2 };
+    const done = [crocs, essence];
+    expect(node.canAcceptQuest(q, [], 7).ok).toBe(false);
+    expect(node.canAcceptQuest(q, [crocs], 7).ok).toBe(false);
+    expect(node.canAcceptQuest(q, [essence], 7).ok).toBe(false);
+    expect(node.canAcceptQuest(q, done, 6).ok).toBe(false);
+    expect(node.canAcceptQuest(q, done, 7).ok).toBe(true);
+    expect(node.questOffers('npc-forgeron', done, 7).map((x) => x.id)).toContain('q-essences-forge');
+    expect(node.questOffers('npc-forgeron', [crocs], 7).map((x) => x.id)).not.toContain('q-essences-forge');
+    expect(node.questOffers('npc-ermite', done, 7).map((x) => x.id)).not.toContain('q-essences-forge');
+    // La chaîne de Griffes pour l’établi reste inchangée : elle ne dépend pas des essences.
+    const griffes = node.questById('q-griffes-forge')!;
+    expect(griffes.requires).toEqual(['q-crocs-forge']);
+    expect(node.canAcceptQuest(griffes, done, 9).ok).toBe(true);
+    const accepted = node.acceptQuest(done, q, {}, 3);
+    const state = accepted.quests.find((x) => x.id === q.id)!;
+    expect(node.questReady(q, state, { 'essence-de-brume': 5 })).toBe(false);
+    expect(node.questReady(q, state, { 'essence-de-brume': 6 })).toBe(true);
+    expect(node.objectiveProgress(q, state, { 'essence-de-brume': 6 })).toEqual([6]);
+    expect(node.questTurnIns('npc-ermite', accepted.quests, { 'essence-de-brume': 6 }).map((x) => x.id)).not.toContain('q-essences-forge');
+    expect(node.questTurnIns('npc-forgeron', accepted.quests, { 'essence-de-brume': 6 }).map((x) => x.id)).toContain('q-essences-forge');
+    const turned = node.turnInQuest(accepted.quests, q, { 'essence-de-brume': 7 }, 4, 0);
+    expect(turned.quests.find((x) => x.id === q.id)!.completedAt).toBe(4);
+    expect(turned.items['essence-de-brume']).toBe(1);
+    const rewarded = node.applyQuestRewards(q, 7, 0, 0, turned.items);
+    expect(rewarded.gold).toBe(40);
+    expect(awardXp(7, 0, 880).xp).toBe(rewarded.xp);
+    expect(node.questOffers('npc-forgeron', turned.quests, 7).map((x) => x.id)).not.toContain('q-essences-forge');
+    expect(node.canAcceptQuest(q, turned.quests, 7).ok).toBe(false);
+  });
+
   it('Griffes pour l\'établi : Bruni, niveau 9 après Des crocs pour la forge, 6 griffes, 1 150 XP, 45 or et une potion majeure', () => {
     const q = node.questById('q-griffes-forge')!;
     expect(q).toMatchObject({

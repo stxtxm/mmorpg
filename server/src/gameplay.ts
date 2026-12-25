@@ -828,6 +828,20 @@ export const QUESTS: QuestDef[] = [
     rewards: { xp: 450, gold: 30 },
   },
   {
+    id: 'q-essences-forge',
+    title: 'Des essences pour la forge',
+    summary: 'Bruni veut tremper ses lames dans l’essence des loups de brume. Rapporte-lui-en six.',
+    giver: 'npc-forgeron',
+    turnIn: 'npc-forgeron',
+    zone: 'landes',
+    minLevel: 7,
+    requires: ['q-crocs-forge', 'q-essence'],
+    objectives: [
+      { kind: 'collect', target: 'essence-de-brume', count: 6, label: 'Récupérer des essences de brume' },
+    ],
+    rewards: { xp: 880, gold: 40 },
+  },
+  {
     id: 'q-griffes-forge',
     title: 'Griffes pour l\'établi',
     summary: 'Bruni renforce son établi et ses outils avec des griffes d\'ours des falaises. Rapporte-lui-en six.',
