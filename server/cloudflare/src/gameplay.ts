@@ -1079,6 +1079,11 @@ export const SHOPS: Record<string, ShopEntry[]> = {
     { item: 'potion-majeure', price: 40 },
     { item: RECALL_ITEM, price: 30 },
   ],
+  'npc-veilleur': [
+    { item: 'potion-soin', price: 12 },
+    { item: 'potion-majeure', price: 40 },
+    { item: RECALL_ITEM, price: 30 },
+  ],
 };
 
 export function shopFor(npcId: string): ShopEntry[] { return Object.hasOwn(SHOPS, npcId) ? SHOPS[npcId] : []; }

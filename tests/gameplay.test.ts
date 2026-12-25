@@ -1055,6 +1055,35 @@ describe('boutique & potions', () => {
     expect(node.recallRefusal(base)).toBeNull();
   });
 
+  it('Halvard tient le dépôt marchand des Crêtes : mêmes entrées, achat et revente, parité Node / Cloudflare', () => {
+    const expected = [
+      { item: 'potion-soin', price: 12 },
+      { item: 'potion-majeure', price: 40 },
+      { item: 'pierre-rappel', price: 30 },
+    ];
+    expect(node.shopFor('npc-veilleur')).toEqual(expected);
+    expect(node.shopFor('npc-veilleur')).toEqual(node.shopFor('npc-marchande'));
+    expect(node.shopFor('npc-veilleur')).toEqual(node.shopFor('npc-passeuse'));
+    expect(cf.shopFor('npc-veilleur')).toEqual(expected);
+    expect(cf.SHOPS['npc-veilleur']).toEqual(node.SHOPS['npc-veilleur']);
+    for (const npc of ['npc-maire', 'npc-forgeron', 'npc-inconnu']) expect(node.shopFor(npc)).toEqual([]);
+    // Achat près d'Halvard via la règle existante, remise de réputation d'Edda comprise.
+    expect(node.buyItem('npc-veilleur', 'potion-soin', 12, {})).toEqual({ ok: true, gold: 0, items: { 'potion-soin': 1 } });
+    expect(node.buyItem('npc-veilleur', 'potion-majeure', 40, {})).toEqual({ ok: true, gold: 0, items: { 'potion-majeure': 1 } });
+    expect(node.buyItem('npc-veilleur', 'pierre-rappel', 30, {})).toEqual({ ok: true, gold: 0, items: { 'pierre-rappel': 1 } });
+    expect(node.buyPrice(node.shopFor('npc-veilleur')[0], 25)).toBe(11);
+    expect(node.buyPrice(node.shopFor('npc-veilleur')[1], 25)).toBe(36);
+    expect(node.buyPrice(node.shopFor('npc-veilleur')[2], 25)).toBe(30);
+    // Revente au même barème que Maëlle, sans modifier SELL.
+    expect(node.sellItem('npc-veilleur', 'fourrure-de-givre', 2, 10, { 'fourrure-de-givre': 3 })).toEqual({
+      ok: true, gold: 18, items: { 'fourrure-de-givre': 1 }, sold: 2,
+    });
+    expect(cf.sellItem('npc-veilleur', 'bois-de-cerf', 1, 0, { 'bois-de-cerf': 1 })).toEqual({
+      ok: true, gold: 4, items: {}, sold: 1,
+    });
+    expect(node.sellItem('npc-maire', 'croc-de-loup', 1, 0, { 'croc-de-loup': 1 }).ok).toBe(false);
+  });
+
   it('waypoints : centre de zone et règles de refus pures (Node / Cloudflare identiques)', () => {
     const lisiere = node.ZONES.find((z) => z.id === 'lisiere')!;
     const c = node.zoneCenter(lisiere);
