@@ -654,7 +654,8 @@ export const QUESTS: QuestDef[] = [
     objectives: [
       { kind: 'kill', target: 'ours-des-falaises', count: 4, label: 'Vaincre des ours des falaises' },
     ],
-    rewards: { xp: 648, gold: 60, items: [{ id: 'potion-soin', count: 2 }] },
+    // Réglage d’équilibrage du niveau 9 (levels.9.minutes) : un pas de −15 %, arrondi.
+    rewards: { xp: 551, gold: 60, items: [{ id: 'potion-soin', count: 2 }] },
   },
   // --- Lisière (1-3) : Perrin l'éclaireur
   {
@@ -791,6 +792,12 @@ export const QUESTS: QuestDef[] = [
     giver: 'npc-veilleur', turnIn: 'npc-veilleur', zone: 'cretes', minLevel: 14, requires: ['q-ombres-blanches'],
     objectives: [{ kind: 'kill', target: 'cerf-de-givre', count: 6, label: 'Vaincre des cerfs de givre' }],
     rewards: { xp: 3530, gold: 115, items: [{ id: 'potion-majeure', count: 1 }] },
+  },
+  {
+    id: 'q-bois-cerf', title: 'Des bois pour les lances', summary: 'Halvard veut armer les veilleurs de lances solides ; les cerfs de givre fournissent le bois.',
+    giver: 'npc-veilleur', turnIn: 'npc-veilleur', zone: 'cretes', minLevel: 14, requires: ['q-seigneurs'],
+    objectives: [{ kind: 'collect', target: 'bois-de-cerf', count: 6, label: 'Récupérer des bois de cerf givré' }],
+    rewards: { xp: 3530, gold: 100 },
   },
   {
     id: 'q-griffe-blanche', title: 'Griffe-Blanche', summary: 'Une femelle lynx grande comme un poney règne sur la crête. Halvard ne dort plus. Va, et reviens.',
