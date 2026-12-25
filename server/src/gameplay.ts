@@ -203,6 +203,10 @@ export const ITEMS: Record<string, ItemDef> = {
     id: 'rapport-de-rowan', name: 'Rapport de chasse', icon: '🧾',
     description: 'Le rapport de chasse de Rowan sur la Lisière, à remettre au maire Aldric.',
   },
+  'rapport-de-tomas': {
+    id: 'rapport-de-tomas', name: 'Rapport du garde', icon: '🧾',
+    description: 'Le rapport de Tomas sur les Bois des Ombres, destiné au maire Aldric.',
+  },
 };
 
 export function itemById(id: string): ItemDef | undefined { return ITEMS[id]; }
@@ -650,7 +654,8 @@ export const QUESTS: QuestDef[] = [
     objectives: [
       { kind: 'kill', target: 'ours-des-falaises', count: 4, label: 'Vaincre des ours des falaises' },
     ],
-    rewards: { xp: 648, gold: 60, items: [{ id: 'potion-soin', count: 2 }] },
+    // Réglage d’équilibrage du niveau 9 (levels.9.minutes) : un pas de −15 %, arrondi.
+    rewards: { xp: 551, gold: 60, items: [{ id: 'potion-soin', count: 2 }] },
   },
   // --- Lisière (1-3) : Perrin l'éclaireur
   {
@@ -684,6 +689,13 @@ export const QUESTS: QuestDef[] = [
     giver: 'npc-garde', turnIn: 'npc-garde', zone: 'bois-sombres', minLevel: 6, requires: ['q-sentiers'],
     objectives: [{ kind: 'kill', target: 'croc-noir', count: 1, label: 'Vaincre Croc-Noir' }],
     rewards: { xp: 1080, gold: 60, items: [{ id: 'potion-soin', count: 2 }] },
+  },
+  {
+    id: 'q-rapport-tomas', title: 'Le rapport du garde', summary: 'Les Bois des Ombres sont tenus. Tomas te confie son rapport, à remettre au maire Aldric.',
+    giver: 'npc-garde', turnIn: 'npc-maire', minLevel: 6, requires: ['q-alpha'],
+    startItems: [{ id: 'rapport-de-tomas', count: 1 }],
+    objectives: [{ kind: 'deliver', target: 'rapport-de-tomas', count: 1, label: 'Remettre le rapport au maire' }],
+    rewards: { xp: 360, gold: 25 },
   },
   // --- Landes de Brume (6-9)
   {
@@ -782,6 +794,12 @@ export const QUESTS: QuestDef[] = [
     rewards: { xp: 3530, gold: 115, items: [{ id: 'potion-majeure', count: 1 }] },
   },
   {
+    id: 'q-bois-cerf', title: 'Des bois pour les lances', summary: 'Halvard veut armer les veilleurs de lances solides ; les cerfs de givre fournissent le bois.',
+    giver: 'npc-veilleur', turnIn: 'npc-veilleur', zone: 'cretes', minLevel: 14, requires: ['q-seigneurs'],
+    objectives: [{ kind: 'collect', target: 'bois-de-cerf', count: 6, label: 'Récupérer des bois de cerf givré' }],
+    rewards: { xp: 3530, gold: 100 },
+  },
+  {
     id: 'q-griffe-blanche', title: 'Griffe-Blanche', summary: 'Une femelle lynx grande comme un poney règne sur la crête. Halvard ne dort plus. Va, et reviens.',
     giver: 'npc-veilleur', turnIn: 'npc-veilleur', zone: 'cretes', minLevel: 15, requires: ['q-seigneurs'],
     objectives: [{ kind: 'kill', target: 'griffe-blanche', count: 1, label: 'Vaincre Griffe-Blanche' }],
@@ -821,6 +839,20 @@ export const QUESTS: QuestDef[] = [
       { kind: 'collect', target: 'griffe-d-ours', count: 6, label: 'Récupérer des griffes d\'ours' },
     ],
     rewards: { xp: 1150, gold: 45, items: [{ id: 'potion-majeure', count: 1 }] },
+  },
+  {
+    id: 'q-plaques-forge',
+    title: 'Des plaques pour la forge',
+    summary: 'Bruni veut des plaques de carapace pour éprouver ses cuirasses d\'écailles. Rapporte-lui-en huit.',
+    giver: 'npc-forgeron',
+    turnIn: 'npc-forgeron',
+    zone: 'marais',
+    minLevel: 11,
+    requires: ['q-griffes-forge'],
+    objectives: [
+      { kind: 'collect', target: 'plaque-de-carapace', count: 8, label: 'Récupérer des plaques de carapace' },
+    ],
+    rewards: { xp: 2180, gold: 70, items: [{ id: 'potion-majeure', count: 1 }] },
   },
 ];
 
@@ -1050,6 +1082,11 @@ export const SHOPS: Record<string, ShopEntry[]> = {
     { item: RECALL_ITEM, price: 30 },
   ],
   'npc-passeuse': [
+    { item: 'potion-soin', price: 12 },
+    { item: 'potion-majeure', price: 40 },
+    { item: RECALL_ITEM, price: 30 },
+  ],
+  'npc-veilleur': [
     { item: 'potion-soin', price: 12 },
     { item: 'potion-majeure', price: 40 },
     { item: RECALL_ITEM, price: 30 },

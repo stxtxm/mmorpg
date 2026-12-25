@@ -360,8 +360,9 @@ export function pickTarget(mobs: readonly Mob[], x: number, z: number, reach: nu
 }
 
 /**
- * Compétence de zone : la cible et, dans `radius` autour d'ELLE, les monstres DÉJÀ en combat.
- * Un monstre au repos n'est jamais touché : pas de réveil accidentel de la harde.
+ * Attaque de zone : la cible et, dans `radius` autour D'ELLE, TOUS les monstres vivants,
+ * au repos comme en combat — frapper une harde, c'est le but. La meute est réveillée par
+ * `packAssist` dans `hitMob`, pas par le choix des cibles.
  */
 export function splashTargets(mobs: readonly Mob[], index: number, radius: number): number[] {
   const t = mobs[index];
@@ -369,7 +370,7 @@ export function splashTargets(mobs: readonly Mob[], index: number, radius: numbe
   for (let i = 0; i < mobs.length; i += 1) {
     const m = mobs[i];
     if (i === index) out.push(i);
-    else if (m.state !== 'dead' && m.hp > 0 && m.targetId !== null && Math.hypot(m.x - t.x, m.z - t.z) <= radius) out.push(i);
+    else if (m.state !== 'dead' && m.hp > 0 && Math.hypot(m.x - t.x, m.z - t.z) <= radius) out.push(i);
   }
   return out;
 }

@@ -60,6 +60,8 @@ export interface MobSystem {
   nearest(x: number, z: number, maxDist?: number): { id: string; x: number; z: number; dist: number } | null;
   positionOf(id: string): Vector3 | null;
   flash(id: string): void;
+  /** Recul visuel : le monstre est repoussé de (dx, dz) à l'affichage, sans changer sa position serveur. */
+  kick(id: string, dx: number, dz: number): void;
   triggerAttack(id: string): void;
   dispose(): void;
 }
@@ -77,6 +79,10 @@ interface MobActor {
   maxHp: number;
   state: 'idle' | 'chase' | 'return' | 'dead';
   flashUntil: number;
+  /** Recul visuel temporaire (ms) : offset décroissant appliqué au rendu, jamais à la cible serveur. */
+  kickX: number;
+  kickZ: number;
+  kickUntil: number;
   dead: boolean;
   deadSince: number;
   prevX: number;
@@ -136,6 +142,9 @@ export function createMobSystem(scene: Scene, groundY: GroundY): MobSystem {
       maxHp: Math.max(1, m.maxHp),
       state: m.state,
       flashUntil: 0,
+      kickX: 0,
+      kickZ: 0,
+      kickUntil: 0,
       dead: false,
       deadSince: 0,
       prevX: m.x,
@@ -212,6 +221,12 @@ export function createMobSystem(scene: Scene, groundY: GroundY): MobSystem {
       a.root.position.x += (a.targetX - a.root.position.x) * k;
       a.root.position.z += (a.targetZ - a.root.position.z) * k;
       a.root.position.y += (groundY(a.root.position.x, a.root.position.z) - a.root.position.y) * k;
+      // Recul visuel : offset qui décroît en 160 ms, la position serveur (targetX/Z) reste intacte.
+      const kickT = Math.max(0, (a.kickUntil - nowMs) / 160);
+      if (kickT > 0) {
+        a.root.position.x += a.kickX * kickT;
+        a.root.position.z += a.kickZ * kickT;
+      }
 
       const stepDist = Math.hypot(a.root.position.x - a.prevX, a.root.position.z - a.prevZ);
       const speed = stepDist * invDt;
@@ -278,6 +293,13 @@ export function createMobSystem(scene: Scene, groundY: GroundY): MobSystem {
     nearest,
     positionOf: (id) => { const a = actors.get(id); return a && !a.dead ? a.root.position.clone() : null; },
     flash: (id) => { const a = actors.get(id); if (a) a.flashUntil = performance.now() + 140; },
+    kick: (id, dx, dz) => {
+      const a = actors.get(id);
+      if (!a || a.dead) return;
+      a.kickX = dx * 0.45;
+      a.kickZ = dz * 0.45;
+      a.kickUntil = performance.now() + 160;
+    },
     triggerAttack: (id) => { const a = actors.get(id); if (a && !a.dead) a.model.triggerAttack(performance.now()); },
     dispose: () => {
       for (const [, a] of actors) {

@@ -181,14 +181,14 @@ describe('IA des mobs', () => {
     expect(pick(undefined, 0.4)).toBeUndefined();
   });
 
-  it('splashTargets : la cible et les monstres déjà en combat dans le rayon, jamais ceux au repos', () => {
+  it('splashTargets : la cible et TOUS les monstres vivants dans le rayon, au repos comme en combat', () => {
     const target = mob({ id: 't', x: 0, z: 0 }); // même au repos, la cible est frappée
     const fighting = mob({ id: 'f', x: 2, z: 0, targetId: 'p2', state: 'chase' });
-    const idle = mob({ id: 'i', x: 1, z: 0 });
+    const idle = mob({ id: 'i', x: 1, z: 0 }); // au repos : touché aussi (attaque de zone)
     const far = mob({ id: 'far', x: 3.2, z: 0, targetId: 'p1', state: 'chase' });
     const dead = mob({ id: 'd', x: 1, z: 1, state: 'dead', hp: 0, targetId: 'p1' });
     const all = [idle, fighting, target, far, dead];
-    expect(node.splashTargets(all, 2, 3.1).map((i) => all[i].id)).toEqual(['f', 't']);
+    expect(node.splashTargets(all, 2, 3.1).map((i) => all[i].id)).toEqual(['i', 'f', 't']);
   });
 
   it('meute : seuls les congénères au repos dans le rayon du monstre frappé répondent', () => {

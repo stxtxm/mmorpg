@@ -306,15 +306,15 @@ describe('contenu RPG (village, objets, PNJ, quêtes)', () => {
     expect(rewarded).toMatchObject({ level: 13, xp: 1690, gold: 55, items: {} });
   });
 
-  it('quête Le repaire des vieux ours : niveau 9, récompense ajustée par la simulation (quatre pas de −15 %)', () => {
+  it('quête Le repaire des vieux ours : niveau 9, récompense ajustée par la simulation (cinq pas de −15 %)', () => {
     const q = node.questById('q-falaises')!;
     expect(q).toMatchObject({
       giver: 'npc-guetteur', turnIn: 'npc-guetteur', zone: 'falaises', minLevel: 9, requires: ['q-harfangs'],
       objectives: [{ kind: 'kill', target: 'ours-des-falaises', count: 4, label: 'Vaincre des ours des falaises' }],
     });
-    // Réglage d’équilibrage du niveau 9 (docs/GAMEPLAY.md) : XP réduite de quatre pas (−15 % répété, arrondi).
-    expect(q.rewards).toEqual({ xp: 648, gold: 60, items: [{ id: 'potion-soin', count: 2 }] });
-    expect(q.rewards.xp).toBe(Math.round(1241 * 0.85 * 0.85 * 0.85 * 0.85));
+    // Réglage d’équilibrage du niveau 9 (docs/GAMEPLAY.md) : XP réduite de cinq pas (−15 % répété, arrondi).
+    expect(q.rewards).toEqual({ xp: 551, gold: 60, items: [{ id: 'potion-soin', count: 2 }] });
+    expect(q.rewards.xp).toBe(Math.round(1241 * 0.85 * 0.85 * 0.85 * 0.85 * 0.85));
     expect(cf.questById('q-falaises')).toEqual(q);
   });
 
@@ -455,6 +455,42 @@ describe('contenu RPG (village, objets, PNJ, quêtes)', () => {
     expect(rewarded.xp).toBe(awardXp(3, 0, 90).xp);
   });
 
+  it('quête Le rapport du garde : Tomas → Aldric après Croc-Noir', () => {
+    const q = node.questById('q-rapport-tomas')!;
+    expect(q).toMatchObject({
+      title: 'Le rapport du garde', giver: 'npc-garde', turnIn: 'npc-maire', minLevel: 6, requires: ['q-alpha'],
+      startItems: [{ id: 'rapport-de-tomas', count: 1 }],
+      objectives: [{ kind: 'deliver', target: 'rapport-de-tomas', count: 1 }],
+      rewards: { xp: 360, gold: 25 },
+    });
+    const item = node.itemById('rapport-de-tomas')!;
+    expect(item).toMatchObject({ id: 'rapport-de-tomas', name: 'Rapport du garde', icon: '🧾' });
+    expect(item.description).toContain('Aldric');
+    expect(q.rewards.xp).toBe(Math.round(0.1 * xpToNext(6)));
+    expect(cf.questById('q-rapport-tomas')).toEqual(q);
+    expect(cf.itemById('rapport-de-tomas')).toEqual(item);
+    // Proposée par Tomas seulement une fois Croc-Noir vaincu, au niveau 6.
+    expect(node.canAcceptQuest(q, [], 6).ok).toBe(false);
+    const done = [{ id: 'q-alpha', progress: [1], acceptedAt: 1, completedAt: 2 }];
+    expect(node.canAcceptQuest(q, done, 5).ok).toBe(false);
+    expect(node.canAcceptQuest(q, done, 6).ok).toBe(true);
+    expect(node.questOffers('npc-garde', done, 6).map((x) => x.id)).toContain('q-rapport-tomas');
+    expect(node.questOffers('npc-maire', done, 6).map((x) => x.id)).not.toContain('q-rapport-tomas');
+    // L'acceptation remet le rapport ; la remise au maire le consomme et accorde la récompense.
+    const accepted = node.acceptQuest(done, q, {}, 6);
+    expect(accepted.items['rapport-de-tomas']).toBe(1);
+    const state = accepted.quests.find((x) => x.id === q.id)!;
+    expect(node.questReady(q, state, accepted.items)).toBe(true);
+    expect(node.questTurnIns('npc-maire', accepted.quests, accepted.items).map((x) => x.id)).toContain('q-rapport-tomas');
+    expect(node.questTurnIns('npc-garde', accepted.quests, accepted.items).map((x) => x.id)).not.toContain('q-rapport-tomas');
+    const turned = node.turnInQuest(accepted.quests, q, accepted.items, 4);
+    expect(turned.items['rapport-de-tomas']).toBeUndefined();
+    expect(turned.quests.find((x) => x.id === q.id)!.completedAt).toBe(4);
+    const rewarded = node.applyQuestRewards(q, 6, 0, 0, turned.items);
+    expect(rewarded.gold).toBe(25);
+    expect(rewarded.xp).toBe(awardXp(6, 0, 360).xp);
+  });
+
   it('quête Le rapport du chasseur : Rowan → Aldric après Sangliers en pagaille', () => {
     const q = node.questById('q-rapport-rowan')!;
     expect(q).toMatchObject({
@@ -563,6 +599,42 @@ describe('contenu RPG (village, objets, PNJ, quêtes)', () => {
     expect(node.canAcceptQuest(q, turned.quests, 9).ok).toBe(false);
   });
 
+  it('Des plaques pour la forge : Bruni, niveau 11 dans le Marais après Griffes pour l\'établi, 8 plaques, 2 180 XP, 70 or et une potion majeure', () => {
+    const q = node.questById('q-plaques-forge')!;
+    expect(q).toMatchObject({
+      title: 'Des plaques pour la forge',
+      giver: 'npc-forgeron', turnIn: 'npc-forgeron', zone: 'marais', minLevel: 11, requires: ['q-griffes-forge'],
+      objectives: [{ kind: 'collect', target: 'plaque-de-carapace', count: 8 }],
+      rewards: { xp: 2180, gold: 70, items: [{ id: 'potion-majeure', count: 1 }] },
+    });
+    expect(q.daily).toBeUndefined();
+    expect(q.rewards.xp).toBe(Math.round(0.18 * xpToNext(11) / 5) * 5);
+    expect(cf.questById('q-plaques-forge')).toEqual(q);
+    const done = [{ id: 'q-griffes-forge', progress: [6], acceptedAt: 1, completedAt: 2 }];
+    expect(node.canAcceptQuest(q, done, 10).ok).toBe(false);
+    expect(node.canAcceptQuest(q, [], 11).ok).toBe(false);
+    expect(node.canAcceptQuest(q, done, 11).ok).toBe(true);
+    expect(node.questOffers('npc-forgeron', done, 11).map((x) => x.id)).toContain('q-plaques-forge');
+    expect(node.questOffers('npc-forgeron', [], 11).map((x) => x.id)).not.toContain('q-plaques-forge');
+    expect(node.questOffers('npc-garde', done, 11).map((x) => x.id)).not.toContain('q-plaques-forge');
+    const accepted = node.acceptQuest(done, q, {}, 3);
+    const state = accepted.quests.find((x) => x.id === q.id)!;
+    expect(node.questReady(q, state, { 'plaque-de-carapace': 7 })).toBe(false);
+    expect(node.questReady(q, state, { 'plaque-de-carapace': 8 })).toBe(true);
+    expect(node.objectiveProgress(q, state, { 'plaque-de-carapace': 8 })).toEqual([8]);
+    expect(node.questTurnIns('npc-garde', accepted.quests, { 'plaque-de-carapace': 8 }).map((x) => x.id)).not.toContain('q-plaques-forge');
+    expect(node.questTurnIns('npc-forgeron', accepted.quests, { 'plaque-de-carapace': 8 }).map((x) => x.id)).toContain('q-plaques-forge');
+    const turned = node.turnInQuest(accepted.quests, q, { 'plaque-de-carapace': 8 }, 4, 0);
+    expect(turned.quests.find((x) => x.id === q.id)!.completedAt).toBe(4);
+    expect(turned.items['plaque-de-carapace']).toBeUndefined();
+    const rewarded = node.applyQuestRewards(q, 11, 0, 0, turned.items);
+    expect(rewarded.gold).toBe(70);
+    expect(rewarded.items['potion-majeure']).toBe(1);
+    expect(awardXp(11, 0, 2180).xp).toBe(rewarded.xp);
+    expect(node.questOffers('npc-forgeron', turned.quests, 11).map((x) => x.id)).not.toContain('q-plaques-forge');
+    expect(node.canAcceptQuest(q, turned.quests, 11).ok).toBe(false);
+  });
+
   it('Plaques pour le bac : Maëlle, niveau 11 après Les dos de pierre, 6 plaques, 2 180 XP et 70 or', () => {
     const q = node.questById('q-plaques-carapace')!;
     expect(q).toMatchObject({
@@ -665,6 +737,61 @@ describe('contenu RPG (village, objets, PNJ, quêtes)', () => {
     expect(cf.MAX_ACTIVE_QUESTS).toBe(node.MAX_ACTIVE_QUESTS);
     expect(cf.POTION_HEAL).toBe(node.POTION_HEAL);
     expect(cf.ZONES).toEqual(node.ZONES);
+  });
+});
+
+describe('quête de collecte « Des bois pour les lances » (#257)', () => {
+  const q = node.questById('q-bois-cerf')!;
+  const done = [{ id: 'q-seigneurs', progress: [6], acceptedAt: 1, completedAt: 2 }];
+
+  it('définition : Halvard, niveau 14 après « Les seigneurs des crêtes », 6 bois, 3 530 XP et 100 or', () => {
+    expect(q).toMatchObject({
+      id: 'q-bois-cerf',
+      title: 'Des bois pour les lances',
+      giver: 'npc-veilleur',
+      turnIn: 'npc-veilleur',
+      zone: 'cretes',
+      minLevel: 14,
+      requires: ['q-seigneurs'],
+      objectives: [{ kind: 'collect', target: 'bois-de-cerf', count: 6, label: 'Récupérer des bois de cerf givré' }],
+      rewards: { xp: 3530, gold: 100 },
+    });
+    expect(q.summary).toContain('Halvard');
+    expect(q.rewards.items).toBeUndefined();
+    expect(q.rewards.xp).toBe(Math.round(0.18 * xpToNext(14) / 5) * 5);
+    expect(cf.questById('q-bois-cerf')).toEqual(q);
+    expect(cf.QUESTS).toEqual(node.QUESTS);
+  });
+
+  it('prérequis : refusée avant le niveau 14, avant « Les seigneurs des crêtes » ou journal plein ; acceptée ensuite', () => {
+    const full = Array.from({ length: node.MAX_ACTIVE_QUESTS }, (_, i) => ({ id: `x${i}`, progress: [], acceptedAt: 0 }));
+    expect(node.canAcceptQuest(q, done, 13).ok).toBe(false);
+    expect(node.canAcceptQuest(q, [], 14).ok).toBe(false);
+    expect(node.canAcceptQuest(q, [...done, ...full], 14).ok).toBe(false);
+    expect(node.canAcceptQuest(q, done, 14).ok).toBe(true);
+    expect(node.questOffers('npc-veilleur', done, 14).map((x) => x.id)).toContain('q-bois-cerf');
+    expect(node.questOffers('npc-veilleur', done, 13).map((x) => x.id)).not.toContain('q-bois-cerf');
+    expect(node.questOffers('npc-veilleur', [], 14).map((x) => x.id)).not.toContain('q-bois-cerf');
+    expect(node.questOffers('npc-passeuse', done, 14).map((x) => x.id)).not.toContain('q-bois-cerf');
+  });
+
+  it('rendu : 6 bois consommés, 3 530 XP, 100 or et +5 de réputation d’Edda', () => {
+    const accepted = node.acceptQuest(done, q, { 'bois-de-cerf': 7 }, 10);
+    const state = accepted.quests.find((x) => x.id === q.id)!;
+    expect(node.questReady(q, state, { 'bois-de-cerf': 5 })).toBe(false);
+    expect(node.objectiveProgress(q, state, { 'bois-de-cerf': 7 })).toEqual([6]);
+    expect(node.questReady(q, state, { 'bois-de-cerf': 6 })).toBe(true);
+    expect(node.questTurnIns('npc-veilleur', accepted.quests, accepted.items).map((x) => x.id)).toContain('q-bois-cerf');
+    expect(node.questTurnIns('npc-passeuse', accepted.quests, accepted.items).map((x) => x.id)).not.toContain('q-bois-cerf');
+    const turned = node.turnInQuest(accepted.quests, q, accepted.items, 20);
+    expect(turned.quests.find((x) => x.id === q.id)?.completedAt).toBe(20);
+    expect(node.countItem(turned.items, 'bois-de-cerf')).toBe(1);
+    expect(turned.reputation).toBe(5);
+    const rewarded = node.applyQuestRewards(q, 14, 0, 0, turned.items);
+    expect(rewarded.xp).toBe(3530);
+    expect(rewarded.level).toBe(14);
+    expect(rewarded.gold).toBe(100);
+    expect(rewarded.items).toEqual(turned.items);
   });
 });
 
@@ -981,6 +1108,35 @@ describe('boutique & potions', () => {
     expect(node.recallRefusal({ ...base, x: 0, z: 0 })).toBe('Tu es déjà au village.');
     expect(node.recallRefusal({ ...base, lastCombatAt: 8_000 })).toBe('Combat récent : retour impossible (3 s).');
     expect(node.recallRefusal(base)).toBeNull();
+  });
+
+  it('Halvard tient le dépôt marchand des Crêtes : mêmes entrées, achat et revente, parité Node / Cloudflare', () => {
+    const expected = [
+      { item: 'potion-soin', price: 12 },
+      { item: 'potion-majeure', price: 40 },
+      { item: 'pierre-rappel', price: 30 },
+    ];
+    expect(node.shopFor('npc-veilleur')).toEqual(expected);
+    expect(node.shopFor('npc-veilleur')).toEqual(node.shopFor('npc-marchande'));
+    expect(node.shopFor('npc-veilleur')).toEqual(node.shopFor('npc-passeuse'));
+    expect(cf.shopFor('npc-veilleur')).toEqual(expected);
+    expect(cf.SHOPS['npc-veilleur']).toEqual(node.SHOPS['npc-veilleur']);
+    for (const npc of ['npc-maire', 'npc-forgeron', 'npc-inconnu']) expect(node.shopFor(npc)).toEqual([]);
+    // Achat près d'Halvard via la règle existante, remise de réputation d'Edda comprise.
+    expect(node.buyItem('npc-veilleur', 'potion-soin', 12, {})).toEqual({ ok: true, gold: 0, items: { 'potion-soin': 1 } });
+    expect(node.buyItem('npc-veilleur', 'potion-majeure', 40, {})).toEqual({ ok: true, gold: 0, items: { 'potion-majeure': 1 } });
+    expect(node.buyItem('npc-veilleur', 'pierre-rappel', 30, {})).toEqual({ ok: true, gold: 0, items: { 'pierre-rappel': 1 } });
+    expect(node.buyPrice(node.shopFor('npc-veilleur')[0], 25)).toBe(11);
+    expect(node.buyPrice(node.shopFor('npc-veilleur')[1], 25)).toBe(36);
+    expect(node.buyPrice(node.shopFor('npc-veilleur')[2], 25)).toBe(30);
+    // Revente au même barème que Maëlle, sans modifier SELL.
+    expect(node.sellItem('npc-veilleur', 'fourrure-de-givre', 2, 10, { 'fourrure-de-givre': 3 })).toEqual({
+      ok: true, gold: 18, items: { 'fourrure-de-givre': 1 }, sold: 2,
+    });
+    expect(cf.sellItem('npc-veilleur', 'bois-de-cerf', 1, 0, { 'bois-de-cerf': 1 })).toEqual({
+      ok: true, gold: 4, items: {}, sold: 1,
+    });
+    expect(node.sellItem('npc-maire', 'croc-de-loup', 1, 0, { 'croc-de-loup': 1 }).ok).toBe(false);
   });
 
   it('waypoints : centre de zone et règles de refus pures (Node / Cloudflare identiques)', () => {
