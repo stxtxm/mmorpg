@@ -175,6 +175,7 @@ objets de départ et redevient disponible.
 | Le rapport du chasseur | Rowan → Aldric | 1 | Sangliers en pagaille | remettre le rapport de chasse | 40 XP, 8 or |
 | Les défenses du forgeron | Bruni | 1 | Sangliers en pagaille | rapporter 4 défenses de sanglier | 120 XP, 18 or |
 | La lame du village | Bruni → Aldric | 1 | Les défenses du forgeron | remettre la lame du village | 150 XP, 25 or, potion de soin |
+| Ordre pour les Bois des Ombres | Aldric → Tomas | 4 | La lame du village | remettre l'ordre du maire | 160 XP, 20 or |
 | Tenir la lisière | Perrin | 2 | Sangliers en pagaille | vaincre 10 sangliers | 229 XP, 15 or, potion de soin |
 | Le Vieux Solitaire | Perrin | 3 | Tenir la lisière | vaincre le Vieux Solitaire | 270 XP, 30 or, 2 potions de soin |
 | Le rapport de l'éclaireur | Perrin → Aldric | 3 | Le Vieux Solitaire | remettre le rapport de Perrin | 90 XP, 15 or |
@@ -187,9 +188,9 @@ objets de départ et redevient disponible.
 | Avertissement pour les Landes | Tomas → Ysolde | 6 | Le roi des Ombres | remettre l'avertissement scellé | 300 XP, 25 or |
 | Croc-Noir | Tomas | 6 | Sentiers sûrs | vaincre Croc-Noir | 1 080 XP, 60 or, 2 potions de soin |
 | Le rapport du garde | Tomas → Aldric | 6 | Croc-Noir | remettre le rapport du garde | 360 XP, 25 or |
-| Avertissement pour les Landes | Tomas → Ysolde | 6 | Le roi des Ombres | remettre l'avertissement de Tomas | 300 XP, 20 or |
 | Les yeux pâles | Ysolde | 6 | Le roi des Ombres | vaincre 6 loups de brume | 650 XP, 40 or, potion de soin |
 | La brume en flacon | Ysolde | 7 | Les yeux pâles | rapporter 4 essences de brume | 880 XP, 32 or |
+| Des essences pour la forge | Bruni | 7 | Des crocs pour la forge, La brume en flacon | rapporter 6 essences de brume | 880 XP, 40 or |
 | Le baume d'Ysolde | Ysolde → Cael | 8 | La brume en flacon | remettre le baume d'Ysolde | 640 XP, 30 or, potion de soin |
 | La veillée d'Ysolde | Ysolde | 7 | Les yeux pâles | vaincre 8 loups de brume et 4 ours bruns | 880 XP, 45 or, potion de soin |
 | Œil-Pâle | Ysolde | 9 | La veillée d'Ysolde | vaincre Œil-Pâle | 1 756 XP, 100 or, 2 grandes potions |
@@ -198,6 +199,7 @@ objets de départ et redevient disponible.
 | Le repaire des vieux ours | Cael | 9 | Les messagers du vent | vaincre 4 ours des falaises | 551 XP, 60 or, 2 potions de soin |
 | Gardiens des falaises | Cael | 9 | Les messagers du vent | vaincre 6 harfangs et 3 ours des falaises | 1 300 XP, 55 or, potion de soin |
 | Le Patriarche | Cael | 9 | Le repaire des vieux ours | vaincre le Patriarche | 1 756 XP, 100 or, 2 grandes potions |
+| Griffes pour l'établi | Bruni | 9 | Des crocs pour la forge | rapporter 6 griffes d'ours | 1 150 XP, 45 or, grande potion |
 | Avertissement pour le Marais | Cael → Maëlle | 10 | Le Patriarche | remettre l'avertissement de Cael | 1 000 XP, 40 or |
 | Les eaux qui sifflent | Maëlle | 10 | Le repaire des vieux ours | vaincre 8 vipères des roseaux | 1 800 XP, 70 or, grande potion |
 | Peaux de vipère | Maëlle | 10 | Les eaux qui sifflent | rapporter 6 écailles de vipère | 1 800 XP, 70 or |
@@ -213,7 +215,7 @@ objets de départ et redevient disponible.
 | Griffe-Blanche | Halvard | 15 | Les seigneurs des crêtes | vaincre Griffe-Blanche | 6 750 XP, 200 or, 3 grandes potions |
 | Le rapport du veilleur | Halvard → Aldric | 15 | Griffe-Blanche | remettre le rapport du veilleur | 2 250 XP, 150 or |
 
-Les 42 quêtes rapportent 52 989 XP, le tiers du chemin jusqu'au niveau 16. Règle pour le contenu
+Les 45 quêtes rapportent 57 102 XP, le tiers du chemin jusqu'au niveau 16. Règle pour le contenu
 futur : quête ordinaire = 18 % de `xpToNext(niveau requis)`, quête d'élite = 30 %, livraison = 10 %
 (les quêtes du village gardent leurs valeurs ; les deux élites de niveau 9, Œil-Pâle et le
 Patriarche, sont à 1 756 XP, « Le repaire des vieux ours » à 551 XP et « Renfort aux Bois des
