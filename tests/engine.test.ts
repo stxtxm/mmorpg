@@ -1024,6 +1024,27 @@ describe('moteur : combat, quêtes, boutique', () => {
     expect(w.toasts(b).at(-1)).toBe('Waypoint : Falaises du Sud.');
   });
 
+  it('combat de foule : l’attaque de base balaie les adjacents à moitié dégât, la compétence frappe toute la zone', () => {
+    const w = makeWorld();
+    const a = w.join('Ana', KEY, profile({ x: 0, z: 40, level: 5 }));
+    const main = w.place('sanglier', 0, 38.5); // cible principale
+    const near = w.place('sanglier', 1.2, 38.5); // adjacent : balayage de l'attaque de base
+    const far = w.place('sanglier', 5, 38.5); // hors rayon : intact
+    const idle = w.place('sanglier', 2.5, 38.5); // au repos dans le rayon de la compétence
+    w.say(a, { t: 'attack', ability: 'basic', target: main });
+    const dMain = w.dealt(a, main);
+    const dNear = w.dealt(a, near);
+    expect(dMain).toBeGreaterThan(0);
+    expect(dNear).toBeGreaterThan(0);
+    expect(dNear).toBeLessThan(dMain); // moitié des dégâts (un crit à moitié reste < plein non-crit)
+    expect(dNear).toBeGreaterThan(dMain * 0.25);
+    expect(w.dealt(a, far)).toBe(0);
+    // Compétence : touche aussi le monstre AU REPOS dans le rayon (avant : seuls les engagentés).
+    w.say(a, { t: 'attack', ability: 'skill', target: main });
+    expect(w.dealt(a, idle)).toBeGreaterThan(0);
+    expect(w.dealt(a, far)).toBe(0);
+  });
+
   it('waypoints : verrouillés tant que la zone elle-même n’est pas explorée à 50 %', () => {
     const w = makeWorld();
     const a = w.join('Ana', KEY, profile({ x: 0, z: 40 })); // exploration vide
@@ -1038,8 +1059,9 @@ describe('moteur : combat, quêtes, boutique', () => {
 
   it('ciblage : la cible demandée, sinon le monstre déjà en combat avec moi, sinon le plus proche', () => {
     const w = makeWorld();
-    const far = w.place('sanglier', 0, 40.4);
-    const near = w.place('sanglier', 0.6, 38.2);
+    // Côtés opposés : le balayage de l'attaque de base (1,8 u) ne peut jamais toucher le voisin paisible.
+    const far = w.place('sanglier', -3.2, 38);
+    const near = w.place('sanglier', 2.5, 38);
     const a = w.join('Ana', KEY, profile({ x: 0, z: 38 }));
     w.say(a, { t: 'attack', ability: 'basic', target: far });
     expect(w.dealt(a, far)).toBeGreaterThan(0);
@@ -1056,15 +1078,17 @@ describe('moteur : combat, quêtes, boutique', () => {
     expect(w.mobs(a).find((m) => m.id === near)).toMatchObject({ state: 'idle', hp: 120 });
   });
 
-  it('compétence : frappe la cible et les monstres déjà en combat autour d’elle, jamais la harde au repos', () => {
+  it('compétence : frappe la cible et TOUTE la zone autour d’elle, monstres au repos inclus', () => {
     const w = makeWorld();
     const first = w.place('sanglier', 0, 40);
-    const second = w.place('sanglier', 1.5, 40.5);
+    const second = w.place('sanglier', 1.5, 40.5); // au repos, 1,6 u de la cible : pris dans la zone
     const a = w.join('Ana', KEY, profile({ x: 0, z: 38 }));
     w.say(a, { t: 'attack', ability: 'skill', target: first });
     expect(w.dealt(a, first)).toBeGreaterThan(0);
-    expect(w.dealt(a, second)).toBe(0); // au repos à 1,6 u de la cible : épargné
+    expect(w.dealt(a, second)).toBeGreaterThan(0); // AoE : le monstre au repos est touché aussi
+    const before1 = w.dealt(a, first);
     w.say(a, { t: 'attack', ability: 'basic', target: second });
+    expect(w.dealt(a, first)).toBeGreaterThan(before1); // balayage : first est adjacent à second (à moitié dégât)
     const [d1, d2] = [w.dealt(a, first), w.dealt(a, second)];
     w.run(4.05); // rechargement de la compétence
     w.say(a, { t: 'attack', ability: 'skill', target: first });
