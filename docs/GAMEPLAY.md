@@ -87,7 +87,7 @@ gauche de l'écran) et `+Z` au **sud** (en bas).
 | Loup de brume | 7 | 230 | 11 / 1,15 s | 6,2 | passif, meute (2 u) | 46 | 3-6 | essence de brume (55 %), croc de loup (25 %) | 15 s |
 | **Œil-Pâle** | 9 | 700 | 17 / 1,2 s | 6,2 | élite, passif | 170 | 20-32 | 4 essences, grande potion | 150 s |
 | Harfang des falaises | 8 | 250 | 12 / 1,1 s | 6,2 | passif, meute (4 u) | 54 | 3-7 | plume de harfang (70 %) | 16 s |
-| Ours des falaises | 9 | 350 | 17 / 1,7 s | 3 | passif | 76 | 5-9 | griffe d'ours (60 %) | 24 s |
+| Ours des falaises | 9 | 350 | 15 / 1,7 s | 3 | passif | 76 | 5-9 | griffe d'ours (60 %) | 24 s |
 | **Patriarche des falaises** | 10 | 900 | 22 / 1,7 s | 3,1 | élite, passif | 230 | 26-40 | 4 griffes, grande potion | 150 s |
 | Vipère des roseaux | 11 | 330 | 14 / 1 s | 6,2 | **attaque à vue** (4,5 u) | 68 | 6-10 | écaille de vipère (65 %) | 16 s |
 | Tortue des vases | 12 | 480 | 22 / 1,8 s | 2,4 | passif | 96 | 8-13 | plaque de carapace (60 %) | 24 s |

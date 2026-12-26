@@ -83,7 +83,7 @@ export const MOB_TYPES: Record<string, MobTypeDef> = {
     drops: [{ item: 'griffe-d-ours', chance: 0.6, count: 1 }],
   },
   patriarche: {
-    type: 'patriarche', name: 'Patriarche des falaises', level: 10, maxHp: 900, damage: 22, speed: 3.1, aggroRange: 0,
+    type: 'patriarche', name: 'Patriarche des falaises', level: 10, maxHp: 900, damage: 18, speed: 3.1, aggroRange: 0,
     attackRange: 2.5, attackCooldownMs: 1700, leashRange: 12, xp: 230, goldMin: 26, goldMax: 40, respawnMs: 150000, wanderRadius: 3, elite: true,
     drops: [{ item: 'griffe-d-ours', chance: 1, count: 4 }, { item: 'potion-majeure', chance: 1, count: 1 }],
   },
