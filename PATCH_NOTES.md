@@ -1,5 +1,9 @@
 # Notes de patch
 
+## 2026-12-25 · Quête Bruni : des fourrures pour la forge (#276)
+- Nouvelle quête « Des fourrures pour la forge » chez Bruni (niveau 13, Crêtes de Givre, après « Des plaques pour la forge » et « Fourrures pour l’hiver ») : rapporter 8 fourrures de givre pour 3 040 XP, 100 or et une grande potion.
+- Documentation `docs/GAMEPLAY.md` mise à jour (table des quêtes et total d’XP).
+
 ## 2026-12-25 · Quête Bruni : des essences pour la forge (#271)
 - Nouvelle quête « Des essences pour la forge » chez Bruni (niveau 7, Landes de Brume, après « Des crocs pour la forge » et « La brume en flacon ») : rapporter 6 essences de brume pour 880 XP et 40 or.
 - Documentation `docs/GAMEPLAY.md` mise à jour (table des quêtes et total d’XP).
