@@ -1,5 +1,21 @@
 # Notes de patch
 
+## 2026-12-25 · Quête Bruni : des fourrures pour la forge (#276)
+- Nouvelle quête « Des fourrures pour la forge » chez Bruni (niveau 13, Crêtes de Givre, après « Des plaques pour la forge » et « Fourrures pour l’hiver ») : rapporter 8 fourrures de givre pour 3 040 XP, 100 or et une grande potion.
+- Documentation `docs/GAMEPLAY.md` mise à jour (table des quêtes et total d’XP).
+
+## 2026-12-25 · Équilibrage : dégâts du sanglier (#278)
+- Dégâts du Sanglier des bois ramenés de 6 à 5 dans `server/src/mobs.ts` (copie identique dans le worker Cloudflare) : la simulation solo ramène les morts en Lisière dans leur fourchette (≤ 0 par heure).
+- `docs/GAMEPLAY.md` et test du moteur mis à jour avec la nouvelle valeur.
+
+## 2026-12-25 · Équilibrage : dégâts du sanglier (#275)
+- Dégâts du Sanglier des bois ramenés de 7 à 6 dans `server/src/mobs.ts` (copie identique dans le worker Cloudflare) : la simulation solo ramène les morts en Lisière dans leur fourchette (≤ 0 par heure).
+- `docs/GAMEPLAY.md` et test du moteur mis à jour avec la nouvelle valeur.
+
+## 2026-12-26 · Rapports des avant-postes : Landes, Falaises, Marais (#281)
+- Trois nouveaux rapports à livrer au maire Aldric : « Le rapport de l'ermite » (Ysolde, niveau 9, 880 XP et 40 or), « Le rapport de la guetteuse » (Cael, niveau 10, 1 000 XP et 50 or) et « Le rapport de la passeuse » (Maëlle, niveau 12, 1 690 XP et 70 or), proposés après Œil-Pâle, le Patriarche et la Vieille Écaille, en parallèle des avertissements existants.
+- Objets `rapport-d-ysolde`, `rapport-de-cael` et `rapport-de-maelle` remis à l'acceptation puis consommés à la remise ; catalogue identique côté Node et Cloudflare, documentation `docs/GAMEPLAY.md` à jour.
+
 ## 2026-12-26 · Équilibrage : meute du loup gris au Bois des Ombres (#279)
 - Meute du loup gris : rayon d'assistance ramené de 2 à 1 u (Bois des Ombres, morts par heure dans la fourchette ≤ 4).
 - Documentation `docs/GAMEPLAY.md` mise à jour (table des monstres et journal des réglages).

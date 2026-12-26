@@ -207,6 +207,18 @@ export const ITEMS: Record<string, ItemDef> = {
     id: 'rapport-de-tomas', name: 'Rapport du garde', icon: '🧾',
     description: 'Le rapport de Tomas sur les Bois des Ombres, destiné au maire Aldric.',
   },
+  'rapport-d-ysolde': {
+    id: 'rapport-d-ysolde', name: 'Rapport d’Ysolde', icon: '🧾',
+    description: 'Le rapport d’Ysolde sur les Landes de Brume, à remettre au maire Aldric.',
+  },
+  'rapport-de-cael': {
+    id: 'rapport-de-cael', name: 'Rapport de Cael', icon: '🧾',
+    description: 'Le rapport de Cael sur les Falaises du Sud, à remettre au maire Aldric.',
+  },
+  'rapport-de-maelle': {
+    id: 'rapport-de-maelle', name: 'Rapport de Maëlle', icon: '🧾',
+    description: 'Le rapport de Maëlle sur le Marais du Couchant, à remettre au maire Aldric.',
+  },
 };
 
 export function itemById(id: string): ItemDef | undefined { return ITEMS[id]; }
@@ -711,6 +723,13 @@ export const QUESTS: QuestDef[] = [
     objectives: [{ kind: 'kill', target: 'oeil-pale', count: 1, label: 'Vaincre Œil-Pâle' }],
     rewards: { xp: 1756, gold: 100, items: [{ id: 'potion-majeure', count: 2 }] },
   },
+  {
+    id: 'q-rapport-ysolde', title: 'Le rapport de l’ermite', summary: 'Les Landes sont tenues. Ysolde te confie son rapport sur les Landes de Brume, à remettre au maire Aldric.',
+    giver: 'npc-ermite', turnIn: 'npc-maire', minLevel: 9, requires: ['q-oeil-pale'],
+    startItems: [{ id: 'rapport-d-ysolde', count: 1 }],
+    objectives: [{ kind: 'deliver', target: 'rapport-d-ysolde', count: 1, label: 'Remettre le rapport au maire' }],
+    rewards: { xp: 880, gold: 40 },
+  },
   // --- Falaises du Sud (8-10)
   {
     id: 'q-plumes', title: 'Des plumes pour les flèches', summary: 'Cael empenne ses flèches avec des plumes de harfang. Elle en manque toujours.',
@@ -729,6 +748,13 @@ export const QUESTS: QuestDef[] = [
     giver: 'npc-guetteur', turnIn: 'npc-guetteur', zone: 'falaises', minLevel: 9, requires: ['q-falaises'],
     objectives: [{ kind: 'kill', target: 'patriarche', count: 1, label: 'Vaincre le Patriarche des falaises' }],
     rewards: { xp: 1756, gold: 100, items: [{ id: 'potion-majeure', count: 2 }] },
+  },
+  {
+    id: 'q-rapport-cael', title: 'Le rapport de la guetteuse', summary: 'Les Falaises sont tenues. Cael te confie son rapport, à remettre au maire Aldric.',
+    giver: 'npc-guetteur', turnIn: 'npc-maire', minLevel: 10, requires: ['q-patriarche'],
+    startItems: [{ id: 'rapport-de-cael', count: 1 }],
+    objectives: [{ kind: 'deliver', target: 'rapport-de-cael', count: 1, label: 'Remettre le rapport au maire' }],
+    rewards: { xp: 1000, gold: 50 },
   },
   {
     id: 'q-avertissement-cael', title: 'Avertissement pour le Marais', summary: 'Cael te confie un avertissement scellé pour Maëlle la passeuse : les falaises sont tenues, mais la menace descend vers le Marais du Couchant.',
@@ -767,6 +793,13 @@ export const QUESTS: QuestDef[] = [
     giver: 'npc-passeuse', turnIn: 'npc-passeuse', zone: 'marais', minLevel: 12, requires: ['q-dos-de-pierre'],
     objectives: [{ kind: 'kill', target: 'vieille-ecaille', count: 1, label: 'Vaincre la Vieille Écaille' }],
     rewards: { xp: 4320, gold: 150, items: [{ id: 'potion-majeure', count: 2 }] },
+  },
+  {
+    id: 'q-rapport-maelle', title: 'Le rapport de la passeuse', summary: 'Le Marais est tenu. Maëlle te confie son rapport, à remettre au maire Aldric.',
+    giver: 'npc-passeuse', turnIn: 'npc-maire', minLevel: 12, requires: ['q-vieille-ecaille'],
+    startItems: [{ id: 'rapport-de-maelle', count: 1 }],
+    objectives: [{ kind: 'deliver', target: 'rapport-de-maelle', count: 1, label: 'Remettre le rapport au maire' }],
+    rewards: { xp: 1690, gold: 70 },
   },
   {
     id: 'q-avertissement-maelle', title: 'Avertissement pour les Crêtes', summary: 'Le marais est tenu, mais la menace remonte vers les Crêtes de Givre. Maëlle te confie un pli scellé pour Halvard le veilleur.',
@@ -868,6 +901,20 @@ export const QUESTS: QuestDef[] = [
       { kind: 'collect', target: 'plaque-de-carapace', count: 8, label: 'Récupérer des plaques de carapace' },
     ],
     rewards: { xp: 2180, gold: 70, items: [{ id: 'potion-majeure', count: 1 }] },
+  },
+  {
+    id: 'q-fourrures-forge',
+    title: 'Des fourrures pour la forge',
+    summary: 'Bruni veut doubler ses manteaux de fourrure de givre pour l’hiver des Crêtes. Rapporte-lui-en huit.',
+    giver: 'npc-forgeron',
+    turnIn: 'npc-forgeron',
+    zone: 'cretes',
+    minLevel: 13,
+    requires: ['q-plaques-forge', 'q-fourrures'],
+    objectives: [
+      { kind: 'collect', target: 'fourrure-de-givre', count: 8, label: 'Récupérer des fourrures de givre' },
+    ],
+    rewards: { xp: 3040, gold: 100, items: [{ id: 'potion-majeure', count: 1 }] },
   },
 ];
 
