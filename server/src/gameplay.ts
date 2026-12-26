@@ -115,6 +115,10 @@ export const ITEMS: Record<string, ItemDef> = {
     id: 'proclamation-du-maire', name: 'Proclamation du maire', icon: '📜',
     description: 'La proclamation d’Aldric à lire à Edda la crieuse, qui affiche les contrats du jour.',
   },
+  'avis-d-edda': {
+    id: 'avis-d-edda', name: "Avis d'Edda", icon: '📣',
+    description: "Un avis de la crieuse à afficher à l'avant-poste de la Lisière.",
+  },
   'colis-de-mira': {
     id: 'colis-de-mira', name: 'Colis de marchandises', icon: '📦',
     description: 'Un colis ficelé par Mira, destiné à Perrin l’éclaireur, sur la Lisière.',
@@ -467,6 +471,21 @@ export const QUESTS: QuestDef[] = [
     ],
     // Livraison de début de jeu : même barème que « Bienvenue à Clairière-du-Vent ».
     rewards: { xp: 40, gold: 8 },
+  },
+  {
+    id: 'q-avis-perrin',
+    title: 'Avis pour la lisière',
+    summary: 'Edda la crieuse confie un avis à afficher à l’avant-poste de la Lisière, à remettre à Perrin l’éclaireur.',
+    giver: 'npc-crieuse',
+    turnIn: 'npc-eclaireur',
+    requires: ['q-proclamation-edda'],
+    minLevel: 2,
+    startItems: [{ id: 'avis-d-edda', count: 1 }],
+    objectives: [
+      { kind: 'deliver', target: 'avis-d-edda', count: 1, label: "Remettre l'avis à Perrin" },
+    ],
+    // Livraison : 10 % de xpToNext(2) = 40 XP, même barème que « Un colis pour l’éclaireur ».
+    rewards: { xp: 40, gold: 10 },
   },
   {
     id: 'q-colis-eclaireur',

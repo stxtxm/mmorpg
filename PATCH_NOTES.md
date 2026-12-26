@@ -1,5 +1,9 @@
 # Notes de patch
 
+## 2026-12-26 · Avis pour la lisière : Edda envoie un avis à Perrin (#291)
+- Nouvelle quête de livraison `q-avis-perrin` « Avis pour la lisière » : après « La voix du village » (niveau 2), Edda la crieuse confie l'« Avis d'Edda » (📣) à remettre à Perrin à l'avant-poste de la Lisière (40 XP et 10 or).
+- Objet `avis-d-edda` remis à l'acceptation puis consommé à la remise ; catalogue identique côté Node et Cloudflare, documentation `docs/GAMEPLAY.md` à jour.
+
 ## 2026-12-26 · La voix du village : Aldric envoie le joueur chez Edda (#285)
 - Nouvelle quête de livraison `q-proclamation-edda` « La voix du village » : après « Bienvenue à Clairière-du-Vent », Aldric confie la « Proclamation du maire » à remettre à Edda la crieuse (niveau 1, 40 XP et 8 or), qui affiche les contrats du jour.
 - Objet `proclamation-du-maire` remis à l’acceptation puis consommé à la remise ; catalogue identique côté Node et Cloudflare, documentation `docs/GAMEPLAY.md` à jour.
