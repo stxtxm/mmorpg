@@ -12,6 +12,10 @@
 - Dégâts du Sanglier des bois ramenés de 7 à 6 dans `server/src/mobs.ts` (copie identique dans le worker Cloudflare) : la simulation solo ramène les morts en Lisière dans leur fourchette (≤ 0 par heure).
 - `docs/GAMEPLAY.md` et test du moteur mis à jour avec la nouvelle valeur.
 
+## 2026-12-26 · Rapports des avant-postes : Landes, Falaises, Marais (#281)
+- Trois nouveaux rapports à livrer au maire Aldric : « Le rapport de l'ermite » (Ysolde, niveau 9, 880 XP et 40 or), « Le rapport de la guetteuse » (Cael, niveau 10, 1 000 XP et 50 or) et « Le rapport de la passeuse » (Maëlle, niveau 12, 1 690 XP et 70 or), proposés après Œil-Pâle, le Patriarche et la Vieille Écaille, en parallèle des avertissements existants.
+- Objets `rapport-d-ysolde`, `rapport-de-cael` et `rapport-de-maelle` remis à l'acceptation puis consommés à la remise ; catalogue identique côté Node et Cloudflare, documentation `docs/GAMEPLAY.md` à jour.
+
 ## 2026-12-25 · Quête Bruni : des essences pour la forge (#271)
 - Nouvelle quête « Des essences pour la forge » chez Bruni (niveau 7, Landes de Brume, après « Des crocs pour la forge » et « La brume en flacon ») : rapporter 6 essences de brume pour 880 XP et 40 or.
 - Documentation `docs/GAMEPLAY.md` mise à jour (table des quêtes et total d’XP).

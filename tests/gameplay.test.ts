@@ -491,6 +491,61 @@ describe('contenu RPG (village, objets, PNJ, quêtes)', () => {
     expect(rewarded.xp).toBe(awardXp(6, 0, 360).xp);
   });
 
+  it('rapports des avant-postes : Ysolde, Cael et Maëlle livrent au maire après leur élite', () => {
+    const cases = [
+      { quest: 'q-rapport-ysolde', title: 'Le rapport de l’ermite', item: 'rapport-d-ysolde', name: 'Rapport d’Ysolde', giver: 'npc-ermite', elite: 'q-oeil-pale', level: 9, xp: 880, gold: 40 },
+      { quest: 'q-rapport-cael', title: 'Le rapport de la guetteuse', item: 'rapport-de-cael', name: 'Rapport de Cael', giver: 'npc-guetteur', elite: 'q-patriarche', level: 10, xp: 1000, gold: 50 },
+      { quest: 'q-rapport-maelle', title: 'Le rapport de la passeuse', item: 'rapport-de-maelle', name: 'Rapport de Maëlle', giver: 'npc-passeuse', elite: 'q-vieille-ecaille', level: 12, xp: 1690, gold: 70 },
+    ] as const;
+    for (const c of cases) {
+      const q = node.questById(c.quest)!;
+      expect(q).toMatchObject({
+        title: c.title, giver: c.giver, turnIn: 'npc-maire', minLevel: c.level, requires: [c.elite],
+        startItems: [{ id: c.item, count: 1 }],
+        objectives: [{ kind: 'deliver', target: c.item, count: 1 }],
+        rewards: { xp: c.xp, gold: c.gold },
+      });
+      // Juste après la quête d'élite correspondante, dans le même bloc de zone.
+      const eliteIndex = node.QUESTS.findIndex((x) => x.id === c.elite);
+      expect(node.QUESTS.findIndex((x) => x.id === c.quest)).toBe(eliteIndex + 1);
+      const item = node.itemById(c.item)!;
+      expect(item).toMatchObject({ id: c.item, name: c.name, icon: '🧾' });
+      expect(item.description).toContain('Aldric');
+      expect(cf.questById(c.quest)).toEqual(q);
+      expect(cf.itemById(c.item)).toEqual(item);
+      expect(node.SELL[c.item]).toBeUndefined();
+      // Proposée par l'avant-poste seulement après l'élite, au niveau requis.
+      const done = [{ id: c.elite, progress: [1], acceptedAt: 1, completedAt: 2 }];
+      expect(node.canAcceptQuest(q, [], c.level).ok).toBe(false);
+      expect(node.canAcceptQuest(q, done, c.level - 1).ok).toBe(false);
+      expect(node.canAcceptQuest(q, done, c.level).ok).toBe(true);
+      expect(node.questOffers(c.giver, done, c.level).map((x) => x.id)).toContain(c.quest);
+      expect(node.questOffers('npc-maire', done, c.level).map((x) => x.id)).not.toContain(c.quest);
+      // Acceptation : l'objet de départ entre dans le sac ; remise au maire : consommé, récompense accordée.
+      const accepted = node.acceptQuest(done, q, {}, 3);
+      expect(accepted.items[c.item]).toBe(1);
+      const state = accepted.quests.find((x) => x.id === c.quest)!;
+      expect(node.questReady(q, state, accepted.items)).toBe(true);
+      expect(node.questTurnIns('npc-maire', accepted.quests, accepted.items).map((x) => x.id)).toContain(c.quest);
+      expect(node.questTurnIns(c.giver, accepted.quests, accepted.items).map((x) => x.id)).not.toContain(c.quest);
+      const turned = node.turnInQuest(accepted.quests, q, accepted.items, 4);
+      expect(turned.items[c.item]).toBeUndefined();
+      expect(turned.quests.find((x) => x.id === c.quest)!.completedAt).toBe(4);
+      const rewarded = node.applyQuestRewards(q, c.level, 0, 0, turned.items);
+      expect(rewarded.gold).toBe(c.gold);
+      expect(rewarded.xp).toBe(awardXp(c.level, 0, c.xp).xp);
+    }
+    // Les avertissements existants restent proposés en parallèle des rapports.
+    const doneCael = [{ id: 'q-patriarche', progress: [1], acceptedAt: 1, completedAt: 2 }];
+    expect(node.questOffers('npc-guetteur', doneCael, 10).map((x) => x.id)).toEqual(
+      expect.arrayContaining(['q-rapport-cael', 'q-avertissement-cael']),
+    );
+    const doneMaelle = [{ id: 'q-vieille-ecaille', progress: [1], acceptedAt: 1, completedAt: 2 }];
+    expect(node.questOffers('npc-passeuse', doneMaelle, 13).map((x) => x.id)).toEqual(
+      expect.arrayContaining(['q-rapport-maelle', 'q-avertissement-maelle']),
+    );
+  });
+
   it('quête Le rapport du chasseur : Rowan → Aldric après Sangliers en pagaille', () => {
     const q = node.questById('q-rapport-rowan')!;
     expect(q).toMatchObject({
