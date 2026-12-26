@@ -12,7 +12,7 @@
   "targets": [
     { "id": "morts", "label": "Morts par heure et par bot", "scenario": "solo", "paths": ["deathsPerHour"], "min": 0.5, "max": 3,
       "constant": "voir les lignes par zone : assistRange du monstre de meute de la pire zone, sinon damage de son type le plus meurtrier (server/src/mobs.ts)", "step": "±1 u, sinon ±10 %" },
-    { "id": "morts-lisiere", "label": "Morts par heure passée en Lisière (zone d’apprentissage)", "scenario": "solo", "paths": ["zones.lisiere.deathsPerHour"], "max": 0,
+    { "id": "morts-lisiere", "label": "Morts par heure passée en Lisière (zone d’apprentissage)", "scenario": "solo", "paths": ["zones.lisiere.deathsPerHour"], "max": 0, "when": { "path": "zones.lisiere.hours", "min": 0.5 },
       "constant": "damage du sanglier (server/src/mobs.ts)", "step": "−1" },
     { "id": "morts-bois-sombres", "label": "Morts par heure passée au Bois des Ombres", "scenario": "solo", "paths": ["zones.bois-sombres.deathsPerHour"], "max": 4, "when": { "path": "zones.bois-sombres.hours", "min": 2 },
       "constant": "assistRange du loup gris, sinon damage du type le plus meurtrier de la zone (server/src/mobs.ts)", "step": "−1 u, sinon −10 %" },

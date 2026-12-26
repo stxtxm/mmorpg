@@ -79,7 +79,7 @@ gauche de l'écran) et `+Z` au **sud** (en bas).
 
 | Monstre | Niv. | PV | Dégâts / cadence | Vitesse | Comportement | XP | Or | Butin | Réapparition |
 |---|---|---|---|---|---|---|---|---|---|
-| Sanglier des bois | 2 | 120 | 7 / 1,3 s | 3,1 | passif | 20 | 1-3 | défense de sanglier (65 %) | 12 s |
+| Sanglier des bois | 2 | 120 | 6 / 1,3 s | 3,1 | passif | 20 | 1-3 | défense de sanglier (65 %) | 12 s |
 | **Vieux Solitaire** | 3 | 330 | 11 / 1,5 s | 3 | élite, passif | 70 | 8-14 | 3 défenses, potion de soin | 90 s |
 | Loup gris | 4 | 187 | 9 / 1,2 s | 4,2 | passif, meute (2 u) | 34 | 2-5 | croc de loup (81 %) | 14 s |
 | Ours brun | 6 | 260 | 13 / 1,6 s | 2,9 | passif | 58 | 4-8 | croc de loup (30 %) | 22 s |
@@ -213,12 +213,13 @@ objets de départ et redevient disponible.
 | Avertissement pour les Crêtes | Maëlle → Halvard | 13 | La Vieille Écaille | remettre l'avertissement de Maëlle | 1 690 XP, 55 or |
 | Ombres blanches | Halvard | 13 | La Vieille Écaille | vaincre 8 lynx des neiges | 3 040 XP, 100 or, grande potion |
 | Fourrures pour l'hiver | Halvard | 13 | Ombres blanches | rapporter 6 fourrures de givre | 3 040 XP, 100 or |
+| Des fourrures pour la forge | Bruni | 13 | Des plaques pour la forge, Fourrures pour l'hiver | rapporter 8 fourrures de givre | 3 040 XP, 100 or, grande potion |
 | Les seigneurs des crêtes | Halvard | 14 | Ombres blanches | vaincre 6 cerfs de givre | 3 530 XP, 115 or, grande potion |
 | Des bois pour les lances | Halvard | 14 | Les seigneurs des crêtes | rapporter 6 bois de cerf givré | 3 530 XP, 100 or |
 | Griffe-Blanche | Halvard | 15 | Les seigneurs des crêtes | vaincre Griffe-Blanche | 6 750 XP, 200 or, 3 grandes potions |
 | Le rapport du veilleur | Halvard → Aldric | 15 | Griffe-Blanche | remettre le rapport du veilleur | 2 250 XP, 150 or |
 
-Les 48 quêtes rapportent 60 672 XP, le tiers du chemin jusqu'au niveau 16. Règle pour le contenu
+Les 49 quêtes rapportent 63 712 XP, le tiers du chemin jusqu'au niveau 16. Règle pour le contenu
 futur : quête ordinaire = 18 % de `xpToNext(niveau requis)`, quête d'élite = 30 %, livraison = 10 %
 (les quêtes du village gardent leurs valeurs ; les deux élites de niveau 9, Œil-Pâle et le
 Patriarche, sont à 1 756 XP, « Le repaire des vieux ours » à 551 XP et « Renfort aux Bois des

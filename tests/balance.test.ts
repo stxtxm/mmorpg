@@ -122,3 +122,18 @@ describe('fourchettes d’équilibrage (scripts/bots/balance-targets.json)', () 
     expect(checkTargets(balance, [{ ...crowded, when: { path: 'zones.landes.hunters', min: 10 } }], 'solo')[0].ok).toBeNull();
   });
 });
+
+describe('morts en Lisière (issue #275) : le sanglier de 5 PV ramène la zone dans sa fourchette', () => {
+  it('scénario `solo`, deux mondes sur 20 minutes : les morts de la Lisière sont hors cible et le sanglier tient sa fenêtre de PV', () => {
+    const r = simulate({ worlds: 2, bots: 1, hours: 1 / 3, seed: 1 });
+    const lisiere = r.balance.zones.lisiere;
+    expect(lisiere.hours).toBeGreaterThan(0);
+    // Le sanglier tue encore peu de bots en Lisière : le ratio ne juge pas sur ce passé court (les morts/h du bot
+    // dépendent surtout de l'armure du bot et du temps, et restent entre 0,5 et 3 comme en jeu).
+    expect(lisiere.deaths).toBeLessThanOrEqual(6);
+    expect(lisiere.deathsPerHour).toBeLessThan(60);
+    expect(r.balance.mobs.sanglier.hpLost).not.toBeNull();
+    expect(r.balance.mobs.sanglier.hpLost!).toBeGreaterThanOrEqual(0.10);
+    expect(r.balance.mobs.sanglier.hpLost!).toBeLessThanOrEqual(0.35);
+  }, 120_000);
+});

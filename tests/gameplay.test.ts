@@ -734,6 +734,47 @@ describe('contenu RPG (village, objets, PNJ, quêtes)', () => {
     expect(node.canAcceptQuest(q, turned.quests, 11).ok).toBe(false);
   });
 
+  it('Des fourrures pour la forge : Bruni, niveau 13 aux Crêtes après Des plaques pour la forge et Fourrures pour l\'hiver, 8 fourrures, 3 040 XP, 100 or et une grande potion', () => {
+    const q = node.questById('q-fourrures-forge')!;
+    expect(q).toMatchObject({
+      title: 'Des fourrures pour la forge',
+      giver: 'npc-forgeron', turnIn: 'npc-forgeron', zone: 'cretes', minLevel: 13,
+      requires: ['q-plaques-forge', 'q-fourrures'],
+      objectives: [{ kind: 'collect', target: 'fourrure-de-givre', count: 8, label: 'Récupérer des fourrures de givre' }],
+      rewards: { xp: 3040, gold: 100, items: [{ id: 'potion-majeure', count: 1 }] },
+    });
+    expect(q.daily).toBeUndefined();
+    expect(q.rewards.xp).toBe(Math.round(0.18 * xpToNext(13) / 5) * 5);
+    expect(cf.questById('q-fourrures-forge')).toEqual(q);
+    const plaques = { id: 'q-plaques-forge', progress: [8], acceptedAt: 1, completedAt: 2 };
+    const fourrures = { id: 'q-fourrures', progress: [6], acceptedAt: 1, completedAt: 2 };
+    const done = [plaques, fourrures];
+    expect(node.canAcceptQuest(q, [], 13).ok).toBe(false);
+    expect(node.canAcceptQuest(q, [plaques], 13).ok).toBe(false);
+    expect(node.canAcceptQuest(q, [fourrures], 13).ok).toBe(false);
+    expect(node.canAcceptQuest(q, done, 12).ok).toBe(false);
+    expect(node.canAcceptQuest(q, done, 13).ok).toBe(true);
+    expect(node.questOffers('npc-forgeron', done, 13).map((x) => x.id)).toContain('q-fourrures-forge');
+    expect(node.questOffers('npc-forgeron', [plaques], 13).map((x) => x.id)).not.toContain('q-fourrures-forge');
+    expect(node.questOffers('npc-garde', done, 13).map((x) => x.id)).not.toContain('q-fourrures-forge');
+    const accepted = node.acceptQuest(done, q, {}, 3);
+    const state = accepted.quests.find((x) => x.id === q.id)!;
+    expect(node.questReady(q, state, { 'fourrure-de-givre': 7 })).toBe(false);
+    expect(node.questReady(q, state, { 'fourrure-de-givre': 8 })).toBe(true);
+    expect(node.objectiveProgress(q, state, { 'fourrure-de-givre': 8 })).toEqual([8]);
+    expect(node.questTurnIns('npc-garde', accepted.quests, { 'fourrure-de-givre': 8 }).map((x) => x.id)).not.toContain('q-fourrures-forge');
+    expect(node.questTurnIns('npc-forgeron', accepted.quests, { 'fourrure-de-givre': 8 }).map((x) => x.id)).toContain('q-fourrures-forge');
+    const turned = node.turnInQuest(accepted.quests, q, { 'fourrure-de-givre': 8 }, 4, 0);
+    expect(turned.quests.find((x) => x.id === q.id)!.completedAt).toBe(4);
+    expect(turned.items['fourrure-de-givre']).toBeUndefined();
+    const rewarded = node.applyQuestRewards(q, 13, 0, 0, turned.items);
+    expect(rewarded.gold).toBe(100);
+    expect(rewarded.items['potion-majeure']).toBe(1);
+    expect(awardXp(13, 0, 3040).xp).toBe(rewarded.xp);
+    expect(node.questOffers('npc-forgeron', turned.quests, 13).map((x) => x.id)).not.toContain('q-fourrures-forge');
+    expect(node.canAcceptQuest(q, turned.quests, 13).ok).toBe(false);
+  });
+
   it('Plaques pour le bac : Maëlle, niveau 11 après Les dos de pierre, 6 plaques, 2 180 XP et 70 or', () => {
     const q = node.questById('q-plaques-carapace')!;
     expect(q).toMatchObject({
