@@ -48,7 +48,7 @@ export const MOB_TYPES: Record<string, MobTypeDef> = {
     drops: [{ item: 'defense-sanglier', chance: 1, count: 3 }, { item: 'potion-soin', chance: 1, count: 1 }],
   },
   'loup-gris': {
-    type: 'loup-gris', name: 'Loup gris', level: 4, maxHp: 187, damage: 9, speed: 4.2, aggroRange: 0, assistRange: 2,
+    type: 'loup-gris', name: 'Loup gris', level: 4, maxHp: 187, damage: 9, speed: 4.2, aggroRange: 0, assistRange: 1,
     attackRange: 2.0, attackCooldownMs: 1200, leashRange: 12, xp: 34, goldMin: 2, goldMax: 5, respawnMs: 14000, wanderRadius: 4,
     drops: [{ item: 'croc-de-loup', chance: 0.81, count: 1 }],
   },
