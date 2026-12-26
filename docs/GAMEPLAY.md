@@ -79,7 +79,7 @@ gauche de l'écran) et `+Z` au **sud** (en bas).
 
 | Monstre | Niv. | PV | Dégâts / cadence | Vitesse | Comportement | XP | Or | Butin | Réapparition |
 |---|---|---|---|---|---|---|---|---|---|
-| Sanglier des bois | 2 | 120 | 7 / 1,3 s | 3,1 | passif | 20 | 1-3 | défense de sanglier (65 %) | 12 s |
+| Sanglier des bois | 2 | 120 | 6 / 1,3 s | 3,1 | passif | 20 | 1-3 | défense de sanglier (65 %) | 12 s |
 | **Vieux Solitaire** | 3 | 330 | 11 / 1,5 s | 3 | élite, passif | 70 | 8-14 | 3 défenses, potion de soin | 90 s |
 | Loup gris | 4 | 187 | 9 / 1,2 s | 4,2 | passif, meute (2 u) | 34 | 2-5 | croc de loup (81 %) | 14 s |
 | Ours brun | 6 | 260 | 13 / 1,6 s | 2,9 | passif | 58 | 4-8 | croc de loup (30 %) | 22 s |
@@ -194,11 +194,13 @@ objets de départ et redevient disponible.
 | Le baume d'Ysolde | Ysolde → Cael | 8 | La brume en flacon | remettre le baume d'Ysolde | 640 XP, 30 or, potion de soin |
 | La veillée d'Ysolde | Ysolde | 7 | Les yeux pâles | vaincre 8 loups de brume et 4 ours bruns | 880 XP, 45 or, potion de soin |
 | Œil-Pâle | Ysolde | 9 | La veillée d'Ysolde | vaincre Œil-Pâle | 1 756 XP, 100 or, 2 grandes potions |
+| Le rapport de l'ermite | Ysolde → Aldric | 9 | Œil-Pâle | remettre le rapport d'Ysolde | 880 XP, 40 or |
 | Les messagers du vent | Cael | 8 | La brume en flacon | vaincre 5 harfangs | 1 150 XP, 45 or, potion de soin |
 | Des plumes pour les flèches | Cael | 8 | Les messagers du vent | rapporter 6 plumes de harfang | 1 150 XP, 45 or |
 | Le repaire des vieux ours | Cael | 9 | Les messagers du vent | vaincre 4 ours des falaises | 551 XP, 60 or, 2 potions de soin |
 | Gardiens des falaises | Cael | 9 | Les messagers du vent | vaincre 6 harfangs et 3 ours des falaises | 1 300 XP, 55 or, potion de soin |
 | Le Patriarche | Cael | 9 | Le repaire des vieux ours | vaincre le Patriarche | 1 756 XP, 100 or, 2 grandes potions |
+| Le rapport de la guetteuse | Cael → Aldric | 10 | Le Patriarche | remettre le rapport de Cael | 1 000 XP, 50 or |
 | Griffes pour l'établi | Bruni | 9 | Des crocs pour la forge | rapporter 6 griffes d'ours | 1 150 XP, 45 or, grande potion |
 | Avertissement pour le Marais | Cael → Maëlle | 10 | Le Patriarche | remettre l'avertissement de Cael | 1 000 XP, 40 or |
 | Les eaux qui sifflent | Maëlle | 10 | Le repaire des vieux ours | vaincre 8 vipères des roseaux | 1 800 XP, 70 or, grande potion |
@@ -207,15 +209,17 @@ objets de départ et redevient disponible.
 | Plaques pour le bac | Maëlle | 11 | Les dos de pierre | rapporter 6 plaques de carapace | 2 180 XP, 70 or |
 | Des plaques pour la forge | Bruni | 11 | Griffes pour l'établi | rapporter 8 plaques de carapace | 2 180 XP, 70 or, grande potion |
 | La Vieille Écaille | Maëlle | 12 | Les dos de pierre | vaincre la Vieille Écaille | 4 320 XP, 150 or, 2 grandes potions |
+| Le rapport de la passeuse | Maëlle → Aldric | 12 | La Vieille Écaille | remettre le rapport de Maëlle | 1 690 XP, 70 or |
 | Avertissement pour les Crêtes | Maëlle → Halvard | 13 | La Vieille Écaille | remettre l'avertissement de Maëlle | 1 690 XP, 55 or |
 | Ombres blanches | Halvard | 13 | La Vieille Écaille | vaincre 8 lynx des neiges | 3 040 XP, 100 or, grande potion |
 | Fourrures pour l'hiver | Halvard | 13 | Ombres blanches | rapporter 6 fourrures de givre | 3 040 XP, 100 or |
+| Des fourrures pour la forge | Bruni | 13 | Des plaques pour la forge, Fourrures pour l'hiver | rapporter 8 fourrures de givre | 3 040 XP, 100 or, grande potion |
 | Les seigneurs des crêtes | Halvard | 14 | Ombres blanches | vaincre 6 cerfs de givre | 3 530 XP, 115 or, grande potion |
 | Des bois pour les lances | Halvard | 14 | Les seigneurs des crêtes | rapporter 6 bois de cerf givré | 3 530 XP, 100 or |
 | Griffe-Blanche | Halvard | 15 | Les seigneurs des crêtes | vaincre Griffe-Blanche | 6 750 XP, 200 or, 3 grandes potions |
 | Le rapport du veilleur | Halvard → Aldric | 15 | Griffe-Blanche | remettre le rapport du veilleur | 2 250 XP, 150 or |
 
-Les 45 quêtes rapportent 57 102 XP, le tiers du chemin jusqu'au niveau 16. Règle pour le contenu
+Les 49 quêtes rapportent 63 712 XP, le tiers du chemin jusqu'au niveau 16. Règle pour le contenu
 futur : quête ordinaire = 18 % de `xpToNext(niveau requis)`, quête d'élite = 30 %, livraison = 10 %
 (les quêtes du village gardent leurs valeurs ; les deux élites de niveau 9, Œil-Pâle et le
 Patriarche, sont à 1 756 XP, « Le repaire des vieux ours » à 551 XP et « Renfort aux Bois des

@@ -38,7 +38,7 @@ export interface MobTypeDef {
 // en repos ou en or. Dans l'ordre des zones.
 export const MOB_TYPES: Record<string, MobTypeDef> = {
   sanglier: {
-    type: 'sanglier', name: 'Sanglier des bois', level: 2, maxHp: 120, damage: 7, speed: 3.1, aggroRange: 0,
+    type: 'sanglier', name: 'Sanglier des bois', level: 2, maxHp: 120, damage: 5, speed: 3.1, aggroRange: 0,
     attackRange: 1.9, attackCooldownMs: 1300, leashRange: 14, xp: 20, goldMin: 1, goldMax: 3, respawnMs: 12000, wanderRadius: 5,
     drops: [{ item: 'defense-sanglier', chance: 0.65, count: 1 }],
   },

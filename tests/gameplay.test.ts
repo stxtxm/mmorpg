@@ -491,6 +491,61 @@ describe('contenu RPG (village, objets, PNJ, quêtes)', () => {
     expect(rewarded.xp).toBe(awardXp(6, 0, 360).xp);
   });
 
+  it('rapports des avant-postes : Ysolde, Cael et Maëlle livrent au maire après leur élite', () => {
+    const cases = [
+      { quest: 'q-rapport-ysolde', title: 'Le rapport de l’ermite', item: 'rapport-d-ysolde', name: 'Rapport d’Ysolde', giver: 'npc-ermite', elite: 'q-oeil-pale', level: 9, xp: 880, gold: 40 },
+      { quest: 'q-rapport-cael', title: 'Le rapport de la guetteuse', item: 'rapport-de-cael', name: 'Rapport de Cael', giver: 'npc-guetteur', elite: 'q-patriarche', level: 10, xp: 1000, gold: 50 },
+      { quest: 'q-rapport-maelle', title: 'Le rapport de la passeuse', item: 'rapport-de-maelle', name: 'Rapport de Maëlle', giver: 'npc-passeuse', elite: 'q-vieille-ecaille', level: 12, xp: 1690, gold: 70 },
+    ] as const;
+    for (const c of cases) {
+      const q = node.questById(c.quest)!;
+      expect(q).toMatchObject({
+        title: c.title, giver: c.giver, turnIn: 'npc-maire', minLevel: c.level, requires: [c.elite],
+        startItems: [{ id: c.item, count: 1 }],
+        objectives: [{ kind: 'deliver', target: c.item, count: 1 }],
+        rewards: { xp: c.xp, gold: c.gold },
+      });
+      // Juste après la quête d'élite correspondante, dans le même bloc de zone.
+      const eliteIndex = node.QUESTS.findIndex((x) => x.id === c.elite);
+      expect(node.QUESTS.findIndex((x) => x.id === c.quest)).toBe(eliteIndex + 1);
+      const item = node.itemById(c.item)!;
+      expect(item).toMatchObject({ id: c.item, name: c.name, icon: '🧾' });
+      expect(item.description).toContain('Aldric');
+      expect(cf.questById(c.quest)).toEqual(q);
+      expect(cf.itemById(c.item)).toEqual(item);
+      expect(node.SELL[c.item]).toBeUndefined();
+      // Proposée par l'avant-poste seulement après l'élite, au niveau requis.
+      const done = [{ id: c.elite, progress: [1], acceptedAt: 1, completedAt: 2 }];
+      expect(node.canAcceptQuest(q, [], c.level).ok).toBe(false);
+      expect(node.canAcceptQuest(q, done, c.level - 1).ok).toBe(false);
+      expect(node.canAcceptQuest(q, done, c.level).ok).toBe(true);
+      expect(node.questOffers(c.giver, done, c.level).map((x) => x.id)).toContain(c.quest);
+      expect(node.questOffers('npc-maire', done, c.level).map((x) => x.id)).not.toContain(c.quest);
+      // Acceptation : l'objet de départ entre dans le sac ; remise au maire : consommé, récompense accordée.
+      const accepted = node.acceptQuest(done, q, {}, 3);
+      expect(accepted.items[c.item]).toBe(1);
+      const state = accepted.quests.find((x) => x.id === c.quest)!;
+      expect(node.questReady(q, state, accepted.items)).toBe(true);
+      expect(node.questTurnIns('npc-maire', accepted.quests, accepted.items).map((x) => x.id)).toContain(c.quest);
+      expect(node.questTurnIns(c.giver, accepted.quests, accepted.items).map((x) => x.id)).not.toContain(c.quest);
+      const turned = node.turnInQuest(accepted.quests, q, accepted.items, 4);
+      expect(turned.items[c.item]).toBeUndefined();
+      expect(turned.quests.find((x) => x.id === c.quest)!.completedAt).toBe(4);
+      const rewarded = node.applyQuestRewards(q, c.level, 0, 0, turned.items);
+      expect(rewarded.gold).toBe(c.gold);
+      expect(rewarded.xp).toBe(awardXp(c.level, 0, c.xp).xp);
+    }
+    // Les avertissements existants restent proposés en parallèle des rapports.
+    const doneCael = [{ id: 'q-patriarche', progress: [1], acceptedAt: 1, completedAt: 2 }];
+    expect(node.questOffers('npc-guetteur', doneCael, 10).map((x) => x.id)).toEqual(
+      expect.arrayContaining(['q-rapport-cael', 'q-avertissement-cael']),
+    );
+    const doneMaelle = [{ id: 'q-vieille-ecaille', progress: [1], acceptedAt: 1, completedAt: 2 }];
+    expect(node.questOffers('npc-passeuse', doneMaelle, 13).map((x) => x.id)).toEqual(
+      expect.arrayContaining(['q-rapport-maelle', 'q-avertissement-maelle']),
+    );
+  });
+
   it('quête Le rapport du chasseur : Rowan → Aldric après Sangliers en pagaille', () => {
     const q = node.questById('q-rapport-rowan')!;
     expect(q).toMatchObject({
@@ -677,6 +732,47 @@ describe('contenu RPG (village, objets, PNJ, quêtes)', () => {
     expect(awardXp(11, 0, 2180).xp).toBe(rewarded.xp);
     expect(node.questOffers('npc-forgeron', turned.quests, 11).map((x) => x.id)).not.toContain('q-plaques-forge');
     expect(node.canAcceptQuest(q, turned.quests, 11).ok).toBe(false);
+  });
+
+  it('Des fourrures pour la forge : Bruni, niveau 13 aux Crêtes après Des plaques pour la forge et Fourrures pour l\'hiver, 8 fourrures, 3 040 XP, 100 or et une grande potion', () => {
+    const q = node.questById('q-fourrures-forge')!;
+    expect(q).toMatchObject({
+      title: 'Des fourrures pour la forge',
+      giver: 'npc-forgeron', turnIn: 'npc-forgeron', zone: 'cretes', minLevel: 13,
+      requires: ['q-plaques-forge', 'q-fourrures'],
+      objectives: [{ kind: 'collect', target: 'fourrure-de-givre', count: 8, label: 'Récupérer des fourrures de givre' }],
+      rewards: { xp: 3040, gold: 100, items: [{ id: 'potion-majeure', count: 1 }] },
+    });
+    expect(q.daily).toBeUndefined();
+    expect(q.rewards.xp).toBe(Math.round(0.18 * xpToNext(13) / 5) * 5);
+    expect(cf.questById('q-fourrures-forge')).toEqual(q);
+    const plaques = { id: 'q-plaques-forge', progress: [8], acceptedAt: 1, completedAt: 2 };
+    const fourrures = { id: 'q-fourrures', progress: [6], acceptedAt: 1, completedAt: 2 };
+    const done = [plaques, fourrures];
+    expect(node.canAcceptQuest(q, [], 13).ok).toBe(false);
+    expect(node.canAcceptQuest(q, [plaques], 13).ok).toBe(false);
+    expect(node.canAcceptQuest(q, [fourrures], 13).ok).toBe(false);
+    expect(node.canAcceptQuest(q, done, 12).ok).toBe(false);
+    expect(node.canAcceptQuest(q, done, 13).ok).toBe(true);
+    expect(node.questOffers('npc-forgeron', done, 13).map((x) => x.id)).toContain('q-fourrures-forge');
+    expect(node.questOffers('npc-forgeron', [plaques], 13).map((x) => x.id)).not.toContain('q-fourrures-forge');
+    expect(node.questOffers('npc-garde', done, 13).map((x) => x.id)).not.toContain('q-fourrures-forge');
+    const accepted = node.acceptQuest(done, q, {}, 3);
+    const state = accepted.quests.find((x) => x.id === q.id)!;
+    expect(node.questReady(q, state, { 'fourrure-de-givre': 7 })).toBe(false);
+    expect(node.questReady(q, state, { 'fourrure-de-givre': 8 })).toBe(true);
+    expect(node.objectiveProgress(q, state, { 'fourrure-de-givre': 8 })).toEqual([8]);
+    expect(node.questTurnIns('npc-garde', accepted.quests, { 'fourrure-de-givre': 8 }).map((x) => x.id)).not.toContain('q-fourrures-forge');
+    expect(node.questTurnIns('npc-forgeron', accepted.quests, { 'fourrure-de-givre': 8 }).map((x) => x.id)).toContain('q-fourrures-forge');
+    const turned = node.turnInQuest(accepted.quests, q, { 'fourrure-de-givre': 8 }, 4, 0);
+    expect(turned.quests.find((x) => x.id === q.id)!.completedAt).toBe(4);
+    expect(turned.items['fourrure-de-givre']).toBeUndefined();
+    const rewarded = node.applyQuestRewards(q, 13, 0, 0, turned.items);
+    expect(rewarded.gold).toBe(100);
+    expect(rewarded.items['potion-majeure']).toBe(1);
+    expect(awardXp(13, 0, 3040).xp).toBe(rewarded.xp);
+    expect(node.questOffers('npc-forgeron', turned.quests, 13).map((x) => x.id)).not.toContain('q-fourrures-forge');
+    expect(node.canAcceptQuest(q, turned.quests, 13).ok).toBe(false);
   });
 
   it('Plaques pour le bac : Maëlle, niveau 11 après Les dos de pierre, 6 plaques, 2 180 XP et 70 or', () => {
