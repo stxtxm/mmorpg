@@ -1,0 +1,453 @@
+{
+ "options": {
+  "worlds": 1,
+  "bots": 100,
+  "hours": 4,
+  "seed": 1,
+  "stagger": 60
+ },
+ "balance": {
+  "bots": 100,
+  "hours": 315.87,
+  "lives": 44,
+  "killsPerHour": 1271.35,
+  "deathsPerHour": 3.73,
+  "xpPerHour": 41902.16,
+  "questXpShare": 0.44,
+  "restShare": 0.24,
+  "fightShare": 0.24,
+  "potionsUsedPerHour": 13.83,
+  "potionsBoughtPerHour": 4.47,
+  "potionsLootedPerHour": 1.46,
+  "gold": {
+   "mob": 2274.82,
+   "quest": 913.63,
+   "sale": 185.86,
+   "potion": 120.2,
+   "gear": 2596.8,
+   "death": 332.02,
+   "spentRatio": 0.9
+  },
+  "maxStack": 98,
+  "stuck": 0,
+  "level10H": 0.81,
+  "capH": 2.83,
+  "doneH": 3.33,
+  "levels": {
+   "1": {
+    "n": 144,
+    "minutes": 0.33
+   },
+   "2": {
+    "n": 144,
+    "minutes": 0.76
+   },
+   "3": {
+    "n": 141,
+    "minutes": 2.31
+   },
+   "4": {
+    "n": 135,
+    "minutes": 3.95
+   },
+   "5": {
+    "n": 131,
+    "minutes": 6.05
+   },
+   "6": {
+    "n": 115,
+    "minutes": 7.86
+   },
+   "7": {
+    "n": 107,
+    "minutes": 7
+   },
+   "8": {
+    "n": 100,
+    "minutes": 8.86
+   },
+   "9": {
+    "n": 100,
+    "minutes": 11.35
+   },
+   "10": {
+    "n": 100,
+    "minutes": 8.76
+   },
+   "11": {
+    "n": 100,
+    "minutes": 15.99
+   },
+   "12": {
+    "n": 100,
+    "minutes": 30.84
+   },
+   "13": {
+    "n": 99,
+    "minutes": 13.16
+   },
+   "14": {
+    "n": 92,
+    "minutes": 26.22
+   },
+   "15": {
+    "n": 70,
+    "minutes": 25.75
+   }
+  },
+  "gear": {
+   "armor1": 0.1,
+   "armor2": 0.43,
+   "armor3": 0.74,
+   "armor4": 1.81,
+   "armor5": 3.26,
+   "weapon1": 0.05,
+   "weapon2": 0.29,
+   "weapon3": 0.77,
+   "weapon4": 1.38,
+   "weapon5": 2.55
+  },
+  "zones": {
+   "lisiere": {
+    "hours": 10.97,
+    "deaths": 26,
+    "deathsPerHour": 2.37,
+    "alive": 14,
+    "slots": 19.08,
+    "added": 1.07,
+    "hunters": 2.73,
+    "aliveRatio": 0.73
+   },
+   "bois-sombres": {
+    "hours": 25.57,
+    "deaths": 49,
+    "deathsPerHour": 1.92,
+    "alive": 19.31,
+    "slots": 28.29,
+    "added": 8.29,
+    "hunters": 6.39,
+    "aliveRatio": 0.68
+   },
+   "landes": {
+    "hours": 24.3,
+    "deaths": 148,
+    "deathsPerHour": 6.09,
+    "alive": 20.14,
+    "slots": 28.85,
+    "added": 12.85,
+    "hunters": 6.06,
+    "aliveRatio": 0.7
+   },
+   "falaises": {
+    "hours": 28.03,
+    "deaths": 70,
+    "deathsPerHour": 2.5,
+    "alive": 14.23,
+    "slots": 25.4,
+    "added": 9.4,
+    "hunters": 7.02,
+    "aliveRatio": 0.56
+   },
+   "marais": {
+    "hours": 95.15,
+    "deaths": 492,
+    "deathsPerHour": 5.17,
+    "alive": 33.81,
+    "slots": 60.85,
+    "added": 36.85,
+    "hunters": 23.8,
+    "aliveRatio": 0.56
+   },
+   "cretes": {
+    "hours": 114.98,
+    "deaths": 390,
+    "deathsPerHour": 3.39,
+    "alive": 30.86,
+    "slots": 55.52,
+    "added": 31.52,
+    "hunters": 28.73,
+    "aliveRatio": 0.56
+   }
+  },
+  "mobs": {
+   "sanglier": {
+    "level": 2,
+    "elite": false,
+    "kills": 12264,
+    "deaths": 26,
+    "duels": 1146,
+    "ttkS": 4.1,
+    "hpLost": 0.17
+   },
+   "vieux-solitaire": {
+    "level": 3,
+    "elite": true,
+    "kills": 123,
+    "deaths": 0,
+    "duels": 32,
+    "ttkS": 10.07,
+    "hpLost": 0.4
+   },
+   "loup-gris": {
+    "level": 4,
+    "elite": false,
+    "kills": 12913,
+    "deaths": 16,
+    "duels": 1583,
+    "ttkS": 5.4,
+    "hpLost": 0.23
+   },
+   "ours-brun": {
+    "level": 6,
+    "elite": false,
+    "kills": 10074,
+    "deaths": 71,
+    "duels": 1091,
+    "ttkS": 7.43,
+    "hpLost": 0.3
+   },
+   "croc-noir": {
+    "level": 7,
+    "elite": true,
+    "kills": 106,
+    "deaths": 0,
+    "duels": 26,
+    "ttkS": 12.14,
+    "hpLost": 0.45
+   },
+   "loup-de-brume": {
+    "level": 7,
+    "elite": false,
+    "kills": 10723,
+    "deaths": 89,
+    "duels": 1166,
+    "ttkS": 5.94,
+    "hpLost": 0.24
+   },
+   "oeil-pale": {
+    "level": 9,
+    "elite": true,
+    "kills": 127,
+    "deaths": 21,
+    "duels": 0,
+    "ttkS": null,
+    "hpLost": null
+   },
+   "harfang": {
+    "level": 8,
+    "elite": false,
+    "kills": 16908,
+    "deaths": 43,
+    "duels": 467,
+    "ttkS": 6.06,
+    "hpLost": 0.24
+   },
+   "ours-des-falaises": {
+    "level": 9,
+    "elite": false,
+    "kills": 22946,
+    "deaths": 26,
+    "duels": 188,
+    "ttkS": 8.56,
+    "hpLost": 0.3
+   },
+   "patriarche": {
+    "level": 10,
+    "elite": true,
+    "kills": 102,
+    "deaths": 2,
+    "duels": 9,
+    "ttkS": 20.21,
+    "hpLost": 0.76
+   },
+   "vipere-des-roseaux": {
+    "level": 11,
+    "elite": false,
+    "kills": 36867,
+    "deaths": 276,
+    "duels": 3187,
+    "ttkS": 6.67,
+    "hpLost": 0.25
+   },
+   "tortue-des-vases": {
+    "level": 12,
+    "elite": false,
+    "kills": 72455,
+    "deaths": 186,
+    "duels": 485,
+    "ttkS": 9.57,
+    "hpLost": 0.32
+   },
+   "vieille-ecaille": {
+    "level": 13,
+    "elite": true,
+    "kills": 144,
+    "deaths": 30,
+    "duels": 0,
+    "ttkS": null,
+    "hpLost": null
+   },
+   "lynx-des-neiges": {
+    "level": 14,
+    "elite": false,
+    "kills": 111284,
+    "deaths": 286,
+    "duels": 1254,
+    "ttkS": 7.62,
+    "hpLost": 0.26
+   },
+   "cerf-de-givre": {
+    "level": 15,
+    "elite": false,
+    "kills": 94387,
+    "deaths": 86,
+    "duels": 313,
+    "ttkS": 9.75,
+    "hpLost": 0.33
+   },
+   "griffe-blanche": {
+    "level": 16,
+    "elite": true,
+    "kills": 153,
+    "deaths": 19,
+    "duels": 0,
+    "ttkS": null,
+    "hpLost": null
+   }
+  }
+ },
+ "anomalies": [
+  {
+   "at": "2026-01-01T15:33:30.000Z",
+   "type": "dead_with_hp",
+   "detail": "b75 mort avec 490 PV",
+   "severity": "critical",
+   "category": "combat"
+  }
+ ],
+ "perf": {
+  "steps": 288000,
+  "stepAvgMs": 0.719,
+  "stepMaxMs": 16.614,
+  "lastHourAvgMs": 1.088,
+  "lastHourMaxMs": 16.55,
+  "mobs": 128,
+  "cpuS": 207.6,
+  "wallS": 198.3
+ },
+ "scenario": "foule",
+ "checks": [
+  {
+   "id": "foule-xp",
+   "path": "xpPerHour",
+   "value": 41902.16,
+   "min": 21600,
+   "max": 37800,
+   "ok": false
+  },
+  {
+   "id": "foule-vivants-lisiere",
+   "path": "zones.lisiere.aliveRatio",
+   "value": 0.73,
+   "min": 0.5,
+   "max": 0.85,
+   "ok": null
+  },
+  {
+   "id": "foule-vivants-bois-sombres",
+   "path": "zones.bois-sombres.aliveRatio",
+   "value": 0.68,
+   "min": 0.5,
+   "max": 0.85,
+   "ok": true
+  },
+  {
+   "id": "foule-vivants-landes",
+   "path": "zones.landes.aliveRatio",
+   "value": 0.7,
+   "min": 0.5,
+   "max": 0.85,
+   "ok": true
+  },
+  {
+   "id": "foule-vivants-falaises",
+   "path": "zones.falaises.aliveRatio",
+   "value": 0.56,
+   "min": 0.5,
+   "max": 0.85,
+   "ok": true
+  },
+  {
+   "id": "foule-vivants-marais",
+   "path": "zones.marais.aliveRatio",
+   "value": 0.56,
+   "min": 0.5,
+   "max": 0.85,
+   "ok": true
+  },
+  {
+   "id": "foule-vivants-cretes",
+   "path": "zones.cretes.aliveRatio",
+   "value": 0.56,
+   "min": 0.5,
+   "max": 0.85,
+   "ok": true
+  },
+  {
+   "id": "foule-morts",
+   "path": "deathsPerHour",
+   "value": 3.73,
+   "max": 3,
+   "ok": false
+  },
+  {
+   "id": "foule-morts-par-zone",
+   "path": "zones.lisiere.deathsPerHour",
+   "value": 2.37,
+   "max": 4,
+   "ok": true
+  },
+  {
+   "id": "foule-morts-par-zone",
+   "path": "zones.bois-sombres.deathsPerHour",
+   "value": 1.92,
+   "max": 4,
+   "ok": true
+  },
+  {
+   "id": "foule-morts-par-zone",
+   "path": "zones.landes.deathsPerHour",
+   "value": 6.09,
+   "max": 4,
+   "ok": false
+  },
+  {
+   "id": "foule-morts-par-zone",
+   "path": "zones.falaises.deathsPerHour",
+   "value": 2.5,
+   "max": 4,
+   "ok": true
+  },
+  {
+   "id": "foule-morts-par-zone",
+   "path": "zones.marais.deathsPerHour",
+   "value": 5.17,
+   "max": 4,
+   "ok": false
+  },
+  {
+   "id": "foule-morts-par-zone",
+   "path": "zones.cretes.deathsPerHour",
+   "value": 3.39,
+   "max": 4,
+   "ok": true
+  },
+  {
+   "id": "foule-blocages",
+   "path": "stuck",
+   "value": 0,
+   "max": 0,
+   "ok": true
+  }
+ ]
+}
