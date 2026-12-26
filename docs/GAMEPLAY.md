@@ -170,6 +170,7 @@ objets de départ et redevient disponible.
 | Quête | PNJ (prise → remise) | Niv. | Après | Objectif | Récompense |
 |---|---|---|---|---|---|
 | Bienvenue à Clairière-du-Vent | Aldric → Mira | 1 | — | remettre la lettre cachetée | 40 XP, 8 or |
+| La voix du village | Aldric → Edda | 1 | Bienvenue à Clairière-du-Vent | remettre la proclamation du maire | 40 XP, 8 or |
 | Un colis pour l'éclaireur | Mira → Perrin | 2 | Bienvenue à Clairière-du-Vent | remettre le colis de marchandises | 40 XP, 10 or |
 | Sangliers en pagaille | Rowan | 1 | — | vaincre 6 sangliers | 90 XP, 12 or, potion de soin |
 | Le rapport du chasseur | Rowan → Aldric | 1 | Sangliers en pagaille | remettre le rapport de chasse | 40 XP, 8 or |
@@ -219,7 +220,7 @@ objets de départ et redevient disponible.
 | Griffe-Blanche | Halvard | 15 | Les seigneurs des crêtes | vaincre Griffe-Blanche | 6 750 XP, 200 or, 3 grandes potions |
 | Le rapport du veilleur | Halvard → Aldric | 15 | Griffe-Blanche | remettre le rapport du veilleur | 2 250 XP, 150 or |
 
-Les 49 quêtes rapportent 63 712 XP, le tiers du chemin jusqu'au niveau 16. Règle pour le contenu
+Les 50 quêtes rapportent 63 752 XP, le tiers du chemin jusqu'au niveau 16. Règle pour le contenu
 futur : quête ordinaire = 18 % de `xpToNext(niveau requis)`, quête d'élite = 30 %, livraison = 10 %
 (les quêtes du village gardent leurs valeurs ; les deux élites de niveau 9, Œil-Pâle et le
 Patriarche, sont à 1 756 XP, « Le repaire des vieux ours » à 551 XP et « Renfort aux Bois des

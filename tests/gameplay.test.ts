@@ -1099,6 +1099,59 @@ describe('quête du colis de Mira pour Perrin (#193)', () => {
   });
 });
 
+describe('quête La voix du village : Aldric → Edda après « Bienvenue » (#285)', () => {
+  const quest = node.questById('q-proclamation-edda')!;
+  const welcomeDone = [{ id: 'q-bienvenue', progress: [1], acceptedAt: 1, completedAt: 2 }];
+
+  it('objet de quête lisible, ni soin ni vendable, et texte qui cite les contrats du jour', () => {
+    const item = node.itemById('proclamation-du-maire')!;
+    expect(item).toMatchObject({ id: 'proclamation-du-maire', name: 'Proclamation du maire', icon: '📜' });
+    expect(item.description).toMatch(/Edda/);
+    expect(quest.title).toBe('La voix du village');
+    expect(quest.summary).toMatch(/contrats du jour/);
+    expect(node.POTIONS['proclamation-du-maire']).toBeUndefined();
+    expect(node.SELL['proclamation-du-maire']).toBeUndefined();
+    for (const entries of Object.values(node.SHOPS)) {
+      expect(entries.some((e) => e.item === 'proclamation-du-maire')).toBe(false);
+    }
+  });
+
+  it('proposée par Aldric après « Bienvenue » au niveau 1, rendue à Edda', () => {
+    expect(quest).toMatchObject({
+      giver: 'npc-maire', turnIn: 'npc-crieuse', minLevel: 1, requires: ['q-bienvenue'],
+      startItems: [{ id: 'proclamation-du-maire', count: 1 }],
+      objectives: [{ kind: 'deliver', target: 'proclamation-du-maire', count: 1 }],
+      rewards: { xp: 40, gold: 8 },
+    });
+    expect(quest.zone).toBeUndefined();
+    expect(quest.daily).toBeUndefined();
+    expect(node.canAcceptQuest(quest, [], 1).ok).toBe(false);
+    expect(node.questOffers('npc-maire', [], 1).map((q) => q.id)).not.toContain('q-proclamation-edda');
+    expect(node.questOffers('npc-maire', welcomeDone, 1).map((q) => q.id)).toContain('q-proclamation-edda');
+    expect(node.questOffers('npc-crieuse', welcomeDone, 1).map((q) => q.id)).not.toContain('q-proclamation-edda');
+    const full = Array.from({ length: node.MAX_ACTIVE_QUESTS }, (_, i) => ({ id: `x${i}`, progress: [], acceptedAt: 0 }));
+    expect(node.canAcceptQuest(quest, full, 1).ok).toBe(false);
+  });
+
+  it('livraison : l’objet est remis au départ, consommé au rendu, récompense créditée', () => {
+    expect(quest.rewards).toEqual({ xp: 40, gold: 8 });
+    const accepted = node.acceptQuest(welcomeDone, quest, {}, 10);
+    expect(node.countItem(accepted.items, 'proclamation-du-maire')).toBe(1);
+    const state = accepted.quests.find((q) => q.id === 'q-proclamation-edda')!;
+    expect(node.questReady(quest, state, accepted.items)).toBe(true);
+    expect(node.questTurnIns('npc-crieuse', accepted.quests, accepted.items).map((q) => q.id)).toContain('q-proclamation-edda');
+    expect(node.questTurnIns('npc-maire', accepted.quests, accepted.items).map((q) => q.id)).not.toContain('q-proclamation-edda');
+    const turned = node.turnInQuest(accepted.quests, quest, accepted.items, 20);
+    expect(node.countItem(turned.items, 'proclamation-du-maire')).toBe(0);
+    expect(turned.quests.find((q) => q.id === 'q-proclamation-edda')!.completedAt).toBe(20);
+    const rewarded = node.applyQuestRewards(quest, 1, 0, 0, turned.items);
+    expect(rewarded.gold).toBe(8);
+    expect(rewarded.xp).toBe(awardXp(1, 0, 40).xp);
+    expect(cf.questById('q-proclamation-edda')).toEqual(quest);
+    expect(cf.ITEMS['proclamation-du-maire']).toEqual(node.ITEMS['proclamation-du-maire']);
+  });
+});
+
 describe('combat à plusieurs : partage par contribution', () => {
   const rng = (v: number) => () => v;
 

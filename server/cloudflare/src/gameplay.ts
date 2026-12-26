@@ -111,6 +111,10 @@ export const ITEMS: Record<string, ItemDef> = {
     id: 'lettre-du-maire', name: 'Lettre cachetée', icon: '✉',
     description: 'Une lettre du maire Aldric pour Mira la marchande.',
   },
+  'proclamation-du-maire': {
+    id: 'proclamation-du-maire', name: 'Proclamation du maire', icon: '📜',
+    description: 'La proclamation d’Aldric à lire à Edda la crieuse, qui affiche les contrats du jour.',
+  },
   'colis-de-mira': {
     id: 'colis-de-mira', name: 'Colis de marchandises', icon: '📦',
     description: 'Un colis ficelé par Mira, destiné à Perrin l’éclaireur, sur la Lisière.',
@@ -447,6 +451,21 @@ export const QUESTS: QuestDef[] = [
     objectives: [
       { kind: 'deliver', target: 'lettre-du-maire', count: 1, label: 'Remettre la lettre à Mira' },
     ],
+    rewards: { xp: 40, gold: 8 },
+  },
+  {
+    id: 'q-proclamation-edda',
+    title: 'La voix du village',
+    summary: 'Le maire Aldric te confie sa proclamation à porter à Edda la crieuse, qui affiche les contrats du jour.',
+    giver: 'npc-maire',
+    turnIn: 'npc-crieuse',
+    requires: ['q-bienvenue'],
+    minLevel: 1,
+    startItems: [{ id: 'proclamation-du-maire', count: 1 }],
+    objectives: [
+      { kind: 'deliver', target: 'proclamation-du-maire', count: 1, label: 'Remettre la proclamation à Edda' },
+    ],
+    // Livraison de début de jeu : même barème que « Bienvenue à Clairière-du-Vent ».
     rewards: { xp: 40, gold: 8 },
   },
   {

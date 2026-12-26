@@ -1,5 +1,9 @@
 # Notes de patch
 
+## 2026-12-26 · La voix du village : Aldric envoie le joueur chez Edda (#285)
+- Nouvelle quête de livraison `q-proclamation-edda` « La voix du village » : après « Bienvenue à Clairière-du-Vent », Aldric confie la « Proclamation du maire » à remettre à Edda la crieuse (niveau 1, 40 XP et 8 or), qui affiche les contrats du jour.
+- Objet `proclamation-du-maire` remis à l’acceptation puis consommé à la remise ; catalogue identique côté Node et Cloudflare, documentation `docs/GAMEPLAY.md` à jour.
+
 ## 2026-12-25 · Quête Bruni : des fourrures pour la forge (#276)
 - Nouvelle quête « Des fourrures pour la forge » chez Bruni (niveau 13, Crêtes de Givre, après « Des plaques pour la forge » et « Fourrures pour l’hiver ») : rapporter 8 fourrures de givre pour 3 040 XP, 100 or et une grande potion.
 - Documentation `docs/GAMEPLAY.md` mise à jour (table des quêtes et total d’XP).
