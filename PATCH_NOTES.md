@@ -1,5 +1,9 @@
 # Notes de patch
 
+## 2026-12-26 · Équilibrage : meute du loup gris au Bois des Ombres (#279)
+- Meute du loup gris : rayon d'assistance ramené de 2 à 1 u (Bois des Ombres, morts par heure dans la fourchette ≤ 4).
+- Documentation `docs/GAMEPLAY.md` mise à jour (table des monstres et journal des réglages).
+
 ## 2026-12-25 · Quête Bruni : des essences pour la forge (#271)
 - Nouvelle quête « Des essences pour la forge » chez Bruni (niveau 7, Landes de Brume, après « Des crocs pour la forge » et « La brume en flacon ») : rapporter 6 essences de brume pour 880 XP et 40 or.
 - Documentation `docs/GAMEPLAY.md` mise à jour (table des quêtes et total d’XP).
