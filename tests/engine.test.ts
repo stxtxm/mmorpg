@@ -1199,21 +1199,21 @@ describe('moteur : combat, quêtes, boutique', () => {
     expect(state(lynx)).toBe('chase');
   });
 
-  it('meute : un loup frappé appelle les loups au repos à 2 u, pas les ours ni les loups éloignés', () => {
+  it('meute : un loup frappé appelle les loups au repos à 1 u, pas les ours ni les loups éloignés', () => {
     const w = makeWorld();
     const wolf = w.place('loup-gris', 0, 40);
-    const mate = w.place('loup-gris', 1.5, 41);
+    const mate = w.place('loup-gris', 1.5, 41); // à 1,80 u : hors meute (1 u) et hors balayage (1,8 u)
     const loner = w.place('loup-gris', 6, 40);
     const bear = w.place('ours-brun', -2, 41);
     const a = w.join('Ana', KEY, profile({ level: 6, hp: 200, x: 0, z: 38 }));
     w.say(a, { t: 'attack', ability: 'basic', target: wolf });
     w.run(0.1);
     const state = (id: string): string => w.mobs(a).find((m) => m.id === id)!.state;
-    expect([state(wolf), state(mate), state(loner), state(bear)]).toEqual(['chase', 'chase', 'idle', 'idle']);
-    // Les deux loups mordent : la meute est bien sur l'attaquant.
+    expect([state(wolf), state(mate), state(loner), state(bear)]).toEqual(['chase', 'idle', 'idle', 'idle']);
+    // Seul le loup frappé mord : le voisin à 1,80 u n'est plus appelé par la meute.
     w.run(2);
     const biters = new Set(w.all(a, 'damage').flatMap((m) => m.events).filter((e) => e.target === a).map((e) => e.attacker));
-    expect(biters).toEqual(new Set([wolf, mate]));
+    expect(biters).toEqual(new Set([wolf]));
   });
 
   it('régénération : 6 % des PV max par seconde après 5 s sans dégât ni poursuivant', () => {
