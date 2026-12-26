@@ -869,6 +869,20 @@ export const QUESTS: QuestDef[] = [
     ],
     rewards: { xp: 2180, gold: 70, items: [{ id: 'potion-majeure', count: 1 }] },
   },
+  {
+    id: 'q-fourrures-forge',
+    title: 'Des fourrures pour la forge',
+    summary: 'Bruni veut doubler ses manteaux de fourrure de givre pour l’hiver des Crêtes. Rapporte-lui-en huit.',
+    giver: 'npc-forgeron',
+    turnIn: 'npc-forgeron',
+    zone: 'cretes',
+    minLevel: 13,
+    requires: ['q-plaques-forge', 'q-fourrures'],
+    objectives: [
+      { kind: 'collect', target: 'fourrure-de-givre', count: 8, label: 'Récupérer des fourrures de givre' },
+    ],
+    rewards: { xp: 3040, gold: 100, items: [{ id: 'potion-majeure', count: 1 }] },
+  },
 ];
 
 export function questById(id: string): QuestDef | undefined { return QUESTS.find((q) => q.id === id); }
