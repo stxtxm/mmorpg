@@ -1,5 +1,9 @@
 # Notes de patch
 
+## 2026-12-26 · Équilibrage : dégâts du sanglier (#289)
+- Dégâts du Sanglier des bois ramenés de 5 à 4 dans `server/src/mobs.ts` (copie identique dans le worker Cloudflare) : la simulation solo ramène les morts en Lisière dans leur fourchette (≤ 0 par heure).
+- `docs/GAMEPLAY.md` et tests du moteur mis à jour avec la nouvelle valeur.
+
 ## 2026-12-26 · La voix du village : Aldric envoie le joueur chez Edda (#285)
 - Nouvelle quête de livraison `q-proclamation-edda` « La voix du village » : après « Bienvenue à Clairière-du-Vent », Aldric confie la « Proclamation du maire » à remettre à Edda la crieuse (niveau 1, 40 XP et 8 or), qui affiche les contrats du jour.
 - Objet `proclamation-du-maire` remis à l’acceptation puis consommé à la remise ; catalogue identique côté Node et Cloudflare, documentation `docs/GAMEPLAY.md` à jour.
