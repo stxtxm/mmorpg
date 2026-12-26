@@ -148,6 +148,10 @@ describe('IA des mobs', () => {
     }
   });
 
+  it('équilibrage : le lynx des neiges a un rayon de meute de 4 u (Crêtes de Givre, cible deathsPerHour)', () => {
+    expect(node.MOB_TYPES['lynx-des-neiges'].assistRange).toBe(4);
+  });
+
   it('élites : un par zone, passifs, endurants, lents à revenir ; les potions ne tombent que sur eux', () => {
     for (const z of ZONES) {
       const elites = z.spawns.filter((s) => node.MOB_TYPES[s.type].elite);

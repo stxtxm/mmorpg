@@ -1,5 +1,13 @@
 # Notes de patch
 
+## 2026-12-26 · Équilibrage : meute du lynx des neiges aux Crêtes (#274)
+- Lynx des neiges (Crêtes de Givre, monstre de meute de la pire zone) : rayon d'assistance de meute ramené de 5 à 4 u (−1 u, un pas) pour réduire les morts par heure (cible `deathsPerHour`, fourchette 0,5 à 3).
+- `server/src/mobs.ts` et `server/cloudflare/src/mobs.ts` mis à jour à l’identique, documentation `docs/GAMEPLAY.md` et test de régression ajustés.
+
+## 2026-12-26 · Équilibrage : dégâts du cerf de givre aux Crêtes (#274)
+- Cerf de givre (Crêtes de Givre) : dégâts ramenés de 25 à 22 (−10 %, un pas) pour réduire les morts par heure, le cerf étant le type le plus meurtrier de la pire zone (cible `deathsPerHour`, fourchette 0,5 à 3).
+- `server/src/mobs.ts` et `server/cloudflare/src/mobs.ts` mis à jour à l’identique, documentation `docs/GAMEPLAY.md` et test de régression ajustés.
+
 ## 2026-12-26 · La voix du village : Aldric envoie le joueur chez Edda (#285)
 - Nouvelle quête de livraison `q-proclamation-edda` « La voix du village » : après « Bienvenue à Clairière-du-Vent », Aldric confie la « Proclamation du maire » à remettre à Edda la crieuse (niveau 1, 40 XP et 8 or), qui affiche les contrats du jour.
 - Objet `proclamation-du-maire` remis à l’acceptation puis consommé à la remise ; catalogue identique côté Node et Cloudflare, documentation `docs/GAMEPLAY.md` à jour.
