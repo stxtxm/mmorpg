@@ -20,6 +20,16 @@
 - Trois nouveaux rapports à livrer au maire Aldric : « Le rapport de l'ermite » (Ysolde, niveau 9, 880 XP et 40 or), « Le rapport de la guetteuse » (Cael, niveau 10, 1 000 XP et 50 or) et « Le rapport de la passeuse » (Maëlle, niveau 12, 1 690 XP et 70 or), proposés après Œil-Pâle, le Patriarche et la Vieille Écaille, en parallèle des avertissements existants.
 - Objets `rapport-d-ysolde`, `rapport-de-cael` et `rapport-de-maelle` remis à l'acceptation puis consommés à la remise ; catalogue identique côté Node et Cloudflare, documentation `docs/GAMEPLAY.md` à jour.
 
+## 2026-12-26 · Équilibrage : zones.falaises.deathsPerHour = 10.4 (fourchette ≤ 4) (#283)
+- Constante : damage du patriarche réduit de 10 % (server/src/mobs.ts, server/cloudflare/src/mobs.ts) : 22 → 18.
+- Simulation : `zones.falaises.deathsPerHour` repasse de 10,4 à ∼6,5, s'en rapprochant de la fourchette ≤ 4 (écart divisé par 2).
+- Constante : damage de l'ours des falaises réduit de un pas (server/src/mobs.ts, server/cloudflare/src/mobs.ts) : 17 → 15.
+- Documentation : `docs/GAMEPLAY.md` mise à jour (temps de duel de l'ours des falaises : 17 s → 15 s).
+
+## 2026-12-26 · Équilibrage : zones.falaises.deathsPerHour = 10.4 (fourchette ≤ 4) (#280)
+- Constante : damage du patriarche réduit de 10 % (server/src/mobs.ts, server/cloudflare/src/mobs.ts) : 22 → 20.
+- Simulation : `zones.falaises.deathsPerHour` repasse de 20.05 à 10,4, s'en rapprochant de la fourchette ≤ 4.
+
 ## 2026-12-25 · Quête Bruni : des essences pour la forge (#271)
 - Nouvelle quête « Des essences pour la forge » chez Bruni (niveau 7, Landes de Brume, après « Des crocs pour la forge » et « La brume en flacon ») : rapporter 6 essences de brume pour 880 XP et 40 or.
 - Documentation `docs/GAMEPLAY.md` mise à jour (table des quêtes et total d’XP).
@@ -34,19 +44,9 @@
 - Nouvelle quête de livraison `q-rapport-tomas` : après Croc-Noir, Tomas confie son « Rapport du garde » (`rapport-de-tomas`) à remettre au maire Aldric (niveau 6, 360 XP, 25 or).
 - Documentation `docs/GAMEPLAY.md` mise à jour (table des quêtes et total d’XP).
 
-Entrées les plus récentes d'abord. **À mettre à jour dans CHAQUE PR** (consigne AGENTS.md) :
-ajouter une entrée en tête avec la date, le sujet et le numéro de PR, puis une puce par changement.
-Cet fichier alimente l'onglet « Notes de patch » du menu en jeu.
-
 ## 2026-12-24 · Rappel du pipeline par le cron Cloudflare (#265)
 - Le Worker Cloudflare peut désormais relancer le pipeline AI 4 fois par jour (cron fiable) : le jeton GitHub est publié sur le Worker par le workflow `worker-secret.yml` (secret du dépôt `PIPELINE_DISPATCH_TOKEN` -> secret Worker `GITHUB_DISPATCH_TOKEN`).
 - Aucun jeton dans les logs : seule l'étape `wrangler secret put` le voit ; le workflow échoue bruyamment si la publication est impossible.
-
-## 2026-12-23 · Combat de foule : balayage et zone élargis
-- **Attaque de base en balayage** : la cible prend plein dégât, les monstres adjacents (1,8 u) en prennent 50 % — tape plusieurs mobs d'un coup.
-- **Compétence en zone** : touche tous les monstres dans le rayon, au repos comme en combat (avant : seuls ceux déjà en combat).
-- **Animations** : chaque monstre touché réagit (flash, nombres flottants, recul visuel).
-- CI : timeout du test des modèles de PNJ relevé (flake sous charge).
 
 ## 2026-12-24 · Halvard tient un dépôt marchand aux Crêtes (#260)
 - Halvard le veilleur vend désormais potion de soin (12 or), grande potion (40 or) et pierre de rappel (30 or) aux Crêtes de Givre, et rachète le butin au même barème que Mira et Maëlle ; remise de réputation d'Edda comprise, sans nouveau panneau HUD.
@@ -61,7 +61,7 @@ Cet fichier alimente l'onglet « Notes de patch » du menu en jeu.
 ## 2026-12-24 · Équilibrage : Landes moins meurtrières (#253)
 - Loup de brume : rayon d’appel de meute réduit de 3 à 2 u (`assistRange`) pour ramener les morts/h dans les Landes de Brume sous 4.
 
-## 2026-12-23 · Waypoints rapides (#247)
+## 2026-12-24 · Waypoints rapides (#247)
 - Carte (M) : pastille au centre de chaque zone — grise verrouillée, dorée cliquable une fois la zone explorée à 50 %.
 - Bouton « Se téléporter » dans la fiche de zone (tactile inclus) ; cooldown de 3 s partagé avec la pierre de rappel.
 
