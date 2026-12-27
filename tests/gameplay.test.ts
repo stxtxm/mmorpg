@@ -1231,6 +1231,64 @@ describe('quête La voix du village : Aldric → Edda après « Bienvenue » (#2
   });
 });
 
+describe('quête Un bon pour la forge : Aldric → Bruni après « Bienvenue » (#297)', () => {
+  const quest = node.questById('q-bon-bruni')!;
+  const prerequisitesDone = [
+    { id: 'q-bienvenue', progress: [1], acceptedAt: 1, completedAt: 2 },
+    { id: 'q-rapport-rowan', progress: [1], acceptedAt: 3, completedAt: 4 },
+  ];
+  const welcomeDone = prerequisitesDone.slice(0, 1);
+
+  it('objet de quête lisible, ni soin ni vendable', () => {
+    const item = node.itemById('bon-de-commande')!;
+    expect(item).toMatchObject({ id: 'bon-de-commande', name: 'Bon de commande' });
+    expect(item.icon.length).toBeGreaterThan(0);
+    expect(item.description).toMatch(/Bruni/);
+    expect(quest.title).toBe('Un bon pour la forge');
+    expect(node.POTIONS['bon-de-commande']).toBeUndefined();
+    expect(node.SELL['bon-de-commande']).toBeUndefined();
+    for (const entries of Object.values(node.SHOPS)) {
+      expect(entries.some((e) => e.item === 'bon-de-commande')).toBe(false);
+    }
+  });
+
+  it('proposée par Aldric après « Bienvenue » et son rapport au niveau 1, rendue à Bruni', () => {
+    expect(quest).toMatchObject({
+      giver: 'npc-maire', turnIn: 'npc-forgeron', minLevel: 1, requires: ['q-bienvenue', 'q-rapport-rowan'],
+      startItems: [{ id: 'bon-de-commande', count: 1 }],
+      objectives: [{ kind: 'deliver', target: 'bon-de-commande', count: 1 }],
+      rewards: { xp: 40, gold: 8 },
+    });
+    expect(quest.zone).toBeUndefined();
+    expect(quest.daily).toBeUndefined();
+    expect(node.canAcceptQuest(quest, [], 1).ok).toBe(false);
+    expect(node.questOffers('npc-maire', [], 1).map((q) => q.id)).not.toContain('q-bon-bruni');
+    expect(node.questOffers('npc-maire', welcomeDone, 1).map((q) => q.id)).not.toContain('q-bon-bruni');
+    expect(node.questOffers('npc-maire', prerequisitesDone, 1).map((q) => q.id)).toContain('q-bon-bruni');
+    expect(node.questOffers('npc-forgeron', prerequisitesDone, 1).map((q) => q.id)).not.toContain('q-bon-bruni');
+    const full = Array.from({ length: node.MAX_ACTIVE_QUESTS }, (_, i) => ({ id: `x${i}`, progress: [], acceptedAt: 0 }));
+    expect(node.canAcceptQuest(quest, full, 1).ok).toBe(false);
+  });
+
+  it('livraison : l’objet est remis au départ, consommé au rendu, récompense créditée', () => {
+    expect(quest.rewards).toEqual({ xp: 40, gold: 8 });
+    const accepted = node.acceptQuest(prerequisitesDone, quest, {}, 10);
+    expect(node.countItem(accepted.items, 'bon-de-commande')).toBe(1);
+    const state = accepted.quests.find((q) => q.id === 'q-bon-bruni')!;
+    expect(node.questReady(quest, state, accepted.items)).toBe(true);
+    expect(node.questTurnIns('npc-forgeron', accepted.quests, accepted.items).map((q) => q.id)).toContain('q-bon-bruni');
+    expect(node.questTurnIns('npc-maire', accepted.quests, accepted.items).map((q) => q.id)).not.toContain('q-bon-bruni');
+    const turned = node.turnInQuest(accepted.quests, quest, accepted.items, 20);
+    expect(node.countItem(turned.items, 'bon-de-commande')).toBe(0);
+    expect(turned.quests.find((q) => q.id === 'q-bon-bruni')!.completedAt).toBe(20);
+    const rewarded = node.applyQuestRewards(quest, 1, 0, 0, turned.items);
+    expect(rewarded.gold).toBe(8);
+    expect(rewarded.xp).toBe(awardXp(1, 0, 40).xp);
+    expect(cf.questById('q-bon-bruni')).toEqual(quest);
+    expect(cf.ITEMS['bon-de-commande']).toEqual(node.ITEMS['bon-de-commande']);
+  });
+});
+
 describe('combat à plusieurs : partage par contribution', () => {
   const rng = (v: number) => () => v;
 
