@@ -935,6 +935,85 @@ describe('quête de collecte « Des bois pour les lances » (#257)', () => {
   });
 });
 
+describe('quête de collecte croisée « Les grigris de Mira » (#301)', () => {
+  const q = node.questById('q-grigris-mira')!;
+  const done = [
+    { id: 'q-colis-eclaireur', progress: [1], acceptedAt: 1, completedAt: 2 },
+    { id: 'q-essence', progress: [4], acceptedAt: 1, completedAt: 2 },
+  ];
+
+  it('définition : Mira, niveau 7 après « Un colis pour l’éclaireur » et « La brume en flacon », 3 crocs et 3 essences, 880 XP et 40 or', () => {
+    expect(q).toMatchObject({
+      id: 'q-grigris-mira',
+      title: 'Les grigris de Mira',
+      giver: 'npc-marchande',
+      turnIn: 'npc-marchande',
+      minLevel: 7,
+      requires: ['q-colis-eclaireur', 'q-essence'],
+      objectives: [
+        { kind: 'collect', target: 'croc-de-loup', count: 3, label: 'Récupérer des crocs de loup' },
+        { kind: 'collect', target: 'essence-de-brume', count: 3, label: 'Récupérer des essences de brume' },
+      ],
+      rewards: { xp: 880, gold: 40 },
+    });
+    expect(q.summary).toMatch(/Mira/);
+    expect(q.zone).toBeUndefined();
+    expect(q.daily).toBeUndefined();
+    expect(q.startItems).toBeUndefined();
+    expect(q.rewards.items).toBeUndefined();
+    expect(q.rewards.xp).toBe(Math.round(0.18 * xpToNext(7) / 5) * 5);
+    expect(cf.questById('q-grigris-mira')).toEqual(q);
+    expect(cf.QUESTS).toEqual(node.QUESTS);
+  });
+
+  it('prérequis : proposée par Mira seule au niveau 7 après ses deux prérequis', () => {
+    const colis = { id: 'q-colis-eclaireur', progress: [1], acceptedAt: 1, completedAt: 2 };
+    const essence = { id: 'q-essence', progress: [4], acceptedAt: 1, completedAt: 2 };
+    expect(node.canAcceptQuest(q, [], 7).ok).toBe(false);
+    expect(node.canAcceptQuest(q, [colis], 7).ok).toBe(false);
+    expect(node.canAcceptQuest(q, [essence], 7).ok).toBe(false);
+    expect(node.canAcceptQuest(q, done, 6).ok).toBe(false);
+    expect(node.canAcceptQuest(q, done, 7).ok).toBe(true);
+    expect(node.questOffers('npc-marchande', done, 7).map((x) => x.id)).toContain('q-grigris-mira');
+    expect(node.questOffers('npc-marchande', done, 6).map((x) => x.id)).not.toContain('q-grigris-mira');
+    expect(node.questOffers('npc-marchande', [colis], 7).map((x) => x.id)).not.toContain('q-grigris-mira');
+    expect(node.questOffers('npc-marchande', [essence], 7).map((x) => x.id)).not.toContain('q-grigris-mira');
+    expect(node.questOffers('npc-marchande', [], 7).map((x) => x.id)).not.toContain('q-grigris-mira');
+    for (const npc of node.NPCS.filter((n) => n.id !== 'npc-marchande')) {
+      expect(node.questOffers(npc.id, done, 7).map((x) => x.id), npc.id).not.toContain('q-grigris-mira');
+    }
+  });
+
+  it('comptage et rendu : exige les deux quantités, retire 3 de chaque, accorde 880 XP et 40 or une seule fois', () => {
+    const accepted = node.acceptQuest(done, q, { 'croc-de-loup': 5, 'essence-de-brume': 4 }, 10);
+    expect(accepted.items).toEqual({ 'croc-de-loup': 5, 'essence-de-brume': 4 });
+    const state = accepted.quests.find((x) => x.id === 'q-grigris-mira')!;
+    expect(node.objectiveProgress(q, state, accepted.items)).toEqual([3, 3]);
+    expect(node.questReady(q, state, { 'croc-de-loup': 3, 'essence-de-brume': 2 })).toBe(false);
+    expect(node.questReady(q, state, { 'croc-de-loup': 2, 'essence-de-brume': 3 })).toBe(false);
+    expect(node.questReady(q, state, accepted.items)).toBe(true);
+    expect(node.questTurnIns('npc-marchande', accepted.quests, accepted.items).map((x) => x.id)).toContain('q-grigris-mira');
+    expect(node.questTurnIns('npc-ermite', accepted.quests, accepted.items).map((x) => x.id)).not.toContain('q-grigris-mira');
+    expect(node.questTurnIns('npc-eclaireur', accepted.quests, accepted.items).map((x) => x.id)).not.toContain('q-grigris-mira');
+    // Abandon : la quête redevient disponible, aucun objet perdu.
+    const abandoned = accepted.quests.filter((x) => x.id !== 'q-grigris-mira');
+    expect(node.questOffers('npc-marchande', abandoned, 7).map((x) => x.id)).toContain('q-grigris-mira');
+    expect(accepted.items).toEqual({ 'croc-de-loup': 5, 'essence-de-brume': 4 });
+    const turned = node.turnInQuest(accepted.quests, q, accepted.items, 20);
+    expect(turned.quests.find((x) => x.id === 'q-grigris-mira')!.completedAt).toBe(20);
+    expect(node.countItem(turned.items, 'croc-de-loup')).toBe(2);
+    expect(node.countItem(turned.items, 'essence-de-brume')).toBe(1);
+    const rewarded = node.applyQuestRewards(q, 7, 0, 0, turned.items);
+    expect(rewarded.xp).toBe(awardXp(7, 0, 880).xp);
+    expect(rewarded.gold).toBe(40);
+    expect(rewarded.items).toEqual(turned.items);
+    // Terminée : ni proposée ni rendable une seconde fois.
+    expect(node.questOffers('npc-marchande', turned.quests, 7).map((x) => x.id)).not.toContain('q-grigris-mira');
+    expect(node.questTurnIns('npc-marchande', turned.quests, accepted.items).map((x) => x.id)).not.toContain('q-grigris-mira');
+    expect(node.canAcceptQuest(q, turned.quests, 7).ok).toBe(false);
+  });
+});
+
 describe('inventaire', () => {
   it('ajout, retrait, comptage borné', () => {
     let items: Record<string, number> = {};

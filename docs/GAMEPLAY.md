@@ -192,6 +192,7 @@ objets de départ et redevient disponible.
 | Le rapport du garde | Tomas → Aldric | 6 | Croc-Noir | remettre le rapport du garde | 360 XP, 25 or |
 | Les yeux pâles | Ysolde | 6 | Le roi des Ombres | vaincre 6 loups de brume | 650 XP, 40 or, potion de soin |
 | La brume en flacon | Ysolde | 7 | Les yeux pâles | rapporter 4 essences de brume | 880 XP, 32 or |
+| Les grigris de Mira | Mira | 7 | Un colis pour l'éclaireur, La brume en flacon | rapporter 3 crocs de loup et 3 essences de brume | 880 XP, 40 or |
 | Des essences pour la forge | Bruni | 7 | Des crocs pour la forge, La brume en flacon | rapporter 6 essences de brume | 880 XP, 40 or |
 | Le baume d'Ysolde | Ysolde → Cael | 8 | La brume en flacon | remettre le baume d'Ysolde | 640 XP, 30 or, potion de soin |
 | La veillée d'Ysolde | Ysolde | 7 | Les yeux pâles | vaincre 8 loups de brume et 4 ours bruns | 880 XP, 45 or, potion de soin |
@@ -221,7 +222,7 @@ objets de départ et redevient disponible.
 | Griffe-Blanche | Halvard | 15 | Les seigneurs des crêtes | vaincre Griffe-Blanche | 6 750 XP, 200 or, 3 grandes potions |
 | Le rapport du veilleur | Halvard → Aldric | 15 | Griffe-Blanche | remettre le rapport du veilleur | 2 250 XP, 150 or |
 
-Les 51 quêtes rapportent 63 792 XP, le tiers du chemin jusqu'au niveau 16. Règle pour le contenu
+Les 52 quêtes rapportent 64 672 XP, le tiers du chemin jusqu'au niveau 16. Règle pour le contenu
 futur : quête ordinaire = 18 % de `xpToNext(niveau requis)`, quête d'élite = 30 %, livraison = 10 %
 (les quêtes du village gardent leurs valeurs ; les deux élites de niveau 9, Œil-Pâle et le
 Patriarche, sont à 1 756 XP, « Le repaire des vieux ours » à 551 XP et « Renfort aux Bois des
