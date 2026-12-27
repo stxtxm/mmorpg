@@ -78,12 +78,12 @@ export const MOB_TYPES: Record<string, MobTypeDef> = {
     drops: [{ item: 'plume-de-harfang', chance: 0.7, count: 1 }],
   },
   'ours-des-falaises': {
-    type: 'ours-des-falaises', name: 'Ours des falaises', level: 9, maxHp: 350, damage: 17, speed: 3.0, aggroRange: 0,
+    type: 'ours-des-falaises', name: 'Ours des falaises', level: 9, maxHp: 350, damage: 13, speed: 3.0, aggroRange: 0,
     attackRange: 2.4, attackCooldownMs: 1700, leashRange: 11, xp: 76, goldMin: 5, goldMax: 9, respawnMs: 24000, wanderRadius: 3,
     drops: [{ item: 'griffe-d-ours', chance: 0.6, count: 1 }],
   },
   patriarche: {
-    type: 'patriarche', name: 'Patriarche des falaises', level: 10, maxHp: 900, damage: 18, speed: 3.1, aggroRange: 0,
+    type: 'patriarche', name: 'Patriarche des falaises', level: 10, maxHp: 900, damage: 14, speed: 3.1, aggroRange: 0,
     attackRange: 2.5, attackCooldownMs: 1700, leashRange: 12, xp: 230, goldMin: 26, goldMax: 40, respawnMs: 150000, wanderRadius: 3, elite: true,
     drops: [{ item: 'griffe-d-ours', chance: 1, count: 4 }, { item: 'potion-majeure', chance: 1, count: 1 }],
   },
@@ -94,7 +94,7 @@ export const MOB_TYPES: Record<string, MobTypeDef> = {
     drops: [{ item: 'ecaille-de-vipere', chance: 0.65, count: 1 }],
   },
   'tortue-des-vases': {
-    type: 'tortue-des-vases', name: 'Tortue des vases', level: 12, maxHp: 480, damage: 22, speed: 2.4, aggroRange: 0,
+    type: 'tortue-des-vases', name: 'Tortue des vases', level: 12, maxHp: 480, damage: 20, speed: 2.4, aggroRange: 0,
     attackRange: 2.3, attackCooldownMs: 1800, leashRange: 9, xp: 96, goldMin: 8, goldMax: 13, respawnMs: 24000, wanderRadius: 2,
     drops: [{ item: 'plaque-de-carapace', chance: 0.6, count: 1 }],
   },
