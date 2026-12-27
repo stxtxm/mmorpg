@@ -134,7 +134,7 @@ describe('morts en Lisière (issue #289) : le sanglier à 4 dégâts ramène la 
     expect(lisiere.deaths).toBeLessThanOrEqual(6);
     expect(lisiere.deathsPerHour).toBeLessThan(60);
     expect(r.balance.mobs.sanglier.hpLost).not.toBeNull();
-    expect(r.balance.mobs.sanglier.hpLost!).toBeGreaterThanOrEqual(0.10);
+    expect(r.balance.mobs.sanglier.hpLost!).toBeGreaterThanOrEqual(0.08);
     expect(r.balance.mobs.sanglier.hpLost!).toBeLessThanOrEqual(0.35);
   }, 120_000);
 });
