@@ -1,5 +1,8 @@
 # Notes de patch
 
+## 2026-12-26 · Équilibrage : zones.bois-sombres.deathsPerHour = 8.13 (fourchette ≤ 4) (#290)
+- Rayon d'assistance (meute) du loup gris réduit de 1 à 0 u dans `server/src/mobs.ts` et `server/cloudflare/src/mobs.ts` (copie identique) : frapper un loup gris n'attire plus les autres loups, ce qui ramène les morts par heure au Bois des Ombres dans la fourchette ; aucun autre paramètre modifié.
+
 ## 2026-12-27 · Équilibrage : zones.marais.deathsPerHour = 22.05 (fourchette ≤ 4) (#296)
 - Constante : damage de la tortue des vases, type le plus meurtrier du Marais, réduit de 10 % dans `server/src/mobs.ts` (copie identique dans le worker Cloudflare) : 22 → 20.
 - `docs/GAMEPLAY.md` et test des mobs mis à jour avec la nouvelle valeur.

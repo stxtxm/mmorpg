@@ -205,11 +205,13 @@ describe('IA des mobs', () => {
     const wolf = (id: string, x: number, over: Partial<node.Mob> = {}): node.Mob => ({ ...node.makeMob(id, 'loup-gris', x, 0), ...over });
     const hit = wolf('hit', 0, { targetId: 'p1', state: 'chase' });
     const pack = [hit, wolf('a', 0.9), wolf('b', 1.1), wolf('busy', 1, { targetId: 'p2', state: 'chase' }), wolf('back', 1, { state: 'return' }), mob({ id: 'boar', x: 1, z: 0 })];
-    expect(node.packAssist(pack, hit).map((i) => pack[i].id)).toEqual(['a']);
+    // Le loup gris n'a plus d'appel de meute (équilibrage Bois des Ombres) : frapper un loup n'attire personne.
+    expect(node.packAssist(pack, hit)).toEqual([]);
     // Un sanglier frappé n'appelle personne ; un loup de brume appelle à 2 u.
     expect(node.packAssist([mob({ id: 'boar' }), wolf('a', 20.5)], mob({ id: 'boar' }))).toEqual([]);
     const mist = node.makeMob('mist', 'loup-de-brume', 0, 0);
-    expect(node.packAssist([mist, wolf('a', 1.9), wolf('b', 2.1)], mist)).toEqual([1]);
+    const mistMate = (id: string, x: number): node.Mob => node.makeMob(id, 'loup-de-brume', x, 0);
+    expect(node.packAssist([mist, mistMate('a', 1.9), mistMate('b', 2.1)], mist)).toEqual([1]);
     expect(node.engageMob(wolf('a', 2), 'p1')).toMatchObject({ targetId: 'p1', state: 'chase' });
   });
 
