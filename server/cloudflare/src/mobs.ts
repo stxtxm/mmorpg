@@ -94,7 +94,7 @@ export const MOB_TYPES: Record<string, MobTypeDef> = {
     drops: [{ item: 'ecaille-de-vipere', chance: 0.65, count: 1 }],
   },
   'tortue-des-vases': {
-    type: 'tortue-des-vases', name: 'Tortue des vases', level: 12, maxHp: 480, damage: 22, speed: 2.4, aggroRange: 0,
+    type: 'tortue-des-vases', name: 'Tortue des vases', level: 12, maxHp: 480, damage: 20, speed: 2.4, aggroRange: 0,
     attackRange: 2.3, attackCooldownMs: 1800, leashRange: 9, xp: 96, goldMin: 8, goldMax: 13, respawnMs: 24000, wanderRadius: 2,
     drops: [{ item: 'plaque-de-carapace', chance: 0.6, count: 1 }],
   },

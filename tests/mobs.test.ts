@@ -148,6 +148,11 @@ describe('IA des mobs', () => {
     }
   });
 
+  it('équilibrage : la tortue des vases inflige 20 dégâts (Marais du Couchant, cible deathsPerHour)', () => {
+    expect(node.MOB_TYPES['tortue-des-vases'].damage).toBe(20);
+    expect(cf.MOB_TYPES['tortue-des-vases'].damage).toBe(20);
+  });
+
   it('élites : un par zone, passifs, endurants, lents à revenir ; les potions ne tombent que sur eux', () => {
     for (const z of ZONES) {
       const elites = z.spawns.filter((s) => node.MOB_TYPES[s.type].elite);
