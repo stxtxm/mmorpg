@@ -1,5 +1,13 @@
 # Notes de patch
 
+## 2026-12-26 · Équilibrage : meute du lynx des neiges aux Crêtes (#274)
+- Lynx des neiges (Crêtes de Givre, monstre de meute de la pire zone) : rayon d'assistance de meute ramené de 5 à 4 u (−1 u, un pas) pour réduire les morts par heure (cible `deathsPerHour`, fourchette 0,5 à 3).
+- `server/src/mobs.ts` et `server/cloudflare/src/mobs.ts` mis à jour à l’identique, documentation `docs/GAMEPLAY.md` et test de régression ajustés.
+
+## 2026-12-26 · Équilibrage : dégâts du cerf de givre aux Crêtes (#274)
+- Cerf de givre (Crêtes de Givre) : dégâts ramenés de 25 à 22 (−10 %, un pas) pour réduire les morts par heure, le cerf étant le type le plus meurtrier de la pire zone (cible `deathsPerHour`, fourchette 0,5 à 3).
+- `server/src/mobs.ts` et `server/cloudflare/src/mobs.ts` mis à jour à l’identique, documentation `docs/GAMEPLAY.md` et test de régression ajustés.
+
 ## 2026-12-26 · Avis pour la lisière : Edda envoie un avis à Perrin (#291)
 - Nouvelle quête de livraison `q-avis-perrin` « Avis pour la lisière » : après « La voix du village » (niveau 2), Edda la crieuse confie l'« Avis d'Edda » (📣) à remettre à Perrin à l'avant-poste de la Lisière (40 XP et 10 or).
 - Objet `avis-d-edda` remis à l'acceptation puis consommé à la remise ; catalogue identique côté Node et Cloudflare, documentation `docs/GAMEPLAY.md` à jour.
