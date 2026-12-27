@@ -155,6 +155,8 @@ describe('IA des mobs', () => {
 
   it('équilibrage : le lynx des neiges a un rayon de meute de 4 u (Crêtes de Givre, cible deathsPerHour)', () => {
     expect(node.MOB_TYPES['lynx-des-neiges'].assistRange).toBe(4);
+  });
+
   it('équilibrage : la tortue des vases inflige 20 dégâts (Marais du Couchant, cible deathsPerHour)', () => {
     expect(node.MOB_TYPES['tortue-des-vases'].damage).toBe(20);
     expect(cf.MOB_TYPES['tortue-des-vases'].damage).toBe(20);
