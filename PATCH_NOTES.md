@@ -1,5 +1,11 @@
 # Notes de patch
 
+## 2026-12-27 · Équilibrage : Falaises du Sud moins meurtrières (#300)
+- Dégâts de l'Ours des falaises ramenés de 17 à 13 (−10 % puis −10 %) dans `server/src/mobs.ts` (copie identique dans le worker Cloudflare) pour faire entrer `zones.falaises.deathsPerHour` dans sa fourchette ≤ 4.
+- Dégâts du Patriarche des falaises ramenés de 18 à 14 (−10 % puis −10 %) dans `server/src/mobs.ts` (copie identique dans le worker Cloudflare).
+- `docs/GAMEPLAY.md` et le test vitest des mobs mis à jour avec les valeurs finales.
+
+
 ## 2026-12-26 · La voix du village : Aldric envoie le joueur chez Edda (#285)
 - Nouvelle quête de livraison `q-proclamation-edda` « La voix du village » : après « Bienvenue à Clairière-du-Vent », Aldric confie la « Proclamation du maire » à remettre à Edda la crieuse (niveau 1, 40 XP et 8 or), qui affiche les contrats du jour.
 - Objet `proclamation-du-maire` remis à l’acceptation puis consommé à la remise ; catalogue identique côté Node et Cloudflare, documentation `docs/GAMEPLAY.md` à jour.
