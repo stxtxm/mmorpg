@@ -1280,6 +1280,9 @@ describe('quête Avis pour la lisière : Edda → Perrin après « La voix du vi
     expect(rewarded.xp).toBe(awardXp(2, 0, 40).xp);
     expect(cf.questById('q-avis-perrin')).toEqual(quest);
     expect(cf.ITEMS['avis-d-edda']).toEqual(node.ITEMS['avis-d-edda']);
+  });
+});
+
 describe('quête Un bon pour la forge : Aldric → Bruni après « Bienvenue » (#297)', () => {
   const quest = node.questById('q-bon-bruni')!;
   const prerequisitesDone = [
