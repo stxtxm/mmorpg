@@ -4,6 +4,23 @@
 - Nouvelle quête de livraison `q-avis-perrin` « Avis pour la lisière » : après « La voix du village » (niveau 2), Edda la crieuse confie l'« Avis d'Edda » (📣) à remettre à Perrin à l'avant-poste de la Lisière (40 XP et 10 or).
 - Objet `avis-d-edda` remis à l'acceptation puis consommé à la remise ; catalogue identique côté Node et Cloudflare, documentation `docs/GAMEPLAY.md` à jour.
 
+## 2026-12-26 · Équilibrage : zones.bois-sombres.deathsPerHour = 8.13 (fourchette ≤ 4) (#290)
+- Rayon d'assistance (meute) du loup gris réduit de 1 à 0 u dans `server/src/mobs.ts` et `server/cloudflare/src/mobs.ts` (copie identique) : frapper un loup gris n'attire plus les autres loups, ce qui ramène les morts par heure au Bois des Ombres dans la fourchette ; aucun autre paramètre modifié.
+
+## 2026-12-27 · Équilibrage : zones.marais.deathsPerHour = 22.05 (fourchette ≤ 4) (#296)
+- Constante : damage de la tortue des vases, type le plus meurtrier du Marais, réduit de 10 % dans `server/src/mobs.ts` (copie identique dans le worker Cloudflare) : 22 → 20.
+- `docs/GAMEPLAY.md` et test des mobs mis à jour avec la nouvelle valeur.
+
+## 2026-12-27 · Un bon pour la forge : Aldric envoie le joueur chez Bruni (#297)
+- Nouvelle quête de livraison `q-bon-bruni` « Un bon pour la forge » : après « Bienvenue à Clairière-du-Vent » et « Le rapport du chasseur », Aldric confie un « Bon de commande » à remettre à Bruni la forgeronne (niveau 1, 40 XP et 8 or).
+- Objet `bon-de-commande` remis à l’acceptation puis consommé à la remise ; catalogue identique côté Node et Cloudflare, documentation `docs/GAMEPLAY.md` à jour.
+
+## 2026-12-27 · Équilibrage : Falaises du Sud moins meurtrières (#300)
+- Dégâts de l'Ours des falaises ramenés de 17 à 13 (−10 % puis −10 %) dans `server/src/mobs.ts` (copie identique dans le worker Cloudflare) pour faire entrer `zones.falaises.deathsPerHour` dans sa fourchette ≤ 4.
+- Dégâts du Patriarche des falaises ramenés de 18 à 14 (−10 % puis −10 %) dans `server/src/mobs.ts` (copie identique dans le worker Cloudflare).
+- `docs/GAMEPLAY.md` et le test vitest des mobs mis à jour avec les valeurs finales.
+
+
 ## 2026-12-27 · Les grigris de Mira (#301)
 - Nouvelle quête de collecte `q-grigris-mira` « Les grigris de Mira » chez Mira (niveau 7, après « Un colis pour l'éclaireur » et « La brume en flacon ») : rapporter 3 crocs de loup et 3 essences de brume pour 880 XP et 40 or.
 - Définition identique côté Node et Cloudflare, test dédié dans `tests/gameplay.test.ts` et documentation `docs/GAMEPLAY.md` mise à jour (51 quêtes, 64 632 XP).
