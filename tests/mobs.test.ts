@@ -52,6 +52,11 @@ describe('apparition des mobs', () => {
     expect(cf.spawnWorldMobs(seeded(4))).toEqual(node.spawnWorldMobs(seeded(4)));
     expect(cf.MOB_TYPES).toEqual(node.MOB_TYPES);
     expect(cf.MOB_WORLD_RADIUS).toBe(node.MOB_WORLD_RADIUS);
+    // Réglage d'équilibrage des Falaises du Sud : ours des falaises à 13 dégâts, patriarche à 14 (docs/GAMEPLAY.md).
+    expect(node.mobType('ours-des-falaises').damage).toBe(13);
+    expect(cf.mobType('ours-des-falaises').damage).toBe(13);
+    expect(node.mobType('patriarche').damage).toBe(14);
+    expect(cf.mobType('patriarche').damage).toBe(14);
   });
 });
 
