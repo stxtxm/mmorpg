@@ -1,5 +1,9 @@
 # Notes de patch
 
+## 2026-12-27 · Un bon pour la forge : Aldric envoie le joueur chez Bruni (#297)
+- Nouvelle quête de livraison `q-bon-bruni` « Un bon pour la forge » : après « Bienvenue à Clairière-du-Vent » et « Le rapport du chasseur », Aldric confie un « Bon de commande » à remettre à Bruni la forgeronne (niveau 1, 40 XP et 8 or).
+- Objet `bon-de-commande` remis à l’acceptation puis consommé à la remise ; catalogue identique côté Node et Cloudflare, documentation `docs/GAMEPLAY.md` à jour.
+
 ## 2026-12-27 · Équilibrage : Falaises du Sud moins meurtrières (#300)
 - Dégâts de l'Ours des falaises ramenés de 17 à 13 (−10 % puis −10 %) dans `server/src/mobs.ts` (copie identique dans le worker Cloudflare) pour faire entrer `zones.falaises.deathsPerHour` dans sa fourchette ≤ 4.
 - Dégâts du Patriarche des falaises ramenés de 18 à 14 (−10 % puis −10 %) dans `server/src/mobs.ts` (copie identique dans le worker Cloudflare).
