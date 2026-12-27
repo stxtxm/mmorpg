@@ -115,6 +115,10 @@ export const ITEMS: Record<string, ItemDef> = {
     id: 'proclamation-du-maire', name: 'Proclamation du maire', icon: '📜',
     description: 'La proclamation d’Aldric à lire à Edda la crieuse, qui affiche les contrats du jour.',
   },
+  'bon-de-commande': {
+    id: 'bon-de-commande', name: 'Bon de commande', icon: '📝',
+    description: 'Un bon de commande signé du maire Aldric, à remettre à Bruni la forgeronne.',
+  },
   'colis-de-mira': {
     id: 'colis-de-mira', name: 'Colis de marchandises', icon: '📦',
     description: 'Un colis ficelé par Mira, destiné à Perrin l’éclaireur, sur la Lisière.',
@@ -506,6 +510,21 @@ export const QUESTS: QuestDef[] = [
     startItems: [{ id: 'rapport-de-rowan', count: 1 }],
     objectives: [
       { kind: 'deliver', target: 'rapport-de-rowan', count: 1, label: 'Remettre le rapport au maire' },
+    ],
+    // Livraison de début de jeu : même barème que « Bienvenue à Clairière-du-Vent ».
+    rewards: { xp: 40, gold: 8 },
+  },
+  {
+    id: 'q-bon-bruni',
+    title: 'Un bon pour la forge',
+    summary: 'Le maire Aldric te confie un bon de commande à porter à Bruni la forgeronne.',
+    giver: 'npc-maire',
+    turnIn: 'npc-forgeron',
+    requires: ['q-bienvenue', 'q-rapport-rowan'],
+    minLevel: 1,
+    startItems: [{ id: 'bon-de-commande', count: 1 }],
+    objectives: [
+      { kind: 'deliver', target: 'bon-de-commande', count: 1, label: 'Remettre le bon à Bruni' },
     ],
     // Livraison de début de jeu : même barème que « Bienvenue à Clairière-du-Vent ».
     rewards: { xp: 40, gold: 8 },
