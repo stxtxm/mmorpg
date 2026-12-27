@@ -3,6 +3,10 @@
 ## 2026-12-26 · Équilibrage : zones.bois-sombres.deathsPerHour = 8.13 (fourchette ≤ 4) (#290)
 - Rayon d'assistance (meute) du loup gris réduit de 1 à 0 u dans `server/src/mobs.ts` et `server/cloudflare/src/mobs.ts` (copie identique) : frapper un loup gris n'attire plus les autres loups, ce qui ramène les morts par heure au Bois des Ombres dans la fourchette ; aucun autre paramètre modifié.
 
+## 2026-12-27 · Les grigris de Mira (#301)
+- Nouvelle quête de collecte `q-grigris-mira` « Les grigris de Mira » chez Mira (niveau 7, après « Un colis pour l'éclaireur » et « La brume en flacon ») : rapporter 3 crocs de loup et 3 essences de brume pour 880 XP et 40 or.
+- Définition identique côté Node et Cloudflare, test dédié dans `tests/gameplay.test.ts` et documentation `docs/GAMEPLAY.md` mise à jour (51 quêtes, 64 632 XP).
+
 ## 2026-12-26 · La voix du village : Aldric envoie le joueur chez Edda (#285)
 - Nouvelle quête de livraison `q-proclamation-edda` « La voix du village » : après « Bienvenue à Clairière-du-Vent », Aldric confie la « Proclamation du maire » à remettre à Edda la crieuse (niveau 1, 40 XP et 8 or), qui affiche les contrats du jour.
 - Objet `proclamation-du-maire` remis à l’acceptation puis consommé à la remise ; catalogue identique côté Node et Cloudflare, documentation `docs/GAMEPLAY.md` à jour.

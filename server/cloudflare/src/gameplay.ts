@@ -646,6 +646,20 @@ export const QUESTS: QuestDef[] = [
     rewards: { xp: 880, gold: 32 },
   },
   {
+    id: 'q-grigris-mira',
+    title: 'Les grigris de Mira',
+    summary: 'Mira la marchande fabrique des gri-gris porte-bonheur pour les voyageurs : il lui faut des crocs de loup des Bois des Ombres et des essences de brume des Landes.',
+    giver: 'npc-marchande',
+    turnIn: 'npc-marchande',
+    minLevel: 7,
+    requires: ['q-colis-eclaireur', 'q-essence'],
+    objectives: [
+      { kind: 'collect', target: 'croc-de-loup', count: 3, label: 'Récupérer des crocs de loup' },
+      { kind: 'collect', target: 'essence-de-brume', count: 3, label: 'Récupérer des essences de brume' },
+    ],
+    rewards: { xp: 880, gold: 40 },
+  },
+  {
     id: 'q-baume-guette',
     title: 'Le baume d’Ysolde',
     summary: 'Ysolde prépare un baume pour les mains gercées de Cael la guetteuse, là-haut sur les Falaises du Sud. Porte-le-lui.',
