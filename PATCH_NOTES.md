@@ -4,6 +4,10 @@
 - Nouvelle quête de livraison `q-bon-bruni` « Un bon pour la forge » : après « Bienvenue à Clairière-du-Vent » et « Le rapport du chasseur », Aldric confie un « Bon de commande » à remettre à Bruni la forgeronne (niveau 1, 40 XP et 8 or).
 - Objet `bon-de-commande` remis à l’acceptation puis consommé à la remise ; catalogue identique côté Node et Cloudflare, documentation `docs/GAMEPLAY.md` à jour.
 
+## 2026-12-27 · Les grigris de Mira (#301)
+- Nouvelle quête de collecte `q-grigris-mira` « Les grigris de Mira » chez Mira (niveau 7, après « Un colis pour l'éclaireur » et « La brume en flacon ») : rapporter 3 crocs de loup et 3 essences de brume pour 880 XP et 40 or.
+- Définition identique côté Node et Cloudflare, test dédié dans `tests/gameplay.test.ts` et documentation `docs/GAMEPLAY.md` mise à jour (51 quêtes, 64 632 XP).
+
 ## 2026-12-26 · La voix du village : Aldric envoie le joueur chez Edda (#285)
 - Nouvelle quête de livraison `q-proclamation-edda` « La voix du village » : après « Bienvenue à Clairière-du-Vent », Aldric confie la « Proclamation du maire » à remettre à Edda la crieuse (niveau 1, 40 XP et 8 or), qui affiche les contrats du jour.
 - Objet `proclamation-du-maire` remis à l’acceptation puis consommé à la remise ; catalogue identique côté Node et Cloudflare, documentation `docs/GAMEPLAY.md` à jour.
