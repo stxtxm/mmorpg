@@ -1,5 +1,11 @@
 # Notes de patch
 
+## 2026-12-27 · Équilibrage : Falaises du Sud moins meurtrières (#300)
+- Dégâts de l'Ours des falaises ramenés de 17 à 13 (−10 % puis −10 %) dans `server/src/mobs.ts` (copie identique dans le worker Cloudflare) pour faire entrer `zones.falaises.deathsPerHour` dans sa fourchette ≤ 4.
+- Dégâts du Patriarche des falaises ramenés de 18 à 14 (−10 % puis −10 %) dans `server/src/mobs.ts` (copie identique dans le worker Cloudflare).
+- `docs/GAMEPLAY.md` et le test vitest des mobs mis à jour avec les valeurs finales.
+
+
 ## 2026-12-27 · Les grigris de Mira (#301)
 - Nouvelle quête de collecte `q-grigris-mira` « Les grigris de Mira » chez Mira (niveau 7, après « Un colis pour l'éclaireur » et « La brume en flacon ») : rapporter 3 crocs de loup et 3 essences de brume pour 880 XP et 40 or.
 - Définition identique côté Node et Cloudflare, test dédié dans `tests/gameplay.test.ts` et documentation `docs/GAMEPLAY.md` mise à jour (51 quêtes, 64 632 XP).
