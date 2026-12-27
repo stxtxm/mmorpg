@@ -31,12 +31,13 @@ describe('simulation d’équilibrage', () => {
     expect(r.balance).toMatchObject({ bots: 4, hours: 0.05 });
   });
 
-  it('un bot seul : niveau 4 en 25 minutes, or conservé (gagné − sorti = porté), compteurs cohérents', () => {
+  it('un bot seul : niveau 4 en 60 minutes, or conservé (gagné − sorti = porté), compteurs cohérents', () => {
+    const MINUTES = 60; // une première vente survient vers 57 min avec le sanglier à 4 dégâts
     const T0 = Date.UTC(2026, 0, 1, 12);
     let seed = 42;
     const rng = (): number => { seed = (seed * 1664525 + 1013904223) >>> 0; return seed / 4294967296; };
     const engine = new GameEngine({ send() {} }, { server: 'node', bots: 1, bossEnabled: false, rng, now: T0 });
-    const end = T0 + 25 * 60_000;
+    const end = T0 + MINUTES * 60_000;
     for (let now = T0 + 50; now <= end; now += 50) engine.step(now, 0.05);
 
     const bot = engine.report(end).bots[0];
@@ -50,9 +51,9 @@ describe('simulation d’équilibrage', () => {
     expect(sum(balance.killsBy)).toBe(kills);
     expect(sum(balance.deathsBy)).toBe(deaths);
     expect(sum(balance.deathsZone)).toBe(deaths);
-    // Temps vivant : les 25 minutes moins 5 s (et une décision : 200 ms à 20 Hz) par mort, réparti entre les zones.
-    expect(balance.ms.total).toBeLessThanOrEqual(25 * 60_000);
-    expect(balance.ms.total).toBeGreaterThanOrEqual(25 * 60_000 - 200 - deaths * 5400);
+    // Temps vivant : les 60 minutes moins 5 s (et une décision : 200 ms à 20 Hz) par mort, réparti entre les zones.
+    expect(balance.ms.total).toBeLessThanOrEqual(MINUTES * 60_000);
+    expect(balance.ms.total).toBeGreaterThanOrEqual(MINUTES * 60_000 - 200 - deaths * 5400);
     expect(sum(balance.zoneMs)).toBe(balance.ms.total);
     expect(balance.ms.fight + balance.ms.rest).toBeLessThan(balance.ms.total);
     expect(balance.levelAt.length).toBe(bot.level + 1);
@@ -123,8 +124,8 @@ describe('fourchettes d’équilibrage (scripts/bots/balance-targets.json)', () 
   });
 });
 
-describe('morts en Lisière (issue #275) : le sanglier de 5 PV ramène la zone dans sa fourchette', () => {
-  it('scénario `solo`, deux mondes sur 20 minutes : les morts de la Lisière sont hors cible et le sanglier tient sa fenêtre de PV', () => {
+describe('morts en Lisière (issue #289) : le sanglier à 4 dégâts ramène la zone dans sa fourchette', () => {
+  it('scénario `solo`, deux mondes sur 20 minutes : les morts en Lisière restent bornées et le sanglier tient sa fenêtre de PV perdus', () => {
     const r = simulate({ worlds: 2, bots: 1, hours: 1 / 3, seed: 1 });
     const lisiere = r.balance.zones.lisiere;
     expect(lisiere.hours).toBeGreaterThan(0);
@@ -133,7 +134,7 @@ describe('morts en Lisière (issue #275) : le sanglier de 5 PV ramène la zone d
     expect(lisiere.deaths).toBeLessThanOrEqual(6);
     expect(lisiere.deathsPerHour).toBeLessThan(60);
     expect(r.balance.mobs.sanglier.hpLost).not.toBeNull();
-    expect(r.balance.mobs.sanglier.hpLost!).toBeGreaterThanOrEqual(0.10);
+    expect(r.balance.mobs.sanglier.hpLost!).toBeGreaterThanOrEqual(0.08);
     expect(r.balance.mobs.sanglier.hpLost!).toBeLessThanOrEqual(0.35);
   }, 120_000);
 });

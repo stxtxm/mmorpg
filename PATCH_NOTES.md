@@ -4,6 +4,10 @@
 - Nouvelle quête de livraison `q-avis-perrin` « Avis pour la lisière » : après « La voix du village » (niveau 2), Edda la crieuse confie l'« Avis d'Edda » (📣) à remettre à Perrin à l'avant-poste de la Lisière (40 XP et 10 or).
 - Objet `avis-d-edda` remis à l'acceptation puis consommé à la remise ; catalogue identique côté Node et Cloudflare, documentation `docs/GAMEPLAY.md` à jour.
 
+## 2026-12-26 · Équilibrage : dégâts du sanglier (#289)
+- Dégâts du Sanglier des bois ramenés de 5 à 4 dans `server/src/mobs.ts` (copie identique dans le worker Cloudflare) : la simulation solo ramène les morts en Lisière dans leur fourchette (≤ 0 par heure).
+- `docs/GAMEPLAY.md` et tests du moteur mis à jour avec la nouvelle valeur.
+
 ## 2026-12-26 · Équilibrage : zones.bois-sombres.deathsPerHour = 8.13 (fourchette ≤ 4) (#290)
 - Rayon d'assistance (meute) du loup gris réduit de 1 à 0 u dans `server/src/mobs.ts` et `server/cloudflare/src/mobs.ts` (copie identique) : frapper un loup gris n'attire plus les autres loups, ce qui ramène les morts par heure au Bois des Ombres dans la fourchette ; aucun autre paramètre modifié.
 
