@@ -79,7 +79,7 @@ gauche de l'écran) et `+Z` au **sud** (en bas).
 
 | Monstre | Niv. | PV | Dégâts / cadence | Vitesse | Comportement | XP | Or | Butin | Réapparition |
 |---|---|---|---|---|---|---|---|---|---|
-| Sanglier des bois | 2 | 120 | 6 / 1,3 s | 3,1 | passif | 20 | 1-3 | défense de sanglier (65 %) | 12 s |
+| Sanglier des bois | 2 | 120 | 4 / 1,3 s | 3,1 | passif | 20 | 1-3 | défense de sanglier (65 %) | 12 s |
 | **Vieux Solitaire** | 3 | 330 | 11 / 1,5 s | 3 | élite, passif | 70 | 8-14 | 3 défenses, potion de soin | 90 s |
 | Loup gris | 4 | 187 | 9 / 1,2 s | 4,2 | passif | 34 | 2-5 | croc de loup (81 %) | 14 s |
 | Ours brun | 6 | 260 | 13 / 1,6 s | 2,9 | passif | 58 | 4-8 | croc de loup (30 %) | 22 s |
@@ -171,6 +171,7 @@ objets de départ et redevient disponible.
 |---|---|---|---|---|---|
 | Bienvenue à Clairière-du-Vent | Aldric → Mira | 1 | — | remettre la lettre cachetée | 40 XP, 8 or |
 | La voix du village | Aldric → Edda | 1 | Bienvenue à Clairière-du-Vent | remettre la proclamation du maire | 40 XP, 8 or |
+| Avis pour la lisière | Edda → Perrin | 2 | La voix du village | remettre l'avis d'Edda | 40 XP, 10 or |
 | Un colis pour l'éclaireur | Mira → Perrin | 2 | Bienvenue à Clairière-du-Vent | remettre le colis de marchandises | 40 XP, 10 or |
 | Sangliers en pagaille | Rowan | 1 | — | vaincre 6 sangliers | 90 XP, 12 or, potion de soin |
 | Le rapport du chasseur | Rowan → Aldric | 1 | Sangliers en pagaille | remettre le rapport de chasse | 40 XP, 8 or |
@@ -222,7 +223,7 @@ objets de départ et redevient disponible.
 | Griffe-Blanche | Halvard | 15 | Les seigneurs des crêtes | vaincre Griffe-Blanche | 6 750 XP, 200 or, 3 grandes potions |
 | Le rapport du veilleur | Halvard → Aldric | 15 | Griffe-Blanche | remettre le rapport du veilleur | 2 250 XP, 150 or |
 
-Les 52 quêtes rapportent 64 672 XP, le tiers du chemin jusqu'au niveau 16. Règle pour le contenu
+Les 53 quêtes rapportent 64 712 XP, le tiers du chemin jusqu'au niveau 16. Règle pour le contenu
 futur : quête ordinaire = 18 % de `xpToNext(niveau requis)`, quête d'élite = 30 %, livraison = 10 %
 (les quêtes du village gardent leurs valeurs ; les deux élites de niveau 9, Œil-Pâle et le
 Patriarche, sont à 1 756 XP, « Le repaire des vieux ours » à 551 XP et « Renfort aux Bois des
@@ -230,7 +231,9 @@ Ombres » à 245 XP, après réglage par la simulation).
 
 « Un colis pour l'éclaireur » sert de transition : Mira, une fois « Bienvenue à Clairière-du-Vent »
 rendue, envoie le joueur porter son colis à Perrin, l'avant-poste de la Lisière, et le guide ainsi
-vers sa première zone de chasse.
+vers sa première zone de chasse. « Avis pour la lisière », proposée par Edda une fois « La voix du
+village » rendue, renforce ce guidage village → Lisière en confiant à son tour un avis à porter à
+Perrin.
 
 ### Contrats du jour
 
@@ -382,6 +385,7 @@ Réglages faits par la simulation (une constante, un pas ; les autres valeurs so
 | Meute du loup gris | 3 → 2 → 1 → 0 u | Bois : 4,4 morts/h (après les PV) → 0,8 ; 7,78 avec l'assistance à vue des loups → dans la fourchette ; 8,13 hors fourchette → 0 (plus d'appel de meute) |
 | Meute du loup de brume | 4 → 3 → 2 u | Landes : 4,2 morts/h → 1,5 → 4,96 ramené sous 4 |
 | Dégâts de la Vieille Écaille | 28 → 25 | 96 % des PV perdus → 84 % |
+| Dégâts du Sanglier des bois | 5 → 4 | Lisière : 1,53 mort/h hors fourchette (≤ 0) → ramenée dans sa fourchette |
 
 ## Sauvegarde du personnage
 

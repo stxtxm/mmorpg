@@ -1231,6 +1231,58 @@ describe('quête La voix du village : Aldric → Edda après « Bienvenue » (#2
   });
 });
 
+describe('quête Avis pour la lisière : Edda → Perrin après « La voix du village » (#291)', () => {
+  const quest = node.questById('q-avis-perrin')!;
+  const proclamationDone = [{ id: 'q-proclamation-edda', progress: [1], acceptedAt: 1, completedAt: 2 }];
+
+  it('objet de quête lisible, ni soin ni vendable', () => {
+    const item = node.ITEMS['avis-d-edda'];
+    expect(item).toMatchObject({ id: 'avis-d-edda', name: "Avis d'Edda", icon: '📣' });
+    expect(item.description).toMatch(/Lisière/);
+    expect(node.POTIONS['avis-d-edda']).toBeUndefined();
+    expect(node.SELL['avis-d-edda']).toBeUndefined();
+    for (const entries of Object.values(node.SHOPS)) {
+      expect(entries.some((e) => e.item === 'avis-d-edda')).toBe(false);
+    }
+  });
+
+  it('proposée par Edda après « La voix du village » au niveau 2, rendue à Perrin seulement', () => {
+    expect(quest).toMatchObject({
+      title: 'Avis pour la lisière',
+      giver: 'npc-crieuse', turnIn: 'npc-eclaireur', requires: ['q-proclamation-edda'], minLevel: 2,
+      startItems: [{ id: 'avis-d-edda', count: 1 }],
+      objectives: [{ kind: 'deliver', target: 'avis-d-edda', count: 1, label: "Remettre l'avis à Perrin" }],
+      rewards: { xp: 40, gold: 10 },
+    });
+    expect(quest.zone).toBeUndefined();
+    expect(quest.daily).toBeUndefined();
+    expect(node.questOffers('npc-crieuse', [], 2).map((q) => q.id)).not.toContain('q-avis-perrin');
+    expect(node.questOffers('npc-crieuse', proclamationDone, 1).map((q) => q.id)).not.toContain('q-avis-perrin');
+    expect(node.questOffers('npc-crieuse', proclamationDone, 2).map((q) => q.id)).toContain('q-avis-perrin');
+    expect(node.questOffers('npc-maire', proclamationDone, 2).map((q) => q.id)).not.toContain('q-avis-perrin');
+  });
+
+  it('livraison : 1 avis remis à l’acceptation, consommé à Perrin, récompense créditée', () => {
+    expect(quest.rewards.xp).toBe(Math.round(0.1 * xpToNext(2)));
+    const accepted = node.acceptQuest(proclamationDone, quest, {}, 10);
+    expect(node.countItem(accepted.items, 'avis-d-edda')).toBe(1);
+    const state = accepted.quests.find((q) => q.id === 'q-avis-perrin')!;
+    expect(node.questReady(quest, state, accepted.items)).toBe(true);
+    expect(node.questTurnIns('npc-eclaireur', accepted.quests, accepted.items).map((q) => q.id)).toContain('q-avis-perrin');
+    for (const npc of ['npc-crieuse', 'npc-maire', 'npc-marchande']) {
+      expect(node.questTurnIns(npc, accepted.quests, accepted.items).map((q) => q.id)).not.toContain('q-avis-perrin');
+    }
+    const turned = node.turnInQuest(accepted.quests, quest, accepted.items, 20);
+    expect(node.countItem(turned.items, 'avis-d-edda')).toBe(0);
+    expect(turned.quests.find((q) => q.id === 'q-avis-perrin')!.completedAt).toBe(20);
+    const rewarded = node.applyQuestRewards(quest, 2, 0, 0, turned.items);
+    expect(rewarded.gold).toBe(10);
+    expect(rewarded.xp).toBe(awardXp(2, 0, 40).xp);
+    expect(cf.questById('q-avis-perrin')).toEqual(quest);
+    expect(cf.ITEMS['avis-d-edda']).toEqual(node.ITEMS['avis-d-edda']);
+  });
+});
+
 describe('quête Un bon pour la forge : Aldric → Bruni après « Bienvenue » (#297)', () => {
   const quest = node.questById('q-bon-bruni')!;
   const prerequisitesDone = [
