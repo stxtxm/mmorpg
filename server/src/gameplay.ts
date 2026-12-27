@@ -118,6 +118,7 @@ export const ITEMS: Record<string, ItemDef> = {
   'avis-d-edda': {
     id: 'avis-d-edda', name: "Avis d'Edda", icon: '📣',
     description: "Un avis de la crieuse à afficher à l'avant-poste de la Lisière.",
+  },
   'bon-de-commande': {
     id: 'bon-de-commande', name: 'Bon de commande', icon: '📝',
     description: 'Un bon de commande signé du maire Aldric, à remettre à Bruni la forgeronne.',
