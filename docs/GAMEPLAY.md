@@ -257,6 +257,8 @@ Perrin.
   quêtes rendues ; **200 pts** = contrat quotidien exclusif « Compagnon d'Edda » et titre associé.
 - Les contrats bonus s'ajoutent aux trois contrats ordinaires sans fermer leur genre ; ils se
   retirent comme les autres à minuit UTC. La réputation reste un état serveur en mémoire.
+- Au palier 2 (25 points), Mira la marchande accueille le joueur en lui rappelant que ses
+  potions coûtent 10 % moins cher chez elle ; c'est une ligne de dialogue sans autre effet.
 
 ## Économie : or, boutiques, revente, équipement
 

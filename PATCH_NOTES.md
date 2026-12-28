@@ -1,5 +1,9 @@
 # Notes de patch
 
+## 2026-12-28 · Nouvelle ligne de dialogue pour Mira à réputation 2 (#305)
+- Mira la marchande débloque une ligne de dialogue à partir de 25 points de réputation d’Edda : « Avec 25 points de réputation, vos potions coûtent 10 % moins cher chez moi. »
+- Ligne ajoutée dans `NpcDef` (`server/src/gameplay.ts`, copie identique Cloudflare), affichée via le catalogue d’accueil du joueur, sans changement de protocole ni de persistance ; test dédié dans `tests/gameplay.test.ts` et `tests/engine.test.ts`, documentation `docs/GAMEPLAY.md` à jour.
+
 ## 2026-12-26 · Équilibrage : meute du lynx des neiges aux Crêtes (#274)
 - Lynx des neiges (Crêtes de Givre, monstre de meute de la pire zone) : rayon d'assistance de meute ramené de 5 à 4 u (−1 u, un pas) pour réduire les morts par heure (cible `deathsPerHour`, fourchette 0,5 à 3).
 - `server/src/mobs.ts` et `server/cloudflare/src/mobs.ts` mis à jour à l’identique, documentation `docs/GAMEPLAY.md` et test de régression ajustés.

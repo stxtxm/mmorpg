@@ -1678,6 +1678,25 @@ describe('moteur : réputation d’Edda', () => {
     expect(engineOf(w).players.get(b)!.reputation).toBe(203);
   });
 
+  it('discours de Mira : débloqué dans le catalogue d’accueil à 25 points de réputation seulement', () => {
+    const w = makeWorld();
+    const line = 'Avec 25 points de réputation, vos potions coûtent 10 % moins cher chez moi.';
+    const mira = (id: string) => w.last(id, 'welcome').catalog!.npcs.find((n) => n.id === 'npc-marchande')!;
+    const a = w.join('Ana', KEY);
+    const p = engineOf(w).players.get(a)!;
+    expect(mira(a).greeting).not.toContain(line);
+    p.reputation = 24;
+    const l24 = w.engine.leave(a, w.now())!;
+    const b = w.join('Ana', KEY, l24.profile);
+    expect(mira(b).greeting).not.toContain(line);
+    engineOf(w).players.get(b)!.reputation = 25;
+    const l25 = w.engine.leave(b, w.now())!;
+    const c = w.join('Ana', KEY, l25.profile);
+    const catalog = w.last(c, 'welcome').catalog!;
+    expect(catalog.npcs.find((n) => n.id === 'npc-marchande')!.greeting).toContain(line);
+    expect(catalog.npcs.find((n) => n.id === 'npc-maire')!.greeting).not.toContain(line);
+  });
+
   it('inactivité : −1 point par jour d’inactivité au passage de minuit UTC', () => {
     const w = makeWorld({ now: Date.UTC(2027, 0, 4, 23, 59, 50) });
     const a = w.join('Ana', KEY);
