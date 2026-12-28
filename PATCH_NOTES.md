@@ -1,5 +1,14 @@
 # Notes de patch
 
+## 2026-12-28 · Équilibrage : deathsPerHour = 8.24 (fourchette 0,5 à 3) (#303)
+- Lynx des neiges (Crêtes de Givre, monstre de meute de la pire zone) : rayon d'assistance de meute ramené de 4 à 3 u (−1 u, un pas) pour réduire les morts par heure (cible `deathsPerHour`, fourchette 0,5 à 3).
+- Cerf de givre (Crêtes de Givre) : dégâts ramenés de 22 à 20 (≈ −9 %, un pas) pour réduire les morts par heure (cible `deathsPerHour`, fourchette 0,5 à 3).
+- `server/src/mobs.ts` et `server/cloudflare/src/mobs.ts` mis à jour à l’identique, documentation `docs/GAMEPLAY.md` et test de régression ajustés.
+
+## 2026-12-28 · Équilibrage : deathsPerHour suite (#308)
+- Lynx des neiges (Crêtes de Givre) : rayon d'assistance de meute ramené de 3 à 2 u (−1 u, un deuxième pas) pour réduire encore les morts par heure (cible `deathsPerHour`, fourchette 0,5 à 3).
+- `server/src/mobs.ts` et `server/cloudflare/src/mobs.ts` mis à jour à l’identique, documentation `docs/GAMEPLAY.md` et tests de régression ajustés.
+
 ## 2026-12-26 · Équilibrage : meute du lynx des neiges aux Crêtes (#274)
 - Lynx des neiges (Crêtes de Givre, monstre de meute de la pire zone) : rayon d'assistance de meute ramené de 5 à 4 u (−1 u, un pas) pour réduire les morts par heure (cible `deathsPerHour`, fourchette 0,5 à 3).
 - `server/src/mobs.ts` et `server/cloudflare/src/mobs.ts` mis à jour à l’identique, documentation `docs/GAMEPLAY.md` et test de régression ajustés.
