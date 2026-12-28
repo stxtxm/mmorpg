@@ -163,6 +163,10 @@ export const ITEMS: Record<string, ItemDef> = {
     id: 'baume-d-ysolde', name: 'Baume d’Ysolde', icon: '🌿',
     description: 'Un baume tiède préparé par Ysolde pour apaiser les brûlures du vent, à porter à Cael la guetteuse.',
   },
+  'sachet-d-herbes': {
+    id: 'sachet-d-herbes', name: 'Sachet d’herbes', icon: '🌿',
+    description: 'Un sachet d’herbes séchées confié par Ysolde l’ermite, à remettre à Mira la marchande pour ses grigris.',
+  },
   'plume-de-harfang': {
     id: 'plume-de-harfang', name: 'Plume de harfang', icon: '🪶',
     description: 'Une plume lourde et claire, tombée des Falaises du Sud.',
@@ -682,6 +686,21 @@ export const QUESTS: QuestDef[] = [
       { kind: 'collect', target: 'essence-de-brume', count: 4, label: 'Récupérer des essences de brume' },
     ],
     rewards: { xp: 880, gold: 32 },
+  },
+  {
+    id: 'q-sachet-ysolde',
+    title: 'Un sachet pour Mira',
+    summary: 'Ysolde l’ermite confie à l’aventurier un sachet d’herbes séchées pour la réserve de Mira la marchande, au village.',
+    giver: 'npc-ermite',
+    turnIn: 'npc-marchande',
+    minLevel: 7,
+    requires: ['q-essence'],
+    startItems: [{ id: 'sachet-d-herbes', count: 1 }],
+    objectives: [
+      { kind: 'deliver', target: 'sachet-d-herbes', count: 1, label: 'Remettre le sachet d’herbes à Mira' },
+    ],
+    // Livraison : 10 % de xpToNext(7) = 490 XP, plus une petite somme d'or du palier.
+    rewards: { xp: 490, gold: 30 },
   },
   {
     id: 'q-grigris-mira',
