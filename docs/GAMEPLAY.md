@@ -176,6 +176,7 @@ objets de départ et redevient disponible.
 | Sangliers en pagaille | Rowan | 1 | — | vaincre 6 sangliers | 90 XP, 12 or, potion de soin |
 | Le rapport du chasseur | Rowan → Aldric | 1 | Sangliers en pagaille | remettre le rapport de chasse | 40 XP, 8 or |
 | Un bon pour la forge | Aldric → Bruni | 1 | Bienvenue à Clairière-du-Vent, Le rapport du chasseur | remettre le bon de commande | 40 XP, 8 or |
+| Un couteau pour Rowan | Bruni → Rowan | 1 | Un bon pour la forge | remettre le couteau aiguisé | 40 XP, 8 or |
 | Les défenses du forgeron | Bruni | 1 | Sangliers en pagaille | rapporter 4 défenses de sanglier | 120 XP, 18 or |
 | La lame du village | Bruni → Aldric | 1 | Les défenses du forgeron | remettre la lame du village | 150 XP, 25 or, potion de soin |
 | Ordre pour les Bois des Ombres | Aldric → Tomas | 4 | La lame du village | remettre l'ordre du maire | 160 XP, 20 or |
