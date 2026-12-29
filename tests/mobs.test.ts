@@ -57,6 +57,9 @@ describe('apparition des mobs', () => {
     expect(cf.mobType('ours-des-falaises').damage).toBe(13);
     expect(node.mobType('patriarche').damage).toBe(14);
     expect(cf.mobType('patriarche').damage).toBe(14);
+    // Réglage d'équilibrage des Falaises du Sud : harfang des falaises à 8 dégâts (docs/GAMEPLAY.md).
+    expect(node.mobType('harfang').damage).toBe(8);
+    expect(cf.mobType('harfang').damage).toBe(8);
   });
 });
 
