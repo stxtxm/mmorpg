@@ -1,5 +1,9 @@
 # Notes de patch
 
+## 2026-12-29 · Piquets pour la lisière : une collecte pour Perrin (#320)
+- Nouvelle quête `q-piquets-perrin` « Piquets pour la lisière » donnée et rendue par Perrin l’éclaireur : après « Tenir la lisière », au niveau 3, collecter 6 défenses de sanglier pour fortifier la palissade de l’avant-poste (162 XP et 20 or).
+- Catalogue identique côté Node et Cloudflare, documentation `docs/GAMEPLAY.md` mise à jour, test de contenu ajouté.
+
 ## 2026-12-26 · Équilibrage : meute du lynx des neiges aux Crêtes (#274)
 - Lynx des neiges (Crêtes de Givre, monstre de meute de la pire zone) : rayon d'assistance de meute ramené de 5 à 4 u (−1 u, un pas) pour réduire les morts par heure (cible `deathsPerHour`, fourchette 0,5 à 3).
 - `server/src/mobs.ts` et `server/cloudflare/src/mobs.ts` mis à jour à l’identique, documentation `docs/GAMEPLAY.md` et test de régression ajustés.
