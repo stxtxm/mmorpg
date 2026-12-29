@@ -1,5 +1,9 @@
 # Notes de patch
 
+## 2026-12-29 · Équilibrage : zones.marais.deathsPerHour = 7.2 (fourchette ≤ 4) (#318)
+- Vipère des roseaux (Marais du Couchant, monstre le plus meurtrier de la zone) : dégâts ramenés de 14 à 13 (−10 %, un pas) dans `server/src/mobs.ts` et `server/cloudflare/src/mobs.ts` (copies identiques) pour réduire les morts par heure dans le marais.
+- `docs/GAMEPLAY.md` et le test vitest des mobs mis à jour avec la nouvelle valeur.
+
 ## 2026-12-26 · Équilibrage : meute du lynx des neiges aux Crêtes (#274)
 - Lynx des neiges (Crêtes de Givre, monstre de meute de la pire zone) : rayon d'assistance de meute ramené de 5 à 4 u (−1 u, un pas) pour réduire les morts par heure (cible `deathsPerHour`, fourchette 0,5 à 3).
 - `server/src/mobs.ts` et `server/cloudflare/src/mobs.ts` mis à jour à l’identique, documentation `docs/GAMEPLAY.md` et test de régression ajustés.

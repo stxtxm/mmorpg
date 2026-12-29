@@ -162,6 +162,11 @@ describe('IA des mobs', () => {
     expect(cf.MOB_TYPES['tortue-des-vases'].damage).toBe(20);
   });
 
+  it('équilibrage : la vipère des roseaux inflige 13 dégâts (Marais du Couchant, cible deathsPerHour)', () => {
+    expect(node.MOB_TYPES['vipere-des-roseaux'].damage).toBe(13);
+    expect(cf.MOB_TYPES['vipere-des-roseaux'].damage).toBe(13);
+  });
+
   it('élites : un par zone, passifs, endurants, lents à revenir ; les potions ne tombent que sur eux', () => {
     for (const z of ZONES) {
       const elites = z.spawns.filter((s) => node.MOB_TYPES[s.type].elite);

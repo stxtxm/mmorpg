@@ -89,7 +89,7 @@ export const MOB_TYPES: Record<string, MobTypeDef> = {
   },
   // --- Marais du Couchant (10-13)
   'vipere-des-roseaux': {
-    type: 'vipere-des-roseaux', name: 'Vipère des roseaux', level: 11, maxHp: 330, damage: 14, speed: 6.2, aggroRange: 4.5,
+    type: 'vipere-des-roseaux', name: 'Vipère des roseaux', level: 11, maxHp: 330, damage: 13, speed: 6.2, aggroRange: 4.5,
     attackRange: 2.0, attackCooldownMs: 1000, leashRange: 12, xp: 68, goldMin: 6, goldMax: 10, respawnMs: 16000, wanderRadius: 4,
     drops: [{ item: 'ecaille-de-vipere', chance: 0.65, count: 1 }],
   },
