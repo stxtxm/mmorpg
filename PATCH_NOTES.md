@@ -1,5 +1,9 @@
 # Notes de patch
 
+## 2026-12-29 · Retrait du code mort des événements aléatoires (#324)
+- Suppression du bloc « Événements aléatoires » jamais branché dans `server/src/gameplay.ts` et sa copie `server/cloudflare/src/gameplay.ts` (état global mutable, `Math.random`/`Date.now` hors contrat du moteur).
+- Suppression des tests associés dans `tests/gameplay.test.ts` ; les deux copies de `gameplay.ts` restent identiques et aucun comportement de jeu n’est modifié.
+
 ## 2026-12-26 · Équilibrage : meute du lynx des neiges aux Crêtes (#274)
 - Lynx des neiges (Crêtes de Givre, monstre de meute de la pire zone) : rayon d'assistance de meute ramené de 5 à 4 u (−1 u, un pas) pour réduire les morts par heure (cible `deathsPerHour`, fourchette 0,5 à 3).
 - `server/src/mobs.ts` et `server/cloudflare/src/mobs.ts` mis à jour à l’identique, documentation `docs/GAMEPLAY.md` et test de régression ajustés.
