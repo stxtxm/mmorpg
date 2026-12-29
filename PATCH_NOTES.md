@@ -1,5 +1,9 @@
 # Notes de patch
 
+## 2026-12-29 · Équilibrage : dégâts du loup gris réduits au Bois des Ombres (#309)
+- Loup gris (Bois des Ombres) : dégâts ramenés de 9 à 8 (un pas, ≈ −10 %) pour réduire les morts par heure dans la zone (cible `zones.bois-sombres.deathsPerHour`, fourchette ≤ 4).
+- `server/src/mobs.ts` et `server/cloudflare/src/mobs.ts` mis à jour à l’identique, documentation `docs/GAMEPLAY.md` et test de régression ajustés.
+
 ## 2026-12-26 · Équilibrage : meute du lynx des neiges aux Crêtes (#274)
 - Lynx des neiges (Crêtes de Givre, monstre de meute de la pire zone) : rayon d'assistance de meute ramené de 5 à 4 u (−1 u, un pas) pour réduire les morts par heure (cible `deathsPerHour`, fourchette 0,5 à 3).
 - `server/src/mobs.ts` et `server/cloudflare/src/mobs.ts` mis à jour à l’identique, documentation `docs/GAMEPLAY.md` et test de régression ajustés.

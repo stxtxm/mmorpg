@@ -81,7 +81,7 @@ gauche de l'écran) et `+Z` au **sud** (en bas).
 |---|---|---|---|---|---|---|---|---|---|
 | Sanglier des bois | 2 | 120 | 4 / 1,3 s | 3,1 | passif | 20 | 1-3 | défense de sanglier (65 %) | 12 s |
 | **Vieux Solitaire** | 3 | 330 | 11 / 1,5 s | 3 | élite, passif | 70 | 8-14 | 3 défenses, potion de soin | 90 s |
-| Loup gris | 4 | 187 | 9 / 1,2 s | 4,2 | passif | 34 | 2-5 | croc de loup (81 %) | 14 s |
+| Loup gris | 4 | 187 | 8 / 1,2 s | 4,2 | passif | 34 | 2-5 | croc de loup (81 %) | 14 s |
 | Ours brun | 6 | 260 | 13 / 1,6 s | 2,9 | passif | 58 | 4-8 | croc de loup (30 %) | 22 s |
 | **Croc-Noir, alpha de la meute** | 7 | 520 | 14 / 1,3 s | 4,4 | élite, passif, meute (5 u) | 140 | 16-26 | 4 crocs, 2 potions de soin | 120 s |
 | Loup de brume | 7 | 230 | 11 / 1,15 s | 6,2 | passif, meute (2 u) | 46 | 3-6 | essence de brume (55 %), croc de loup (25 %) | 15 s |

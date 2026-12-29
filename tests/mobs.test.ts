@@ -162,6 +162,11 @@ describe('IA des mobs', () => {
     expect(cf.MOB_TYPES['tortue-des-vases'].damage).toBe(20);
   });
 
+  it('équilibrage : le loup gris inflige 8 dégâts (Bois des Ombres, cible zones.bois-sombres.deathsPerHour)', () => {
+    expect(node.MOB_TYPES['loup-gris'].damage).toBe(8);
+    expect(cf.MOB_TYPES['loup-gris'].damage).toBe(8);
+  });
+
   it('élites : un par zone, passifs, endurants, lents à revenir ; les potions ne tombent que sur eux', () => {
     for (const z of ZONES) {
       const elites = z.spawns.filter((s) => node.MOB_TYPES[s.type].elite);
