@@ -1,5 +1,9 @@
 # Notes de patch
 
+## 2026-12-29 · Équilibrage : zones.cretes.deathsPerHour = 8.83 (fourchette ≤ 4) (#319)
+- Lynx des neiges (Crêtes de Givre) : dégâts ramenés de 17 à 13 (−24 %, deux pas de 10 %, arrondi) pour réduire les morts par heure aux Crêtes (cible `deathsPerHour`), le pas unique (17 → 15) n’ayant pas suffi selon la simulation A/B.
+- `server/src/mobs.ts` et `server/cloudflare/src/mobs.ts` mis à jour à l’identique, `docs/GAMEPLAY.md` et test de régression ajustés.
+
 ## 2026-12-26 · Équilibrage : meute du lynx des neiges aux Crêtes (#274)
 - Lynx des neiges (Crêtes de Givre, monstre de meute de la pire zone) : rayon d'assistance de meute ramené de 5 à 4 u (−1 u, un pas) pour réduire les morts par heure (cible `deathsPerHour`, fourchette 0,5 à 3).
 - `server/src/mobs.ts` et `server/cloudflare/src/mobs.ts` mis à jour à l’identique, documentation `docs/GAMEPLAY.md` et test de régression ajustés.
