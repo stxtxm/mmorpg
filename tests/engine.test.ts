@@ -587,6 +587,29 @@ describe('moteur : combat, quêtes, boutique', () => {
     expect(w.last(a, 'progress').progress.items).toEqual({ 'colis-de-mira': 1 });
   });
 
+  it('couteau pour Rowan : accepté chez Bruni, l’abandon retire le couteau, remise chez Rowan', () => {
+    const w = makeWorld();
+    withoutMobs(w);
+    const done = [{ id: 'q-bon-bruni', progress: [1], acceptedAt: 1, completedAt: 2 }];
+    const a = w.join('Ana', KEY, profile({ level: 1, x: -5, z: -6, quests: done }));
+    w.say(a, { t: 'quest', action: 'accept', id: 'q-couteau-rowan', npc: 'npc-forgeron' });
+    expect(w.last(a, 'progress').progress.items).toEqual({ 'couteau-aiguise': 1 });
+    // L'abandon retire l'objet de départ et rend la quête disponible.
+    w.say(a, { t: 'quest', action: 'abandon', id: 'q-couteau-rowan' });
+    expect(w.last(a, 'progress').progress.items).toEqual({});
+    expect(w.last(a, 'progress').progress.quests.map((q) => q.id)).toEqual(['q-bon-bruni']);
+    w.say(a, { t: 'quest', action: 'accept', id: 'q-couteau-rowan', npc: 'npc-forgeron' });
+    expect(w.last(a, 'progress').progress.items).toEqual({ 'couteau-aiguise': 1 });
+    // Remise près de Rowan : couteau consommé, 40 XP et 8 or.
+    w.walk(a, 6, 4.5);
+    w.say(a, { t: 'quest', action: 'turnin', id: 'q-couteau-rowan', npc: 'npc-chasseur' });
+    const progress = w.last(a, 'progress').progress;
+    expect(progress).toMatchObject({ gold: 8, items: {} });
+    expect(progress.quests.find((q) => q.id === 'q-couteau-rowan')!.completedAt).toBe(w.now());
+    w.run(0.05);
+    expect(w.me(a).xp).toBe(40);
+  });
+
   it('quête Le baume d’Ysolde : acceptation près d’Ysolde, abandon retire le baume, remise près de Cael', () => {
     const w = makeWorld();
     withoutMobs(w);
