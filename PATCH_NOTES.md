@@ -1,5 +1,9 @@
 # Notes de patch
 
+## 2026-12-29 · Retrait du code mort des événements aléatoires (#324)
+- Suppression du bloc « Événements aléatoires » jamais branché dans `server/src/gameplay.ts` et sa copie `server/cloudflare/src/gameplay.ts` (état global mutable, `Math.random`/`Date.now` hors contrat du moteur).
+- Suppression des tests associés dans `tests/gameplay.test.ts` ; les deux copies de `gameplay.ts` restent identiques et aucun comportement de jeu n’est modifié.
+
 ## 2026-12-29 · Équilibrage : zones.marais.deathsPerHour = 7.2 (fourchette ≤ 4) (#318)
 - Vipère des roseaux (Marais du Couchant, monstre le plus meurtrier de la zone) : dégâts ramenés de 14 à 13 (−10 %, un pas) dans `server/src/mobs.ts` et `server/cloudflare/src/mobs.ts` (copies identiques) pour réduire les morts par heure dans le marais.
 - `docs/GAMEPLAY.md` et le test vitest des mobs mis à jour avec la nouvelle valeur.
