@@ -93,7 +93,7 @@ gauche de l'écran) et `+Z` au **sud** (en bas).
 | Tortue des vases | 12 | 480 | 20 / 1,8 s | 2,4 | passif | 96 | 8-13 | plaque de carapace (60 %) | 24 s |
 | **La Vieille Écaille** | 13 | 1 200 | 25 / 1,8 s | 2,6 | élite, passif | 290 | 36-54 | 4 plaques, 2 écailles, 2 grandes potions | 180 s |
 | Lynx des neiges | 14 | 420 | 13 / 1,1 s | 6,4 | **attaque à vue** (4,5 u), meute (2 u) | 84 | 8-13 | fourrure de givre (65 %) | 16 s |
-| Cerf de givre | 15 | 540 | 20 / 1,7 s | 5 | passif | 112 | 10-16 | bois de cerf givré (60 %) | 24 s |
+| Cerf de givre | 15 | 540 | 18 / 1,7 s | 5 | passif | 112 | 10-16 | bois de cerf givré (60 %) | 24 s |
 | **Griffe-Blanche** | 16 | 1 300 | 26 / 1,3 s | 6,4 | élite, passif | 340 | 44-66 | 4 fourrures, 2 bois de cerf, 2 grandes potions | 180 s |
 
 - **Passifs tant qu'on ne les attaque pas**, élites compris. Seuls les deux prédateurs des zones de
