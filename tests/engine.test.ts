@@ -568,7 +568,7 @@ describe('moteur : combat, quêtes, boutique', () => {
     expect(progress).toMatchObject({ gold: 8, items: {} });
     expect(progress.quests[0].completedAt).toBe(w.now());
     w.run(0.05);
-    expect(w.me(a).xp).toBe(40);
+    expect(w.me(a).xp).toBe(15); // « Bienvenue à Clairière-du-Vent » : 15 XP (réglage levels.1.minutes)
     w.say(a, { t: 'quest', action: 'abandon', id: 'q-bienvenue' });
     expect(w.toasts(a).at(-1)).toBe('Quête non active.');
   });
