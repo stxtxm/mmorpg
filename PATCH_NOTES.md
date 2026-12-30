@@ -1,5 +1,9 @@
 # Notes de patch
 
+## 2026-12-30 · Quête de forge « Des bois pour la forge » (#336)
+- Nouvelle quête de collecte `q-bois-forge` « Des bois pour la forge » confiée par Bruni aux Crêtes de Givre (niveau 14, après « Des fourrures pour la forge » et « Des bois pour les lances ») : rapporter 6 bois de cerf givré contre 3 530 XP, 100 or et une grande potion.
+- Définition ajoutée dans `server/src/gameplay.ts` et copie identique côté Cloudflare, documentation `docs/GAMEPLAY.md` à jour, test dédié dans `tests/gameplay.test.ts`.
+
 ## 2026-12-30 · Quête de Cael : une commande de pointes pour Bruni (#329)
 - Nouvelle quête de livraison `q-commande-cael` « Une commande de pointes pour Bruni » : après « Des plumes pour les flèches » (niveau 8, Falaises du Sud), Cael confie la « Commande de Cael » (📦) à remettre à Bruni la forgeronne au village (640 XP, 30 or, potion de soin).
 - Objet `commande-de-cael` remis à l’acceptation puis consommé à la remise ; catalogue identique côté Node et Cloudflare, documentation `docs/GAMEPLAY.md` et test dédié à jour.
