@@ -123,6 +123,10 @@ export const ITEMS: Record<string, ItemDef> = {
     id: 'bon-de-commande', name: 'Bon de commande', icon: '📝',
     description: 'Un bon de commande signé du maire Aldric, à remettre à Bruni la forgeronne.',
   },
+  'commande-de-cael': {
+    id: 'commande-de-cael', name: 'Commande de Cael', icon: '📦',
+    description: 'Une commande scellée de pointes de flèches préparée par Cael la guetteuse, à remettre à Bruni la forgeronne.',
+  },
   'couteau-aiguise': {
     id: 'couteau-aiguise', name: 'Couteau aiguisé', icon: '🔪',
     description: 'Un couteau fraîchement aiguisé par Bruni, à remettre à Rowan le chasseur.',
@@ -824,6 +828,12 @@ export const QUESTS: QuestDef[] = [
     objectives: [{ kind: 'deliver', target: 'rapport-de-perrin', count: 1, label: 'Remettre le rapport au maire' }],
     rewards: { xp: 90, gold: 15 },
   },
+  {
+    id: 'q-piquets-perrin', title: 'Piquets pour la lisière', summary: 'Perrin l’éclaireur veut consolider la palissade de l’avant-poste : rapporte-lui des défenses de sanglier pour armer les piquets.',
+    giver: 'npc-eclaireur', turnIn: 'npc-eclaireur', zone: 'lisiere', minLevel: 3, requires: ['q-eclaireur'],
+    objectives: [{ kind: 'collect', target: 'defense-sanglier', count: 6, label: 'Récupérer des défenses de sanglier' }],
+    rewards: { xp: 162, gold: 20 },
+  },
   // --- Bois des Ombres (4-7)
   {
     id: 'q-sentiers', title: 'Sentiers sûrs', summary: 'Les bûcherons n’osent plus entrer dans le bois. Tomas veut des sentiers praticables : loups et ours doivent reculer.',
@@ -870,6 +880,22 @@ export const QUESTS: QuestDef[] = [
     giver: 'npc-guetteur', turnIn: 'npc-guetteur', zone: 'falaises', minLevel: 8, requires: ['q-harfangs'],
     objectives: [{ kind: 'collect', target: 'plume-de-harfang', count: 6, label: 'Récupérer des plumes de harfang' }],
     rewards: { xp: 1150, gold: 45 },
+  },
+  {
+    id: 'q-commande-cael',
+    title: 'Une commande de pointes pour Bruni',
+    summary: 'Cael empenne ses flèches et veut des pointes dignes de ses harfangs. Elle confie une commande scellée à porter à Bruni la forgeronne au village.',
+    giver: 'npc-guetteur',
+    turnIn: 'npc-forgeron',
+    zone: 'falaises',
+    minLevel: 8,
+    requires: ['q-plumes'],
+    startItems: [{ id: 'commande-de-cael', count: 1 }],
+    objectives: [
+      { kind: 'deliver', target: 'commande-de-cael', count: 1, label: 'Remettre la commande à Bruni' },
+    ],
+    // Livraison : 10 % de xpToNext(8) = 640 XP, même barème que « Le baume d’Ysolde ».
+    rewards: { xp: 640, gold: 30, items: [{ id: 'potion-soin', count: 1 }] },
   },
   {
     id: 'q-gardiens', title: 'Gardiens des falaises', summary: 'Harfangs et ours se disputent la crête. Cael veut une chasse qui rappelle aux deux espèces qui tient le sentier.',
@@ -1049,6 +1075,20 @@ export const QUESTS: QuestDef[] = [
       { kind: 'collect', target: 'fourrure-de-givre', count: 8, label: 'Récupérer des fourrures de givre' },
     ],
     rewards: { xp: 3040, gold: 100, items: [{ id: 'potion-majeure', count: 1 }] },
+  },
+  {
+    id: 'q-bois-forge',
+    title: 'Des bois pour la forge',
+    summary: 'Bruni veut tailler des manches d’outils et des hampes dans le bois des cerfs de givre. Rapporte-lui-en six.',
+    giver: 'npc-forgeron',
+    turnIn: 'npc-forgeron',
+    zone: 'cretes',
+    minLevel: 14,
+    requires: ['q-fourrures-forge', 'q-bois-cerf'],
+    objectives: [
+      { kind: 'collect', target: 'bois-de-cerf', count: 6, label: 'Récupérer des bois de cerf givré' },
+    ],
+    rewards: { xp: 3530, gold: 100, items: [{ id: 'potion-majeure', count: 1 }] },
   },
 ];
 
@@ -1317,200 +1357,6 @@ export function buyItem(
  * Prix de rachat par TOUT marchand (absent = invendable : objets de quête). Toujours sous le prix
  * d'achat : acheter puis revendre perd de l'or.
  */
-// --- Événements aléatoires (random events) ---------------------------------------------------------------------------
-// Inspiré d'Old School RuneScape : PNJ événements apparaissent périodiquement pour proposer une interaction
-// courte avec récompense. Aucun message protocole nouveau, aucune nouvelle donnée de persistance.
-// L'événement utilise le système d'interaction existant (touche E / proximité NPC).
-// Probabilité ~1 événement tous les 30 min par zone (≈1/600 ticks à 20 Hz).
-// Durée de vie : 2 min sans interaction, ou après réussite.
-
-export interface RandomEventDef {
-  id: string;
-  name: string;
-  role: string;
-  x?: number;
-  z?: number;
-  greeting: string;
-  action: 'collect' | 'kill' | 'question';
-  target?: string; // id d'objet à récupérer ou type de mob à tuer
-  timeoutMs: number; // durée avant disparition si non interacté
-  createdAt?: number;
-}
-
-export interface RandomEvent {
-  def: RandomEventDef;
-  /** Délai avant disparition si non interacté (ms). */
-  expiresAt: number;
-}
-
-/** Définit les types d'actions possibles pour un événement aléatoire. */
-export const RANDOM_EVENT_ACTIONS = ['collect', 'kill', 'question'] as const;
-
-/** Tous les événements possibles : l'ordre définit les poids / la rotation. */
-export const RANDOM_EVENT_TEMPLATES: RandomEventDef[] = [
-  {
-    id: 're-collect',
-    name: 'Rapporter un objet',
-    role: 'événementiel',
-    greeting: 'J\'ai besoin de cet objet ! Pourrais-tu me le rapporter ?',
-    action: 'collect',
-    target: 'colis-de-mira',
-    timeoutMs: 2 * 60_000,
-  },
-  {
-    id: 're-kill',
-    name: "Vaincre un monstre",
-    role: 'événementiel',
-    greeting: 'Un monstre troubla la paix du village. Peux-tu le régler ?',
-    action: 'kill',
-    target: 'sanglier',
-    timeoutMs: 2 * 60_000,
-  },
-  {
-    id: 're-question',
-    name: 'Répondre à une question',
-    role: 'événementiel',
-    greeting: 'Une question simple t\'attend. Choisis la bonne réponse !',
-    action: 'question',
-    target: undefined,
-    timeoutMs: 2 * 60_000,
-  },
-];
-
-/** Événements actuellement actifs dans le monde (éphemeres, pas de persistance). */
-export const activeRandomEvents: RandomEvent[] = [];
-
-/** Chance par tick d'essayer de spawn un événement (≈ 1/30min avec ~20 entités actives). */
-const EVENT_SPAWN_CHANCE_PER_TICK = 1 / (30 * 60 * 20);
-
-/** Essaye de faire spawn un événement aléatoire près du joueur.
- *  À appeler chaque tick du moteur (20 Hz). */
-export function trySpawnRandomEvent(
-  _level: number,
-  _unlocked: readonly string[],
-  playerX: number,
-  playerZ: number,
-): RandomEvent | null {
-  // Contrôle de fréquence : on n'essaye pas à chaque tick si le dernier a réussi récemment.
-  // Le chiffre est choisi pour environ 1 événement tous les 30 min par zone avec une population normale.
-  if (Math.random() > EVENT_SPAWN_CHANCE_PER_TICK) return null;
-
-  // Ne pas spawn si un événement est déjà actif à proximité (< 30 u) d'un joueur existant.
-  for (const existing of activeRandomEvents) {
-    const dx = existing.def.x ?? 0;
-    const dz = existing.def.z ?? 0;
-    const d = Math.hypot(dx - playerX, dz - playerZ);
-    if (d < 30) return null;
-  }
-
-  // Sélectionner un modèle de événement au hasard.
-  const template = RANDOM_EVENT_TEMPLATES[Math.floor(Math.random() * RANDOM_EVENT_TEMPLATES.length)];
-
-  // Placer l'événement à 10-50 u du centre du village.
-  const angle = Math.random() * Math.PI * 2;
-  const distance = 10 + Math.random() * (50 - 10); // 10-50 u
-  const posX = Math.cos(angle) * distance;
-  const posZ = Math.sin(angle) * distance;
-
-  const event: RandomEvent = {
-    def: {
-      id: `re-${Date.now()}-${Math.random().toString(36).slice(2)}`,
-      name: template.name,
-      role: template.role,
-      x: posX,
-      z: posZ,
-      greeting: template.greeting,
-      action: template.action,
-      target: template.target,
-      timeoutMs: template.timeoutMs,
-    },
-    expiresAt: Date.now() + template.timeoutMs,
-  };
-
-  activeRandomEvents.push(event);
-  return event;
-}
-
-/** Détermine la récompense aléatoire pour le niveau du joueur.
- *  Or (1/3), XP (1/3), ou potion mineure (1/3). */
-function getRandomReward(_level: number): { gold: number; xp: number; item?: string } {
-  const r = Math.random();
-  if (r < 1 / 3) {
-    // Or : 10-50
-    return { gold: 10 + Math.floor(Math.random() * 41), xp: 0, item: undefined };
-  } else if (r < 2 / 3) {
-    // XP mineur : 50-200
-    return { gold: 0, xp: 50 + Math.floor(Math.random() * 151), item: undefined };
-  } else {
-    // Potion mineure
-    return { gold: 0, xp: 0, item: 'potion-soin' };
-  }
-}
-
-/** Traite l'interaction avec un événement aléatoire.
- *  Le joueur doit être à proximité (la vérification de distance est faite côté client/serveur).
- *  Retourne la récompense et retire l'événement. */
-export function interactRandomEvent(eventId: string, _playerLevel: number): {
-  ok: boolean;
-  reward: { gold: number; xp: number; item?: string };
-  reason: string;
-  eventDef: RandomEventDef;
-} | null {
-  const evIdx = activeRandomEvents.findIndex((ev) => ev.def.id === eventId);
-  if (evIdx === -1) return null;
-
-  const event = activeRandomEvents[evIdx];
-  const { action } = event.def;
-
-  // Déterminer la récompense (même si l'action n'est pas "terminée" par des conditions complexes,
-  // l'interaction suffit pour l'événement éphémère).
-  const reward = getRandomReward(_playerLevel);
-
-  // Retirer l'événement (il disparaît après interaction).
-  activeRandomEvents.splice(evIdx, 1);
-
-  const reasons: Record<'collect' | 'kill' | 'question', string> = {
-    collect: `Vous avez rapporté l'objet demandé.`,
-    kill: `Vous avez vaincu le monstre désigné.`,
-    question: `Vous avez répondu à la question.`,
-  };
-
-  return {
-    ok: true,
-    reward,
-    reason: reasons[action],
-    eventDef: event.def,
-  };
-}
-
-/** Supprime les événements expirés (à appeler chaque tick du moteur).
- *  Un événement expire après EVENT_LIFETIME_MS s'il n'a pas été interacté. */
-export function updateRandomEvents(now: number): void {
-  // Garder seulement les événements non expirés.
-  let kept = 0;
-  for (const ev of activeRandomEvents) {
-    if (ev.expiresAt > now) {
-      activeRandomEvents[kept++] = ev;
-    }
-  }
-  if (kept < activeRandomEvents.length) {
-    activeRandomEvents.length = kept;
-  }
-  // Cap : au plus 5 événements actifs en même temps.
-  if (activeRandomEvents.length > 5) {
-    activeRandomEvents.length = 5;
-  }
-}
-
-/** Vérifie si le joueur est à portée d'interaction avec un événement.
- *  La distance est calculée depuis le centre du village (0,0) car les événements
- *  apparaissent toujours à 10-50 u du centre. */
-export function isPlayerNearRandomEvent(playerX: number, playerZ: number): boolean {
-  const d = Math.hypot(playerX, playerZ);
-  return d >= 10 && d <= 50;
-}
-
-// --- Suite normale ------------------------------------------------------------
 
 export const SELL: Record<string, number> = {
   'defense-sanglier': 1, 'croc-de-loup': 1, 'essence-de-brume': 2, 'plume-de-harfang': 2, 'griffe-d-ours': 2,

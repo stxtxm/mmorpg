@@ -58,7 +58,7 @@ export const MOB_TYPES: Record<string, MobTypeDef> = {
     drops: [{ item: 'croc-de-loup', chance: 0.3, count: 1 }],
   },
   'croc-noir': {
-    type: 'croc-noir', name: 'Croc-Noir, alpha de la meute', level: 7, maxHp: 520, damage: 14, speed: 4.4, aggroRange: 0, assistRange: 5,
+    type: 'croc-noir', name: 'Croc-Noir, alpha de la meute', level: 7, maxHp: 520, damage: 13, speed: 4.4, aggroRange: 0, assistRange: 5,
     attackRange: 2.1, attackCooldownMs: 1300, leashRange: 13, xp: 140, goldMin: 16, goldMax: 26, respawnMs: 120000, wanderRadius: 4, elite: true,
     drops: [{ item: 'croc-de-loup', chance: 1, count: 4 }, { item: 'potion-soin', chance: 1, count: 2 }],
   },
@@ -89,7 +89,7 @@ export const MOB_TYPES: Record<string, MobTypeDef> = {
   },
   // --- Marais du Couchant (10-13)
   'vipere-des-roseaux': {
-    type: 'vipere-des-roseaux', name: 'Vipère des roseaux', level: 11, maxHp: 330, damage: 14, speed: 6.2, aggroRange: 4.5,
+    type: 'vipere-des-roseaux', name: 'Vipère des roseaux', level: 11, maxHp: 330, damage: 13, speed: 6.2, aggroRange: 4.5,
     attackRange: 2.0, attackCooldownMs: 1000, leashRange: 12, xp: 68, goldMin: 6, goldMax: 10, respawnMs: 16000, wanderRadius: 4,
     drops: [{ item: 'ecaille-de-vipere', chance: 0.65, count: 1 }],
   },
@@ -105,12 +105,12 @@ export const MOB_TYPES: Record<string, MobTypeDef> = {
   },
   // --- Crêtes de Givre (13-16)
   'lynx-des-neiges': {
-    type: 'lynx-des-neiges', name: 'Lynx des neiges', level: 14, maxHp: 420, damage: 13, speed: 6.4, aggroRange: 4.5, assistRange: 2,
+    type: 'lynx-des-neiges', name: 'Lynx des neiges', level: 14, maxHp: 420, damage: 13, speed: 6.4, aggroRange: 4.5, assistRange: 1,
     attackRange: 2.0, attackCooldownMs: 1100, leashRange: 12, xp: 84, goldMin: 8, goldMax: 13, respawnMs: 16000, wanderRadius: 6,
     drops: [{ item: 'fourrure-de-givre', chance: 0.65, count: 1 }],
   },
   'cerf-de-givre': {
-    type: 'cerf-de-givre', name: 'Cerf de givre', level: 15, maxHp: 540, damage: 20, speed: 5.0, aggroRange: 0,
+    type: 'cerf-de-givre', name: 'Cerf de givre', level: 15, maxHp: 540, damage: 18, speed: 5.0, aggroRange: 0,
     attackRange: 2.4, attackCooldownMs: 1700, leashRange: 11, xp: 112, goldMin: 10, goldMax: 16, respawnMs: 24000, wanderRadius: 4,
     drops: [{ item: 'bois-de-cerf', chance: 0.6, count: 1 }],
   },
