@@ -162,6 +162,11 @@ describe('IA des mobs', () => {
     expect(cf.MOB_TYPES['tortue-des-vases'].damage).toBe(20);
   });
 
+  it('équilibrage : le sanglier des bois inflige 6 dégâts (issue #327, cible pv-perdus en duel)', () => {
+    expect(node.MOB_TYPES.sanglier.damage).toBe(6);
+    expect(cf.MOB_TYPES.sanglier.damage).toBe(6);
+  });
+
   it('élites : un par zone, passifs, endurants, lents à revenir ; les potions ne tombent que sur eux', () => {
     for (const z of ZONES) {
       const elites = z.spawns.filter((s) => node.MOB_TYPES[s.type].elite);

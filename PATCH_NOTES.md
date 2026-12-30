@@ -1,5 +1,9 @@
 # Notes de patch
 
+## 2026-12-30 · Équilibrage : dégâts du sanglier (#327)
+- Dégâts du Sanglier des bois relevés de 4 à 6 dans `server/src/mobs.ts` (copie identique dans le worker Cloudflare) : la part des PV perdus en duel remonte de 9 % vers ~14 %, ce qui réduit l’écart à la fourchette (15 à 35 %) d’au moins la moitié.
+- `docs/GAMEPLAY.md` et tests du moteur et d’équilibrage mis à jour avec la nouvelle valeur.
+
 ## 2026-12-26 · Équilibrage : meute du lynx des neiges aux Crêtes (#274)
 - Lynx des neiges (Crêtes de Givre, monstre de meute de la pire zone) : rayon d'assistance de meute ramené de 5 à 4 u (−1 u, un pas) pour réduire les morts par heure (cible `deathsPerHour`, fourchette 0,5 à 3).
 - `server/src/mobs.ts` et `server/cloudflare/src/mobs.ts` mis à jour à l’identique, documentation `docs/GAMEPLAY.md` et test de régression ajustés.
