@@ -822,6 +822,12 @@ export const QUESTS: QuestDef[] = [
     objectives: [{ kind: 'deliver', target: 'rapport-de-perrin', count: 1, label: 'Remettre le rapport au maire' }],
     rewards: { xp: 90, gold: 15 },
   },
+  {
+    id: 'q-piquets-perrin', title: 'Piquets pour la lisière', summary: 'Perrin l’éclaireur veut consolider la palissade de l’avant-poste : rapporte-lui des défenses de sanglier pour armer les piquets.',
+    giver: 'npc-eclaireur', turnIn: 'npc-eclaireur', zone: 'lisiere', minLevel: 3, requires: ['q-eclaireur'],
+    objectives: [{ kind: 'collect', target: 'defense-sanglier', count: 6, label: 'Récupérer des défenses de sanglier' }],
+    rewards: { xp: 162, gold: 20 },
+  },
   // --- Bois des Ombres (4-7)
   {
     id: 'q-sentiers', title: 'Sentiers sûrs', summary: 'Les bûcherons n’osent plus entrer dans le bois. Tomas veut des sentiers praticables : loups et ours doivent reculer.',

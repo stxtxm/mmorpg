@@ -460,6 +460,41 @@ describe('contenu RPG (village, objets, PNJ, quêtes)', () => {
     expect(cf.questById('q-eclaireur')).toEqual(q);
   });
 
+  it('quête Piquets pour la lisière : Perrin, niveau 3 après Tenir la lisière, 6 défenses de sanglier', () => {
+    const q = node.questById('q-piquets-perrin')!;
+    expect(q).toMatchObject({
+      title: 'Piquets pour la lisière', giver: 'npc-eclaireur', turnIn: 'npc-eclaireur', zone: 'lisiere',
+      minLevel: 3, requires: ['q-eclaireur'],
+      objectives: [{ kind: 'collect', target: 'defense-sanglier', count: 6, label: 'Récupérer des défenses de sanglier' }],
+      rewards: { xp: 162, gold: 20 },
+    });
+    expect(q.daily).toBeUndefined();
+    expect(q.rewards.xp).toBe(Math.round(0.18 * xpToNext(3)));
+    expect(cf.questById('q-piquets-perrin')).toEqual(q);
+    // Proposée par Perrin seulement après Tenir la lisière et au niveau 3.
+    const done = [{ id: 'q-eclaireur', progress: [10], acceptedAt: 1, completedAt: 2 }];
+    expect(node.canAcceptQuest(q, [], 3).ok).toBe(false);
+    expect(node.canAcceptQuest(q, done, 2).ok).toBe(false);
+    expect(node.canAcceptQuest(q, done, 3).ok).toBe(true);
+    expect(node.questOffers('npc-eclaireur', done, 3).map((x) => x.id)).toContain('q-piquets-perrin');
+    expect(node.questOffers('npc-maire', done, 3).map((x) => x.id)).not.toContain('q-piquets-perrin');
+    // La remise exige 6 défenses en sac, les consomme et accorde la récompense.
+    const accepted = node.acceptQuest(done, q, {}, 1);
+    const state = accepted.quests.find((x) => x.id === q.id)!;
+    expect(node.questReady(q, state, { 'defense-sanglier': 5 })).toBe(false);
+    expect(node.questReady(q, state, { 'defense-sanglier': 6 })).toBe(true);
+    expect(node.questTurnIns('npc-eclaireur', accepted.quests, { 'defense-sanglier': 6 }).map((x) => x.id)).toContain('q-piquets-perrin');
+    expect(node.questTurnIns('npc-maire', accepted.quests, { 'defense-sanglier': 6 }).map((x) => x.id)).not.toContain('q-piquets-perrin');
+    const turned = node.turnInQuest(accepted.quests, q, { 'defense-sanglier': 7 }, 4, 0);
+    expect(turned.quests.find((x) => x.id === q.id)!.completedAt).toBe(4);
+    expect(turned.items['defense-sanglier']).toBe(1);
+    const rewarded = node.applyQuestRewards(q, 3, 0, 0, turned.items);
+    expect(rewarded.gold).toBe(20);
+    expect(awardXp(3, 0, 162).xp).toBe(rewarded.xp);
+    expect(node.questOffers('npc-eclaireur', turned.quests, 3).map((x) => x.id)).not.toContain('q-piquets-perrin');
+    expect(node.canAcceptQuest(q, turned.quests, 3).ok).toBe(false);
+  });
+
   it('quête Le rapport de l’éclaireur : Perrin → Aldric après le Vieux Solitaire', () => {
     const q = node.questById('q-rapport-perrin')!;
     expect(q).toMatchObject({
