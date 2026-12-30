@@ -1,5 +1,13 @@
 # Notes de patch
 
+## 2026-12-30 · Équilibrage : assistRange lynx des neiges réduite aux Crêtes (#319)
+- Lynx des neiges (Crêtes de Givre, monstre de meute) : rayon d'assistance ramené de 2 à 1 u (−1 u, un pas) pour réduire les morts par heure (cible `zones.cretes.deathsPerHour`, fourchette ≤ 4).
+- `server/src/mobs.ts` et `server/cloudflare/src/mobs.ts` mis à jour à l'identique, documentation et tests ajustés.
+
+## 2026-12-30 · Équilibrage : dégâts du cerf de givre aux Crêtes (#319)
+- Cerf de givre (Crêtes de Givre, type le plus meurtrier de la zone) : dégâts ramenés de 20 à 18 (−10 %, un pas) pour réduire les morts par heure aux Crêtes (cible `zones.cretes.deathsPerHour`, fourchette ≤ 4).
+- `server/src/mobs.ts` et `server/cloudflare/src/mobs.ts` mis à jour à l'identique, `docs/GAMEPLAY.md` et test de régression ajustés.
+
 ## 2026-12-30 · Quête de forge « Des bois pour la forge » (#336)
 - Nouvelle quête de collecte `q-bois-forge` « Des bois pour la forge » confiée par Bruni aux Crêtes de Givre (niveau 14, après « Des fourrures pour la forge » et « Des bois pour les lances ») : rapporter 6 bois de cerf givré contre 3 530 XP, 100 or et une grande potion.
 - Définition ajoutée dans `server/src/gameplay.ts` et copie identique côté Cloudflare, documentation `docs/GAMEPLAY.md` à jour, test dédié dans `tests/gameplay.test.ts`.
@@ -31,6 +39,10 @@
 ## 2026-12-29 · Équilibrage : dégâts du loup gris réduits au Bois des Ombres (#309)
 - Loup gris (Bois des Ombres) : dégâts ramenés de 9 à 8 (un pas, ≈ −10 %) pour réduire les morts par heure dans la zone (cible `zones.bois-sombres.deathsPerHour`, fourchette ≤ 4).
 - `server/src/mobs.ts` et `server/cloudflare/src/mobs.ts` mis à jour à l’identique, documentation `docs/GAMEPLAY.md` et test de régression ajustés.
+
+## 2026-12-29 · Équilibrage : Bois des Ombres moins meurtrier (#309)
+- Croc-Noir, alpha de la meute (Bois des Ombres) : dégâts ramenés de 14 à 13 (un pas, ≈ −7 %) pour réduire les morts par heure dans la zone (cible `zones.bois-sombres.deathsPerHour`, fourchette ≤ 4). Le rayon d’assistance du loup gris est déjà à 0 (non réductible), le nerf porte donc sur les dégâts du type le plus meurtrier de la zone.
+- `server/src/mobs.ts` et `server/cloudflare/src/mobs.ts` mis à jour à l’identique, documentation `docs/GAMEPLAY.md` et test de régression ajouté.
 
 ## 2026-12-28 · Équilibrage : Falaises du Sud moins meurtrières (#310)
 - Dégâts du Harfang des falaises (type le plus meurtrier des Falaises du Sud) ramenés de 12 à 8 (−10 % par pas, quatre pas sur la même constante) dans `server/src/mobs.ts` (copie identique dans le worker Cloudflare) pour ramener `zones.falaises.deathsPerHour` dans sa fourchette (≤ 4) ou réduire l'écart d'au moins la moitié.

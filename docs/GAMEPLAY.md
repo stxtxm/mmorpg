@@ -83,7 +83,7 @@ gauche de l'écran) et `+Z` au **sud** (en bas).
 | **Vieux Solitaire** | 3 | 330 | 11 / 1,5 s | 3 | élite, passif | 70 | 8-14 | 3 défenses, potion de soin | 90 s |
 | Loup gris | 4 | 187 | 8 / 1,2 s | 4,2 | passif | 34 | 2-5 | croc de loup (81 %) | 14 s |
 | Ours brun | 6 | 260 | 13 / 1,6 s | 2,9 | passif | 58 | 4-8 | croc de loup (30 %) | 22 s |
-| **Croc-Noir, alpha de la meute** | 7 | 520 | 14 / 1,3 s | 4,4 | élite, passif, meute (5 u) | 140 | 16-26 | 4 crocs, 2 potions de soin | 120 s |
+| **Croc-Noir, alpha de la meute** | 7 | 520 | 13 / 1,3 s | 4,4 | élite, passif, meute (5 u) | 140 | 16-26 | 4 crocs, 2 potions de soin | 120 s |
 | Loup de brume | 7 | 230 | 11 / 1,15 s | 6,2 | passif, meute (2 u) | 46 | 3-6 | essence de brume (55 %), croc de loup (25 %) | 15 s |
 | **Œil-Pâle** | 9 | 700 | 17 / 1,2 s | 6,2 | élite, passif | 170 | 20-32 | 4 essences, grande potion | 150 s |
 | Harfang des falaises | 8 | 250 | 8 / 1,1 s | 6,2 | passif, meute (4 u) | 54 | 3-7 | plume de harfang (70 %) | 16 s |
@@ -93,7 +93,7 @@ gauche de l'écran) et `+Z` au **sud** (en bas).
 | Tortue des vases | 12 | 480 | 18 / 1,8 s | 2,4 | passif | 96 | 8-13 | plaque de carapace (60 %) | 24 s |
 | **La Vieille Écaille** | 13 | 1 200 | 25 / 1,8 s | 2,6 | élite, passif | 290 | 36-54 | 4 plaques, 2 écailles, 2 grandes potions | 180 s |
 | Lynx des neiges | 14 | 420 | 13 / 1,1 s | 6,4 | **attaque à vue** (4,5 u), meute (2 u) | 84 | 8-13 | fourrure de givre (65 %) | 16 s |
-| Cerf de givre | 15 | 540 | 20 / 1,7 s | 5 | passif | 112 | 10-16 | bois de cerf givré (60 %) | 24 s |
+| Cerf de givre | 15 | 540 | 18 / 1,7 s | 5 | passif | 112 | 10-16 | bois de cerf givré (60 %) | 24 s |
 | **Griffe-Blanche** | 16 | 1 300 | 26 / 1,3 s | 6,4 | élite, passif | 340 | 44-66 | 4 fourrures, 2 bois de cerf, 2 grandes potions | 180 s |
 
 - **Passifs tant qu'on ne les attaque pas**, élites compris. Seuls les deux prédateurs des zones de
