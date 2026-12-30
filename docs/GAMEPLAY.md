@@ -239,6 +239,11 @@ vers sa première zone de chasse. « Avis pour la lisière », proposée par Edd
 village » rendue, renforce ce guidage village → Lisière en confiant à son tour un avis à porter à
 Perrin.
 
+« Une commande de pointes pour Bruni » prolonge le fil narratif de Cael : après avoir empenné ses
+flèches avec des plumes de harfang (« Des plumes pour les flèches »), la guetteuse confie à Bruni
+la forgeronne la fabrication des pointes, sous la forme de l'objet de quête « Commande de Cael »
+remis à l'acceptation puis consommé à la remise.
+
 ### Contrats du jour
 
 - **Edda la crieuse** propose chaque jour (UTC) **trois contrats au plus, un par genre** : chasse
