@@ -105,7 +105,7 @@ export const MOB_TYPES: Record<string, MobTypeDef> = {
   },
   // --- Crêtes de Givre (13-16)
   'lynx-des-neiges': {
-    type: 'lynx-des-neiges', name: 'Lynx des neiges', level: 14, maxHp: 420, damage: 17, speed: 6.4, aggroRange: 4.5, assistRange: 2,
+    type: 'lynx-des-neiges', name: 'Lynx des neiges', level: 14, maxHp: 420, damage: 13, speed: 6.4, aggroRange: 4.5, assistRange: 2,
     attackRange: 2.0, attackCooldownMs: 1100, leashRange: 12, xp: 84, goldMin: 8, goldMax: 13, respawnMs: 16000, wanderRadius: 6,
     drops: [{ item: 'fourrure-de-givre', chance: 0.65, count: 1 }],
   },

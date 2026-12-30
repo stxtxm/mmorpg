@@ -159,6 +159,11 @@ describe('IA des mobs', () => {
     }
   });
 
+  it('équilibrage : le lynx des neiges inflige 13 dégâts (Crêtes de Givre, cible deathsPerHour)', () => {
+    expect(node.MOB_TYPES['lynx-des-neiges'].damage).toBe(13);
+    expect(cf.MOB_TYPES['lynx-des-neiges'].damage).toBe(13);
+  });
+
   it('équilibrage : le lynx des neiges a un rayon de meute de 2 u (Crêtes de Givre, cible deathsPerHour)', () => {
     expect(node.MOB_TYPES['lynx-des-neiges'].assistRange).toBe(2);
     expect(cf.MOB_TYPES['lynx-des-neiges'].assistRange).toBe(2);

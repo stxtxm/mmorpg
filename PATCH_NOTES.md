@@ -1,5 +1,9 @@
 # Notes de patch
 
+## 2026-12-29 · Équilibrage : zones.cretes.deathsPerHour = 8.83 (fourchette ≤ 4) (#319)
+- Lynx des neiges (Crêtes de Givre) : dégâts ramenés de 17 à 13 (−24 %, deux pas de 10 %, arrondi) pour réduire les morts par heure aux Crêtes (cible `deathsPerHour`), le pas unique (17 → 15) n’ayant pas suffi selon la simulation A/B.
+- `server/src/mobs.ts` et `server/cloudflare/src/mobs.ts` mis à jour à l’identique, `docs/GAMEPLAY.md` et test de régression ajustés.
+
 ## 2026-12-28 · Un sachet pour Mira : Ysolde envoie des herbes au village (#315)
 - Nouvelle quête de livraison `q-sachet-ysolde` « Un sachet pour Mira » : après « La brume en flacon » (niveau 7), Ysolde l’ermite confie un « Sachet d’herbes » (🌿) à remettre à Mira la marchande (490 XP et 30 or).
 - Objet `sachet-d-herbes` remis à l’acceptation puis consommé à la remise ; catalogue identique côté Node et Cloudflare, documentation `docs/GAMEPLAY.md` et tests dédiés mis à jour.
