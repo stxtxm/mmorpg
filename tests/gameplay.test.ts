@@ -1047,6 +1047,7 @@ describe('quête de forge « Des bois pour la forge » (#336)', () => {
   it('rendu : 6 bois consommés chez Bruni, 3 530 XP, 100 or et une grande potion', () => {
     const accepted = node.acceptQuest(done, q, { 'bois-de-cerf': 7 }, 10);
     const state = accepted.quests.find((x) => x.id === q.id)!;
+    expect(node.questsInProgressAt('npc-forgeron', accepted.quests).map((x) => x.id)).toContain('q-bois-forge');
     expect(node.questReady(q, state, { 'bois-de-cerf': 5 })).toBe(false);
     expect(node.objectiveProgress(q, state, { 'bois-de-cerf': 7 })).toEqual([6]);
     expect(node.questReady(q, state, { 'bois-de-cerf': 6 })).toBe(true);
@@ -1059,6 +1060,7 @@ describe('quête de forge « Des bois pour la forge » (#336)', () => {
     expect(rewarded.xp).toBe(3530);
     expect(rewarded.gold).toBe(100);
     expect(rewarded.items['potion-majeure']).toBe(1);
+    expect(node.questsInProgressAt('npc-forgeron', turned.quests).map((x) => x.id)).not.toContain('q-bois-forge');
     expect(node.questOffers('npc-forgeron', turned.quests, 14).map((x) => x.id)).not.toContain('q-bois-forge');
   });
 });
