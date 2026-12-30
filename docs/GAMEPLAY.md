@@ -224,10 +224,11 @@ objets de départ et redevient disponible.
 | Des fourrures pour la forge | Bruni | 13 | Des plaques pour la forge, Fourrures pour l'hiver | rapporter 8 fourrures de givre | 3 040 XP, 100 or, grande potion |
 | Les seigneurs des crêtes | Halvard | 14 | Ombres blanches | vaincre 6 cerfs de givre | 3 530 XP, 115 or, grande potion |
 | Des bois pour les lances | Halvard | 14 | Les seigneurs des crêtes | rapporter 6 bois de cerf givré | 3 530 XP, 100 or |
+| Des bois pour la forge | Bruni | 14 | Des fourrures pour la forge, Des bois pour les lances | rapporter 6 bois de cerf givré | 3 530 XP, 100 or, grande potion |
 | Griffe-Blanche | Halvard | 15 | Les seigneurs des crêtes | vaincre Griffe-Blanche | 6 750 XP, 200 or, 3 grandes potions |
 | Le rapport du veilleur | Halvard → Aldric | 15 | Griffe-Blanche | remettre le rapport du veilleur | 2 250 XP, 150 or |
 
-Les 57 quêtes rapportent 66 464 XP, le tiers du chemin jusqu'au niveau 16. Règle pour le contenu
+Les 58 quêtes rapportent 69 994 XP, le tiers du chemin jusqu'au niveau 16. Règle pour le contenu
 futur : quête ordinaire = 18 % de `xpToNext(niveau requis)`, quête d'élite = 30 %, livraison = 10 %
 (les quêtes du village gardent leurs valeurs ; les deux élites de niveau 9, Œil-Pâle et le
 Patriarche, sont à 1 756 XP, « Le repaire des vieux ours » à 551 XP et « Renfort aux Bois des
