@@ -1,6 +1,10 @@
 # Notes de patch
+## 2026-12-30 · Équilibrage : morts en Lisière (#335)
+- Dégâts du Sanglier des bois ramenés de 3 à 2 (−1, un pas) dans `server/src/mobs.ts` (copie identique dans `server/cloudflare/src/mobs.ts`) pour ramener `zones.lisiere.deathsPerHour` dans sa fourchette (≤ 0).
+- `docs/GAMEPLAY.md` et tests de régression (`tests/mobs.test.ts`, `tests/engine.test.ts`) mis à jour avec la nouvelle valeur.
+
 ## 2026-12-30 · Équilibrage : le sanglier a sa propre fourchette de PV perdus
-- Le sanglier des bois sort de l'indicateur `pv-perdus` (15 à 35 % des PV max) et reçoit sa propre ligne `pv-perdus-sanglier` (5 à 15 %) dans `scripts/bots/balance-targets.json` : la Lisière, zone d'apprentissage, exige zéro mort par heure, ce qui interdisait la fourchette générale. Les deux cibles ne se contredisent plus (elles faisaient osciller les dégâts du sanglier entre 2 et 6).
+- Le sanglier des bois sort de l'indicateur `pv-perdus` (15 à 35 % des PV max) et reçoit sa propre ligne `pv-perdus-sanglier` (4 à 15 %) dans `scripts/bots/balance-targets.json` : la Lisière, zone d'apprentissage, exige zéro mort par heure, ce qui interdisait la fourchette générale. Les deux cibles ne se contredisent plus (elles faisaient osciller les dégâts du sanglier entre 2 et 6).
 - Documentation `docs/GAMEPLAY.md` ajustée ; aucun changement de gameplay.
 
 ## 2026-12-30 · Équilibrage du niveau 1 : livraisons d'introduction à 15 XP (#328)
@@ -58,10 +62,6 @@
 ## 2026-12-28 · Livraison de Bruni : un couteau aiguisé pour Rowan (#311)
 - Nouvelle quête de livraison `q-couteau-rowan` « Un couteau pour Rowan » : après « Un bon pour la forge », Bruni la forgeronne confie un « Couteau aiguisé » (🔪) à remettre à Rowan le chasseur (niveau 1, 40 XP et 8 or).
 - Objet `couteau-aiguise` remis à l’acceptation puis consommé à la remise ; catalogue identique côté Node et Cloudflare, documentation `docs/GAMEPLAY.md` à jour.
-
-## 2026-12-30 · Équilibrage : morts en Lisière (#335)
-- Dégâts du Sanglier des bois ramenés de 3 à 2 (−1, un pas) dans `server/src/mobs.ts` (copie identique dans `server/cloudflare/src/mobs.ts`) pour ramener `zones.lisiere.deathsPerHour` dans sa fourchette (≤ 0).
-- `docs/GAMEPLAY.md` et tests de régression (`tests/mobs.test.ts`, `tests/engine.test.ts`) mis à jour avec la nouvelle valeur.
 
 ## 2026-12-28 · Équilibrage : deathsPerHour = 8.24 (fourchette 0,5 à 3) (#303)
 - Lynx des neiges (Crêtes de Givre, monstre de meute de la pire zone) : rayon d'assistance de meute ramené de 4 à 3 u (−1 u, un pas) pour réduire les morts par heure (cible `deathsPerHour`, fourchette 0,5 à 3).

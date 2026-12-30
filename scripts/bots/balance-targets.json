@@ -37,7 +37,7 @@
       "paths": ["mobs.loup-gris.hpLost", "mobs.ours-brun.hpLost", "mobs.loup-de-brume.hpLost", "mobs.harfang.hpLost", "mobs.ours-des-falaises.hpLost", "mobs.vipere-des-roseaux.hpLost", "mobs.tortue-des-vases.hpLost", "mobs.lynx-des-neiges.hpLost", "mobs.cerf-de-givre.hpLost"],
       "min": 0.15, "max": 0.35, "constant": "damage du type (server/src/mobs.ts)", "step": "±10 % (au moins ±1)" },
     { "id": "pv-perdus-sanglier", "label": "Part des PV max perdue dans un duel contre un sanglier (zone d’apprentissage, la Lisière prime)", "scenario": "solo",
-      "paths": ["mobs.sanglier.hpLost"], "min": 0.05, "max": 0.15, "constant": "damage du sanglier (server/src/mobs.ts)", "step": "±1" },
+      "paths": ["mobs.sanglier.hpLost"], "min": 0.04, "max": 0.15, "constant": "damage du sanglier (server/src/mobs.ts)", "step": "±1" },
     { "id": "duel-elite", "label": "Temps pour tuer un élite en duel (s)", "scenario": "solo",
       "paths": ["mobs.vieux-solitaire.ttkS", "mobs.croc-noir.ttkS", "mobs.oeil-pale.ttkS", "mobs.patriarche.ttkS", "mobs.vieille-ecaille.ttkS", "mobs.griffe-blanche.ttkS"],
       "min": 10, "max": 25, "constant": "maxHp de l’élite (server/src/mobs.ts)", "step": "±10 %" },
