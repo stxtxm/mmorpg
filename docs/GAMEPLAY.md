@@ -79,7 +79,7 @@ gauche de l'écran) et `+Z` au **sud** (en bas).
 
 | Monstre | Niv. | PV | Dégâts / cadence | Vitesse | Comportement | XP | Or | Butin | Réapparition |
 |---|---|---|---|---|---|---|---|---|---|
-| Sanglier des bois | 2 | 120 | 4 / 1,3 s | 3,1 | passif | 20 | 1-3 | défense de sanglier (65 %) | 12 s |
+| Sanglier des bois | 2 | 120 | 3 / 1,3 s | 3,1 | passif | 20 | 1-3 | défense de sanglier (65 %) | 12 s |
 | **Vieux Solitaire** | 3 | 330 | 11 / 1,5 s | 3 | élite, passif | 70 | 8-14 | 3 défenses, potion de soin | 90 s |
 | Loup gris | 4 | 187 | 9 / 1,2 s | 4,2 | passif | 34 | 2-5 | croc de loup (81 %) | 14 s |
 | Ours brun | 6 | 260 | 13 / 1,6 s | 2,9 | passif | 58 | 4-8 | croc de loup (30 %) | 22 s |
@@ -92,8 +92,8 @@ gauche de l'écran) et `+Z` au **sud** (en bas).
 | Vipère des roseaux | 11 | 330 | 14 / 1 s | 6,2 | **attaque à vue** (4,5 u) | 68 | 6-10 | écaille de vipère (65 %) | 16 s |
 | Tortue des vases | 12 | 480 | 20 / 1,8 s | 2,4 | passif | 96 | 8-13 | plaque de carapace (60 %) | 24 s |
 | **La Vieille Écaille** | 13 | 1 200 | 25 / 1,8 s | 2,6 | élite, passif | 290 | 36-54 | 4 plaques, 2 écailles, 2 grandes potions | 180 s |
-| Lynx des neiges | 14 | 420 | 17 / 1,1 s | 6,4 | **attaque à vue** (4,5 u), meute (4 u) | 84 | 8-13 | fourrure de givre (65 %) | 16 s |
-| Cerf de givre | 15 | 540 | 22 / 1,7 s | 5 | passif | 112 | 10-16 | bois de cerf givré (60 %) | 24 s |
+| Lynx des neiges | 14 | 420 | 17 / 1,1 s | 6,4 | **attaque à vue** (4,5 u), meute (2 u) | 84 | 8-13 | fourrure de givre (65 %) | 16 s |
+| Cerf de givre | 15 | 540 | 20 / 1,7 s | 5 | passif | 112 | 10-16 | bois de cerf givré (60 %) | 24 s |
 | **Griffe-Blanche** | 16 | 1 300 | 26 / 1,3 s | 6,4 | élite, passif | 340 | 44-66 | 4 fourrures, 2 bois de cerf, 2 grandes potions | 180 s |
 
 - **Passifs tant qu'on ne les attaque pas**, élites compris. Seuls les deux prédateurs des zones de
@@ -176,6 +176,7 @@ objets de départ et redevient disponible.
 | Sangliers en pagaille | Rowan | 1 | — | vaincre 6 sangliers | 90 XP, 12 or, potion de soin |
 | Le rapport du chasseur | Rowan → Aldric | 1 | Sangliers en pagaille | remettre le rapport de chasse | 40 XP, 8 or |
 | Un bon pour la forge | Aldric → Bruni | 1 | Bienvenue à Clairière-du-Vent, Le rapport du chasseur | remettre le bon de commande | 40 XP, 8 or |
+| Un couteau pour Rowan | Bruni → Rowan | 1 | Un bon pour la forge | remettre le couteau aiguisé | 40 XP, 8 or |
 | Les défenses du forgeron | Bruni | 1 | Sangliers en pagaille | rapporter 4 défenses de sanglier | 120 XP, 18 or |
 | La lame du village | Bruni → Aldric | 1 | Les défenses du forgeron | remettre la lame du village | 150 XP, 25 or, potion de soin |
 | Ordre pour les Bois des Ombres | Aldric → Tomas | 4 | La lame du village | remettre l'ordre du maire | 160 XP, 20 or |
@@ -257,6 +258,8 @@ Perrin.
   quêtes rendues ; **200 pts** = contrat quotidien exclusif « Compagnon d'Edda » et titre associé.
 - Les contrats bonus s'ajoutent aux trois contrats ordinaires sans fermer leur genre ; ils se
   retirent comme les autres à minuit UTC. La réputation reste un état serveur en mémoire.
+- Au palier 2 (25 points), Mira la marchande accueille le joueur en lui rappelant que ses
+  potions coûtent 10 % moins cher chez elle ; c'est une ligne de dialogue sans autre effet.
 
 ## Économie : or, boutiques, revente, équipement
 
