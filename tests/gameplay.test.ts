@@ -1417,6 +1417,60 @@ describe('quête Un bon pour la forge : Aldric → Bruni après « Bienvenue » 
   });
 });
 
+describe('quête Une commande de pointes pour Bruni : Cael → Bruni après « Des plumes pour les flèches » (#329)', () => {
+  const quest = node.questById('q-commande-cael')!;
+  const plumesDone = [{ id: 'q-plumes', progress: [6], acceptedAt: 1, completedAt: 2 }];
+
+  it('objet de quête lisible, ni soin ni vendable', () => {
+    const item = node.itemById('commande-de-cael')!;
+    expect(item).toMatchObject({ id: 'commande-de-cael', name: 'Commande de Cael' });
+    expect(item.icon.length).toBeGreaterThan(0);
+    expect(item.description).toMatch(/Bruni/);
+    expect(item.description).toMatch(/pointes/);
+    expect(node.POTIONS['commande-de-cael']).toBeUndefined();
+    expect(node.SELL['commande-de-cael']).toBeUndefined();
+    for (const entries of Object.values(node.SHOPS)) {
+      expect(entries.some((e) => e.item === 'commande-de-cael')).toBe(false);
+    }
+  });
+
+  it('proposée par Cael après « Des plumes pour les flèches » au niveau 8, rendue à Bruni', () => {
+    expect(quest).toMatchObject({
+      title: 'Une commande de pointes pour Bruni',
+      giver: 'npc-guetteur', turnIn: 'npc-forgeron', zone: 'falaises', minLevel: 8, requires: ['q-plumes'],
+      startItems: [{ id: 'commande-de-cael', count: 1 }],
+      objectives: [{ kind: 'deliver', target: 'commande-de-cael', count: 1, label: 'Remettre la commande à Bruni' }],
+      rewards: { xp: 640, gold: 30, items: [{ id: 'potion-soin', count: 1 }] },
+    });
+    expect(quest.daily).toBeUndefined();
+    expect(node.questOffers('npc-guetteur', [], 8).map((q) => q.id)).not.toContain('q-commande-cael');
+    expect(node.questOffers('npc-guetteur', plumesDone, 7).map((q) => q.id)).not.toContain('q-commande-cael');
+    expect(node.questOffers('npc-guetteur', plumesDone, 8).map((q) => q.id)).toContain('q-commande-cael');
+    expect(node.questOffers('npc-forgeron', plumesDone, 8).map((q) => q.id)).not.toContain('q-commande-cael');
+    const full = Array.from({ length: node.MAX_ACTIVE_QUESTS }, (_, i) => ({ id: `x${i}`, progress: [], acceptedAt: 0 }));
+    expect(node.canAcceptQuest(quest, full, 8).ok).toBe(false);
+  });
+
+  it('livraison : commande remise au départ, consommée à Bruni, récompense créditée', () => {
+    expect(quest.rewards.xp).toBe(Math.round(0.1 * xpToNext(8)));
+    const accepted = node.acceptQuest(plumesDone, quest, {}, 10);
+    expect(node.countItem(accepted.items, 'commande-de-cael')).toBe(1);
+    const state = accepted.quests.find((q) => q.id === 'q-commande-cael')!;
+    expect(node.questReady(quest, state, accepted.items)).toBe(true);
+    expect(node.questTurnIns('npc-forgeron', accepted.quests, accepted.items).map((q) => q.id)).toContain('q-commande-cael');
+    expect(node.questTurnIns('npc-guetteur', accepted.quests, accepted.items).map((q) => q.id)).not.toContain('q-commande-cael');
+    const turned = node.turnInQuest(accepted.quests, quest, accepted.items, 20);
+    expect(node.countItem(turned.items, 'commande-de-cael')).toBe(0);
+    expect(turned.quests.find((q) => q.id === 'q-commande-cael')!.completedAt).toBe(20);
+    const rewarded = node.applyQuestRewards(quest, 8, 0, 0, turned.items);
+    expect(rewarded.gold).toBe(30);
+    expect(node.countItem(rewarded.items, 'potion-soin')).toBe(1);
+    expect(rewarded.xp).toBe(awardXp(8, 0, 640).xp);
+    expect(cf.questById('q-commande-cael')).toEqual(quest);
+    expect(cf.ITEMS['commande-de-cael']).toEqual(node.ITEMS['commande-de-cael']);
+  });
+});
+
 describe('quête Un couteau pour Rowan : Bruni → Rowan après « Un bon pour la forge » (#311)', () => {
   const quest = node.questById('q-couteau-rowan')!;
   const prerequisitesDone = [{ id: 'q-bon-bruni', progress: [1], acceptedAt: 1, completedAt: 2 }];

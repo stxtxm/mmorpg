@@ -123,6 +123,10 @@ export const ITEMS: Record<string, ItemDef> = {
     id: 'bon-de-commande', name: 'Bon de commande', icon: '📝',
     description: 'Un bon de commande signé du maire Aldric, à remettre à Bruni la forgeronne.',
   },
+  'commande-de-cael': {
+    id: 'commande-de-cael', name: 'Commande de Cael', icon: '📦',
+    description: 'Une commande scellée de pointes de flèches préparée par Cael la guetteuse, à remettre à Bruni la forgeronne.',
+  },
   'couteau-aiguise': {
     id: 'couteau-aiguise', name: 'Couteau aiguisé', icon: '🔪',
     description: 'Un couteau fraîchement aiguisé par Bruni, à remettre à Rowan le chasseur.',
@@ -874,6 +878,22 @@ export const QUESTS: QuestDef[] = [
     giver: 'npc-guetteur', turnIn: 'npc-guetteur', zone: 'falaises', minLevel: 8, requires: ['q-harfangs'],
     objectives: [{ kind: 'collect', target: 'plume-de-harfang', count: 6, label: 'Récupérer des plumes de harfang' }],
     rewards: { xp: 1150, gold: 45 },
+  },
+  {
+    id: 'q-commande-cael',
+    title: 'Une commande de pointes pour Bruni',
+    summary: 'Cael empenne ses flèches et veut des pointes dignes de ses harfangs. Elle confie une commande scellée à porter à Bruni la forgeronne au village.',
+    giver: 'npc-guetteur',
+    turnIn: 'npc-forgeron',
+    zone: 'falaises',
+    minLevel: 8,
+    requires: ['q-plumes'],
+    startItems: [{ id: 'commande-de-cael', count: 1 }],
+    objectives: [
+      { kind: 'deliver', target: 'commande-de-cael', count: 1, label: 'Remettre la commande à Bruni' },
+    ],
+    // Livraison : 10 % de xpToNext(8) = 640 XP, même barème que « Le baume d’Ysolde ».
+    rewards: { xp: 640, gold: 30, items: [{ id: 'potion-soin', count: 1 }] },
   },
   {
     id: 'q-gardiens', title: 'Gardiens des falaises', summary: 'Harfangs et ours se disputent la crête. Cael veut une chasse qui rappelle aux deux espèces qui tient le sentier.',

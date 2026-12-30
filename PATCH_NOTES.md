@@ -1,5 +1,9 @@
 # Notes de patch
 
+## 2026-12-30 · Quête de Cael : une commande de pointes pour Bruni (#329)
+- Nouvelle quête de livraison `q-commande-cael` « Une commande de pointes pour Bruni » : après « Des plumes pour les flèches » (niveau 8, Falaises du Sud), Cael confie la « Commande de Cael » (📦) à remettre à Bruni la forgeronne au village (640 XP, 30 or, potion de soin).
+- Objet `commande-de-cael` remis à l’acceptation puis consommé à la remise ; catalogue identique côté Node et Cloudflare, documentation `docs/GAMEPLAY.md` et test dédié à jour.
+
 ## 2026-12-29 · Retrait du code mort des événements aléatoires (#324)
 - Suppression du bloc « Événements aléatoires » jamais branché dans `server/src/gameplay.ts` et sa copie `server/cloudflare/src/gameplay.ts` (état global mutable, `Math.random`/`Date.now` hors contrat du moteur).
 - Suppression des tests associés dans `tests/gameplay.test.ts` ; les deux copies de `gameplay.ts` restent identiques et aucun comportement de jeu n’est modifié.
