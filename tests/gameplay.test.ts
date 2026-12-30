@@ -460,6 +460,21 @@ describe('contenu RPG (village, objets, PNJ, quêtes)', () => {
     expect(cf.questById('q-eclaireur')).toEqual(q);
   });
 
+  it('quête Bienvenue à Clairière-du-Vent : quête principale du niveau 1, XP réduite d’un pas pour l’équilibrage', () => {
+    const q = node.questById('q-bienvenue')!;
+    expect(q).toMatchObject({
+      giver: 'npc-maire', turnIn: 'npc-marchande',
+      startItems: [{ id: 'lettre-du-maire', count: 1 }],
+      objectives: [{ kind: 'deliver', target: 'lettre-du-maire', count: 1 }],
+      rewards: { xp: 15, gold: 8 },
+    });
+    // Réglage d’équilibrage : niveau 1 trop court (levels.1.minutes = 0.24, fourchette 0.4-0.8),
+    // XP de la livraison d’introduction réduite d’un cran (40 → 15) pour allonger le niveau 1 sans faire sortir doneH.
+    expect(q.rewards.xp).toBe(15);
+    expect(node.applyQuestRewards(q, 1, 0, 0, {}).xp).toBe(15);
+    expect(cf.questById('q-bienvenue')).toEqual(q);
+  });
+
   it('quête Piquets pour la lisière : Perrin, niveau 3 après Tenir la lisière, 6 défenses de sanglier', () => {
     const q = node.questById('q-piquets-perrin')!;
     expect(q).toMatchObject({
@@ -1328,7 +1343,7 @@ describe('quête La voix du village : Aldric → Edda après « Bienvenue » (#2
       giver: 'npc-maire', turnIn: 'npc-crieuse', minLevel: 1, requires: ['q-bienvenue'],
       startItems: [{ id: 'proclamation-du-maire', count: 1 }],
       objectives: [{ kind: 'deliver', target: 'proclamation-du-maire', count: 1 }],
-      rewards: { xp: 40, gold: 8 },
+      rewards: { xp: 15, gold: 8 },
     });
     expect(quest.zone).toBeUndefined();
     expect(quest.daily).toBeUndefined();
@@ -1341,7 +1356,7 @@ describe('quête La voix du village : Aldric → Edda après « Bienvenue » (#2
   });
 
   it('livraison : l’objet est remis au départ, consommé au rendu, récompense créditée', () => {
-    expect(quest.rewards).toEqual({ xp: 40, gold: 8 });
+    expect(quest.rewards).toEqual({ xp: 15, gold: 8 });
     const accepted = node.acceptQuest(welcomeDone, quest, {}, 10);
     expect(node.countItem(accepted.items, 'proclamation-du-maire')).toBe(1);
     const state = accepted.quests.find((q) => q.id === 'q-proclamation-edda')!;
@@ -1353,7 +1368,7 @@ describe('quête La voix du village : Aldric → Edda après « Bienvenue » (#2
     expect(turned.quests.find((q) => q.id === 'q-proclamation-edda')!.completedAt).toBe(20);
     const rewarded = node.applyQuestRewards(quest, 1, 0, 0, turned.items);
     expect(rewarded.gold).toBe(8);
-    expect(rewarded.xp).toBe(awardXp(1, 0, 40).xp);
+    expect(rewarded.xp).toBe(awardXp(1, 0, 15).xp);
     expect(cf.questById('q-proclamation-edda')).toEqual(quest);
     expect(cf.ITEMS['proclamation-du-maire']).toEqual(node.ITEMS['proclamation-du-maire']);
   });

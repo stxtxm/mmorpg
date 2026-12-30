@@ -1,4 +1,7 @@
 # Notes de patch
+## 2026-12-30 · Équilibrage du niveau 1 : livraisons d'introduction à 15 XP (#328)
+- XP des deux livraisons d'introduction du village, « Bienvenue à Clairière-du-Vent » et « La voix du village », ramenée de 40 à 15 (un pas de −15 %, `server/src/gameplay.ts` puis copie identique dans `server/cloudflare/src/gameplay.ts`) : la simulation solo mesurée `levels.1.minutes` à 0,46 min (fourchette 0,4 à 0,8), niveau 1 dans sa fourchette.
+
 
 ## 2026-12-30 · Équilibrage : assistRange lynx des neiges réduite aux Crêtes (#319)
 - Lynx des neiges (Crêtes de Givre, monstre de meute) : rayon d'assistance ramené de 2 à 1 u (−1 u, un pas) pour réduire les morts par heure (cible `zones.cretes.deathsPerHour`, fourchette ≤ 4).

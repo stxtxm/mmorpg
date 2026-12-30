@@ -169,8 +169,8 @@ objets de départ et redevient disponible.
 
 | Quête | PNJ (prise → remise) | Niv. | Après | Objectif | Récompense |
 |---|---|---|---|---|---|
-| Bienvenue à Clairière-du-Vent | Aldric → Mira | 1 | — | remettre la lettre cachetée | 40 XP, 8 or |
-| La voix du village | Aldric → Edda | 1 | Bienvenue à Clairière-du-Vent | remettre la proclamation du maire | 40 XP, 8 or |
+| Bienvenue à Clairière-du-Vent | Aldric → Mira | 1 | — | remettre la lettre cachetée | 15 XP, 8 or |
+| La voix du village | Aldric → Edda | 1 | Bienvenue à Clairière-du-Vent | remettre la proclamation du maire | 15 XP, 8 or |
 | Avis pour la lisière | Edda → Perrin | 2 | La voix du village | remettre l'avis d'Edda | 40 XP, 10 or |
 | Un colis pour l'éclaireur | Mira → Perrin | 2 | Bienvenue à Clairière-du-Vent | remettre le colis de marchandises | 40 XP, 10 or |
 | Sangliers en pagaille | Rowan | 1 | — | vaincre 6 sangliers | 90 XP, 12 or, potion de soin |
@@ -228,11 +228,11 @@ objets de départ et redevient disponible.
 | Griffe-Blanche | Halvard | 15 | Les seigneurs des crêtes | vaincre Griffe-Blanche | 6 750 XP, 200 or, 3 grandes potions |
 | Le rapport du veilleur | Halvard → Aldric | 15 | Griffe-Blanche | remettre le rapport du veilleur | 2 250 XP, 150 or |
 
-Les 58 quêtes rapportent 69 994 XP, le tiers du chemin jusqu'au niveau 16. Règle pour le contenu
+Les 58 quêtes rapportent 69 944 XP, le tiers du chemin jusqu'au niveau 16. Règle pour le contenu
 futur : quête ordinaire = 18 % de `xpToNext(niveau requis)`, quête d'élite = 30 %, livraison = 10 %
-(les quêtes du village gardent leurs valeurs ; les deux élites de niveau 9, Œil-Pâle et le
-Patriarche, sont à 1 756 XP, « Le repaire des vieux ours » à 551 XP et « Renfort aux Bois des
-Ombres » à 245 XP, après réglage par la simulation).
+(les livraisons d’introduction du village « Bienvenue à Clairière-du-Vent » et « La voix du village »
+sont à 15 XP après réglage par la simulation, les deux élites de niveau 9, Œil-Pâle et le Patriarche,
+sont à 1 756 XP, « Le repaire des vieux ours » à 551 XP et « Renfort aux Bois des Ombres » à 245 XP).
 
 « Un colis pour l'éclaireur » sert de transition : Mira, une fois « Bienvenue à Clairière-du-Vent »
 rendue, envoie le joueur porter son colis à Perrin, l'avant-poste de la Lisière, et le guide ainsi

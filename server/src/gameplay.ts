@@ -494,7 +494,9 @@ export const QUESTS: QuestDef[] = [
     objectives: [
       { kind: 'deliver', target: 'lettre-du-maire', count: 1, label: 'Remettre la lettre à Mira' },
     ],
-    rewards: { xp: 40, gold: 8 },
+    // Réglage d’équilibrage du niveau 1 (levels.1.minutes) : XP d’introduction ramenée à 15 (un pas de −15 % répété).
+    // Le niveau 1 était trop court ; cette baisse d’XP des livraisons d’introduction l’allonge sans sortir doneH de sa fourchette.
+    rewards: { xp: 15, gold: 8 },
   },
   {
     id: 'q-proclamation-edda',
@@ -508,8 +510,8 @@ export const QUESTS: QuestDef[] = [
     objectives: [
       { kind: 'deliver', target: 'proclamation-du-maire', count: 1, label: 'Remettre la proclamation à Edda' },
     ],
-    // Livraison de début de jeu : même barème que « Bienvenue à Clairière-du-Vent ».
-    rewards: { xp: 40, gold: 8 },
+    // Livraison de début de jeu : même barème que « Bienvenue à Clairière-du-Vent » (réglé à 15 XP pour levels.1.minutes).
+    rewards: { xp: 15, gold: 8 },
   },
   {
     id: 'q-avis-perrin',
