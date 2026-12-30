@@ -1,5 +1,9 @@
 # Notes de patch
 
+## 2026-12-28 · Équilibrage : dégâts du sanglier en Lisière (#304)
+- Dégâts du Sanglier des bois ramenés de 4 à 3 (−1, un pas) dans `server/src/mobs.ts` (copie identique dans le worker Cloudflare) pour ramener `zones.lisiere.deathsPerHour` dans sa fourchette (≤ 0).
+- `docs/GAMEPLAY.md` et tests du moteur/mobs mis à jour avec la nouvelle valeur.
+
 ## 2026-12-28 · Nouvelle ligne de dialogue pour Mira à réputation 2 (#305)
 - Mira la marchande débloque une ligne de dialogue à partir de 25 points de réputation d’Edda : « Avec 25 points de réputation, vos potions coûtent 10 % moins cher chez moi. »
 - Ligne ajoutée dans `NpcDef` (`server/src/gameplay.ts`, copie identique Cloudflare), affichée via le catalogue d’accueil du joueur, sans changement de protocole ni de persistance ; test dédié dans `tests/gameplay.test.ts` et `tests/engine.test.ts`, documentation `docs/GAMEPLAY.md` à jour.
