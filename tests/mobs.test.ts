@@ -57,6 +57,12 @@ describe('apparition des mobs', () => {
     expect(cf.mobType('ours-des-falaises').damage).toBe(13);
     expect(node.mobType('patriarche').damage).toBe(14);
     expect(cf.mobType('patriarche').damage).toBe(14);
+    // Réglage d'équilibrage des Falaises du Sud : harfang des falaises à 8 dégâts (docs/GAMEPLAY.md).
+    expect(node.mobType('harfang').damage).toBe(8);
+    expect(cf.mobType('harfang').damage).toBe(8);
+    // Réglage d'équilibrage de la Lisière : sanglier des bois à 3 dégâts (docs/GAMEPLAY.md).
+    expect(node.mobType('sanglier').damage).toBe(3);
+    expect(cf.mobType('sanglier').damage).toBe(3);
   });
 });
 
@@ -153,13 +159,29 @@ describe('IA des mobs', () => {
     }
   });
 
-  it('équilibrage : le lynx des neiges a un rayon de meute de 4 u (Crêtes de Givre, cible deathsPerHour)', () => {
-    expect(node.MOB_TYPES['lynx-des-neiges'].assistRange).toBe(4);
+  it('équilibrage : le lynx des neiges inflige 13 dégâts (Crêtes de Givre, cible deathsPerHour)', () => {
+    expect(node.MOB_TYPES['lynx-des-neiges'].damage).toBe(13);
+    expect(cf.MOB_TYPES['lynx-des-neiges'].damage).toBe(13);
+  });
+
+  it('équilibrage : le lynx des neiges a un rayon de meute de 2 u (Crêtes de Givre, cible deathsPerHour)', () => {
+    expect(node.MOB_TYPES['lynx-des-neiges'].assistRange).toBe(2);
+    expect(cf.MOB_TYPES['lynx-des-neiges'].assistRange).toBe(2);
+  });
+
+  it('équilibrage : le cerf de givre inflige 20 dégâts (Crêtes de Givre, cible deathsPerHour)', () => {
+    expect(node.MOB_TYPES['cerf-de-givre'].damage).toBe(20);
+    expect(cf.MOB_TYPES['cerf-de-givre'].damage).toBe(20);
   });
 
   it('équilibrage : la tortue des vases inflige 20 dégâts (Marais du Couchant, cible deathsPerHour)', () => {
     expect(node.MOB_TYPES['tortue-des-vases'].damage).toBe(20);
     expect(cf.MOB_TYPES['tortue-des-vases'].damage).toBe(20);
+  });
+
+  it('équilibrage : le loup gris inflige 8 dégâts (Bois des Ombres, cible zones.bois-sombres.deathsPerHour)', () => {
+    expect(node.MOB_TYPES['loup-gris'].damage).toBe(8);
+    expect(cf.MOB_TYPES['loup-gris'].damage).toBe(8);
   });
 
   it('élites : un par zone, passifs, endurants, lents à revenir ; les potions ne tombent que sur eux', () => {

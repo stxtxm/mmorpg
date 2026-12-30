@@ -38,7 +38,7 @@ export interface MobTypeDef {
 // en repos ou en or. Dans l'ordre des zones.
 export const MOB_TYPES: Record<string, MobTypeDef> = {
   sanglier: {
-    type: 'sanglier', name: 'Sanglier des bois', level: 2, maxHp: 120, damage: 4, speed: 3.1, aggroRange: 0,
+    type: 'sanglier', name: 'Sanglier des bois', level: 2, maxHp: 120, damage: 3, speed: 3.1, aggroRange: 0,
     attackRange: 1.9, attackCooldownMs: 1300, leashRange: 14, xp: 20, goldMin: 1, goldMax: 3, respawnMs: 12000, wanderRadius: 5,
     drops: [{ item: 'defense-sanglier', chance: 0.65, count: 1 }],
   },
@@ -48,7 +48,7 @@ export const MOB_TYPES: Record<string, MobTypeDef> = {
     drops: [{ item: 'defense-sanglier', chance: 1, count: 3 }, { item: 'potion-soin', chance: 1, count: 1 }],
   },
   'loup-gris': {
-    type: 'loup-gris', name: 'Loup gris', level: 4, maxHp: 187, damage: 9, speed: 4.2, aggroRange: 0, assistRange: 0,
+    type: 'loup-gris', name: 'Loup gris', level: 4, maxHp: 187, damage: 8, speed: 4.2, aggroRange: 0, assistRange: 0,
     attackRange: 2.0, attackCooldownMs: 1200, leashRange: 12, xp: 34, goldMin: 2, goldMax: 5, respawnMs: 14000, wanderRadius: 4,
     drops: [{ item: 'croc-de-loup', chance: 0.81, count: 1 }],
   },
@@ -73,7 +73,7 @@ export const MOB_TYPES: Record<string, MobTypeDef> = {
     drops: [{ item: 'essence-de-brume', chance: 1, count: 4 }, { item: 'potion-majeure', chance: 1, count: 1 }],
   },
   harfang: {
-    type: 'harfang', name: 'Harfang des falaises', level: 8, maxHp: 250, damage: 12, speed: 6.2, aggroRange: 0, assistRange: 4,
+    type: 'harfang', name: 'Harfang des falaises', level: 8, maxHp: 250, damage: 8, speed: 6.2, aggroRange: 0, assistRange: 4,
     attackRange: 2.1, attackCooldownMs: 1100, leashRange: 13, xp: 54, goldMin: 3, goldMax: 7, respawnMs: 16000, wanderRadius: 6,
     drops: [{ item: 'plume-de-harfang', chance: 0.7, count: 1 }],
   },
@@ -105,12 +105,12 @@ export const MOB_TYPES: Record<string, MobTypeDef> = {
   },
   // --- Crêtes de Givre (13-16)
   'lynx-des-neiges': {
-    type: 'lynx-des-neiges', name: 'Lynx des neiges', level: 14, maxHp: 420, damage: 17, speed: 6.4, aggroRange: 4.5, assistRange: 4,
+    type: 'lynx-des-neiges', name: 'Lynx des neiges', level: 14, maxHp: 420, damage: 13, speed: 6.4, aggroRange: 4.5, assistRange: 2,
     attackRange: 2.0, attackCooldownMs: 1100, leashRange: 12, xp: 84, goldMin: 8, goldMax: 13, respawnMs: 16000, wanderRadius: 6,
     drops: [{ item: 'fourrure-de-givre', chance: 0.65, count: 1 }],
   },
   'cerf-de-givre': {
-    type: 'cerf-de-givre', name: 'Cerf de givre', level: 15, maxHp: 540, damage: 22, speed: 5.0, aggroRange: 0,
+    type: 'cerf-de-givre', name: 'Cerf de givre', level: 15, maxHp: 540, damage: 20, speed: 5.0, aggroRange: 0,
     attackRange: 2.4, attackCooldownMs: 1700, leashRange: 11, xp: 112, goldMin: 10, goldMax: 16, respawnMs: 24000, wanderRadius: 4,
     drops: [{ item: 'bois-de-cerf', chance: 0.6, count: 1 }],
   },
