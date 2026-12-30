@@ -58,7 +58,7 @@ export const MOB_TYPES: Record<string, MobTypeDef> = {
     drops: [{ item: 'croc-de-loup', chance: 0.3, count: 1 }],
   },
   'croc-noir': {
-    type: 'croc-noir', name: 'Croc-Noir, alpha de la meute', level: 7, maxHp: 520, damage: 14, speed: 4.4, aggroRange: 0, assistRange: 5,
+    type: 'croc-noir', name: 'Croc-Noir, alpha de la meute', level: 7, maxHp: 520, damage: 13, speed: 4.4, aggroRange: 0, assistRange: 5,
     attackRange: 2.1, attackCooldownMs: 1300, leashRange: 13, xp: 140, goldMin: 16, goldMax: 26, respawnMs: 120000, wanderRadius: 4, elite: true,
     drops: [{ item: 'croc-de-loup', chance: 1, count: 4 }, { item: 'potion-soin', chance: 1, count: 2 }],
   },

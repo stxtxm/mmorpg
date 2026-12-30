@@ -184,6 +184,11 @@ describe('IA des mobs', () => {
     expect(cf.MOB_TYPES['loup-gris'].damage).toBe(8);
   });
 
+  it('équilibrage : Croc-Noir inflige 13 dégâts (Bois des Ombres, cible zones.bois-sombres.deathsPerHour)', () => {
+    expect(node.MOB_TYPES['croc-noir'].damage).toBe(13);
+    expect(cf.MOB_TYPES['croc-noir'].damage).toBe(13);
+  });
+
   it('élites : un par zone, passifs, endurants, lents à revenir ; les potions ne tombent que sur eux', () => {
     for (const z of ZONES) {
       const elites = z.spawns.filter((s) => node.MOB_TYPES[s.type].elite);
