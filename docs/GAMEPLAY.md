@@ -90,7 +90,7 @@ gauche de l'écran) et `+Z` au **sud** (en bas).
 | Ours des falaises | 9 | 350 | 13 / 1,7 s | 3 | passif | 76 | 5-9 | griffe d'ours (60 %) | 24 s |
 | **Patriarche des falaises** | 10 | 900 | 14 / 1,7 s | 3,1 | élite, passif | 230 | 26-40 | 4 griffes, grande potion | 150 s |
 | Vipère des roseaux | 11 | 330 | 13 / 1 s | 6,2 | **attaque à vue** (4,5 u) | 68 | 6-10 | écaille de vipère (65 %) | 16 s |
-| Tortue des vases | 12 | 480 | 18 / 1,8 s | 2,4 | passif | 96 | 8-13 | plaque de carapace (60 %) | 24 s |
+| Tortue des vases | 12 | 480 | 20 / 1,8 s | 2,4 | passif | 96 | 8-13 | plaque de carapace (60 %) | 24 s |
 | **La Vieille Écaille** | 13 | 1 200 | 25 / 1,8 s | 2,6 | élite, passif | 290 | 36-54 | 4 plaques, 2 écailles, 2 grandes potions | 180 s |
 | Lynx des neiges | 14 | 420 | 13 / 1,1 s | 6,4 | **attaque à vue** (4,5 u), meute (2 u) | 84 | 8-13 | fourrure de givre (65 %) | 16 s |
 | Cerf de givre | 15 | 540 | 18 / 1,7 s | 5 | passif | 112 | 10-16 | bois de cerf givré (60 %) | 24 s |
