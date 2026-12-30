@@ -1,5 +1,9 @@
 # Notes de patch
 
+## 2026-12-30 · Équilibrage : dégâts du sanglier en Lisière (#304)
+- Dégâts du Sanglier des bois ramenés de 3 à 2 (−1, un pas) dans `server/src/mobs.ts` (copie identique dans le worker Cloudflare) pour ramener `zones.lisiere.deathsPerHour` dans sa fourchette (≤ 0).
+- `docs/GAMEPLAY.md` et tests du moteur/mobs mis à jour avec la nouvelle valeur.
+
 ## 2026-12-28 · Équilibrage : dégâts du sanglier en Lisière (#304)
 - Dégâts du Sanglier des bois ramenés de 4 à 3 (−1, un pas) dans `server/src/mobs.ts` (copie identique dans le worker Cloudflare) pour ramener `zones.lisiere.deathsPerHour` dans sa fourchette (≤ 0).
 - `docs/GAMEPLAY.md` et tests du moteur/mobs mis à jour avec la nouvelle valeur.

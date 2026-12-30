@@ -124,7 +124,7 @@ describe('fourchettes d’équilibrage (scripts/bots/balance-targets.json)', () 
   });
 });
 
-describe('morts en Lisière (issue #289) : le sanglier à 4 dégâts ramène la zone dans sa fourchette', () => {
+describe('morts en Lisière (issue #289) : le sanglier à 2 dégâts ramène la zone dans sa fourchette', () => {
   it('scénario `solo`, deux mondes sur 20 minutes : les morts en Lisière restent bornées et le sanglier tient sa fenêtre de PV perdus', () => {
     const r = simulate({ worlds: 2, bots: 1, hours: 1 / 3, seed: 1 });
     const lisiere = r.balance.zones.lisiere;
@@ -134,7 +134,7 @@ describe('morts en Lisière (issue #289) : le sanglier à 4 dégâts ramène la 
     expect(lisiere.deaths).toBeLessThanOrEqual(6);
     expect(lisiere.deathsPerHour).toBeLessThan(60);
     expect(r.balance.mobs.sanglier.hpLost).not.toBeNull();
-    expect(r.balance.mobs.sanglier.hpLost!).toBeGreaterThanOrEqual(0.08);
+    expect(r.balance.mobs.sanglier.hpLost!).toBeGreaterThanOrEqual(0.05);
     expect(r.balance.mobs.sanglier.hpLost!).toBeLessThanOrEqual(0.35);
   }, 120_000);
 });
