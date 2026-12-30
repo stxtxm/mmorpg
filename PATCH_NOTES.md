@@ -4,6 +4,26 @@
 - Dégâts de la Vipère des roseaux (Marais du Couchant, type le plus meurtrier de la pire zone) ramenés de 14 à 13 (−1, un pas, ≈ −7 %) dans `server/src/mobs.ts` (copie identique dans le worker Cloudflare) pour réduire les morts par heure (cible `deathsPerHour`, fourchette 0,5 à 3).
 - `docs/GAMEPLAY.md` et le test vitest des mobs mis à jour avec la nouvelle valeur.
 
+## 2026-12-30 · Quête de forge « Des bois pour la forge » (#336)
+- Nouvelle quête de collecte `q-bois-forge` « Des bois pour la forge » confiée par Bruni aux Crêtes de Givre (niveau 14, après « Des fourrures pour la forge » et « Des bois pour les lances ») : rapporter 6 bois de cerf givré contre 3 530 XP, 100 or et une grande potion.
+- Définition ajoutée dans `server/src/gameplay.ts` et copie identique côté Cloudflare, documentation `docs/GAMEPLAY.md` à jour, test dédié dans `tests/gameplay.test.ts`.
+
+## 2026-12-30 · Quête de Cael : une commande de pointes pour Bruni (#329)
+- Nouvelle quête de livraison `q-commande-cael` « Une commande de pointes pour Bruni » : après « Des plumes pour les flèches » (niveau 8, Falaises du Sud), Cael confie la « Commande de Cael » (📦) à remettre à Bruni la forgeronne au village (640 XP, 30 or, potion de soin).
+- Objet `commande-de-cael` remis à l’acceptation puis consommé à la remise ; catalogue identique côté Node et Cloudflare, documentation `docs/GAMEPLAY.md` et test dédié à jour.
+
+## 2026-12-29 · Retrait du code mort des événements aléatoires (#324)
+- Suppression du bloc « Événements aléatoires » jamais branché dans `server/src/gameplay.ts` et sa copie `server/cloudflare/src/gameplay.ts` (état global mutable, `Math.random`/`Date.now` hors contrat du moteur).
+- Suppression des tests associés dans `tests/gameplay.test.ts` ; les deux copies de `gameplay.ts` restent identiques et aucun comportement de jeu n’est modifié.
+
+## 2026-12-29 · Équilibrage : zones.marais.deathsPerHour = 7.2 (fourchette ≤ 4) (#318)
+- Vipère des roseaux (Marais du Couchant, monstre le plus meurtrier de la zone) : dégâts ramenés de 14 à 13 (−10 %, un pas) dans `server/src/mobs.ts` et `server/cloudflare/src/mobs.ts` (copies identiques) pour réduire les morts par heure dans le marais.
+- `docs/GAMEPLAY.md` et le test vitest des mobs mis à jour avec la nouvelle valeur.
+
+## 2026-12-29 · Piquets pour la lisière : une collecte pour Perrin (#320)
+- Nouvelle quête `q-piquets-perrin` « Piquets pour la lisière » donnée et rendue par Perrin l’éclaireur : après « Tenir la lisière », au niveau 3, collecter 6 défenses de sanglier pour fortifier la palissade de l’avant-poste (162 XP et 20 or).
+- Catalogue identique côté Node et Cloudflare, documentation `docs/GAMEPLAY.md` mise à jour, test de contenu ajouté.
+
 ## 2026-12-29 · Équilibrage : zones.cretes.deathsPerHour = 8.83 (fourchette ≤ 4) (#319)
 - Lynx des neiges (Crêtes de Givre) : dégâts ramenés de 17 à 13 (−24 %, deux pas de 10 %, arrondi) pour réduire les morts par heure aux Crêtes (cible `deathsPerHour`), le pas unique (17 → 15) n’ayant pas suffi selon la simulation A/B.
 - `server/src/mobs.ts` et `server/cloudflare/src/mobs.ts` mis à jour à l’identique, `docs/GAMEPLAY.md` et test de régression ajustés.

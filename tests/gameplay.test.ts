@@ -460,6 +460,41 @@ describe('contenu RPG (village, objets, PNJ, quêtes)', () => {
     expect(cf.questById('q-eclaireur')).toEqual(q);
   });
 
+  it('quête Piquets pour la lisière : Perrin, niveau 3 après Tenir la lisière, 6 défenses de sanglier', () => {
+    const q = node.questById('q-piquets-perrin')!;
+    expect(q).toMatchObject({
+      title: 'Piquets pour la lisière', giver: 'npc-eclaireur', turnIn: 'npc-eclaireur', zone: 'lisiere',
+      minLevel: 3, requires: ['q-eclaireur'],
+      objectives: [{ kind: 'collect', target: 'defense-sanglier', count: 6, label: 'Récupérer des défenses de sanglier' }],
+      rewards: { xp: 162, gold: 20 },
+    });
+    expect(q.daily).toBeUndefined();
+    expect(q.rewards.xp).toBe(Math.round(0.18 * xpToNext(3)));
+    expect(cf.questById('q-piquets-perrin')).toEqual(q);
+    // Proposée par Perrin seulement après Tenir la lisière et au niveau 3.
+    const done = [{ id: 'q-eclaireur', progress: [10], acceptedAt: 1, completedAt: 2 }];
+    expect(node.canAcceptQuest(q, [], 3).ok).toBe(false);
+    expect(node.canAcceptQuest(q, done, 2).ok).toBe(false);
+    expect(node.canAcceptQuest(q, done, 3).ok).toBe(true);
+    expect(node.questOffers('npc-eclaireur', done, 3).map((x) => x.id)).toContain('q-piquets-perrin');
+    expect(node.questOffers('npc-maire', done, 3).map((x) => x.id)).not.toContain('q-piquets-perrin');
+    // La remise exige 6 défenses en sac, les consomme et accorde la récompense.
+    const accepted = node.acceptQuest(done, q, {}, 1);
+    const state = accepted.quests.find((x) => x.id === q.id)!;
+    expect(node.questReady(q, state, { 'defense-sanglier': 5 })).toBe(false);
+    expect(node.questReady(q, state, { 'defense-sanglier': 6 })).toBe(true);
+    expect(node.questTurnIns('npc-eclaireur', accepted.quests, { 'defense-sanglier': 6 }).map((x) => x.id)).toContain('q-piquets-perrin');
+    expect(node.questTurnIns('npc-maire', accepted.quests, { 'defense-sanglier': 6 }).map((x) => x.id)).not.toContain('q-piquets-perrin');
+    const turned = node.turnInQuest(accepted.quests, q, { 'defense-sanglier': 7 }, 4, 0);
+    expect(turned.quests.find((x) => x.id === q.id)!.completedAt).toBe(4);
+    expect(turned.items['defense-sanglier']).toBe(1);
+    const rewarded = node.applyQuestRewards(q, 3, 0, 0, turned.items);
+    expect(rewarded.gold).toBe(20);
+    expect(awardXp(3, 0, 162).xp).toBe(rewarded.xp);
+    expect(node.questOffers('npc-eclaireur', turned.quests, 3).map((x) => x.id)).not.toContain('q-piquets-perrin');
+    expect(node.canAcceptQuest(q, turned.quests, 3).ok).toBe(false);
+  });
+
   it('quête Le rapport de l’éclaireur : Perrin → Aldric après le Vieux Solitaire', () => {
     const q = node.questById('q-rapport-perrin')!;
     expect(q).toMatchObject({
@@ -976,6 +1011,58 @@ describe('quête de collecte « Des bois pour les lances » (#257)', () => {
   });
 });
 
+describe('quête de forge « Des bois pour la forge » (#336)', () => {
+  const q = node.questById('q-bois-forge')!;
+  const fourruresForge = { id: 'q-fourrures-forge', progress: [8], acceptedAt: 1, completedAt: 2 };
+  const boisCerf = { id: 'q-bois-cerf', progress: [6], acceptedAt: 1, completedAt: 2 };
+  const done = [fourruresForge, boisCerf];
+
+  it('définition : Bruni, niveau 14 aux Crêtes après les deux quêtes, 6 bois, 3 530 XP, 100 or et une grande potion', () => {
+    expect(q).toMatchObject({
+      id: 'q-bois-forge',
+      title: 'Des bois pour la forge',
+      giver: 'npc-forgeron', turnIn: 'npc-forgeron', zone: 'cretes', minLevel: 14,
+      requires: ['q-fourrures-forge', 'q-bois-cerf'],
+      objectives: [{ kind: 'collect', target: 'bois-de-cerf', count: 6, label: 'Récupérer des bois de cerf givré' }],
+      rewards: { xp: 3530, gold: 100, items: [{ id: 'potion-majeure', count: 1 }] },
+    });
+    expect(q.summary).toContain('Bruni');
+    expect(q.daily).toBeUndefined();
+    expect(q.rewards.xp).toBe(Math.round(0.18 * xpToNext(14) / 5) * 5);
+    expect(cf.questById('q-bois-forge')).toEqual(q);
+    expect(cf.QUESTS).toEqual(node.QUESTS);
+  });
+
+  it('prérequis : refusée sans l’une des deux quêtes ou avant le niveau 14, proposée chez Bruni seulement', () => {
+    expect(node.canAcceptQuest(q, [], 14).ok).toBe(false);
+    expect(node.canAcceptQuest(q, [fourruresForge], 14).ok).toBe(false);
+    expect(node.canAcceptQuest(q, [boisCerf], 14).ok).toBe(false);
+    expect(node.canAcceptQuest(q, done, 13).ok).toBe(false);
+    expect(node.canAcceptQuest(q, done, 14).ok).toBe(true);
+    expect(node.questOffers('npc-forgeron', done, 14).map((x) => x.id)).toContain('q-bois-forge');
+    expect(node.questOffers('npc-forgeron', [fourruresForge], 14).map((x) => x.id)).not.toContain('q-bois-forge');
+    expect(node.questOffers('npc-veilleur', done, 14).map((x) => x.id)).not.toContain('q-bois-forge');
+  });
+
+  it('rendu : 6 bois consommés chez Bruni, 3 530 XP, 100 or et une grande potion', () => {
+    const accepted = node.acceptQuest(done, q, { 'bois-de-cerf': 7 }, 10);
+    const state = accepted.quests.find((x) => x.id === q.id)!;
+    expect(node.questReady(q, state, { 'bois-de-cerf': 5 })).toBe(false);
+    expect(node.objectiveProgress(q, state, { 'bois-de-cerf': 7 })).toEqual([6]);
+    expect(node.questReady(q, state, { 'bois-de-cerf': 6 })).toBe(true);
+    expect(node.questTurnIns('npc-veilleur', accepted.quests, accepted.items).map((x) => x.id)).not.toContain('q-bois-forge');
+    expect(node.questTurnIns('npc-forgeron', accepted.quests, accepted.items).map((x) => x.id)).toContain('q-bois-forge');
+    const turned = node.turnInQuest(accepted.quests, q, accepted.items, 20);
+    expect(turned.quests.find((x) => x.id === q.id)?.completedAt).toBe(20);
+    expect(node.countItem(turned.items, 'bois-de-cerf')).toBe(1);
+    const rewarded = node.applyQuestRewards(q, 14, 0, 0, turned.items);
+    expect(rewarded.xp).toBe(3530);
+    expect(rewarded.gold).toBe(100);
+    expect(rewarded.items['potion-majeure']).toBe(1);
+    expect(node.questOffers('npc-forgeron', turned.quests, 14).map((x) => x.id)).not.toContain('q-bois-forge');
+  });
+});
+
 describe('quête de collecte croisée « Les grigris de Mira » (#301)', () => {
   const q = node.questById('q-grigris-mira')!;
   const done = [
@@ -1379,6 +1466,60 @@ describe('quête Un bon pour la forge : Aldric → Bruni après « Bienvenue » 
     expect(rewarded.xp).toBe(awardXp(1, 0, 40).xp);
     expect(cf.questById('q-bon-bruni')).toEqual(quest);
     expect(cf.ITEMS['bon-de-commande']).toEqual(node.ITEMS['bon-de-commande']);
+  });
+});
+
+describe('quête Une commande de pointes pour Bruni : Cael → Bruni après « Des plumes pour les flèches » (#329)', () => {
+  const quest = node.questById('q-commande-cael')!;
+  const plumesDone = [{ id: 'q-plumes', progress: [6], acceptedAt: 1, completedAt: 2 }];
+
+  it('objet de quête lisible, ni soin ni vendable', () => {
+    const item = node.itemById('commande-de-cael')!;
+    expect(item).toMatchObject({ id: 'commande-de-cael', name: 'Commande de Cael' });
+    expect(item.icon.length).toBeGreaterThan(0);
+    expect(item.description).toMatch(/Bruni/);
+    expect(item.description).toMatch(/pointes/);
+    expect(node.POTIONS['commande-de-cael']).toBeUndefined();
+    expect(node.SELL['commande-de-cael']).toBeUndefined();
+    for (const entries of Object.values(node.SHOPS)) {
+      expect(entries.some((e) => e.item === 'commande-de-cael')).toBe(false);
+    }
+  });
+
+  it('proposée par Cael après « Des plumes pour les flèches » au niveau 8, rendue à Bruni', () => {
+    expect(quest).toMatchObject({
+      title: 'Une commande de pointes pour Bruni',
+      giver: 'npc-guetteur', turnIn: 'npc-forgeron', zone: 'falaises', minLevel: 8, requires: ['q-plumes'],
+      startItems: [{ id: 'commande-de-cael', count: 1 }],
+      objectives: [{ kind: 'deliver', target: 'commande-de-cael', count: 1, label: 'Remettre la commande à Bruni' }],
+      rewards: { xp: 640, gold: 30, items: [{ id: 'potion-soin', count: 1 }] },
+    });
+    expect(quest.daily).toBeUndefined();
+    expect(node.questOffers('npc-guetteur', [], 8).map((q) => q.id)).not.toContain('q-commande-cael');
+    expect(node.questOffers('npc-guetteur', plumesDone, 7).map((q) => q.id)).not.toContain('q-commande-cael');
+    expect(node.questOffers('npc-guetteur', plumesDone, 8).map((q) => q.id)).toContain('q-commande-cael');
+    expect(node.questOffers('npc-forgeron', plumesDone, 8).map((q) => q.id)).not.toContain('q-commande-cael');
+    const full = Array.from({ length: node.MAX_ACTIVE_QUESTS }, (_, i) => ({ id: `x${i}`, progress: [], acceptedAt: 0 }));
+    expect(node.canAcceptQuest(quest, full, 8).ok).toBe(false);
+  });
+
+  it('livraison : commande remise au départ, consommée à Bruni, récompense créditée', () => {
+    expect(quest.rewards.xp).toBe(Math.round(0.1 * xpToNext(8)));
+    const accepted = node.acceptQuest(plumesDone, quest, {}, 10);
+    expect(node.countItem(accepted.items, 'commande-de-cael')).toBe(1);
+    const state = accepted.quests.find((q) => q.id === 'q-commande-cael')!;
+    expect(node.questReady(quest, state, accepted.items)).toBe(true);
+    expect(node.questTurnIns('npc-forgeron', accepted.quests, accepted.items).map((q) => q.id)).toContain('q-commande-cael');
+    expect(node.questTurnIns('npc-guetteur', accepted.quests, accepted.items).map((q) => q.id)).not.toContain('q-commande-cael');
+    const turned = node.turnInQuest(accepted.quests, quest, accepted.items, 20);
+    expect(node.countItem(turned.items, 'commande-de-cael')).toBe(0);
+    expect(turned.quests.find((q) => q.id === 'q-commande-cael')!.completedAt).toBe(20);
+    const rewarded = node.applyQuestRewards(quest, 8, 0, 0, turned.items);
+    expect(rewarded.gold).toBe(30);
+    expect(node.countItem(rewarded.items, 'potion-soin')).toBe(1);
+    expect(rewarded.xp).toBe(awardXp(8, 0, 640).xp);
+    expect(cf.questById('q-commande-cael')).toEqual(quest);
+    expect(cf.ITEMS['commande-de-cael']).toEqual(node.ITEMS['commande-de-cael']);
   });
 });
 
@@ -1913,122 +2054,5 @@ describe('journal de collection (bestiaire / collection / exploration)', () => {
     expect(log?.exploration.nowhere).toBeUndefined();
     expect(log?.rewards).toEqual(['lisiere:25']);
     expect(log?.npcs['npc-maire']).toBe(true);
-  });
-});
-
-describe('événements aléatoires (parité Node / Cloudflare)', () => {
-  const modules = [['Node', node], ['Cloudflare', cf]] as const;
-
-  afterEach(() => {
-    node.activeRandomEvents.length = 0;
-    cf.activeRandomEvents.length = 0;
-    vi.restoreAllMocks();
-  });
-
-  it('copies serveur Node et Cloudflare de gameplay.ts identiques', () => {
-    const src = readFileSync(resolve(import.meta.dirname, '../server/src/gameplay.ts'), 'utf8');
-    const worker = readFileSync(resolve(import.meta.dirname, '../server/cloudflare/src/gameplay.ts'), 'utf8');
-    expect(worker).toBe(src);
-  });
-
-  it('modèles : trois actions, cibles valides, durée de vie de 2 min', () => {
-    for (const [, mod] of modules) {
-      expect(mod.RANDOM_EVENT_ACTIONS).toEqual(['collect', 'kill', 'question']);
-      expect(mod.RANDOM_EVENT_TEMPLATES.map((t) => t.action)).toEqual(['collect', 'kill', 'question']);
-      for (const t of mod.RANDOM_EVENT_TEMPLATES) {
-        expect(t.timeoutMs).toBe(2 * 60_000);
-        if (t.action === 'collect') expect(mod.itemById(t.target!)).toBeDefined();
-        if (t.action === 'kill') expect(mobs.MOB_TYPES[t.target!]).toBeDefined();
-      }
-    }
-  });
-
-  it('trySpawnRandomEvent : fréquence, position à 10-50 u du village, expiration, anti-doublon proche', () => {
-    const now = 1_800_000_000_000;
-    vi.spyOn(Date, 'now').mockReturnValue(now);
-    const rnd = vi.spyOn(Math, 'random');
-    for (const [, mod] of modules) {
-      // Premier tirage au-delà de la chance par tick : aucun événement.
-      rnd.mockReturnValue(0.5);
-      expect(mod.trySpawnRandomEvent(1, [], 0, 0)).toBeNull();
-      expect(mod.activeRandomEvents).toHaveLength(0);
-
-      // Tirage nul : chance réussie, modèle 0, angle 0, distance 10 u.
-      rnd.mockReturnValue(0);
-      const ev = mod.trySpawnRandomEvent(1, [], 0, 0);
-      expect(ev).not.toBeNull();
-      expect(ev!.def).toMatchObject({
-        name: 'Rapporter un objet',
-        action: 'collect',
-        target: 'colis-de-mira',
-        timeoutMs: 120_000,
-      });
-      expect(ev!.def.x).toBeCloseTo(10, 6);
-      expect(ev!.def.z).toBeCloseTo(0, 6);
-      expect(ev!.expiresAt).toBe(now + 120_000);
-      expect(mod.activeRandomEvents).toEqual([ev]);
-
-      // Un événement actif à moins de 30 u du joueur bloque le spawn suivant.
-      rnd.mockReturnValue(0);
-      expect(mod.trySpawnRandomEvent(1, [], 10, 5)).toBeNull();
-      expect(mod.activeRandomEvents).toHaveLength(1);
-      mod.activeRandomEvents.length = 0;
-    }
-  });
-
-  it('interactRandomEvent : récompense or / XP / potion, message selon action, retrait de l’événement', () => {
-    const now = 1_800_000_000_000;
-    const rnd = vi.spyOn(Math, 'random');
-    for (const [, mod] of modules) {
-      const [collect, kill, question] = mod.RANDOM_EVENT_TEMPLATES;
-      for (const t of mod.RANDOM_EVENT_TEMPLATES) {
-        mod.activeRandomEvents.push({ def: { ...t, x: 15, z: 5 }, expiresAt: now + 120_000 });
-      }
-
-      rnd.mockReturnValueOnce(0).mockReturnValueOnce(0); // or : 10-50, ici 10
-      const gold = mod.interactRandomEvent(collect.id, 3);
-      expect(gold).toMatchObject({ ok: true, reward: { gold: 10, xp: 0 } });
-      expect(gold?.reason).toContain('objet');
-
-      rnd.mockReturnValueOnce(0.5).mockReturnValueOnce(0); // XP : 50-200, ici 50
-      const xp = mod.interactRandomEvent(kill.id, 3);
-      expect(xp).toMatchObject({ ok: true, reward: { gold: 0, xp: 50 } });
-      expect(xp?.reason).toContain('monstre');
-
-      rnd.mockReturnValueOnce(0.9); // potion mineure
-      const item = mod.interactRandomEvent(question.id, 3);
-      expect(item).toMatchObject({ ok: true, reward: { gold: 0, xp: 0, item: 'potion-soin' } });
-      expect(item?.reason).toContain('question');
-
-      expect(mod.activeRandomEvents).toHaveLength(0);
-      expect(mod.interactRandomEvent(question.id, 3)).toBeNull();
-    }
-  });
-
-  it('updateRandomEvents : retire les événements expirés et plafonne à 5 actifs', () => {
-    for (const [, mod] of modules) {
-      const tpl = mod.RANDOM_EVENT_TEMPLATES[0];
-      const mk = (id: string, expiresAt: number) => ({ def: { ...tpl, id, x: 10, z: 0 }, expiresAt });
-      mod.activeRandomEvents.push(mk('expire', 1_000), mk('garde', 5_000));
-      mod.updateRandomEvents(2_000);
-      expect(mod.activeRandomEvents.map((e) => e.def.id)).toEqual(['garde']);
-
-      mod.activeRandomEvents.length = 0;
-      for (let i = 0; i < 7; i++) mod.activeRandomEvents.push(mk(`e${i}`, 5_000));
-      mod.updateRandomEvents(2_000);
-      expect(mod.activeRandomEvents).toHaveLength(5);
-      expect(mod.activeRandomEvents.map((e) => e.def.id)).toEqual(['e0', 'e1', 'e2', 'e3', 'e4']);
-      mod.activeRandomEvents.length = 0;
-    }
-  });
-
-  it('isPlayerNearRandomEvent : anneau de 10 à 50 u autour du village', () => {
-    for (const [, mod] of modules) {
-      expect(mod.isPlayerNearRandomEvent(0, 0)).toBe(false);
-      expect(mod.isPlayerNearRandomEvent(9.9, 0)).toBe(false);
-      expect(mod.isPlayerNearRandomEvent(10, 0)).toBe(true);
-      expect(mod.isPlayerNearRandomEvent(0, 50)).toBe(true);
-      expect(mod.isPlayerNearRandomEvent(0, 50.1)).toBe(false);
-    }
   });
 });
