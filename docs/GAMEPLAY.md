@@ -89,7 +89,7 @@ gauche de l'écran) et `+Z` au **sud** (en bas).
 | Harfang des falaises | 8 | 250 | 8 / 1,1 s | 6,2 | passif, meute (4 u) | 54 | 3-7 | plume de harfang (70 %) | 16 s |
 | Ours des falaises | 9 | 350 | 13 / 1,7 s | 3 | passif | 76 | 5-9 | griffe d'ours (60 %) | 24 s |
 | **Patriarche des falaises** | 10 | 900 | 14 / 1,7 s | 3,1 | élite, passif | 230 | 26-40 | 4 griffes, grande potion | 150 s |
-| Vipère des roseaux | 11 | 330 | 14 / 1 s | 6,2 | **attaque à vue** (4,5 u) | 68 | 6-10 | écaille de vipère (65 %) | 16 s |
+| Vipère des roseaux | 11 | 330 | 13 / 1 s | 6,2 | **attaque à vue** (4,5 u) | 68 | 6-10 | écaille de vipère (65 %) | 16 s |
 | Tortue des vases | 12 | 480 | 20 / 1,8 s | 2,4 | passif | 96 | 8-13 | plaque de carapace (60 %) | 24 s |
 | **La Vieille Écaille** | 13 | 1 200 | 25 / 1,8 s | 2,6 | élite, passif | 290 | 36-54 | 4 plaques, 2 écailles, 2 grandes potions | 180 s |
 | Lynx des neiges | 14 | 420 | 13 / 1,1 s | 6,4 | **attaque à vue** (4,5 u), meute (2 u) | 84 | 8-13 | fourrure de givre (65 %) | 16 s |
@@ -390,6 +390,7 @@ Réglages faits par la simulation (une constante, un pas ; les autres valeurs so
 | Meute du loup de brume | 4 → 3 → 2 u | Landes : 4,2 morts/h → 1,5 → 4,96 ramené sous 4 |
 | Dégâts de la Vieille Écaille | 28 → 25 | 96 % des PV perdus → 84 % |
 | Dégâts du Sanglier des bois | 5 → 4 | Lisière : 1,53 mort/h hors fourchette (≤ 0) → ramenée dans sa fourchette |
+| Dégâts de la vipère des roseaux | 14 → 13 | Marais du Couchant : type le plus meurtrier de la pire zone, morts par heure par bot ramenées vers la fourchette (0,5 à 3) |
 
 ## Sauvegarde du personnage
 

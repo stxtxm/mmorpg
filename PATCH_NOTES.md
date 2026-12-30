@@ -1,5 +1,9 @@
 # Notes de patch
 
+## 2026-12-30 · Équilibrage : deathsPerHour = 8.24 (fourchette 0,5 à 3) (#334)
+- Dégâts de la Vipère des roseaux (Marais du Couchant, type le plus meurtrier de la pire zone) ramenés de 14 à 13 (−1, un pas, ≈ −7 %) dans `server/src/mobs.ts` (copie identique dans le worker Cloudflare) pour réduire les morts par heure (cible `deathsPerHour`, fourchette 0,5 à 3).
+- `docs/GAMEPLAY.md` et le test vitest des mobs mis à jour avec la nouvelle valeur.
+
 ## 2026-12-29 · Équilibrage : zones.cretes.deathsPerHour = 8.83 (fourchette ≤ 4) (#319)
 - Lynx des neiges (Crêtes de Givre) : dégâts ramenés de 17 à 13 (−24 %, deux pas de 10 %, arrondi) pour réduire les morts par heure aux Crêtes (cible `deathsPerHour`), le pas unique (17 → 15) n’ayant pas suffi selon la simulation A/B.
 - `server/src/mobs.ts` et `server/cloudflare/src/mobs.ts` mis à jour à l’identique, `docs/GAMEPLAY.md` et test de régression ajustés.
