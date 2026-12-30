@@ -1,5 +1,9 @@
 # Notes de patch
 
+## 2026-12-28 · Un sachet pour Mira : Ysolde envoie des herbes au village (#315)
+- Nouvelle quête de livraison `q-sachet-ysolde` « Un sachet pour Mira » : après « La brume en flacon » (niveau 7), Ysolde l’ermite confie un « Sachet d’herbes » (🌿) à remettre à Mira la marchande (490 XP et 30 or).
+- Objet `sachet-d-herbes` remis à l’acceptation puis consommé à la remise ; catalogue identique côté Node et Cloudflare, documentation `docs/GAMEPLAY.md` et tests dédiés mis à jour.
+
 ## 2026-12-29 · Équilibrage : dégâts du loup gris réduits au Bois des Ombres (#309)
 - Loup gris (Bois des Ombres) : dégâts ramenés de 9 à 8 (un pas, ≈ −10 %) pour réduire les morts par heure dans la zone (cible `zones.bois-sombres.deathsPerHour`, fourchette ≤ 4).
 - `server/src/mobs.ts` et `server/cloudflare/src/mobs.ts` mis à jour à l’identique, documentation `docs/GAMEPLAY.md` et test de régression ajustés.

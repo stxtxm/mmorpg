@@ -231,6 +231,47 @@ describe('contenu RPG (village, objets, PNJ, quêtes)', () => {
     expect(rewarded).toMatchObject({ level: 8, xp: 640, gold: 30, items: { 'potion-soin': 1 } });
   });
 
+  it('quête Un sachet pour Mira : livraison niveau 7 d’Ysolde à Mira après La brume en flacon, 10 % de xpToNext(7)', () => {
+    const q = node.questById('q-sachet-ysolde')!;
+    expect(node.ITEMS['sachet-d-herbes']).toMatchObject({ id: 'sachet-d-herbes', name: 'Sachet d’herbes' });
+    expect(node.ITEMS['sachet-d-herbes'].icon.length).toBeGreaterThan(0);
+    expect(node.ITEMS['sachet-d-herbes'].description).toMatch(/Mira/);
+    expect(node.POTIONS['sachet-d-herbes']).toBeUndefined();
+    expect(node.SELL['sachet-d-herbes']).toBeUndefined();
+    for (const entries of Object.values(node.SHOPS)) {
+      expect(entries.some((e) => e.item === 'sachet-d-herbes')).toBe(false);
+    }
+    expect(q).toMatchObject({
+      giver: 'npc-ermite', turnIn: 'npc-marchande', minLevel: 7, requires: ['q-essence'],
+      startItems: [{ id: 'sachet-d-herbes', count: 1 }],
+      objectives: [{ kind: 'deliver', target: 'sachet-d-herbes', count: 1, label: 'Remettre le sachet d’herbes à Mira' }],
+      rewards: { xp: Math.round(0.1 * xpToNext(7)), gold: 30 },
+    });
+    expect(q.zone).toBeUndefined();
+    expect(q.rewards.items).toBeUndefined();
+    expect(cf.ITEMS['sachet-d-herbes']).toEqual(node.ITEMS['sachet-d-herbes']);
+    expect(cf.questById('q-sachet-ysolde')).toEqual(q);
+    // Proposée par Ysolde seule, au niveau 7, une fois La brume en flacon terminée.
+    const done = [{ id: 'q-essence', progress: [4], acceptedAt: 1, completedAt: 2 }];
+    expect(node.canAcceptQuest(q, [], 7).ok).toBe(false);
+    expect(node.canAcceptQuest(q, done, 6).ok).toBe(false);
+    expect(node.canAcceptQuest(q, done, 7).ok).toBe(true);
+    expect(node.questOffers('npc-ermite', done, 7).map((x) => x.id)).toContain('q-sachet-ysolde');
+    expect(node.questOffers('npc-marchande', done, 7).map((x) => x.id)).not.toContain('q-sachet-ysolde');
+    // Acceptation : le sachet entre dans le sac ; remise près de Mira : consommé, récompense accordée.
+    const accepted = node.acceptQuest(done, q, {}, 4);
+    expect(accepted.items).toEqual({ 'sachet-d-herbes': 1 });
+    const state = accepted.quests.find((x) => x.id === q.id)!;
+    expect(node.objectiveProgress(q, state, accepted.items)).toEqual([1]);
+    expect(node.questReady(q, state, accepted.items)).toBe(true);
+    expect(node.questTurnIns('npc-marchande', [state], accepted.items).map((x) => x.id)).toContain('q-sachet-ysolde');
+    expect(node.questTurnIns('npc-ermite', [state], accepted.items).map((x) => x.id)).not.toContain('q-sachet-ysolde');
+    const turned = node.turnInQuest(accepted.quests, q, accepted.items, 20);
+    expect(turned.items).toEqual({});
+    const rewarded = node.applyQuestRewards(q, 7, 0, 0, turned.items);
+    expect(rewarded).toMatchObject({ level: 7, gold: 30, xp: 490 });
+  });
+
   it('quête Avertissement pour le Marais : livraison niveau 10 de Cael à Maëlle après Le Patriarche, 10 % de xpToNext(10)', () => {
     const q = node.questById('q-avertissement-cael')!;
     expect(node.ITEMS['avertissement-de-cael']).toMatchObject({ id: 'avertissement-de-cael', name: 'Avertissement de Cael', icon: '📜' });
