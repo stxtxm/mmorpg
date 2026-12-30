@@ -57,9 +57,9 @@ describe('apparition des mobs', () => {
     expect(cf.mobType('ours-des-falaises').damage).toBe(13);
     expect(node.mobType('patriarche').damage).toBe(14);
     expect(cf.mobType('patriarche').damage).toBe(14);
-    // Réglage d'équilibrage de la Lisière : sanglier des bois à 3 dégâts (docs/GAMEPLAY.md).
-    expect(node.mobType('sanglier').damage).toBe(3);
-    expect(cf.mobType('sanglier').damage).toBe(3);
+    // Réglage d'équilibrage de la Lisière : sanglier des bois à 2 dégâts (docs/GAMEPLAY.md).
+    expect(node.mobType('sanglier').damage).toBe(2);
+    expect(cf.mobType('sanglier').damage).toBe(2);
   });
 });
 
