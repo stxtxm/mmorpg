@@ -156,8 +156,14 @@ describe('IA des mobs', () => {
     }
   });
 
-  it('équilibrage : le lynx des neiges a un rayon de meute de 4 u (Crêtes de Givre, cible deathsPerHour)', () => {
-    expect(node.MOB_TYPES['lynx-des-neiges'].assistRange).toBe(4);
+  it('équilibrage : le lynx des neiges a un rayon de meute de 2 u (Crêtes de Givre, cible deathsPerHour)', () => {
+    expect(node.MOB_TYPES['lynx-des-neiges'].assistRange).toBe(2);
+    expect(cf.MOB_TYPES['lynx-des-neiges'].assistRange).toBe(2);
+  });
+
+  it('équilibrage : le cerf de givre inflige 20 dégâts (Crêtes de Givre, cible deathsPerHour)', () => {
+    expect(node.MOB_TYPES['cerf-de-givre'].damage).toBe(20);
+    expect(cf.MOB_TYPES['cerf-de-givre'].damage).toBe(20);
   });
 
   it('équilibrage : la tortue des vases inflige 20 dégâts (Marais du Couchant, cible deathsPerHour)', () => {
