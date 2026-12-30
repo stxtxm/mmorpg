@@ -548,7 +548,7 @@ describe('moteur : combat, quêtes, boutique', () => {
     expect(progress.gold).toBeGreaterThanOrEqual(1);
     expect(progress.quests).toMatchObject([{ id: 'q-sangliers', progress: [1] }]);
     // Le sanglier a riposté : dégâts décidés serveur, diffusés avec la cible.
-    expect(w.all(a, 'damage').flatMap((m) => m.events).some((e) => e.target === a && e.ability === 'mob' && e.amount === 4)).toBe(true);
+    expect(w.all(a, 'damage').flatMap((m) => m.events).some((e) => e.target === a && e.ability === 'mob' && e.amount === 3)).toBe(true);
   });
 
   it('quête de livraison : acceptée près du donneur, rendue contre or et XP ; action inconnue ignorée', () => {
@@ -585,6 +585,29 @@ describe('moteur : combat, quêtes, boutique', () => {
     // L'abandon rend la quête disponible et le colis repart avec une nouvelle acceptation.
     w.say(a, { t: 'quest', action: 'accept', id: 'q-colis-eclaireur', npc: 'npc-marchande' });
     expect(w.last(a, 'progress').progress.items).toEqual({ 'colis-de-mira': 1 });
+  });
+
+  it('couteau pour Rowan : accepté chez Bruni, l’abandon retire le couteau, remise chez Rowan', () => {
+    const w = makeWorld();
+    withoutMobs(w);
+    const done = [{ id: 'q-bon-bruni', progress: [1], acceptedAt: 1, completedAt: 2 }];
+    const a = w.join('Ana', KEY, profile({ level: 1, x: -5, z: -6, quests: done }));
+    w.say(a, { t: 'quest', action: 'accept', id: 'q-couteau-rowan', npc: 'npc-forgeron' });
+    expect(w.last(a, 'progress').progress.items).toEqual({ 'couteau-aiguise': 1 });
+    // L'abandon retire l'objet de départ et rend la quête disponible.
+    w.say(a, { t: 'quest', action: 'abandon', id: 'q-couteau-rowan' });
+    expect(w.last(a, 'progress').progress.items).toEqual({});
+    expect(w.last(a, 'progress').progress.quests.map((q) => q.id)).toEqual(['q-bon-bruni']);
+    w.say(a, { t: 'quest', action: 'accept', id: 'q-couteau-rowan', npc: 'npc-forgeron' });
+    expect(w.last(a, 'progress').progress.items).toEqual({ 'couteau-aiguise': 1 });
+    // Remise près de Rowan : couteau consommé, 40 XP et 8 or.
+    w.walk(a, 6, 4.5);
+    w.say(a, { t: 'quest', action: 'turnin', id: 'q-couteau-rowan', npc: 'npc-chasseur' });
+    const progress = w.last(a, 'progress').progress;
+    expect(progress).toMatchObject({ gold: 8, items: {} });
+    expect(progress.quests.find((q) => q.id === 'q-couteau-rowan')!.completedAt).toBe(w.now());
+    w.run(0.05);
+    expect(w.me(a).xp).toBe(40);
   });
 
   it('quête Le baume d’Ysolde : acceptation près d’Ysolde, abandon retire le baume, remise près de Cael', () => {
@@ -757,7 +780,7 @@ describe('moteur : combat, quêtes, boutique', () => {
     ];
     cases.forEach((c, i) => {
       const boar = w.place('sanglier', i * 10, 40);
-      const id = w.join(`J${i}`, `${KEY}-${i}`, profile({ level: c.level, xp: 77, hp: 4, gold: c.gold, x: i * 10, z: 38.5, items: { 'croc-de-loup': 4 } }));
+      const id = w.join(`J${i}`, `${KEY}-${i}`, profile({ level: c.level, xp: 77, hp: 3, gold: c.gold, x: i * 10, z: 38.5, items: { 'croc-de-loup': 4 } }));
       w.say(id, { t: 'attack', ability: 'basic', target: boar });
       w.run(0.05);
       expect(w.me(id), JSON.stringify(c)).toMatchObject({ dead: true, level: c.level, xp: 77 });
@@ -1226,7 +1249,7 @@ describe('moteur : combat, quêtes, boutique', () => {
     w.run(3);
     const bitten = 112 - w.me(a).hp!;
     expect(bitten).toBeGreaterThan(0);
-    expect(bitten % 4).toBe(0); // en combat : aucun soin, seulement les morsures (4 PV)
+    expect(bitten % 3).toBe(0); // en combat : aucun soin, seulement les morsures (3 PV)
     w.kill(a, boar);
     const after = w.me(a).hp!;
     w.run(4.8);
@@ -1239,8 +1262,8 @@ describe('moteur : combat, quêtes, boutique', () => {
     const w = makeWorld();
     const scout = w.join('Éclaireur');
     const boar = w.boar(scout);
-    const a = w.join('Ana', KEY, profile({ hp: 4, x: boar.x - 1.5, z: boar.z, items: { 'potion-soin': 1 } }));
-    w.say(a, { t: 'attack', ability: 'basic' }); // le sanglier riposte : 4 dégâts pour 4 PV
+    const a = w.join('Ana', KEY, profile({ hp: 3, x: boar.x - 1.5, z: boar.z, items: { 'potion-soin': 1 } }));
+    w.say(a, { t: 'attack', ability: 'basic' }); // le sanglier riposte : 3 dégâts pour 3 PV
     w.run(0.05);
     expect(w.me(a)).toMatchObject({ dead: true, hp: 0 });
     expect(w.me(a).respawnIn).toBeGreaterThan(RESPAWN_MS - 200);
@@ -1557,11 +1580,11 @@ describe('moteur : bots habitants et rapport', () => {
     w.say(a, { t: 'attack', ability: 'basic' }); // le sanglier riposte : il poursuit Ana
     w.engine.step(w.now(), 2);
     // En un seul pas de 2 s, il sautait 6,2 u (par-dessus Ana) sans frapper. Par sous-pas : il
-    // s'arrête à portée (1,9 u) et frappe deux fois (4 PV, toutes les 1,3 s).
+    // s'arrête à portée (1,9 u) et frappe deux fois (3 PV, toutes les 1,3 s).
     const me = w.me(a);
     const mob = w.mobs(a).find((m) => m.id === boar.id)!;
     expect(Math.hypot(mob.x - me.x, mob.z - me.z)).toBeLessThanOrEqual(1.91);
-    expect(me.hp).toBe(100 - 8);
+    expect(me.hp).toBe(100 - 6);
   });
 
   it('régime « bots seuls » (pas de 2 s) : les bots jouent encore, et la sauvegarde du monde les restaure', () => {
@@ -1676,6 +1699,25 @@ describe('moteur : réputation d’Edda', () => {
     const left = w.engine.leave(a, w.now())!;
     const b = w.join('Ana', KEY, left.profile);
     expect(engineOf(w).players.get(b)!.reputation).toBe(203);
+  });
+
+  it('discours de Mira : débloqué dans le catalogue d’accueil à 25 points de réputation seulement', () => {
+    const w = makeWorld();
+    const line = 'Avec 25 points de réputation, vos potions coûtent 10 % moins cher chez moi.';
+    const mira = (id: string) => w.last(id, 'welcome').catalog!.npcs.find((n) => n.id === 'npc-marchande')!;
+    const a = w.join('Ana', KEY);
+    const p = engineOf(w).players.get(a)!;
+    expect(mira(a).greeting).not.toContain(line);
+    p.reputation = 24;
+    const l24 = w.engine.leave(a, w.now())!;
+    const b = w.join('Ana', KEY, l24.profile);
+    expect(mira(b).greeting).not.toContain(line);
+    engineOf(w).players.get(b)!.reputation = 25;
+    const l25 = w.engine.leave(b, w.now())!;
+    const c = w.join('Ana', KEY, l25.profile);
+    const catalog = w.last(c, 'welcome').catalog!;
+    expect(catalog.npcs.find((n) => n.id === 'npc-marchande')!.greeting).toContain(line);
+    expect(catalog.npcs.find((n) => n.id === 'npc-maire')!.greeting).not.toContain(line);
   });
 
   it('inactivité : −1 point par jour d’inactivité au passage de minuit UTC', () => {
