@@ -55,6 +55,10 @@
 - Nouvelle quête de livraison `q-couteau-rowan` « Un couteau pour Rowan » : après « Un bon pour la forge », Bruni la forgeronne confie un « Couteau aiguisé » (🔪) à remettre à Rowan le chasseur (niveau 1, 40 XP et 8 or).
 - Objet `couteau-aiguise` remis à l’acceptation puis consommé à la remise ; catalogue identique côté Node et Cloudflare, documentation `docs/GAMEPLAY.md` à jour.
 
+## 2026-12-30 · Équilibrage : morts en Lisière (#335)
+- Dégâts du Sanglier des bois ramenés de 3 à 2 (−1, un pas) dans `server/src/mobs.ts` (copie identique dans `server/cloudflare/src/mobs.ts`) pour ramener `zones.lisiere.deathsPerHour` dans sa fourchette (≤ 0).
+- `docs/GAMEPLAY.md` et tests de régression (`tests/mobs.test.ts`, `tests/engine.test.ts`) mis à jour avec la nouvelle valeur.
+
 ## 2026-12-28 · Équilibrage : deathsPerHour = 8.24 (fourchette 0,5 à 3) (#303)
 - Lynx des neiges (Crêtes de Givre, monstre de meute de la pire zone) : rayon d'assistance de meute ramené de 4 à 3 u (−1 u, un pas) pour réduire les morts par heure (cible `deathsPerHour`, fourchette 0,5 à 3).
 - Cerf de givre (Crêtes de Givre) : dégâts ramenés de 22 à 20 (≈ −9 %, un pas) pour réduire les morts par heure (cible `deathsPerHour`, fourchette 0,5 à 3).
