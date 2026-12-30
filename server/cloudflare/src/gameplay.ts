@@ -236,6 +236,12 @@ export const ITEMS: Record<string, ItemDef> = {
 export function itemById(id: string): ItemDef | undefined { return ITEMS[id]; }
 
 // --- PNJ ------------------------------------------------------------------
+/** Ligne de dialogue débloquée par la réputation d'Edda (purement affichage). */
+export interface NpcDialogueLine {
+  minReputation: number;
+  text: string;
+}
+
 export interface NpcDef {
   id: string;
   name: string;
@@ -243,6 +249,8 @@ export interface NpcDef {
   x: number;
   z: number;
   greeting: string;
+  /** Lignes ajoutées à l'accueil selon la réputation d'Edda du joueur. */
+  dialogues?: readonly NpcDialogueLine[];
   /** Avant-poste : PNJ hors du village, dans l'anneau de la zone indiquée. */
   zone?: string;
 }
@@ -256,6 +264,9 @@ export const NPCS: NpcDef[] = [
   {
     id: 'npc-marchande', name: 'Mira la marchande', role: 'Marchande', x: -1.8, z: 4.2,
     greeting: 'Des marchandises fraîches, et des histoires encore plus fraîches. Regarde donc mes potions.',
+    dialogues: [
+      { minReputation: 25, text: 'Avec 25 points de réputation, vos potions coûtent 10 % moins cher chez moi.' },
+    ],
   },
   {
     id: 'npc-chasseur', name: 'Rowan le chasseur', role: 'Chasseur', x: 6, z: 4.5,
@@ -302,6 +313,18 @@ export const NPCS: NpcDef[] = [
 ];
 
 export function npcById(id: string): NpcDef | undefined { return NPCS.find((n) => n.id === id); }
+
+/** Lignes de dialogue débloquées pour un PNJ à cette réputation d'Edda (dans l'ordre du catalogue). */
+export function npcDialogues(npc: NpcDef, reputation = 0): string[] {
+  const rep = Number.isFinite(reputation) ? Math.max(0, Math.floor(reputation)) : 0;
+  return (npc.dialogues ?? []).filter((d) => rep >= d.minReputation).map((d) => d.text);
+}
+
+/** Accueil d'un PNJ, complété des lignes débloquées par la réputation d'Edda. */
+export function npcGreeting(npc: NpcDef, reputation = 0): string {
+  const lines = npcDialogues(npc, reputation);
+  return lines.length === 0 ? npc.greeting : [npc.greeting, ...lines].join(' ');
+}
 
 // --- Quêtes ---------------------------------------------------------------
 export type ObjectiveKind = 'kill' | 'collect' | 'deliver';
