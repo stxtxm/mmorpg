@@ -1,5 +1,9 @@
 # Notes de patch
 
+## 2026-12-28 · Équilibrage : Falaises du Sud moins meurtrières (#310)
+- Dégâts du Harfang des falaises (type le plus meurtrier des Falaises du Sud) ramenés de 12 à 8 (−10 % par pas, quatre pas sur la même constante) dans `server/src/mobs.ts` (copie identique dans le worker Cloudflare) pour ramener `zones.falaises.deathsPerHour` dans sa fourchette (≤ 4) ou réduire l'écart d'au moins la moitié.
+- `docs/GAMEPLAY.md` et les tests vitest des mobs mis à jour avec la nouvelle valeur.
+
 ## 2026-12-28 · Livraison de Bruni : un couteau aiguisé pour Rowan (#311)
 - Nouvelle quête de livraison `q-couteau-rowan` « Un couteau pour Rowan » : après « Un bon pour la forge », Bruni la forgeronne confie un « Couteau aiguisé » (🔪) à remettre à Rowan le chasseur (niveau 1, 40 XP et 8 or).
 - Objet `couteau-aiguise` remis à l’acceptation puis consommé à la remise ; catalogue identique côté Node et Cloudflare, documentation `docs/GAMEPLAY.md` à jour.
