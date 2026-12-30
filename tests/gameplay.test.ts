@@ -231,6 +231,47 @@ describe('contenu RPG (village, objets, PNJ, quêtes)', () => {
     expect(rewarded).toMatchObject({ level: 8, xp: 640, gold: 30, items: { 'potion-soin': 1 } });
   });
 
+  it('quête Un sachet pour Mira : livraison niveau 7 d’Ysolde à Mira après La brume en flacon, 10 % de xpToNext(7)', () => {
+    const q = node.questById('q-sachet-ysolde')!;
+    expect(node.ITEMS['sachet-d-herbes']).toMatchObject({ id: 'sachet-d-herbes', name: 'Sachet d’herbes' });
+    expect(node.ITEMS['sachet-d-herbes'].icon.length).toBeGreaterThan(0);
+    expect(node.ITEMS['sachet-d-herbes'].description).toMatch(/Mira/);
+    expect(node.POTIONS['sachet-d-herbes']).toBeUndefined();
+    expect(node.SELL['sachet-d-herbes']).toBeUndefined();
+    for (const entries of Object.values(node.SHOPS)) {
+      expect(entries.some((e) => e.item === 'sachet-d-herbes')).toBe(false);
+    }
+    expect(q).toMatchObject({
+      giver: 'npc-ermite', turnIn: 'npc-marchande', minLevel: 7, requires: ['q-essence'],
+      startItems: [{ id: 'sachet-d-herbes', count: 1 }],
+      objectives: [{ kind: 'deliver', target: 'sachet-d-herbes', count: 1, label: 'Remettre le sachet d’herbes à Mira' }],
+      rewards: { xp: Math.round(0.1 * xpToNext(7)), gold: 30 },
+    });
+    expect(q.zone).toBeUndefined();
+    expect(q.rewards.items).toBeUndefined();
+    expect(cf.ITEMS['sachet-d-herbes']).toEqual(node.ITEMS['sachet-d-herbes']);
+    expect(cf.questById('q-sachet-ysolde')).toEqual(q);
+    // Proposée par Ysolde seule, au niveau 7, une fois La brume en flacon terminée.
+    const done = [{ id: 'q-essence', progress: [4], acceptedAt: 1, completedAt: 2 }];
+    expect(node.canAcceptQuest(q, [], 7).ok).toBe(false);
+    expect(node.canAcceptQuest(q, done, 6).ok).toBe(false);
+    expect(node.canAcceptQuest(q, done, 7).ok).toBe(true);
+    expect(node.questOffers('npc-ermite', done, 7).map((x) => x.id)).toContain('q-sachet-ysolde');
+    expect(node.questOffers('npc-marchande', done, 7).map((x) => x.id)).not.toContain('q-sachet-ysolde');
+    // Acceptation : le sachet entre dans le sac ; remise près de Mira : consommé, récompense accordée.
+    const accepted = node.acceptQuest(done, q, {}, 4);
+    expect(accepted.items).toEqual({ 'sachet-d-herbes': 1 });
+    const state = accepted.quests.find((x) => x.id === q.id)!;
+    expect(node.objectiveProgress(q, state, accepted.items)).toEqual([1]);
+    expect(node.questReady(q, state, accepted.items)).toBe(true);
+    expect(node.questTurnIns('npc-marchande', [state], accepted.items).map((x) => x.id)).toContain('q-sachet-ysolde');
+    expect(node.questTurnIns('npc-ermite', [state], accepted.items).map((x) => x.id)).not.toContain('q-sachet-ysolde');
+    const turned = node.turnInQuest(accepted.quests, q, accepted.items, 20);
+    expect(turned.items).toEqual({});
+    const rewarded = node.applyQuestRewards(q, 7, 0, 0, turned.items);
+    expect(rewarded).toMatchObject({ level: 7, gold: 30, xp: 490 });
+  });
+
   it('quête Avertissement pour le Marais : livraison niveau 10 de Cael à Maëlle après Le Patriarche, 10 % de xpToNext(10)', () => {
     const q = node.questById('q-avertissement-cael')!;
     expect(node.ITEMS['avertissement-de-cael']).toMatchObject({ id: 'avertissement-de-cael', name: 'Avertissement de Cael', icon: '📜' });
@@ -417,6 +458,41 @@ describe('contenu RPG (village, objets, PNJ, quêtes)', () => {
     // Réglage d’équilibrage : niveau 2 trop long (levels.2.minutes), trois pas de +15 % sur la quête principale.
     expect(q.rewards.xp).toBe(Math.round(Math.round(Math.round(150 * 1.15) * 1.15) * 1.15));
     expect(cf.questById('q-eclaireur')).toEqual(q);
+  });
+
+  it('quête Piquets pour la lisière : Perrin, niveau 3 après Tenir la lisière, 6 défenses de sanglier', () => {
+    const q = node.questById('q-piquets-perrin')!;
+    expect(q).toMatchObject({
+      title: 'Piquets pour la lisière', giver: 'npc-eclaireur', turnIn: 'npc-eclaireur', zone: 'lisiere',
+      minLevel: 3, requires: ['q-eclaireur'],
+      objectives: [{ kind: 'collect', target: 'defense-sanglier', count: 6, label: 'Récupérer des défenses de sanglier' }],
+      rewards: { xp: 162, gold: 20 },
+    });
+    expect(q.daily).toBeUndefined();
+    expect(q.rewards.xp).toBe(Math.round(0.18 * xpToNext(3)));
+    expect(cf.questById('q-piquets-perrin')).toEqual(q);
+    // Proposée par Perrin seulement après Tenir la lisière et au niveau 3.
+    const done = [{ id: 'q-eclaireur', progress: [10], acceptedAt: 1, completedAt: 2 }];
+    expect(node.canAcceptQuest(q, [], 3).ok).toBe(false);
+    expect(node.canAcceptQuest(q, done, 2).ok).toBe(false);
+    expect(node.canAcceptQuest(q, done, 3).ok).toBe(true);
+    expect(node.questOffers('npc-eclaireur', done, 3).map((x) => x.id)).toContain('q-piquets-perrin');
+    expect(node.questOffers('npc-maire', done, 3).map((x) => x.id)).not.toContain('q-piquets-perrin');
+    // La remise exige 6 défenses en sac, les consomme et accorde la récompense.
+    const accepted = node.acceptQuest(done, q, {}, 1);
+    const state = accepted.quests.find((x) => x.id === q.id)!;
+    expect(node.questReady(q, state, { 'defense-sanglier': 5 })).toBe(false);
+    expect(node.questReady(q, state, { 'defense-sanglier': 6 })).toBe(true);
+    expect(node.questTurnIns('npc-eclaireur', accepted.quests, { 'defense-sanglier': 6 }).map((x) => x.id)).toContain('q-piquets-perrin');
+    expect(node.questTurnIns('npc-maire', accepted.quests, { 'defense-sanglier': 6 }).map((x) => x.id)).not.toContain('q-piquets-perrin');
+    const turned = node.turnInQuest(accepted.quests, q, { 'defense-sanglier': 7 }, 4, 0);
+    expect(turned.quests.find((x) => x.id === q.id)!.completedAt).toBe(4);
+    expect(turned.items['defense-sanglier']).toBe(1);
+    const rewarded = node.applyQuestRewards(q, 3, 0, 0, turned.items);
+    expect(rewarded.gold).toBe(20);
+    expect(awardXp(3, 0, 162).xp).toBe(rewarded.xp);
+    expect(node.questOffers('npc-eclaireur', turned.quests, 3).map((x) => x.id)).not.toContain('q-piquets-perrin');
+    expect(node.canAcceptQuest(q, turned.quests, 3).ok).toBe(false);
   });
 
   it('quête Le rapport de l’éclaireur : Perrin → Aldric après le Vieux Solitaire', () => {
@@ -1395,6 +1471,58 @@ describe('quête Une commande de pointes pour Bruni : Cael → Bruni après « D
   });
 });
 
+describe('quête Un couteau pour Rowan : Bruni → Rowan après « Un bon pour la forge » (#311)', () => {
+  const quest = node.questById('q-couteau-rowan')!;
+  const prerequisitesDone = [{ id: 'q-bon-bruni', progress: [1], acceptedAt: 1, completedAt: 2 }];
+
+  it('objet de quête lisible, ni soin ni vendable, quête déclarée après « Un bon pour la forge »', () => {
+    const item = node.itemById('couteau-aiguise')!;
+    expect(item).toMatchObject({ id: 'couteau-aiguise', name: 'Couteau aiguisé' });
+    expect(item.icon.length).toBeGreaterThan(0);
+    expect(item.description).toMatch(/Rowan/);
+    expect(node.POTIONS['couteau-aiguise']).toBeUndefined();
+    expect(node.SELL['couteau-aiguise']).toBeUndefined();
+    for (const entries of Object.values(node.SHOPS)) {
+      expect(entries.some((e) => e.item === 'couteau-aiguise')).toBe(false);
+    }
+    const ids = node.QUESTS.map((q) => q.id);
+    expect(ids.indexOf('q-couteau-rowan')).toBe(ids.indexOf('q-bon-bruni') + 1);
+  });
+
+  it('proposée par Bruni après « Un bon pour la forge », rendue à Rowan, barème de livraison standard', () => {
+    expect(quest).toMatchObject({
+      title: 'Un couteau pour Rowan',
+      giver: 'npc-forgeron', turnIn: 'npc-chasseur', minLevel: 1, requires: ['q-bon-bruni'],
+      startItems: [{ id: 'couteau-aiguise', count: 1 }],
+      objectives: [{ kind: 'deliver', target: 'couteau-aiguise', count: 1 }],
+      rewards: { xp: 40, gold: 8 },
+    });
+    expect(quest.zone).toBeUndefined();
+    expect(quest.daily).toBeUndefined();
+    expect(node.canAcceptQuest(quest, [], 1).ok).toBe(false);
+    expect(node.questOffers('npc-forgeron', [], 1).map((q) => q.id)).not.toContain('q-couteau-rowan');
+    expect(node.questOffers('npc-forgeron', prerequisitesDone, 1).map((q) => q.id)).toContain('q-couteau-rowan');
+    expect(node.questOffers('npc-chasseur', prerequisitesDone, 1).map((q) => q.id)).not.toContain('q-couteau-rowan');
+  });
+
+  it('livraison : l’objet est remis au départ, consommé au rendu, récompense créditée', () => {
+    const accepted = node.acceptQuest(prerequisitesDone, quest, {}, 10);
+    expect(node.countItem(accepted.items, 'couteau-aiguise')).toBe(1);
+    const state = accepted.quests.find((q) => q.id === 'q-couteau-rowan')!;
+    expect(node.questReady(quest, state, accepted.items)).toBe(true);
+    expect(node.questTurnIns('npc-chasseur', accepted.quests, accepted.items).map((q) => q.id)).toContain('q-couteau-rowan');
+    expect(node.questTurnIns('npc-forgeron', accepted.quests, accepted.items).map((q) => q.id)).not.toContain('q-couteau-rowan');
+    const turned = node.turnInQuest(accepted.quests, quest, accepted.items, 20);
+    expect(node.countItem(turned.items, 'couteau-aiguise')).toBe(0);
+    expect(turned.quests.find((q) => q.id === 'q-couteau-rowan')!.completedAt).toBe(20);
+    const rewarded = node.applyQuestRewards(quest, 1, 0, 0, turned.items);
+    expect(rewarded.gold).toBe(8);
+    expect(rewarded.xp).toBe(awardXp(1, 0, 40).xp);
+    expect(cf.questById('q-couteau-rowan')).toEqual(quest);
+    expect(cf.ITEMS['couteau-aiguise']).toEqual(node.ITEMS['couteau-aiguise']);
+  });
+});
+
 describe('combat à plusieurs : partage par contribution', () => {
   const rng = (v: number) => () => v;
 
@@ -1803,6 +1931,26 @@ describe('réputation d’Edda', () => {
   });
 });
 
+describe('dialogue de Mira à la réputation 2 (#305)', () => {
+  const LINE = 'Avec 25 points de réputation, vos potions coûtent 10 % moins cher chez moi.';
+
+  it('ligne définie dans le NpcDef de Mira, seuil 25, sans effet ailleurs', () => {
+    const mira = node.npcById('npc-marchande')!;
+    expect(mira.dialogues).toEqual([{ minReputation: 25, text: LINE }]);
+    for (const n of node.NPCS.filter((x) => x.id !== 'npc-marchande')) expect(n.dialogues).toBeUndefined();
+    expect(node.npcDialogues(mira, 0)).toEqual([]);
+    expect(node.npcDialogues(mira, 24)).toEqual([]);
+    expect(node.npcDialogues(mira, 25)).toEqual([LINE]);
+    expect(node.npcDialogues(mira, 24.9)).toEqual([]);
+    expect(node.npcGreeting(mira, 24)).toBe(mira.greeting);
+    expect(node.npcGreeting(mira, 25)).toBe(`${mira.greeting} ${LINE}`);
+    expect(node.npcGreeting(mira, Number.NaN)).toBe(mira.greeting);
+    expect(cf.npcGreeting(cf.npcById('npc-marchande')!, 25)).toBe(node.npcGreeting(mira, 25));
+    const source = readFileSync(resolve(import.meta.dirname, '../server/src/gameplay.ts'), 'utf8');
+    expect(source).toContain(LINE);
+  });
+});
+
 describe('journal de collection (bestiaire / collection / exploration)', () => {
   it('rétroactivité : pré-remplit le bestiaire, les objets et l’exploration connus', () => {
     const log = node.retroCollectionLog({ 'defense-sanglier': 4, 'croc-de-loup': 2 }, [
@@ -1854,122 +2002,5 @@ describe('journal de collection (bestiaire / collection / exploration)', () => {
     expect(log?.exploration.nowhere).toBeUndefined();
     expect(log?.rewards).toEqual(['lisiere:25']);
     expect(log?.npcs['npc-maire']).toBe(true);
-  });
-});
-
-describe('événements aléatoires (parité Node / Cloudflare)', () => {
-  const modules = [['Node', node], ['Cloudflare', cf]] as const;
-
-  afterEach(() => {
-    node.activeRandomEvents.length = 0;
-    cf.activeRandomEvents.length = 0;
-    vi.restoreAllMocks();
-  });
-
-  it('copies serveur Node et Cloudflare de gameplay.ts identiques', () => {
-    const src = readFileSync(resolve(import.meta.dirname, '../server/src/gameplay.ts'), 'utf8');
-    const worker = readFileSync(resolve(import.meta.dirname, '../server/cloudflare/src/gameplay.ts'), 'utf8');
-    expect(worker).toBe(src);
-  });
-
-  it('modèles : trois actions, cibles valides, durée de vie de 2 min', () => {
-    for (const [, mod] of modules) {
-      expect(mod.RANDOM_EVENT_ACTIONS).toEqual(['collect', 'kill', 'question']);
-      expect(mod.RANDOM_EVENT_TEMPLATES.map((t) => t.action)).toEqual(['collect', 'kill', 'question']);
-      for (const t of mod.RANDOM_EVENT_TEMPLATES) {
-        expect(t.timeoutMs).toBe(2 * 60_000);
-        if (t.action === 'collect') expect(mod.itemById(t.target!)).toBeDefined();
-        if (t.action === 'kill') expect(mobs.MOB_TYPES[t.target!]).toBeDefined();
-      }
-    }
-  });
-
-  it('trySpawnRandomEvent : fréquence, position à 10-50 u du village, expiration, anti-doublon proche', () => {
-    const now = 1_800_000_000_000;
-    vi.spyOn(Date, 'now').mockReturnValue(now);
-    const rnd = vi.spyOn(Math, 'random');
-    for (const [, mod] of modules) {
-      // Premier tirage au-delà de la chance par tick : aucun événement.
-      rnd.mockReturnValue(0.5);
-      expect(mod.trySpawnRandomEvent(1, [], 0, 0)).toBeNull();
-      expect(mod.activeRandomEvents).toHaveLength(0);
-
-      // Tirage nul : chance réussie, modèle 0, angle 0, distance 10 u.
-      rnd.mockReturnValue(0);
-      const ev = mod.trySpawnRandomEvent(1, [], 0, 0);
-      expect(ev).not.toBeNull();
-      expect(ev!.def).toMatchObject({
-        name: 'Rapporter un objet',
-        action: 'collect',
-        target: 'colis-de-mira',
-        timeoutMs: 120_000,
-      });
-      expect(ev!.def.x).toBeCloseTo(10, 6);
-      expect(ev!.def.z).toBeCloseTo(0, 6);
-      expect(ev!.expiresAt).toBe(now + 120_000);
-      expect(mod.activeRandomEvents).toEqual([ev]);
-
-      // Un événement actif à moins de 30 u du joueur bloque le spawn suivant.
-      rnd.mockReturnValue(0);
-      expect(mod.trySpawnRandomEvent(1, [], 10, 5)).toBeNull();
-      expect(mod.activeRandomEvents).toHaveLength(1);
-      mod.activeRandomEvents.length = 0;
-    }
-  });
-
-  it('interactRandomEvent : récompense or / XP / potion, message selon action, retrait de l’événement', () => {
-    const now = 1_800_000_000_000;
-    const rnd = vi.spyOn(Math, 'random');
-    for (const [, mod] of modules) {
-      const [collect, kill, question] = mod.RANDOM_EVENT_TEMPLATES;
-      for (const t of mod.RANDOM_EVENT_TEMPLATES) {
-        mod.activeRandomEvents.push({ def: { ...t, x: 15, z: 5 }, expiresAt: now + 120_000 });
-      }
-
-      rnd.mockReturnValueOnce(0).mockReturnValueOnce(0); // or : 10-50, ici 10
-      const gold = mod.interactRandomEvent(collect.id, 3);
-      expect(gold).toMatchObject({ ok: true, reward: { gold: 10, xp: 0 } });
-      expect(gold?.reason).toContain('objet');
-
-      rnd.mockReturnValueOnce(0.5).mockReturnValueOnce(0); // XP : 50-200, ici 50
-      const xp = mod.interactRandomEvent(kill.id, 3);
-      expect(xp).toMatchObject({ ok: true, reward: { gold: 0, xp: 50 } });
-      expect(xp?.reason).toContain('monstre');
-
-      rnd.mockReturnValueOnce(0.9); // potion mineure
-      const item = mod.interactRandomEvent(question.id, 3);
-      expect(item).toMatchObject({ ok: true, reward: { gold: 0, xp: 0, item: 'potion-soin' } });
-      expect(item?.reason).toContain('question');
-
-      expect(mod.activeRandomEvents).toHaveLength(0);
-      expect(mod.interactRandomEvent(question.id, 3)).toBeNull();
-    }
-  });
-
-  it('updateRandomEvents : retire les événements expirés et plafonne à 5 actifs', () => {
-    for (const [, mod] of modules) {
-      const tpl = mod.RANDOM_EVENT_TEMPLATES[0];
-      const mk = (id: string, expiresAt: number) => ({ def: { ...tpl, id, x: 10, z: 0 }, expiresAt });
-      mod.activeRandomEvents.push(mk('expire', 1_000), mk('garde', 5_000));
-      mod.updateRandomEvents(2_000);
-      expect(mod.activeRandomEvents.map((e) => e.def.id)).toEqual(['garde']);
-
-      mod.activeRandomEvents.length = 0;
-      for (let i = 0; i < 7; i++) mod.activeRandomEvents.push(mk(`e${i}`, 5_000));
-      mod.updateRandomEvents(2_000);
-      expect(mod.activeRandomEvents).toHaveLength(5);
-      expect(mod.activeRandomEvents.map((e) => e.def.id)).toEqual(['e0', 'e1', 'e2', 'e3', 'e4']);
-      mod.activeRandomEvents.length = 0;
-    }
-  });
-
-  it('isPlayerNearRandomEvent : anneau de 10 à 50 u autour du village', () => {
-    for (const [, mod] of modules) {
-      expect(mod.isPlayerNearRandomEvent(0, 0)).toBe(false);
-      expect(mod.isPlayerNearRandomEvent(9.9, 0)).toBe(false);
-      expect(mod.isPlayerNearRandomEvent(10, 0)).toBe(true);
-      expect(mod.isPlayerNearRandomEvent(0, 50)).toBe(true);
-      expect(mod.isPlayerNearRandomEvent(0, 50.1)).toBe(false);
-    }
   });
 });

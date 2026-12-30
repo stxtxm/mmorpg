@@ -24,7 +24,7 @@ import {
   ALL_DAILY_QUESTS, DAY_MS, GEAR, GEAR_NPC, ITEMS, NPCS, NPC_TALK_RANGE, POTIONS, POTION_COOLDOWN_MS, QUESTS,
   RECALL_CHANNEL_MS, RECALL_ITEM, REPUTATION_THRESHOLDS, SELL, SHOPS, VILLAGE_CENTER, VILLAGE_SAFE_RADIUS, WAYPOINT_COOLDOWN_MS, WAYPOINT_PREFIX, ZONES,
   acceptQuest, addItem, applyQuestRewards, applyReputationDecay, buyItem, canAcceptQuest, countItem, dailyOffers, dayIndex,
-  isQuestCompleted, purgeDailies, questById, questReady, recallRefusal, recordKill, removeItem, reputationLevel, sellItem, shopFor,
+  isQuestCompleted, npcGreeting, purgeDailies, questById, questReady, recallRefusal, recordKill, removeItem, reputationLevel, sellItem, shopFor,
   turnInQuest, upgradeGear, usePotion, waypointRefusal, zoneCenter,
   type Gear, type QuestDef, type QuestState,
 } from './gameplay.js';
@@ -222,7 +222,7 @@ const CATALOG: GameCatalog = {
   quests: QUESTS.filter((q) => !q.daily).map(questView),
   dailies: ALL_DAILY_QUESTS.map(questView),
   items: Object.values(ITEMS).map((i) => ({ id: i.id, name: i.name, icon: i.icon, description: i.description, heal: POTIONS[i.id], recall: i.id === RECALL_ITEM ? true : undefined, sell: SELL[i.id] })),
-  npcs: NPCS.map((n) => ({ id: n.id, name: n.name, role: n.role, x: n.x, z: n.z, greeting: n.greeting, zone: n.zone })),
+  npcs: NPCS.map((n) => ({ id: n.id, name: n.name, role: n.role, x: n.x, z: n.z, greeting: npcGreeting(n, 0), zone: n.zone })),
   mobs: Object.values(MOB_TYPES).map((m) => ({ type: m.type, name: m.name, level: m.level, maxHp: m.maxHp, elite: m.elite })),
   zones: ZONES.map((z) => ({
     id: z.id, name: z.name, description: z.description, levelMin: z.levelMin, levelMax: z.levelMax, poly: z.poly, from: z.from,
@@ -234,6 +234,12 @@ const CATALOG: GameCatalog = {
   potionCooldownMs: POTION_COOLDOWN_MS,
   gear: { npc: GEAR_NPC, ...GEAR },
 };
+
+/** Catalogue du joueur : même contenu que CATALOG, PNJ accordés à sa réputation d'Edda. */
+function catalogFor(reputation: number): GameCatalog {
+  const npcs = NPCS.map((n) => ({ id: n.id, name: n.name, role: n.role, x: n.x, z: n.z, greeting: npcGreeting(n, reputation), zone: n.zone }));
+  return npcs.every((n, i) => n.greeting === CATALOG.npcs[i].greeting) ? CATALOG : { ...CATALOG, npcs };
+}
 
 /** État répliqué d'une entité (joueur ou monstre), arrondi comme sur le fil, rafraîchi à chaque snapshot. */
 interface Rep {
@@ -547,7 +553,7 @@ export class GameEngine {
     this.perf.peakPlayers = Math.max(this.perf.peakPlayers, this.players.size);
     const welcome = {
       t: 'welcome' as const, id, worldRadius: WORLD_RADIUS, speed: SPEED, serverTime: now,
-      boss: this.opts.bossEnabled ? this.bossView(now) : null, catalog: CATALOG, me: this.progressOf(p),
+      boss: this.opts.bossEnabled ? this.bossView(now) : null, catalog: catalogFor(p.reputation), me: this.progressOf(p),
       clog: collectionView(p.collectionLog),
     };
     if ((hello.v ?? 0) >= 2) {

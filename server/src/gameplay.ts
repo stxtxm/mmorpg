@@ -127,6 +127,10 @@ export const ITEMS: Record<string, ItemDef> = {
     id: 'commande-de-cael', name: 'Commande de Cael', icon: '📦',
     description: 'Une commande scellée de pointes de flèches préparée par Cael la guetteuse, à remettre à Bruni la forgeronne.',
   },
+  'couteau-aiguise': {
+    id: 'couteau-aiguise', name: 'Couteau aiguisé', icon: '🔪',
+    description: 'Un couteau fraîchement aiguisé par Bruni, à remettre à Rowan le chasseur.',
+  },
   'colis-de-mira': {
     id: 'colis-de-mira', name: 'Colis de marchandises', icon: '📦',
     description: 'Un colis ficelé par Mira, destiné à Perrin l’éclaireur, sur la Lisière.',
@@ -166,6 +170,10 @@ export const ITEMS: Record<string, ItemDef> = {
   'baume-d-ysolde': {
     id: 'baume-d-ysolde', name: 'Baume d’Ysolde', icon: '🌿',
     description: 'Un baume tiède préparé par Ysolde pour apaiser les brûlures du vent, à porter à Cael la guetteuse.',
+  },
+  'sachet-d-herbes': {
+    id: 'sachet-d-herbes', name: 'Sachet d’herbes', icon: '🌿',
+    description: 'Un sachet d’herbes séchées confié par Ysolde l’ermite, à remettre à Mira la marchande pour ses grigris.',
   },
   'plume-de-harfang': {
     id: 'plume-de-harfang', name: 'Plume de harfang', icon: '🪶',
@@ -240,6 +248,12 @@ export const ITEMS: Record<string, ItemDef> = {
 export function itemById(id: string): ItemDef | undefined { return ITEMS[id]; }
 
 // --- PNJ ------------------------------------------------------------------
+/** Ligne de dialogue débloquée par la réputation d'Edda (purement affichage). */
+export interface NpcDialogueLine {
+  minReputation: number;
+  text: string;
+}
+
 export interface NpcDef {
   id: string;
   name: string;
@@ -247,6 +261,8 @@ export interface NpcDef {
   x: number;
   z: number;
   greeting: string;
+  /** Lignes ajoutées à l'accueil selon la réputation d'Edda du joueur. */
+  dialogues?: readonly NpcDialogueLine[];
   /** Avant-poste : PNJ hors du village, dans l'anneau de la zone indiquée. */
   zone?: string;
 }
@@ -260,6 +276,9 @@ export const NPCS: NpcDef[] = [
   {
     id: 'npc-marchande', name: 'Mira la marchande', role: 'Marchande', x: -1.8, z: 4.2,
     greeting: 'Des marchandises fraîches, et des histoires encore plus fraîches. Regarde donc mes potions.',
+    dialogues: [
+      { minReputation: 25, text: 'Avec 25 points de réputation, vos potions coûtent 10 % moins cher chez moi.' },
+    ],
   },
   {
     id: 'npc-chasseur', name: 'Rowan le chasseur', role: 'Chasseur', x: 6, z: 4.5,
@@ -306,6 +325,18 @@ export const NPCS: NpcDef[] = [
 ];
 
 export function npcById(id: string): NpcDef | undefined { return NPCS.find((n) => n.id === id); }
+
+/** Lignes de dialogue débloquées pour un PNJ à cette réputation d'Edda (dans l'ordre du catalogue). */
+export function npcDialogues(npc: NpcDef, reputation = 0): string[] {
+  const rep = Number.isFinite(reputation) ? Math.max(0, Math.floor(reputation)) : 0;
+  return (npc.dialogues ?? []).filter((d) => rep >= d.minReputation).map((d) => d.text);
+}
+
+/** Accueil d'un PNJ, complété des lignes débloquées par la réputation d'Edda. */
+export function npcGreeting(npc: NpcDef, reputation = 0): string {
+  const lines = npcDialogues(npc, reputation);
+  return lines.length === 0 ? npc.greeting : [npc.greeting, ...lines].join(' ');
+}
 
 // --- Quêtes ---------------------------------------------------------------
 export type ObjectiveKind = 'kill' | 'collect' | 'deliver';
@@ -553,6 +584,21 @@ export const QUESTS: QuestDef[] = [
     rewards: { xp: 40, gold: 8 },
   },
   {
+    id: 'q-couteau-rowan',
+    title: 'Un couteau pour Rowan',
+    summary: 'Bruni la forgeronne te confie un couteau aiguisé à porter à Rowan le chasseur.',
+    giver: 'npc-forgeron',
+    turnIn: 'npc-chasseur',
+    requires: ['q-bon-bruni'],
+    minLevel: 1,
+    startItems: [{ id: 'couteau-aiguise', count: 1 }],
+    objectives: [
+      { kind: 'deliver', target: 'couteau-aiguise', count: 1, label: 'Remettre le couteau à Rowan' },
+    ],
+    // Livraison de début de jeu : même barème que « Bienvenue à Clairière-du-Vent ».
+    rewards: { xp: 40, gold: 8 },
+  },
+  {
     id: 'q-defenses',
     title: 'Les défenses du forgeron',
     summary: 'Bruni la forgeronne a besoin de défenses de sanglier pour son travail.',
@@ -688,6 +734,21 @@ export const QUESTS: QuestDef[] = [
     rewards: { xp: 880, gold: 32 },
   },
   {
+    id: 'q-sachet-ysolde',
+    title: 'Un sachet pour Mira',
+    summary: 'Ysolde l’ermite confie à l’aventurier un sachet d’herbes séchées pour la réserve de Mira la marchande, au village.',
+    giver: 'npc-ermite',
+    turnIn: 'npc-marchande',
+    minLevel: 7,
+    requires: ['q-essence'],
+    startItems: [{ id: 'sachet-d-herbes', count: 1 }],
+    objectives: [
+      { kind: 'deliver', target: 'sachet-d-herbes', count: 1, label: 'Remettre le sachet d’herbes à Mira' },
+    ],
+    // Livraison : 10 % de xpToNext(7) = 490 XP, plus une petite somme d'or du palier.
+    rewards: { xp: 490, gold: 30 },
+  },
+  {
     id: 'q-grigris-mira',
     title: 'Les grigris de Mira',
     summary: 'Mira la marchande fabrique des gri-gris porte-bonheur pour les voyageurs : il lui faut des crocs de loup des Bois des Ombres et des essences de brume des Landes.',
@@ -764,6 +825,12 @@ export const QUESTS: QuestDef[] = [
     startItems: [{ id: 'rapport-de-perrin', count: 1 }],
     objectives: [{ kind: 'deliver', target: 'rapport-de-perrin', count: 1, label: 'Remettre le rapport au maire' }],
     rewards: { xp: 90, gold: 15 },
+  },
+  {
+    id: 'q-piquets-perrin', title: 'Piquets pour la lisière', summary: 'Perrin l’éclaireur veut consolider la palissade de l’avant-poste : rapporte-lui des défenses de sanglier pour armer les piquets.',
+    giver: 'npc-eclaireur', turnIn: 'npc-eclaireur', zone: 'lisiere', minLevel: 3, requires: ['q-eclaireur'],
+    objectives: [{ kind: 'collect', target: 'defense-sanglier', count: 6, label: 'Récupérer des défenses de sanglier' }],
+    rewards: { xp: 162, gold: 20 },
   },
   // --- Bois des Ombres (4-7)
   {
@@ -1274,200 +1341,6 @@ export function buyItem(
  * Prix de rachat par TOUT marchand (absent = invendable : objets de quête). Toujours sous le prix
  * d'achat : acheter puis revendre perd de l'or.
  */
-// --- Événements aléatoires (random events) ---------------------------------------------------------------------------
-// Inspiré d'Old School RuneScape : PNJ événements apparaissent périodiquement pour proposer une interaction
-// courte avec récompense. Aucun message protocole nouveau, aucune nouvelle donnée de persistance.
-// L'événement utilise le système d'interaction existant (touche E / proximité NPC).
-// Probabilité ~1 événement tous les 30 min par zone (≈1/600 ticks à 20 Hz).
-// Durée de vie : 2 min sans interaction, ou après réussite.
-
-export interface RandomEventDef {
-  id: string;
-  name: string;
-  role: string;
-  x?: number;
-  z?: number;
-  greeting: string;
-  action: 'collect' | 'kill' | 'question';
-  target?: string; // id d'objet à récupérer ou type de mob à tuer
-  timeoutMs: number; // durée avant disparition si non interacté
-  createdAt?: number;
-}
-
-export interface RandomEvent {
-  def: RandomEventDef;
-  /** Délai avant disparition si non interacté (ms). */
-  expiresAt: number;
-}
-
-/** Définit les types d'actions possibles pour un événement aléatoire. */
-export const RANDOM_EVENT_ACTIONS = ['collect', 'kill', 'question'] as const;
-
-/** Tous les événements possibles : l'ordre définit les poids / la rotation. */
-export const RANDOM_EVENT_TEMPLATES: RandomEventDef[] = [
-  {
-    id: 're-collect',
-    name: 'Rapporter un objet',
-    role: 'événementiel',
-    greeting: 'J\'ai besoin de cet objet ! Pourrais-tu me le rapporter ?',
-    action: 'collect',
-    target: 'colis-de-mira',
-    timeoutMs: 2 * 60_000,
-  },
-  {
-    id: 're-kill',
-    name: "Vaincre un monstre",
-    role: 'événementiel',
-    greeting: 'Un monstre troubla la paix du village. Peux-tu le régler ?',
-    action: 'kill',
-    target: 'sanglier',
-    timeoutMs: 2 * 60_000,
-  },
-  {
-    id: 're-question',
-    name: 'Répondre à une question',
-    role: 'événementiel',
-    greeting: 'Une question simple t\'attend. Choisis la bonne réponse !',
-    action: 'question',
-    target: undefined,
-    timeoutMs: 2 * 60_000,
-  },
-];
-
-/** Événements actuellement actifs dans le monde (éphemeres, pas de persistance). */
-export const activeRandomEvents: RandomEvent[] = [];
-
-/** Chance par tick d'essayer de spawn un événement (≈ 1/30min avec ~20 entités actives). */
-const EVENT_SPAWN_CHANCE_PER_TICK = 1 / (30 * 60 * 20);
-
-/** Essaye de faire spawn un événement aléatoire près du joueur.
- *  À appeler chaque tick du moteur (20 Hz). */
-export function trySpawnRandomEvent(
-  _level: number,
-  _unlocked: readonly string[],
-  playerX: number,
-  playerZ: number,
-): RandomEvent | null {
-  // Contrôle de fréquence : on n'essaye pas à chaque tick si le dernier a réussi récemment.
-  // Le chiffre est choisi pour environ 1 événement tous les 30 min par zone avec une population normale.
-  if (Math.random() > EVENT_SPAWN_CHANCE_PER_TICK) return null;
-
-  // Ne pas spawn si un événement est déjà actif à proximité (< 30 u) d'un joueur existant.
-  for (const existing of activeRandomEvents) {
-    const dx = existing.def.x ?? 0;
-    const dz = existing.def.z ?? 0;
-    const d = Math.hypot(dx - playerX, dz - playerZ);
-    if (d < 30) return null;
-  }
-
-  // Sélectionner un modèle de événement au hasard.
-  const template = RANDOM_EVENT_TEMPLATES[Math.floor(Math.random() * RANDOM_EVENT_TEMPLATES.length)];
-
-  // Placer l'événement à 10-50 u du centre du village.
-  const angle = Math.random() * Math.PI * 2;
-  const distance = 10 + Math.random() * (50 - 10); // 10-50 u
-  const posX = Math.cos(angle) * distance;
-  const posZ = Math.sin(angle) * distance;
-
-  const event: RandomEvent = {
-    def: {
-      id: `re-${Date.now()}-${Math.random().toString(36).slice(2)}`,
-      name: template.name,
-      role: template.role,
-      x: posX,
-      z: posZ,
-      greeting: template.greeting,
-      action: template.action,
-      target: template.target,
-      timeoutMs: template.timeoutMs,
-    },
-    expiresAt: Date.now() + template.timeoutMs,
-  };
-
-  activeRandomEvents.push(event);
-  return event;
-}
-
-/** Détermine la récompense aléatoire pour le niveau du joueur.
- *  Or (1/3), XP (1/3), ou potion mineure (1/3). */
-function getRandomReward(_level: number): { gold: number; xp: number; item?: string } {
-  const r = Math.random();
-  if (r < 1 / 3) {
-    // Or : 10-50
-    return { gold: 10 + Math.floor(Math.random() * 41), xp: 0, item: undefined };
-  } else if (r < 2 / 3) {
-    // XP mineur : 50-200
-    return { gold: 0, xp: 50 + Math.floor(Math.random() * 151), item: undefined };
-  } else {
-    // Potion mineure
-    return { gold: 0, xp: 0, item: 'potion-soin' };
-  }
-}
-
-/** Traite l'interaction avec un événement aléatoire.
- *  Le joueur doit être à proximité (la vérification de distance est faite côté client/serveur).
- *  Retourne la récompense et retire l'événement. */
-export function interactRandomEvent(eventId: string, _playerLevel: number): {
-  ok: boolean;
-  reward: { gold: number; xp: number; item?: string };
-  reason: string;
-  eventDef: RandomEventDef;
-} | null {
-  const evIdx = activeRandomEvents.findIndex((ev) => ev.def.id === eventId);
-  if (evIdx === -1) return null;
-
-  const event = activeRandomEvents[evIdx];
-  const { action } = event.def;
-
-  // Déterminer la récompense (même si l'action n'est pas "terminée" par des conditions complexes,
-  // l'interaction suffit pour l'événement éphémère).
-  const reward = getRandomReward(_playerLevel);
-
-  // Retirer l'événement (il disparaît après interaction).
-  activeRandomEvents.splice(evIdx, 1);
-
-  const reasons: Record<'collect' | 'kill' | 'question', string> = {
-    collect: `Vous avez rapporté l'objet demandé.`,
-    kill: `Vous avez vaincu le monstre désigné.`,
-    question: `Vous avez répondu à la question.`,
-  };
-
-  return {
-    ok: true,
-    reward,
-    reason: reasons[action],
-    eventDef: event.def,
-  };
-}
-
-/** Supprime les événements expirés (à appeler chaque tick du moteur).
- *  Un événement expire après EVENT_LIFETIME_MS s'il n'a pas été interacté. */
-export function updateRandomEvents(now: number): void {
-  // Garder seulement les événements non expirés.
-  let kept = 0;
-  for (const ev of activeRandomEvents) {
-    if (ev.expiresAt > now) {
-      activeRandomEvents[kept++] = ev;
-    }
-  }
-  if (kept < activeRandomEvents.length) {
-    activeRandomEvents.length = kept;
-  }
-  // Cap : au plus 5 événements actifs en même temps.
-  if (activeRandomEvents.length > 5) {
-    activeRandomEvents.length = 5;
-  }
-}
-
-/** Vérifie si le joueur est à portée d'interaction avec un événement.
- *  La distance est calculée depuis le centre du village (0,0) car les événements
- *  apparaissent toujours à 10-50 u du centre. */
-export function isPlayerNearRandomEvent(playerX: number, playerZ: number): boolean {
-  const d = Math.hypot(playerX, playerZ);
-  return d >= 10 && d <= 50;
-}
-
-// --- Suite normale ------------------------------------------------------------
 
 export const SELL: Record<string, number> = {
   'defense-sanglier': 1, 'croc-de-loup': 1, 'essence-de-brume': 2, 'plume-de-harfang': 2, 'griffe-d-ours': 2,
