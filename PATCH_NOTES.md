@@ -1,4 +1,8 @@
 # Notes de patch
+## 2026-12-30 · Équilibrage : le sanglier a sa propre fourchette de PV perdus
+- Le sanglier des bois sort de l'indicateur `pv-perdus` (15 à 35 % des PV max) et reçoit sa propre ligne `pv-perdus-sanglier` (5 à 15 %) dans `scripts/bots/balance-targets.json` : la Lisière, zone d'apprentissage, exige zéro mort par heure, ce qui interdisait la fourchette générale. Les deux cibles ne se contredisent plus (elles faisaient osciller les dégâts du sanglier entre 2 et 6).
+- Documentation `docs/GAMEPLAY.md` ajustée ; aucun changement de gameplay.
+
 ## 2026-12-30 · Équilibrage du niveau 1 : livraisons d'introduction à 15 XP (#328)
 - XP des deux livraisons d'introduction du village, « Bienvenue à Clairière-du-Vent » et « La voix du village », ramenée de 40 à 15 (un pas de −15 %, `server/src/gameplay.ts` puis copie identique dans `server/cloudflare/src/gameplay.ts`) : la simulation solo mesurée `levels.1.minutes` à 0,46 min (fourchette 0,4 à 0,8), niveau 1 dans sa fourchette.
 
