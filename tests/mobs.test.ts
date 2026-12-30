@@ -179,9 +179,19 @@ describe('IA des mobs', () => {
     expect(cf.MOB_TYPES['tortue-des-vases'].damage).toBe(20);
   });
 
+  it('équilibrage : la vipère des roseaux inflige 13 dégâts (Marais du Couchant, cible deathsPerHour)', () => {
+    expect(node.MOB_TYPES['vipere-des-roseaux'].damage).toBe(13);
+    expect(cf.MOB_TYPES['vipere-des-roseaux'].damage).toBe(13);
+  });
+
   it('équilibrage : le loup gris inflige 8 dégâts (Bois des Ombres, cible zones.bois-sombres.deathsPerHour)', () => {
     expect(node.MOB_TYPES['loup-gris'].damage).toBe(8);
     expect(cf.MOB_TYPES['loup-gris'].damage).toBe(8);
+  });
+
+  it('équilibrage : Croc-Noir inflige 13 dégâts (Bois des Ombres, cible zones.bois-sombres.deathsPerHour)', () => {
+    expect(node.MOB_TYPES['croc-noir'].damage).toBe(13);
+    expect(cf.MOB_TYPES['croc-noir'].damage).toBe(13);
   });
 
   it('élites : un par zone, passifs, endurants, lents à revenir ; les potions ne tombent que sur eux', () => {
