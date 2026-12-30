@@ -1749,6 +1749,26 @@ describe('réputation d’Edda', () => {
   });
 });
 
+describe('dialogue de Mira à la réputation 2 (#305)', () => {
+  const LINE = 'Avec 25 points de réputation, vos potions coûtent 10 % moins cher chez moi.';
+
+  it('ligne définie dans le NpcDef de Mira, seuil 25, sans effet ailleurs', () => {
+    const mira = node.npcById('npc-marchande')!;
+    expect(mira.dialogues).toEqual([{ minReputation: 25, text: LINE }]);
+    for (const n of node.NPCS.filter((x) => x.id !== 'npc-marchande')) expect(n.dialogues).toBeUndefined();
+    expect(node.npcDialogues(mira, 0)).toEqual([]);
+    expect(node.npcDialogues(mira, 24)).toEqual([]);
+    expect(node.npcDialogues(mira, 25)).toEqual([LINE]);
+    expect(node.npcDialogues(mira, 24.9)).toEqual([]);
+    expect(node.npcGreeting(mira, 24)).toBe(mira.greeting);
+    expect(node.npcGreeting(mira, 25)).toBe(`${mira.greeting} ${LINE}`);
+    expect(node.npcGreeting(mira, Number.NaN)).toBe(mira.greeting);
+    expect(cf.npcGreeting(cf.npcById('npc-marchande')!, 25)).toBe(node.npcGreeting(mira, 25));
+    const source = readFileSync(resolve(import.meta.dirname, '../server/src/gameplay.ts'), 'utf8');
+    expect(source).toContain(LINE);
+  });
+});
+
 describe('journal de collection (bestiaire / collection / exploration)', () => {
   it('rétroactivité : pré-remplit le bestiaire, les objets et l’exploration connus', () => {
     const log = node.retroCollectionLog({ 'defense-sanglier': 4, 'croc-de-loup': 2 }, [
