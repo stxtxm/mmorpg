@@ -935,6 +935,58 @@ describe('quête de collecte « Des bois pour les lances » (#257)', () => {
   });
 });
 
+describe('quête de forge « Des bois pour la forge » (#336)', () => {
+  const q = node.questById('q-bois-forge')!;
+  const fourruresForge = { id: 'q-fourrures-forge', progress: [8], acceptedAt: 1, completedAt: 2 };
+  const boisCerf = { id: 'q-bois-cerf', progress: [6], acceptedAt: 1, completedAt: 2 };
+  const done = [fourruresForge, boisCerf];
+
+  it('définition : Bruni, niveau 14 aux Crêtes après les deux quêtes, 6 bois, 3 530 XP, 100 or et une grande potion', () => {
+    expect(q).toMatchObject({
+      id: 'q-bois-forge',
+      title: 'Des bois pour la forge',
+      giver: 'npc-forgeron', turnIn: 'npc-forgeron', zone: 'cretes', minLevel: 14,
+      requires: ['q-fourrures-forge', 'q-bois-cerf'],
+      objectives: [{ kind: 'collect', target: 'bois-de-cerf', count: 6, label: 'Récupérer des bois de cerf givré' }],
+      rewards: { xp: 3530, gold: 100, items: [{ id: 'potion-majeure', count: 1 }] },
+    });
+    expect(q.summary).toContain('Bruni');
+    expect(q.daily).toBeUndefined();
+    expect(q.rewards.xp).toBe(Math.round(0.18 * xpToNext(14) / 5) * 5);
+    expect(cf.questById('q-bois-forge')).toEqual(q);
+    expect(cf.QUESTS).toEqual(node.QUESTS);
+  });
+
+  it('prérequis : refusée sans l’une des deux quêtes ou avant le niveau 14, proposée chez Bruni seulement', () => {
+    expect(node.canAcceptQuest(q, [], 14).ok).toBe(false);
+    expect(node.canAcceptQuest(q, [fourruresForge], 14).ok).toBe(false);
+    expect(node.canAcceptQuest(q, [boisCerf], 14).ok).toBe(false);
+    expect(node.canAcceptQuest(q, done, 13).ok).toBe(false);
+    expect(node.canAcceptQuest(q, done, 14).ok).toBe(true);
+    expect(node.questOffers('npc-forgeron', done, 14).map((x) => x.id)).toContain('q-bois-forge');
+    expect(node.questOffers('npc-forgeron', [fourruresForge], 14).map((x) => x.id)).not.toContain('q-bois-forge');
+    expect(node.questOffers('npc-veilleur', done, 14).map((x) => x.id)).not.toContain('q-bois-forge');
+  });
+
+  it('rendu : 6 bois consommés chez Bruni, 3 530 XP, 100 or et une grande potion', () => {
+    const accepted = node.acceptQuest(done, q, { 'bois-de-cerf': 7 }, 10);
+    const state = accepted.quests.find((x) => x.id === q.id)!;
+    expect(node.questReady(q, state, { 'bois-de-cerf': 5 })).toBe(false);
+    expect(node.objectiveProgress(q, state, { 'bois-de-cerf': 7 })).toEqual([6]);
+    expect(node.questReady(q, state, { 'bois-de-cerf': 6 })).toBe(true);
+    expect(node.questTurnIns('npc-veilleur', accepted.quests, accepted.items).map((x) => x.id)).not.toContain('q-bois-forge');
+    expect(node.questTurnIns('npc-forgeron', accepted.quests, accepted.items).map((x) => x.id)).toContain('q-bois-forge');
+    const turned = node.turnInQuest(accepted.quests, q, accepted.items, 20);
+    expect(turned.quests.find((x) => x.id === q.id)?.completedAt).toBe(20);
+    expect(node.countItem(turned.items, 'bois-de-cerf')).toBe(1);
+    const rewarded = node.applyQuestRewards(q, 14, 0, 0, turned.items);
+    expect(rewarded.xp).toBe(3530);
+    expect(rewarded.gold).toBe(100);
+    expect(rewarded.items['potion-majeure']).toBe(1);
+    expect(node.questOffers('npc-forgeron', turned.quests, 14).map((x) => x.id)).not.toContain('q-bois-forge');
+  });
+});
+
 describe('quête de collecte croisée « Les grigris de Mira » (#301)', () => {
   const q = node.questById('q-grigris-mira')!;
   const done = [

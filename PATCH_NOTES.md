@@ -1,5 +1,9 @@
 # Notes de patch
 
+## 2026-12-30 · Quête de forge « Des bois pour la forge » (#336)
+- Nouvelle quête de collecte `q-bois-forge` « Des bois pour la forge » confiée par Bruni aux Crêtes de Givre (niveau 14, après « Des fourrures pour la forge » et « Des bois pour les lances ») : rapporter 6 bois de cerf givré contre 3 530 XP, 100 or et une grande potion.
+- Définition ajoutée dans `server/src/gameplay.ts` et copie identique côté Cloudflare, documentation `docs/GAMEPLAY.md` à jour, test dédié dans `tests/gameplay.test.ts`.
+
 ## 2026-12-28 · Équilibrage : deathsPerHour = 8.24 (fourchette 0,5 à 3) (#303)
 - Lynx des neiges (Crêtes de Givre, monstre de meute de la pire zone) : rayon d'assistance de meute ramené de 4 à 3 u (−1 u, un pas) pour réduire les morts par heure (cible `deathsPerHour`, fourchette 0,5 à 3).
 - Cerf de givre (Crêtes de Givre) : dégâts ramenés de 22 à 20 (≈ −9 %, un pas) pour réduire les morts par heure (cible `deathsPerHour`, fourchette 0,5 à 3).
