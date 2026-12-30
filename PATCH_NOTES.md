@@ -1,6 +1,10 @@
 # Notes de patch
+## 2026-12-30 · Équilibrage : morts en Lisière (#335)
+- Dégâts du Sanglier des bois ramenés de 3 à 2 (−1, un pas) dans `server/src/mobs.ts` (copie identique dans `server/cloudflare/src/mobs.ts`) pour ramener `zones.lisiere.deathsPerHour` dans sa fourchette (≤ 0).
+- `docs/GAMEPLAY.md` et tests de régression (`tests/mobs.test.ts`, `tests/engine.test.ts`) mis à jour avec la nouvelle valeur.
+
 ## 2026-12-30 · Équilibrage : le sanglier a sa propre fourchette de PV perdus
-- Le sanglier des bois sort de l'indicateur `pv-perdus` (15 à 35 % des PV max) et reçoit sa propre ligne `pv-perdus-sanglier` (5 à 15 %) dans `scripts/bots/balance-targets.json` : la Lisière, zone d'apprentissage, exige zéro mort par heure, ce qui interdisait la fourchette générale. Les deux cibles ne se contredisent plus (elles faisaient osciller les dégâts du sanglier entre 2 et 6).
+- Le sanglier des bois sort de l'indicateur `pv-perdus` (15 à 35 % des PV max) et reçoit sa propre ligne `pv-perdus-sanglier` (4 à 15 %) dans `scripts/bots/balance-targets.json` : la Lisière, zone d'apprentissage, exige zéro mort par heure, ce qui interdisait la fourchette générale. Les deux cibles ne se contredisent plus (elles faisaient osciller les dégâts du sanglier entre 2 et 6).
 - Documentation `docs/GAMEPLAY.md` ajustée ; aucun changement de gameplay.
 
 ## 2026-12-30 · Équilibrage du niveau 1 : livraisons d'introduction à 15 XP (#328)
