@@ -32,6 +32,10 @@
 - Loup gris (Bois des Ombres) : dégâts ramenés de 9 à 8 (un pas, ≈ −10 %) pour réduire les morts par heure dans la zone (cible `zones.bois-sombres.deathsPerHour`, fourchette ≤ 4).
 - `server/src/mobs.ts` et `server/cloudflare/src/mobs.ts` mis à jour à l’identique, documentation `docs/GAMEPLAY.md` et test de régression ajustés.
 
+## 2026-12-29 · Équilibrage : Bois des Ombres moins meurtrier (#309)
+- Croc-Noir, alpha de la meute (Bois des Ombres) : dégâts ramenés de 14 à 13 (un pas, ≈ −7 %) pour réduire les morts par heure dans la zone (cible `zones.bois-sombres.deathsPerHour`, fourchette ≤ 4). Le rayon d’assistance du loup gris est déjà à 0 (non réductible), le nerf porte donc sur les dégâts du type le plus meurtrier de la zone.
+- `server/src/mobs.ts` et `server/cloudflare/src/mobs.ts` mis à jour à l’identique, documentation `docs/GAMEPLAY.md` et test de régression ajouté.
+
 ## 2026-12-28 · Équilibrage : Falaises du Sud moins meurtrières (#310)
 - Dégâts du Harfang des falaises (type le plus meurtrier des Falaises du Sud) ramenés de 12 à 8 (−10 % par pas, quatre pas sur la même constante) dans `server/src/mobs.ts` (copie identique dans le worker Cloudflare) pour ramener `zones.falaises.deathsPerHour` dans sa fourchette (≤ 4) ou réduire l'écart d'au moins la moitié.
 - `docs/GAMEPLAY.md` et les tests vitest des mobs mis à jour avec la nouvelle valeur.
