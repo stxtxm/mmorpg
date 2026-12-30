@@ -587,6 +587,29 @@ describe('moteur : combat, quêtes, boutique', () => {
     expect(w.last(a, 'progress').progress.items).toEqual({ 'colis-de-mira': 1 });
   });
 
+  it('couteau pour Rowan : accepté chez Bruni, l’abandon retire le couteau, remise chez Rowan', () => {
+    const w = makeWorld();
+    withoutMobs(w);
+    const done = [{ id: 'q-bon-bruni', progress: [1], acceptedAt: 1, completedAt: 2 }];
+    const a = w.join('Ana', KEY, profile({ level: 1, x: -5, z: -6, quests: done }));
+    w.say(a, { t: 'quest', action: 'accept', id: 'q-couteau-rowan', npc: 'npc-forgeron' });
+    expect(w.last(a, 'progress').progress.items).toEqual({ 'couteau-aiguise': 1 });
+    // L'abandon retire l'objet de départ et rend la quête disponible.
+    w.say(a, { t: 'quest', action: 'abandon', id: 'q-couteau-rowan' });
+    expect(w.last(a, 'progress').progress.items).toEqual({});
+    expect(w.last(a, 'progress').progress.quests.map((q) => q.id)).toEqual(['q-bon-bruni']);
+    w.say(a, { t: 'quest', action: 'accept', id: 'q-couteau-rowan', npc: 'npc-forgeron' });
+    expect(w.last(a, 'progress').progress.items).toEqual({ 'couteau-aiguise': 1 });
+    // Remise près de Rowan : couteau consommé, 40 XP et 8 or.
+    w.walk(a, 6, 4.5);
+    w.say(a, { t: 'quest', action: 'turnin', id: 'q-couteau-rowan', npc: 'npc-chasseur' });
+    const progress = w.last(a, 'progress').progress;
+    expect(progress).toMatchObject({ gold: 8, items: {} });
+    expect(progress.quests.find((q) => q.id === 'q-couteau-rowan')!.completedAt).toBe(w.now());
+    w.run(0.05);
+    expect(w.me(a).xp).toBe(40);
+  });
+
   it('quête Le baume d’Ysolde : acceptation près d’Ysolde, abandon retire le baume, remise près de Cael', () => {
     const w = makeWorld();
     withoutMobs(w);
@@ -611,6 +634,32 @@ describe('moteur : combat, quêtes, boutique', () => {
     expect(progress.quests.find((q) => q.id === 'q-baume-guette')!.completedAt).toBe(w.now());
     w.run(0.05);
     expect(w.me(a)).toMatchObject({ level: 8, xp: 640 });
+  });
+
+  it('quête Un sachet pour Mira : acceptation près d’Ysolde, abandon retire le sachet, remise près de Mira', () => {
+    const w = makeWorld();
+    withoutMobs(w);
+    const done = [{ id: 'q-essence', progress: [4], acceptedAt: 1, completedAt: 2 }];
+    const a = w.join('Ana', KEY, profile({ level: 7, hp: maxHpForLevel(7, 0), quests: done, explored: encodeBits(new Uint8Array(400).fill(255)), x: -65, z: -2 })); // près d’Ysolde
+    w.say(a, { t: 'quest', action: 'accept', id: 'q-sachet-ysolde' });
+    expect(w.last(a, 'progress').progress.items).toEqual({ 'sachet-d-herbes': 1 });
+    // L’objet ne se remet pas loin de Mira.
+    w.say(a, { t: 'quest', action: 'turnin', id: 'q-sachet-ysolde' });
+    expect(w.toasts(a).at(-1)).toBe('Va voir la personne indiquée pour rendre la quête.');
+    // Abandon : le sachet de départ est retiré et la quête redevient disponible.
+    w.say(a, { t: 'quest', action: 'abandon', id: 'q-sachet-ysolde' });
+    expect(w.last(a, 'progress').progress.items).toEqual({});
+    expect(w.toasts(a).at(-1)).toBe('Quête abandonnée : « Un sachet pour Mira ».');
+    w.say(a, { t: 'quest', action: 'accept', id: 'q-sachet-ysolde' });
+    expect(w.last(a, 'progress').progress.items).toEqual({ 'sachet-d-herbes': 1 });
+    // Remise près de Mira : le sachet est consommé, XP + or accordés.
+    w.walk(a, -1.8, 4.2, 3);
+    w.say(a, { t: 'quest', action: 'turnin', id: 'q-sachet-ysolde' });
+    const progress = w.last(a, 'progress').progress;
+    expect(progress).toMatchObject({ gold: 30, items: {} });
+    expect(progress.quests.find((q) => q.id === 'q-sachet-ysolde')!.completedAt).toBe(w.now());
+    w.run(0.05);
+    expect(w.me(a)).toMatchObject({ level: 7, xp: 490 });
   });
 
   it('quêtes : la proximité se vérifie sur le donneur et le receveur, pas sur le `npc` envoyé', () => {
