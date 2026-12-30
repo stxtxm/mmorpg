@@ -1,5 +1,9 @@
 # Notes de patch
 
+## 2026-12-29 · Équilibrage : zones.marais.deathsPerHour = 7.2 (fourchette ≤ 4) (#318)
+- Vipère des roseaux (Marais du Couchant, monstre le plus meurtrier de la zone) : dégâts ramenés de 14 à 13 (−10 %, un pas) dans `server/src/mobs.ts` et `server/cloudflare/src/mobs.ts` (copies identiques) pour réduire les morts par heure dans le marais.
+- `docs/GAMEPLAY.md` et le test vitest des mobs mis à jour avec la nouvelle valeur.
+
 ## 2026-12-29 · Piquets pour la lisière : une collecte pour Perrin (#320)
 - Nouvelle quête `q-piquets-perrin` « Piquets pour la lisière » donnée et rendue par Perrin l’éclaireur : après « Tenir la lisière », au niveau 3, collecter 6 défenses de sanglier pour fortifier la palissade de l’avant-poste (162 XP et 20 or).
 - Catalogue identique côté Node et Cloudflare, documentation `docs/GAMEPLAY.md` mise à jour, test de contenu ajouté.
