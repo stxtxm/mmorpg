@@ -201,6 +201,7 @@ objets de départ et redevient disponible.
 | Le rapport de l'ermite | Ysolde → Aldric | 9 | Œil-Pâle | remettre le rapport d'Ysolde | 880 XP, 40 or |
 | Les messagers du vent | Cael | 8 | La brume en flacon | vaincre 5 harfangs | 1 150 XP, 45 or, potion de soin |
 | Des plumes pour les flèches | Cael | 8 | Les messagers du vent | rapporter 6 plumes de harfang | 1 150 XP, 45 or |
+| Une commande de pointes pour Bruni | Cael → Bruni | 8 | Des plumes pour les flèches | remettre la commande de Cael | 640 XP, 30 or, potion de soin |
 | Le repaire des vieux ours | Cael | 9 | Les messagers du vent | vaincre 4 ours des falaises | 551 XP, 60 or, 2 potions de soin |
 | Gardiens des falaises | Cael | 9 | Les messagers du vent | vaincre 6 harfangs et 3 ours des falaises | 1 300 XP, 55 or, potion de soin |
 | Le Patriarche | Cael | 9 | Le repaire des vieux ours | vaincre le Patriarche | 1 756 XP, 100 or, 2 grandes potions |
@@ -223,7 +224,7 @@ objets de départ et redevient disponible.
 | Griffe-Blanche | Halvard | 15 | Les seigneurs des crêtes | vaincre Griffe-Blanche | 6 750 XP, 200 or, 3 grandes potions |
 | Le rapport du veilleur | Halvard → Aldric | 15 | Griffe-Blanche | remettre le rapport du veilleur | 2 250 XP, 150 or |
 
-Les 53 quêtes rapportent 64 712 XP, le tiers du chemin jusqu'au niveau 16. Règle pour le contenu
+Les 54 quêtes rapportent 65 352 XP, le tiers du chemin jusqu'au niveau 16. Règle pour le contenu
 futur : quête ordinaire = 18 % de `xpToNext(niveau requis)`, quête d'élite = 30 %, livraison = 10 %
 (les quêtes du village gardent leurs valeurs ; les deux élites de niveau 9, Œil-Pâle et le
 Patriarche, sont à 1 756 XP, « Le repaire des vieux ours » à 551 XP et « Renfort aux Bois des

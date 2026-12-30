@@ -1,5 +1,9 @@
 # Notes de patch
 
+## 2026-12-30 · Quête de Cael : une commande de pointes pour Bruni (#329)
+- Nouvelle quête de livraison `q-commande-cael` « Une commande de pointes pour Bruni » : après « Des plumes pour les flèches » (niveau 8, Falaises du Sud), Cael confie la « Commande de Cael » (📦) à remettre à Bruni la forgeronne au village (640 XP, 30 or, potion de soin).
+- Objet `commande-de-cael` remis à l’acceptation puis consommé à la remise ; catalogue identique côté Node et Cloudflare, documentation `docs/GAMEPLAY.md` et test dédié à jour.
+
 ## 2026-12-26 · Équilibrage : meute du lynx des neiges aux Crêtes (#274)
 - Lynx des neiges (Crêtes de Givre, monstre de meute de la pire zone) : rayon d'assistance de meute ramené de 5 à 4 u (−1 u, un pas) pour réduire les morts par heure (cible `deathsPerHour`, fourchette 0,5 à 3).
 - `server/src/mobs.ts` et `server/cloudflare/src/mobs.ts` mis à jour à l’identique, documentation `docs/GAMEPLAY.md` et test de régression ajustés.
