@@ -4,6 +4,35 @@
 - Nouvelle quête de livraison `q-sachet-ysolde` « Un sachet pour Mira » : après « La brume en flacon » (niveau 7), Ysolde l’ermite confie un « Sachet d’herbes » (🌿) à remettre à Mira la marchande (490 XP et 30 or).
 - Objet `sachet-d-herbes` remis à l’acceptation puis consommé à la remise ; catalogue identique côté Node et Cloudflare, documentation `docs/GAMEPLAY.md` et tests dédiés mis à jour.
 
+## 2026-12-29 · Équilibrage : dégâts du loup gris réduits au Bois des Ombres (#309)
+- Loup gris (Bois des Ombres) : dégâts ramenés de 9 à 8 (un pas, ≈ −10 %) pour réduire les morts par heure dans la zone (cible `zones.bois-sombres.deathsPerHour`, fourchette ≤ 4).
+- `server/src/mobs.ts` et `server/cloudflare/src/mobs.ts` mis à jour à l’identique, documentation `docs/GAMEPLAY.md` et test de régression ajustés.
+
+## 2026-12-28 · Équilibrage : Falaises du Sud moins meurtrières (#310)
+- Dégâts du Harfang des falaises (type le plus meurtrier des Falaises du Sud) ramenés de 12 à 8 (−10 % par pas, quatre pas sur la même constante) dans `server/src/mobs.ts` (copie identique dans le worker Cloudflare) pour ramener `zones.falaises.deathsPerHour` dans sa fourchette (≤ 4) ou réduire l'écart d'au moins la moitié.
+- `docs/GAMEPLAY.md` et les tests vitest des mobs mis à jour avec la nouvelle valeur.
+
+## 2026-12-28 · Livraison de Bruni : un couteau aiguisé pour Rowan (#311)
+- Nouvelle quête de livraison `q-couteau-rowan` « Un couteau pour Rowan » : après « Un bon pour la forge », Bruni la forgeronne confie un « Couteau aiguisé » (🔪) à remettre à Rowan le chasseur (niveau 1, 40 XP et 8 or).
+- Objet `couteau-aiguise` remis à l’acceptation puis consommé à la remise ; catalogue identique côté Node et Cloudflare, documentation `docs/GAMEPLAY.md` à jour.
+
+## 2026-12-28 · Équilibrage : deathsPerHour = 8.24 (fourchette 0,5 à 3) (#303)
+- Lynx des neiges (Crêtes de Givre, monstre de meute de la pire zone) : rayon d'assistance de meute ramené de 4 à 3 u (−1 u, un pas) pour réduire les morts par heure (cible `deathsPerHour`, fourchette 0,5 à 3).
+- Cerf de givre (Crêtes de Givre) : dégâts ramenés de 22 à 20 (≈ −9 %, un pas) pour réduire les morts par heure (cible `deathsPerHour`, fourchette 0,5 à 3).
+- `server/src/mobs.ts` et `server/cloudflare/src/mobs.ts` mis à jour à l’identique, documentation `docs/GAMEPLAY.md` et test de régression ajustés.
+
+## 2026-12-28 · Équilibrage : deathsPerHour suite (#308)
+- Lynx des neiges (Crêtes de Givre) : rayon d'assistance de meute ramené de 3 à 2 u (−1 u, un deuxième pas) pour réduire encore les morts par heure (cible `deathsPerHour`, fourchette 0,5 à 3).
+- `server/src/mobs.ts` et `server/cloudflare/src/mobs.ts` mis à jour à l’identique, documentation `docs/GAMEPLAY.md` et tests de régression ajustés.
+
+## 2026-12-28 · Équilibrage : dégâts du sanglier en Lisière (#304)
+- Dégâts du Sanglier des bois ramenés de 4 à 3 (−1, un pas) dans `server/src/mobs.ts` (copie identique dans le worker Cloudflare) pour ramener `zones.lisiere.deathsPerHour` dans sa fourchette (≤ 0).
+- `docs/GAMEPLAY.md` et tests du moteur/mobs mis à jour avec la nouvelle valeur.
+
+## 2026-12-28 · Nouvelle ligne de dialogue pour Mira à réputation 2 (#305)
+- Mira la marchande débloque une ligne de dialogue à partir de 25 points de réputation d’Edda : « Avec 25 points de réputation, vos potions coûtent 10 % moins cher chez moi. »
+- Ligne ajoutée dans `NpcDef` (`server/src/gameplay.ts`, copie identique Cloudflare), affichée via le catalogue d’accueil du joueur, sans changement de protocole ni de persistance ; test dédié dans `tests/gameplay.test.ts` et `tests/engine.test.ts`, documentation `docs/GAMEPLAY.md` à jour.
+
 ## 2026-12-26 · Équilibrage : meute du lynx des neiges aux Crêtes (#274)
 - Lynx des neiges (Crêtes de Givre, monstre de meute de la pire zone) : rayon d'assistance de meute ramené de 5 à 4 u (−1 u, un pas) pour réduire les morts par heure (cible `deathsPerHour`, fourchette 0,5 à 3).
 - `server/src/mobs.ts` et `server/cloudflare/src/mobs.ts` mis à jour à l’identique, documentation `docs/GAMEPLAY.md` et test de régression ajustés.

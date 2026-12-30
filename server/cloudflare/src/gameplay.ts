@@ -123,6 +123,10 @@ export const ITEMS: Record<string, ItemDef> = {
     id: 'bon-de-commande', name: 'Bon de commande', icon: '📝',
     description: 'Un bon de commande signé du maire Aldric, à remettre à Bruni la forgeronne.',
   },
+  'couteau-aiguise': {
+    id: 'couteau-aiguise', name: 'Couteau aiguisé', icon: '🔪',
+    description: 'Un couteau fraîchement aiguisé par Bruni, à remettre à Rowan le chasseur.',
+  },
   'colis-de-mira': {
     id: 'colis-de-mira', name: 'Colis de marchandises', icon: '📦',
     description: 'Un colis ficelé par Mira, destiné à Perrin l’éclaireur, sur la Lisière.',
@@ -240,6 +244,12 @@ export const ITEMS: Record<string, ItemDef> = {
 export function itemById(id: string): ItemDef | undefined { return ITEMS[id]; }
 
 // --- PNJ ------------------------------------------------------------------
+/** Ligne de dialogue débloquée par la réputation d'Edda (purement affichage). */
+export interface NpcDialogueLine {
+  minReputation: number;
+  text: string;
+}
+
 export interface NpcDef {
   id: string;
   name: string;
@@ -247,6 +257,8 @@ export interface NpcDef {
   x: number;
   z: number;
   greeting: string;
+  /** Lignes ajoutées à l'accueil selon la réputation d'Edda du joueur. */
+  dialogues?: readonly NpcDialogueLine[];
   /** Avant-poste : PNJ hors du village, dans l'anneau de la zone indiquée. */
   zone?: string;
 }
@@ -260,6 +272,9 @@ export const NPCS: NpcDef[] = [
   {
     id: 'npc-marchande', name: 'Mira la marchande', role: 'Marchande', x: -1.8, z: 4.2,
     greeting: 'Des marchandises fraîches, et des histoires encore plus fraîches. Regarde donc mes potions.',
+    dialogues: [
+      { minReputation: 25, text: 'Avec 25 points de réputation, vos potions coûtent 10 % moins cher chez moi.' },
+    ],
   },
   {
     id: 'npc-chasseur', name: 'Rowan le chasseur', role: 'Chasseur', x: 6, z: 4.5,
@@ -306,6 +321,18 @@ export const NPCS: NpcDef[] = [
 ];
 
 export function npcById(id: string): NpcDef | undefined { return NPCS.find((n) => n.id === id); }
+
+/** Lignes de dialogue débloquées pour un PNJ à cette réputation d'Edda (dans l'ordre du catalogue). */
+export function npcDialogues(npc: NpcDef, reputation = 0): string[] {
+  const rep = Number.isFinite(reputation) ? Math.max(0, Math.floor(reputation)) : 0;
+  return (npc.dialogues ?? []).filter((d) => rep >= d.minReputation).map((d) => d.text);
+}
+
+/** Accueil d'un PNJ, complété des lignes débloquées par la réputation d'Edda. */
+export function npcGreeting(npc: NpcDef, reputation = 0): string {
+  const lines = npcDialogues(npc, reputation);
+  return lines.length === 0 ? npc.greeting : [npc.greeting, ...lines].join(' ');
+}
 
 // --- Quêtes ---------------------------------------------------------------
 export type ObjectiveKind = 'kill' | 'collect' | 'deliver';
@@ -548,6 +575,21 @@ export const QUESTS: QuestDef[] = [
     startItems: [{ id: 'bon-de-commande', count: 1 }],
     objectives: [
       { kind: 'deliver', target: 'bon-de-commande', count: 1, label: 'Remettre le bon à Bruni' },
+    ],
+    // Livraison de début de jeu : même barème que « Bienvenue à Clairière-du-Vent ».
+    rewards: { xp: 40, gold: 8 },
+  },
+  {
+    id: 'q-couteau-rowan',
+    title: 'Un couteau pour Rowan',
+    summary: 'Bruni la forgeronne te confie un couteau aiguisé à porter à Rowan le chasseur.',
+    giver: 'npc-forgeron',
+    turnIn: 'npc-chasseur',
+    requires: ['q-bon-bruni'],
+    minLevel: 1,
+    startItems: [{ id: 'couteau-aiguise', count: 1 }],
+    objectives: [
+      { kind: 'deliver', target: 'couteau-aiguise', count: 1, label: 'Remettre le couteau à Rowan' },
     ],
     // Livraison de début de jeu : même barème que « Bienvenue à Clairière-du-Vent ».
     rewards: { xp: 40, gold: 8 },

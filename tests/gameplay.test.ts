@@ -1382,6 +1382,58 @@ describe('quête Un bon pour la forge : Aldric → Bruni après « Bienvenue » 
   });
 });
 
+describe('quête Un couteau pour Rowan : Bruni → Rowan après « Un bon pour la forge » (#311)', () => {
+  const quest = node.questById('q-couteau-rowan')!;
+  const prerequisitesDone = [{ id: 'q-bon-bruni', progress: [1], acceptedAt: 1, completedAt: 2 }];
+
+  it('objet de quête lisible, ni soin ni vendable, quête déclarée après « Un bon pour la forge »', () => {
+    const item = node.itemById('couteau-aiguise')!;
+    expect(item).toMatchObject({ id: 'couteau-aiguise', name: 'Couteau aiguisé' });
+    expect(item.icon.length).toBeGreaterThan(0);
+    expect(item.description).toMatch(/Rowan/);
+    expect(node.POTIONS['couteau-aiguise']).toBeUndefined();
+    expect(node.SELL['couteau-aiguise']).toBeUndefined();
+    for (const entries of Object.values(node.SHOPS)) {
+      expect(entries.some((e) => e.item === 'couteau-aiguise')).toBe(false);
+    }
+    const ids = node.QUESTS.map((q) => q.id);
+    expect(ids.indexOf('q-couteau-rowan')).toBe(ids.indexOf('q-bon-bruni') + 1);
+  });
+
+  it('proposée par Bruni après « Un bon pour la forge », rendue à Rowan, barème de livraison standard', () => {
+    expect(quest).toMatchObject({
+      title: 'Un couteau pour Rowan',
+      giver: 'npc-forgeron', turnIn: 'npc-chasseur', minLevel: 1, requires: ['q-bon-bruni'],
+      startItems: [{ id: 'couteau-aiguise', count: 1 }],
+      objectives: [{ kind: 'deliver', target: 'couteau-aiguise', count: 1 }],
+      rewards: { xp: 40, gold: 8 },
+    });
+    expect(quest.zone).toBeUndefined();
+    expect(quest.daily).toBeUndefined();
+    expect(node.canAcceptQuest(quest, [], 1).ok).toBe(false);
+    expect(node.questOffers('npc-forgeron', [], 1).map((q) => q.id)).not.toContain('q-couteau-rowan');
+    expect(node.questOffers('npc-forgeron', prerequisitesDone, 1).map((q) => q.id)).toContain('q-couteau-rowan');
+    expect(node.questOffers('npc-chasseur', prerequisitesDone, 1).map((q) => q.id)).not.toContain('q-couteau-rowan');
+  });
+
+  it('livraison : l’objet est remis au départ, consommé au rendu, récompense créditée', () => {
+    const accepted = node.acceptQuest(prerequisitesDone, quest, {}, 10);
+    expect(node.countItem(accepted.items, 'couteau-aiguise')).toBe(1);
+    const state = accepted.quests.find((q) => q.id === 'q-couteau-rowan')!;
+    expect(node.questReady(quest, state, accepted.items)).toBe(true);
+    expect(node.questTurnIns('npc-chasseur', accepted.quests, accepted.items).map((q) => q.id)).toContain('q-couteau-rowan');
+    expect(node.questTurnIns('npc-forgeron', accepted.quests, accepted.items).map((q) => q.id)).not.toContain('q-couteau-rowan');
+    const turned = node.turnInQuest(accepted.quests, quest, accepted.items, 20);
+    expect(node.countItem(turned.items, 'couteau-aiguise')).toBe(0);
+    expect(turned.quests.find((q) => q.id === 'q-couteau-rowan')!.completedAt).toBe(20);
+    const rewarded = node.applyQuestRewards(quest, 1, 0, 0, turned.items);
+    expect(rewarded.gold).toBe(8);
+    expect(rewarded.xp).toBe(awardXp(1, 0, 40).xp);
+    expect(cf.questById('q-couteau-rowan')).toEqual(quest);
+    expect(cf.ITEMS['couteau-aiguise']).toEqual(node.ITEMS['couteau-aiguise']);
+  });
+});
+
 describe('combat à plusieurs : partage par contribution', () => {
   const rng = (v: number) => () => v;
 
@@ -1787,6 +1839,26 @@ describe('réputation d’Edda', () => {
     const yesterday = [{ id: 'daily-defi-edda', progress: [0], acceptedAt: (DAY - 1) * node.DAY_MS + 1000 }];
     expect(node.dailyOffers(2, DAY, ['lisiere'], yesterday, 50).map((q) => q.id)).toContain('daily-defi-edda');
     expect(cf.dailyOffers(2, DAY, ['lisiere'], [], 200).map((q) => q.id)).toEqual(tier5.map((q) => q.id));
+  });
+});
+
+describe('dialogue de Mira à la réputation 2 (#305)', () => {
+  const LINE = 'Avec 25 points de réputation, vos potions coûtent 10 % moins cher chez moi.';
+
+  it('ligne définie dans le NpcDef de Mira, seuil 25, sans effet ailleurs', () => {
+    const mira = node.npcById('npc-marchande')!;
+    expect(mira.dialogues).toEqual([{ minReputation: 25, text: LINE }]);
+    for (const n of node.NPCS.filter((x) => x.id !== 'npc-marchande')) expect(n.dialogues).toBeUndefined();
+    expect(node.npcDialogues(mira, 0)).toEqual([]);
+    expect(node.npcDialogues(mira, 24)).toEqual([]);
+    expect(node.npcDialogues(mira, 25)).toEqual([LINE]);
+    expect(node.npcDialogues(mira, 24.9)).toEqual([]);
+    expect(node.npcGreeting(mira, 24)).toBe(mira.greeting);
+    expect(node.npcGreeting(mira, 25)).toBe(`${mira.greeting} ${LINE}`);
+    expect(node.npcGreeting(mira, Number.NaN)).toBe(mira.greeting);
+    expect(cf.npcGreeting(cf.npcById('npc-marchande')!, 25)).toBe(node.npcGreeting(mira, 25));
+    const source = readFileSync(resolve(import.meta.dirname, '../server/src/gameplay.ts'), 'utf8');
+    expect(source).toContain(LINE);
   });
 });
 
