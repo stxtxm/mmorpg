@@ -283,10 +283,16 @@ export const NPCS: NpcDef[] = [
   {
     id: 'npc-chasseur', name: 'Rowan le chasseur', role: 'Chasseur', x: 6, z: 4.5,
     greeting: 'Les sangliers pullulent autour du village. Ils ne mordent que si on les provoque… mais ils mordent bien.',
+    dialogues: [
+      { minReputation: 25, text: 'Avec 25 points de réputation, on te sait chasseur fiable : les bêtes de la lisière te craignent désormais.' },
+    ],
   },
   {
     id: 'npc-forgeron', name: 'Bruni la forgeronne', role: 'Forgeronne', x: -5, z: -6,
     greeting: 'Apporte-moi des défenses de sanglier et je te forgerai de belles lames.',
+    dialogues: [
+      { minReputation: 25, text: 'Avec 25 points de réputation, ton butin ne dormira plus au fond du sac : apporte-le, je saurai le mettre à profit.' },
+    ],
   },
   {
     id: 'npc-crieuse', name: 'Edda la crieuse', role: 'Crieuse publique', x: 5.5, z: -6,
