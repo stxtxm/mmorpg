@@ -53,7 +53,7 @@ export const MOB_TYPES: Record<string, MobTypeDef> = {
     drops: [{ item: 'croc-de-loup', chance: 0.81, count: 1 }],
   },
   'ours-brun': {
-    type: 'ours-brun', name: 'Ours brun', level: 6, maxHp: 260, damage: 13, speed: 2.9, aggroRange: 0,
+    type: 'ours-brun', name: 'Ours brun', level: 6, maxHp: 260, damage: 12, speed: 2.9, aggroRange: 0,
     attackRange: 2.3, attackCooldownMs: 1600, leashRange: 10, xp: 58, goldMin: 4, goldMax: 8, respawnMs: 22000, wanderRadius: 3,
     drops: [{ item: 'croc-de-loup', chance: 0.3, count: 1 }],
   },

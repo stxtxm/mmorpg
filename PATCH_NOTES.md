@@ -1,4 +1,8 @@
 # Notes de patch
+## 2026-12-31 · Équilibrage : dégâts de l'Ours brun au Bois des Ombres (#366)
+- Dégâts de l'Ours brun (type le plus meurtrier du Bois des Ombres) ramenés de 13 à 12 (−1, un pas de −10 %) dans `server/src/mobs.ts` et copie identique dans `server/cloudflare/src/mobs.ts` pour ramener `zones.bois-sombres.deathsPerHour` dans sa fourchette (≤ 4) sans toucher d'autres constantes.
+- `docs/GAMEPLAY.md` et le test de régression `tests/mobs.test.ts` mis à jour avec la nouvelle valeur.
+
 ## 2026-12-31 · Rencontres itinérantes : le colporteur égaré (#316)
 - Un PNJ temporaire par joueur apparaît hors du village, dans une zone sauvage nommée, après 8 s sans combat ; il ignore le joueur s'il expire (45 s) et respecte un cooldown de 120 s.
 - Interaction unique par le bouton « Parler » / touche T existant : une potion de soin (plafonnée à 2 dans le sac) ou un conseil de zone, appliqué côté serveur une seule fois.

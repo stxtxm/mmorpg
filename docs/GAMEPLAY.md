@@ -96,7 +96,7 @@ gauche de l'écran) et `+Z` au **sud** (en bas).
 | Sanglier des bois | 2 | 120 | 1 / 1,3 s | 3,1 | passif | 20 | 1-3 | défense de sanglier (65 %) | 12 s |
 | **Vieux Solitaire** | 3 | 330 | 11 / 1,5 s | 3 | élite, passif | 70 | 8-14 | 3 défenses, potion de soin | 90 s |
 | Loup gris | 4 | 187 | 8 / 1,2 s | 4,2 | passif | 34 | 2-5 | croc de loup (81 %) | 14 s |
-| Ours brun | 6 | 260 | 13 / 1,6 s | 2,9 | passif | 58 | 4-8 | croc de loup (30 %) | 22 s |
+| Ours brun | 6 | 260 | 12 / 1,6 s | 2,9 | passif | 58 | 4-8 | croc de loup (30 %) | 22 s |
 | **Croc-Noir, alpha de la meute** | 7 | 520 | 13 / 1,3 s | 4,4 | élite, passif, meute (5 u) | 140 | 16-26 | 4 crocs, 2 potions de soin | 120 s |
 | Loup de brume | 7 | 230 | 11 / 1,15 s | 6,2 | passif, meute (2 u) | 46 | 3-6 | essence de brume (55 %), croc de loup (25 %) | 15 s |
 | **Œil-Pâle** | 9 | 700 | 17 / 1,2 s | 6,2 | élite, passif | 170 | 20-32 | 4 essences, grande potion | 150 s |
@@ -427,6 +427,7 @@ Réglages faits par la simulation (une constante, un pas ; les autres valeurs so
 | Dégâts du Harfang des falaises | 8 → 7 | Falaises : 5,52 morts/h hors fourchette (≤ 4) → ramenée dans sa fourchette |
 | Dégâts du Sanglier des bois | 2 → 1 | Lisière : 0,83 mort/h hors fourchette (≤ 0) → ramenée dans sa fourchette |
 | Dégâts de la vipère des roseaux | 14 → 13 | Marais du Couchant : type le plus meurtrier de la pire zone, morts par heure par bot ramenées vers la fourchette (0,5 à 3) |
+| Dégâts de l'Ours brun | 13 → 12 | Bois des Ombres : 4,51 morts/h hors fourchette (≤ 4) → ramenée dans sa fourchette |
 
 ## Sauvegarde du personnage
 
