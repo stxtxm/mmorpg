@@ -637,6 +637,54 @@ describe('contenu RPG (village, objets, PNJ, quêtes)', () => {
     );
   });
 
+  it('quête La médaille des Crêtes : Aldric → Halvard après Le rapport du veilleur (#362)', () => {
+    const q = node.questById('q-medaille-cretes')!;
+    const item = node.itemById('medaille-des-cretes')!;
+    expect(item).toMatchObject({ id: 'medaille-des-cretes', name: 'Médaille des Crêtes' });
+    expect(item.icon.length).toBeGreaterThan(0);
+    expect(item.description).toContain('Halvard');
+    expect(node.SELL['medaille-des-cretes']).toBeUndefined();
+    expect(node.POTIONS['medaille-des-cretes']).toBeUndefined();
+    for (const entries of Object.values(node.SHOPS)) {
+      expect(entries.some((e) => e.item === 'medaille-des-cretes')).toBe(false);
+    }
+    expect(q).toMatchObject({
+      giver: 'npc-maire', turnIn: 'npc-veilleur', minLevel: 15, requires: ['q-rapport'],
+      startItems: [{ id: 'medaille-des-cretes', count: 1 }],
+      objectives: [{ kind: 'deliver', target: 'medaille-des-cretes', count: 1, label: 'Remettre la médaille à Halvard' }],
+      rewards: { xp: 2250, gold: 150 },
+    });
+    expect(q.title).toBe('La médaille des Crêtes');
+    expect(q.summary).toContain('Aldric');
+    expect(q.zone).toBeUndefined();
+    expect(q.daily).toBeUndefined();
+    expect(q.rewards.xp).toBe(Math.round(0.1 * xpToNext(15)));
+    expect(cf.questById('q-medaille-cretes')).toEqual(q);
+    expect(cf.ITEMS['medaille-des-cretes']).toEqual(item);
+
+    const done = [{ id: 'q-rapport', progress: [1], acceptedAt: 1, completedAt: 2 }];
+    expect(node.canAcceptQuest(q, [], 15).ok).toBe(false);
+    expect(node.canAcceptQuest(q, done, 14).ok).toBe(false);
+    expect(node.canAcceptQuest(q, done, 15).ok).toBe(true);
+    expect(node.questOffers('npc-maire', done, 15).map((x) => x.id)).toContain('q-medaille-cretes');
+    expect(node.questOffers('npc-veilleur', done, 15).map((x) => x.id)).not.toContain('q-medaille-cretes');
+    expect(node.questOffers('npc-maire', [], 15).map((x) => x.id)).not.toContain('q-medaille-cretes');
+
+    const accepted = node.acceptQuest(done, q, {}, 10);
+    expect(accepted.items['medaille-des-cretes']).toBe(1);
+    const state = accepted.quests.find((x) => x.id === q.id)!;
+    expect(node.questReady(q, state, accepted.items)).toBe(true);
+    expect(node.questTurnIns('npc-veilleur', accepted.quests, accepted.items).map((x) => x.id)).toContain('q-medaille-cretes');
+    expect(node.questTurnIns('npc-maire', accepted.quests, accepted.items).map((x) => x.id)).not.toContain('q-medaille-cretes');
+    const turned = node.turnInQuest(accepted.quests, q, accepted.items, 11);
+    expect(turned.items['medaille-des-cretes']).toBeUndefined();
+    expect(turned.quests.find((x) => x.id === q.id)!.completedAt).toBe(11);
+    const rewarded = node.applyQuestRewards(q, 15, 0, 0, turned.items);
+    expect(rewarded.gold).toBe(150);
+    expect(rewarded.xp).toBe(awardXp(15, 0, 2250).xp);
+    expect(node.questOffers('npc-maire', turned.quests, 15).map((x) => x.id)).not.toContain('q-medaille-cretes');
+  });
+
   it('quête Le rapport du chasseur : Rowan → Aldric après Sangliers en pagaille', () => {
     const q = node.questById('q-rapport-rowan')!;
     expect(q).toMatchObject({

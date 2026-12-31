@@ -246,8 +246,9 @@ objets de départ et redevient disponible.
 | Des bois pour la forge | Bruni | 14 | Des fourrures pour la forge, Des bois pour les lances | rapporter 6 bois de cerf givré | 3 530 XP, 100 or, grande potion |
 | Griffe-Blanche | Halvard | 15 | Les seigneurs des crêtes | vaincre Griffe-Blanche | 6 750 XP, 200 or, 3 grandes potions |
 | Le rapport du veilleur | Halvard → Aldric | 15 | Griffe-Blanche | remettre le rapport du veilleur | 2 250 XP, 150 or |
+| La médaille des Crêtes | Aldric → Halvard | 15 | Le rapport du veilleur | remettre la médaille des Crêtes | 2 250 XP, 150 or |
 
-Les 58 quêtes rapportent 69 944 XP, le tiers du chemin jusqu'au niveau 16. Règle pour le contenu
+Les 59 quêtes rapportent 72 194 XP, le tiers du chemin jusqu'au niveau 16. Règle pour le contenu
 futur : quête ordinaire = 18 % de `xpToNext(niveau requis)`, quête d'élite = 30 %, livraison = 10 %
 (les livraisons d’introduction du village « Bienvenue à Clairière-du-Vent » et « La voix du village »
 sont à 15 XP après réglage par la simulation, les deux élites de niveau 9, Œil-Pâle et le Patriarche,
