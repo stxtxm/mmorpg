@@ -1,4 +1,8 @@
 # Notes de patch
+## 2026-12-31 · Équilibrage : morts aux Falaises du Sud (#350)
+- Dégâts du Harfang des falaises (type le plus meurtrier de la zone) ramenés de 8 à 7 (−10 %, un pas) dans `server/src/mobs.ts` (copie identique dans `server/cloudflare/src/mobs.ts`) pour ramener `zones.falaises.deathsPerHour` dans sa fourchette (≤ 4).
+- `docs/GAMEPLAY.md` et test de régression `tests/mobs.test.ts` mis à jour avec la nouvelle valeur.
+
 ## 2026-12-31 · Équilibrage : morts en Lisière (#349)
 - Dégâts du Sanglier des bois ramenés de 2 à 1 (−1, un pas) dans `server/src/mobs.ts` (copie identique dans `server/cloudflare/src/mobs.ts`) pour ramener `zones.lisiere.deathsPerHour` dans sa fourchette (≤ 0).
 - `docs/GAMEPLAY.md` et tests de régression (`tests/mobs.test.ts`, `tests/engine.test.ts`, `tests/balance.test.ts`, `tests/sync-v2.test.ts`) mis à jour avec la nouvelle valeur.
