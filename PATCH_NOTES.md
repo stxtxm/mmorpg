@@ -1,4 +1,8 @@
 # Notes de patch
+## 2026-12-31 · Équilibrage : morts aux Falaises du Sud (#350)
+- Dégâts du Harfang des falaises (type le plus meurtrier de la zone) ramenés de 8 à 7 (−10 %, un pas) dans `server/src/mobs.ts` (copie identique dans `server/cloudflare/src/mobs.ts`) pour ramener `zones.falaises.deathsPerHour` dans sa fourchette (≤ 4).
+- `docs/GAMEPLAY.md` et test de régression `tests/mobs.test.ts` mis à jour avec la nouvelle valeur.
+
 ## 2026-12-30 · Sanglier des bois : indicateur déjà dans la cible (#327)
 - Aucun changement de règle de jeu : sur master, le Sanglier des bois est déjà à 2 dégâts (`server/src/mobs.ts`, copie identique `server/cloudflare/src/mobs.ts`) et `mobs.sanglier.hpLost` vaut 0,09, ce qui est dans la fourchette dédiée `pv-perdus-sanglier` (4 à 15 %) définie par #346/#347.
 - L'ancienne cible générale (15 à 35 %) citée par #327 est remplacée par cette fourchette dédiée ; remonter les dégâts du sanglier pour l'atteindre ferait ressortir `zones.lisiere.deathsPerHour` de sa fourchette (zone d'apprentissage sans mort).
