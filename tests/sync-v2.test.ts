@@ -162,7 +162,7 @@ describe('prédiction v2 face au moteur', () => {
         const boar = mobs.filter((m) => m.type === 'sanglier' && Math.hypot(m.x, m.z) > 23)[0];
         return { x: boar.x - 1.5, z: boar.z, hp: 1 };
       },
-      also: (t) => (t === 320 ? '{"t":"attack","ability":"basic"}' : null),
+      also: (t) => (t === 64 ? '{"t":"attack","ability":"basic"}' : null),
     });
     // Un seul saut : de l'endroit de la mort au centre du village, à recaler d'un coup.
     const jumps = r.errors.filter((e) => e > SNAP_DISTANCE);
