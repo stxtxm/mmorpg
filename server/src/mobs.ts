@@ -38,7 +38,7 @@ export interface MobTypeDef {
 // en repos ou en or. Dans l'ordre des zones.
 export const MOB_TYPES: Record<string, MobTypeDef> = {
   sanglier: {
-    type: 'sanglier', name: 'Sanglier des bois', level: 2, maxHp: 120, damage: 2, speed: 3.1, aggroRange: 0,
+    type: 'sanglier', name: 'Sanglier des bois', level: 2, maxHp: 120, damage: 1, speed: 3.1, aggroRange: 0,
     attackRange: 1.9, attackCooldownMs: 1300, leashRange: 14, xp: 20, goldMin: 1, goldMax: 3, respawnMs: 12000, wanderRadius: 5,
     drops: [{ item: 'defense-sanglier', chance: 0.65, count: 1 }],
   },
@@ -73,7 +73,7 @@ export const MOB_TYPES: Record<string, MobTypeDef> = {
     drops: [{ item: 'essence-de-brume', chance: 1, count: 4 }, { item: 'potion-majeure', chance: 1, count: 1 }],
   },
   harfang: {
-    type: 'harfang', name: 'Harfang des falaises', level: 8, maxHp: 250, damage: 8, speed: 6.2, aggroRange: 0, assistRange: 4,
+    type: 'harfang', name: 'Harfang des falaises', level: 8, maxHp: 250, damage: 7, speed: 6.2, aggroRange: 0, assistRange: 4,
     attackRange: 2.1, attackCooldownMs: 1100, leashRange: 13, xp: 54, goldMin: 3, goldMax: 7, respawnMs: 16000, wanderRadius: 6,
     drops: [{ item: 'plume-de-harfang', chance: 0.7, count: 1 }],
   },
