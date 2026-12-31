@@ -35,6 +35,10 @@
 - Cerf de givre (Crêtes de Givre, type le plus meurtrier de la zone) : dégâts ramenés de 20 à 18 (−10 %, un pas) pour réduire les morts par heure aux Crêtes (cible `zones.cretes.deathsPerHour`, fourchette ≤ 4).
 - `server/src/mobs.ts` et `server/cloudflare/src/mobs.ts` mis à jour à l'identique, `docs/GAMEPLAY.md` et test de régression ajustés.
 
+## 2026-12-30 · Équilibrage : deathsPerHour = 8.24 (fourchette 0,5 à 3) (#334)
+- Dégâts de la Vipère des roseaux (Marais du Couchant, type le plus meurtrier de la pire zone) ramenés de 14 à 13 (−1, un pas, ≈ −7 %) dans `server/src/mobs.ts` (copie identique dans le worker Cloudflare) pour réduire les morts par heure (cible `deathsPerHour`, fourchette 0,5 à 3).
+- `docs/GAMEPLAY.md` et le test vitest des mobs mis à jour avec la nouvelle valeur.
+
 ## 2026-12-30 · Quête de forge « Des bois pour la forge » (#336)
 - Nouvelle quête de collecte `q-bois-forge` « Des bois pour la forge » confiée par Bruni aux Crêtes de Givre (niveau 14, après « Des fourrures pour la forge » et « Des bois pour les lances ») : rapporter 6 bois de cerf givré contre 3 530 XP, 100 or et une grande potion.
 - Définition ajoutée dans `server/src/gameplay.ts` et copie identique côté Cloudflare, documentation `docs/GAMEPLAY.md` à jour, test dédié dans `tests/gameplay.test.ts`.
