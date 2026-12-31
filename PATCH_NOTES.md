@@ -1,11 +1,15 @@
 # Notes de patch
+## 2026-12-31 · Équilibrage : morts en Lisière (#349)
+- Dégâts du Sanglier des bois ramenés de 2 à 1 (−1, un pas) dans `server/src/mobs.ts` (copie identique dans `server/cloudflare/src/mobs.ts`) pour ramener `zones.lisiere.deathsPerHour` dans sa fourchette (≤ 0).
+- `docs/GAMEPLAY.md` et tests de régression (`tests/mobs.test.ts`, `tests/engine.test.ts`, `tests/balance.test.ts`, `tests/sync-v2.test.ts`) mis à jour avec la nouvelle valeur.
+
 ## 2026-12-30 · Sanglier des bois : indicateur déjà dans la cible (#327)
 - Aucun changement de règle de jeu : sur master, le Sanglier des bois est déjà à 2 dégâts (`server/src/mobs.ts`, copie identique `server/cloudflare/src/mobs.ts`) et `mobs.sanglier.hpLost` vaut 0,09, ce qui est dans la fourchette dédiée `pv-perdus-sanglier` (4 à 15 %) définie par #346/#347.
 - L'ancienne cible générale (15 à 35 %) citée par #327 est remplacée par cette fourchette dédiée ; remonter les dégâts du sanglier pour l'atteindre ferait ressortir `zones.lisiere.deathsPerHour` de sa fourchette (zone d'apprentissage sans mort).
 
 ## 2026-12-30 · Équilibrage : morts en Lisière (#335)
 - Dégâts du Sanglier des bois ramenés de 3 à 2 (−1, un pas) dans `server/src/mobs.ts` (copie identique dans `server/cloudflare/src/mobs.ts`) pour ramener `zones.lisiere.deathsPerHour` dans sa fourchette (≤ 0).
-- `docs/GAMEPLAY.md` et tests de régression (`tests/mobs.test.ts`, `tests/engine.test.ts`) mis à jour avec la nouvelle valeur.
+- `docs/GAMEPLAY.md` et tests de régression (`tests/mobs.test.ts`, `tests/engine.test.ts`, `tests/balance.test.ts`, `tests/sync-v2.test.ts`) mis à jour avec la nouvelle valeur.
 
 ## 2026-12-30 · Équilibrage : le sanglier a sa propre fourchette de PV perdus
 - Le sanglier des bois sort de l'indicateur `pv-perdus` (15 à 35 % des PV max) et reçoit sa propre ligne `pv-perdus-sanglier` (4 à 15 %) dans `scripts/bots/balance-targets.json` : la Lisière, zone d'apprentissage, exige zéro mort par heure, ce qui interdisait la fourchette générale. Les deux cibles ne se contredisent plus (elles faisaient osciller les dégâts du sanglier entre 2 et 6).
