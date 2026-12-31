@@ -2160,3 +2160,70 @@ describe('journal de collection (bestiaire / collection / exploration)', () => {
     expect(log?.npcs['npc-maire']).toBe(true);
   });
 });
+
+
+describe('primes de chasse de Rowan (#286)', () => {
+  it('templates : zones/monstres existants, tranches de niveau, récompenses modestes', () => {
+    expect(node.BOUNTY_NPC).toBe('npc-chasseur');
+    expect(node.BOUNTY_ABANDON_COOLDOWN_MS).toBeGreaterThan(0);
+    expect(new Set(node.BOUNTIES.map((b) => b.id)).size).toBe(node.BOUNTIES.length);
+    for (const b of node.BOUNTIES) {
+      expect(node.zoneById(b.zone), b.id).toBeDefined();
+      expect(mobs.MOB_TYPES[b.mob], b.id).toBeDefined();
+      expect(b.count).toBeGreaterThanOrEqual(6);
+      expect(b.xp).toBeGreaterThan(0);
+      expect(b.gold).toBeGreaterThan(0);
+      expect(b.minLevel).toBeLessThanOrEqual(b.maxLevel);
+    }
+    // Chaque tranche de niveau a une prime dans sa zone, et les zones verrouillées sont ignorées.
+    expect(node.bountyOffers(1, ['lisiere']).map((b) => b.id)).toEqual(['prime-lisiere']);
+    expect(node.bountyOffers(1, [])).toEqual([]);
+    expect(node.bountyOffers(5, ['lisiere'])).toEqual([]);
+    expect(node.bountyOffers(5, ['lisiere', 'bois-sombres']).map((b) => b.id)).toEqual(['prime-bois-sombres']);
+    expect(node.bountyOffers(16, ['cretes']).map((b) => b.id)).toEqual(['prime-cretes']);
+    expect(node.bountyOffers(16, ['lisiere'])).toEqual([]);
+    expect(node.bountyTemplate('prime-inconnue')).toBeUndefined();
+    expect(node.bountyTemplate('prime-lisiere')).toBe(node.BOUNTIES[0]);
+    // La prime paie moins qu'un contrat de chasse du jour de la même tranche (récompense modeste).
+    const prime = node.bountyTemplate('prime-lisiere')!;
+    const daily = node.questById('daily-chasse-lisiere')!;
+    expect(prime.xp).toBeLessThan(daily.rewards.xp);
+    expect(prime.gold).toBeLessThan(daily.rewards.gold);
+  });
+
+  it('sélection déterministe : rotation par seq borne, niveau/zones et seq invalide', () => {
+    const unlocked = ['falaises', 'marais'];
+    expect(node.bountyOffer(10, unlocked, 0)?.id).toBe('prime-falaises');
+    expect(node.bountyOffer(10, unlocked, 1)?.id).toBe('prime-marais');
+    expect(node.bountyOffer(10, unlocked, 2)?.id).toBe('prime-falaises');
+    expect(node.bountyOffer(10, unlocked, -1)?.id).toBe('prime-marais');
+    expect(node.bountyOffer(10, unlocked, Number.NaN)?.id).toBe('prime-falaises');
+    expect(node.bountyOffer(10, unlocked, Number.POSITIVE_INFINITY)?.id).toBe('prime-falaises');
+    expect(node.bountyOffer(1, [])).toBeNull();
+  });
+
+  it('progression : seul le type demandé compte, plafonnée à la cible, sans mutation', () => {
+    const initial = { id: 'prime-lisiere', progress: 0, acceptedAt: 123 };
+    expect(node.recordBountyKill(initial, 'loup-gris')).toBe(initial);
+    let state = initial;
+    for (let i = 1; i <= 7; i += 1) {
+      state = node.recordBountyKill(state, 'sanglier');
+      expect(state.progress).toBe(Math.min(6, i));
+      expect(state.acceptedAt).toBe(123);
+    }
+    expect(initial.progress).toBe(0);
+    expect(node.recordBountyKill({ id: 'prime-inconnue', progress: 0, acceptedAt: 0 }, 'sanglier')).toEqual({ id: 'prime-inconnue', progress: 0, acceptedAt: 0 });
+  });
+
+  it('Node / Cloudflare : mêmes primes, offres et progressions', () => {
+    expect(cf.BOUNTIES).toEqual(node.BOUNTIES);
+    expect(cf.BOUNTY_ABANDON_COOLDOWN_MS).toBe(node.BOUNTY_ABANDON_COOLDOWN_MS);
+    for (const level of [1, 4, 7, 10, 13, 16]) {
+      for (const unlocked of [['lisiere'], ['lisiere', 'bois-sombres', 'landes'], node.ZONES.map((z) => z.id)]) {
+        expect(cf.bountyOffers(level, unlocked)).toEqual(node.bountyOffers(level, unlocked));
+      }
+    }
+    const state = { id: 'prime-marais', progress: 5, acceptedAt: 9 };
+    expect(cf.recordBountyKill(state, 'vipere-des-roseaux')).toEqual(node.recordBountyKill(state, 'vipere-des-roseaux'));
+  });
+});

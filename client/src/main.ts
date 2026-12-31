@@ -22,7 +22,7 @@ import { DefaultRenderingPipeline } from '@babylonjs/core/PostProcesses/RenderPi
 
 import { InputManager } from './input';
 import type { CollectionLogView } from './protocol';
-import { Hud, forgeSlot, pickPotion, untilReset, type JournalView, type MapData, type MapLive, type NpcDialogView, type NpcLabelView, type QuestFullView, type TrackedQuest } from './hud';
+import { Hud, forgeSlot, pickPotion, untilReset, type BountyCardView, type JournalView, type MapData, type MapLive, type NpcDialogView, type NpcLabelView, type QuestFullView, type TrackedQuest } from './hud';
 import { Launch } from './launch';
 import { Menu } from './menu';
 import { summarizeFrames, recommendQuality, describeSample, qualityLabel, shouldRemeasure, adaptiveDowngrade, MEASURE_MS } from './perf';
@@ -1542,7 +1542,12 @@ function journalView(): JournalView {
       const d = itemDef(id);
       return { id, name: d?.name ?? id, icon: d?.icon ?? '•', description: d?.description ?? '', count, usable: (d?.heal ?? 0) > 0 || d?.recall === true };
     });
-  return { gold: myGold, active, completed, items, clog: myClog, catalog: catalog ? { zones: catalog.zones, mobs: catalog.mobs, items: catalog.items, npcs: catalog.npcs } : undefined };
+  return { gold: myGold, active, completed, items, clog: myClog, bounty: bountyCard(), catalog: catalog ? { zones: catalog.zones, mobs: catalog.mobs, items: catalog.items, npcs: catalog.npcs } : undefined };
+}
+
+function bountyCard(): BountyCardView | null {
+  const b = myProgress?.bounty;
+  return b ? { ...b, waitS: Math.max(0, Math.ceil(((b.readyAt ?? 0) - serverNow()) / 1000)) } : null;
 }
 
 function npcDialogView(npcId: string): NpcDialogView | null {
@@ -1584,6 +1589,7 @@ function npcDialogView(npcId: string): NpcDialogView | null {
     npc: { id: npc.id, name: npc.name, role: npc.role },
     greeting: npc.greeting,
     offers, turnIns, inProgress, shop, sell, forge, contracts,
+    bounty: npcId === 'npc-chasseur' ? bountyCard() : undefined,
   };
 }
 
@@ -1602,17 +1608,20 @@ function updateQuestUi(): void {
   if (!catalog) return;
   const markers: Record<string, MarkerState> = {};
   for (const npc of catalog.npcs) {
-    const turnIn = myQuests.some((q) => {
+    let turnIn = myQuests.some((q) => {
       if (q.completedAt !== undefined) return false;
       const d = questDef(q.id);
       if (!d) return false;
       return d.turnIn === npc.id && questViewFrom(d, q).ready;
     });
-    const offer = catalog.quests.some((d) => d.giver === npc.id
+    let offer = catalog.quests.some((d) => d.giver === npc.id
       && !myQuests.some((q) => q.id === d.id)
       && (d.requires ?? []).every((r) => myQuests.some((q) => q.id === r && q.completedAt !== undefined))
       && (d.minLevel ?? 1) <= myLevel)
       || (catalog.dailies ?? []).some((d) => d.giver === npc.id && (myProgress?.dailies ?? []).includes(d.id));
+    const bounty = npc.id === 'npc-chasseur' ? bountyCard() : null;
+    if (bounty?.ready) turnIn = true;
+    else if (bounty && !bounty.accepted && bounty.waitS === 0) offer = true;
     markers[npc.id] = turnIn ? 'turnin' : offer ? 'available' : 'none';
   }
   if (myEncounter) markers[myEncounter.id] = 'available';
@@ -1690,6 +1699,7 @@ function openNpc(npcId: string): void {
     onBuy: (item) => send({ t: 'shop', action: 'buy', item, npc: npcId }),
     onSell: (item, count) => send({ t: 'shop', action: 'sell', item, count, npc: npcId }),
     onUpgrade: (slot) => send({ t: 'shop', action: 'upgrade', slot }),
+    onBounty: (action) => send({ t: 'bounty', action }),
   });
 }
 

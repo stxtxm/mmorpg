@@ -8,7 +8,7 @@
 
 import {
   DAMAGE_ABILITIES_V2, LEADERBOARD_MAX, MOB_STATES_V2,
-  type BossReward, type ClientToServer, type DamageEvent, type GameCatalog, type LeaderboardEntry, type MobView, type PlayerProgress,
+  type BossReward, type BountyView, type ClientToServer, type DamageEvent, type GameCatalog, type LeaderboardEntry, type MobView, type PlayerProgress,
   type QuestView, type ServerBoss, type ServerPlayer, type ServerToClient, type ToastKind,
 } from './protocol.js';
 import { applyMove, clamp, clampWorld, facingRot, finite, SPEED, TICK_HZ, WORLD_RADIUS } from './movement.js';
@@ -22,13 +22,13 @@ import {
   type AbilityId, type Boss,
 } from './combat.js';
 import {
-  ALL_DAILY_QUESTS, DAY_MS, ENCOUNTER_CALM_MS, ENCOUNTER_COOLDOWN_MS, ENCOUNTER_NPC, ENCOUNTER_SPAWN_DISTANCE, ENCOUNTER_SPAWN_MS,
+  ALL_DAILY_QUESTS, BOUNTY_ABANDON_COOLDOWN_MS, BOUNTY_NPC, DAY_MS, ENCOUNTER_CALM_MS, ENCOUNTER_COOLDOWN_MS, ENCOUNTER_NPC, ENCOUNTER_SPAWN_DISTANCE, ENCOUNTER_SPAWN_MS,
   ENCOUNTER_TTL_MS, GEAR, GEAR_NPC, ITEMS, NPCS, NPC_TALK_RANGE, POTIONS, POTION_COOLDOWN_MS, QUESTS,
   RECALL_CHANNEL_MS, RECALL_ITEM, REPUTATION_THRESHOLDS, SELL, SHOPS, VILLAGE_CENTER, VILLAGE_SAFE_RADIUS, WAYPOINT_COOLDOWN_MS, WAYPOINT_PREFIX, ZONES,
-  acceptQuest, addItem, applyQuestRewards, applyReputationDecay, buyItem, canAcceptQuest, countItem, dailyOffers, dayIndex, encounterOffer,
-  isQuestCompleted, npcGreeting, purgeDailies, questById, questReady, recallRefusal, recordKill, removeItem, reputationLevel, sellItem, shopFor,
+  acceptQuest, addItem, applyQuestRewards, applyReputationDecay, bountyOffer, bountyTemplate, buyItem, canAcceptQuest, countItem, dailyOffers, dayIndex, encounterOffer,
+  isQuestCompleted, npcGreeting, purgeDailies, questById, questReady, recallRefusal, recordBountyKill, recordKill, removeItem, reputationLevel, sellItem, shopFor,
   turnInQuest, upgradeGear, usePotion, waypointRefusal, zoneCenter,
-  type Gear, type QuestDef, type QuestState,
+  type BountyState, type Gear, type QuestDef, type QuestState,
 } from './gameplay.js';
 import {
   MOB_HIT_RADIUS, MOB_TYPES, aggroTarget, damageMob, engageMob, mobGold, mobType, packAssist, pickTarget, rebalanceMobs,
@@ -96,6 +96,10 @@ export interface PlayerProfile {
   gear?: Gear;
   /** Journal de collection persistant (bestiaire, objets uniques, exploration, PNJ). */
   collectionLog?: CollectionLog;
+  /** Prime de chasse active de Rowan, rotation déterministe et fin du délai après abandon. */
+  bounty?: BountyState;
+  bountySeq?: number;
+  bountyReadyAt?: number;
 }
 
 export interface BotStats {
@@ -317,6 +321,8 @@ interface Player {
   /** Canalisation de raccourci de terrain en cours (éphémère, non sauvegardée). */
   shortcut?: { until: number; x: number; z: number; to: ShortcutEnd };
   gold: number; items: Record<string, number>; quests: QuestState[]; gear: Gear; collectionLog: CollectionLog;
+  /** Prime de chasse active, nombre de primes acceptées (rotation) et fin du délai après abandon. */
+  bounty: BountyState | null; bountySeq: number; bountyReadyAt: number;
   /** Jour UTC connu du joueur : ses contrats d'un autre jour ont été purgés. */
   day: number;
   /** Réputation d'Edda (points et dernier jour UTC appliqué) : état en mémoire, hors profil. */
@@ -401,12 +407,18 @@ function readProfile(raw: unknown): PlayerProfile | null {
     if (isNum(q.completedAt)) state.completedAt = q.completedAt;
     quests.push(state);
   }
+  const rawBounty = r.bounty && typeof r.bounty === 'object' ? r.bounty as Partial<BountyState> : null;
+  const bDef = rawBounty && typeof rawBounty.id === 'string' ? bountyTemplate(rawBounty.id) : undefined;
+  const bounty: BountyState | undefined = rawBounty && bDef
+    ? { id: bDef.id, progress: clamp(Math.floor(finite(rawBounty.progress)), 0, bDef.count), acceptedAt: finite(rawBounty.acceptedAt) }
+    : undefined;
   return {
     v: 1, name: sanitizeName(r.name), level, xp, hp: clamp(r.hp, 0, maxHpForLevel(level, gear.armor)), gold: Math.floor(r.gold),
     items, quests, explored: typeof r.explored === 'string' ? r.explored : '',
     x: clampWorld(r.x), z: clampWorld(r.z), at: finite(r.at),
     potionReadyAt: Math.max(0, finite(r.potionReadyAt)), gear,
     collectionLog: sanitizeCollectionLog(r.collectionLog) ?? undefined,
+    bounty, bountySeq: Math.max(0, Math.floor(finite(r.bountySeq))), bountyReadyAt: Math.max(0, finite(r.bountyReadyAt)),
   };
 }
 
@@ -637,6 +649,7 @@ export class GameEngine {
         }
         case 'attack': this.attack(p, msg.ability, msg.target, now); break;
         case 'quest': this.quest(p, msg.action, msg.id, now); break;
+        case 'bounty': this.bounty(p, msg.action, now); break;
         case 'use': this.use(p, msg.item, now); break;
         case 'shop': this.shop(p, msg); break;
         case 'chat': this.chat(p, msg.text, now); break;
@@ -1142,6 +1155,14 @@ export class GameEngine {
         const q = questById(questId);
         if (q) this.toast(p, 'quest', `Quête « ${q.title} » : progression enregistrée.`);
       }
+      if (p.bounty) {
+        const next = recordBountyKill(p.bounty, mob.type);
+        if (next !== p.bounty) {
+          p.bounty = next;
+          const b = bountyTemplate(next.id)!;
+          this.toast(p, 'quest', next.progress >= b.count ? `Prime prête : ${b.label}. Retourne voir Rowan.` : `Prime : ${b.label} (${next.progress}/${b.count}).`);
+        }
+      }
       this.progress(p);
     }
   }
@@ -1288,6 +1309,39 @@ export class GameEngine {
     p.quests = p.quests.filter((q) => q.id !== def.id);
     for (const it of def.startItems ?? []) p.items = removeItem(p.items, it.id, it.count);
     this.toast(p, 'info', `Quête abandonnée : « ${def.title} ».`);
+    this.progress(p);
+  }
+
+  /** Prime de chasse de Rowan : accepter (une seule active), rendre (récompense unique) ou abandonner. */
+  private bounty(p: Player, action: string, now: number): void {
+    if (action !== 'accept' && action !== 'turnin' && action !== 'abandon') return;
+    if (!this.nearNpc(p, BOUNTY_NPC)) { this.toast(p, 'danger', 'Approche-toi de Rowan le chasseur.'); return; }
+    if (action === 'accept') {
+      if (p.bounty) { this.toast(p, 'danger', 'Tu as déjà une prime en cours.'); return; }
+      if (now < p.bountyReadyAt) { this.toast(p, 'danger', `Nouvelle prime disponible dans ${Math.ceil((p.bountyReadyAt - now) / 1000)} s.`); return; }
+      const def = bountyOffer(p.level, p.unlocked, p.bountySeq);
+      if (!def) { this.toast(p, 'danger', 'Aucune prime disponible à ton niveau.'); return; }
+      p.bountySeq += 1;
+      p.bounty = { id: def.id, progress: 0, acceptedAt: now };
+      this.toast(p, 'quest', `Prime acceptée : ${def.label} (0/${def.count}).`);
+      this.progress(p);
+      return;
+    }
+    if (!p.bounty) { this.toast(p, 'danger', 'Aucune prime active.'); return; }
+    const def = bountyTemplate(p.bounty.id);
+    if (!def) { p.bounty = null; this.toast(p, 'danger', 'Prime inconnue.'); this.progress(p); return; }
+    if (action === 'abandon') {
+      p.bounty = null;
+      p.bountyReadyAt = now + BOUNTY_ABANDON_COOLDOWN_MS;
+      this.toast(p, 'info', `Prime abandonnée. Nouvelle prime dans ${Math.ceil(BOUNTY_ABANDON_COOLDOWN_MS / 1000)} s.`);
+      this.progress(p);
+      return;
+    }
+    if (p.bounty.progress < def.count) { this.toast(p, 'danger', 'Prime non terminée.'); return; }
+    p.bounty = null;
+    p.gold += def.gold;
+    this.gainXp(p, def.xp);
+    this.toast(p, 'quest', `Prime rendue : ${def.label} · +${def.xp} XP · +${def.gold} or.`);
     this.progress(p);
   }
 
@@ -1596,6 +1650,7 @@ export class GameEngine {
       v: 1, name: p.name, level: p.level, xp: p.xp, hp: p.hp, gold: p.gold, items: p.items, quests: p.quests,
       explored: encodeBits(p.explored), x: p.x, z: p.z, at: now,
       potionReadyAt: p.potionReadyAt, gear: p.gear, collectionLog: p.collectionLog,
+      bounty: p.bounty ?? undefined, bountySeq: p.bountySeq || undefined, bountyReadyAt: p.bountyReadyAt || undefined,
     };
   }
 
@@ -1681,6 +1736,7 @@ export class GameEngine {
       recallUntil: 0, recallX: 0, recallZ: 0, teleportReadyAt: 0,
       encounterReadyAt: 0, encounterSince: 0,
       gold: profile?.gold ?? 0, items, quests, gear, day, reputation: 0, reputationDay: day,
+      bounty: profile?.bounty ?? null, bountySeq: profile?.bountySeq ?? 0, bountyReadyAt: Math.min(profile?.bountyReadyAt ?? 0, now + BOUNTY_ABANDON_COOLDOWN_MS),
       explored, unlocked: unlockedZones(GRID, explored), lastChatAt: 0, lastWarnAt: 0, collectionLog,
       dirty: false, fromX: x, fromZ: z, stuckMs: 0,
     };
@@ -1957,6 +2013,21 @@ export class GameEngine {
       potionReadyAt: p.potionReadyAt || undefined, gear: p.gear,
       dailies: dailyOffers(p.level, p.day, p.unlocked, p.quests, p.reputation).map((q) => q.id), dailyResetAt: (p.day + 1) * DAY_MS,
       encounter: p.encounter ? { ...ENCOUNTER_NPC, x: round2(p.encounter.x), z: round2(p.encounter.z) } : undefined,
+      bounty: this.bountyView(p),
+    };
+  }
+
+  /** Prime active ou proposée par Rowan (cible, lieu, progression, récompense et délai après abandon). */
+  private bountyView(p: Player): BountyView | undefined {
+    const active = p.bounty ? bountyTemplate(p.bounty.id) : undefined;
+    const def = active ?? bountyOffer(p.level, p.unlocked, p.bountySeq) ?? undefined;
+    if (!def) return undefined;
+    const progress = active && p.bounty ? Math.min(def.count, p.bounty.progress) : 0;
+    return {
+      id: def.id, label: def.label, target: def.mob, zoneName: ZONES.find((z) => z.id === def.zone)?.name ?? def.zone,
+      count: def.count, progress, xp: def.xp, gold: def.gold,
+      accepted: active !== undefined, ready: active !== undefined && progress >= def.count,
+      readyAt: active || !p.bountyReadyAt ? undefined : p.bountyReadyAt,
     };
   }
 
