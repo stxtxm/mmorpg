@@ -41,7 +41,7 @@ import { ABILITIES, type AbilityId } from './combat';
 import { skyStateAt, DAY_CYCLE_SECONDS } from './daynight';
 import {
   DAMAGE_ABILITIES_V2, MOB_STATES_V2,
-  type ClientToServer, type DamageEvent, type GameCatalog, type MobView, type PlayerProgress, type QuestStateView,
+  type ClientToServer, type DamageEvent, type GameCatalog, type MobView, type NpcView, type PlayerProgress, type QuestStateView,
   type SelfV2, type ServerBoss, type ServerPlayer, type ServerToClient,
 } from './protocol';
 import {
@@ -242,6 +242,8 @@ let myProgress: PlayerProgress | null = null;
 let myClog: CollectionLogView | null = null;
 let lastMobs: MobView[] = [];
 let currentNpcId: string | null = null;
+/** Rencontre itinérante active du joueur (PNJ temporaire hors catalogue statique). */
+let myEncounter: NpcView | null = null;
 let lastPromptAt = 0;
 /** Marqueurs de quête des PNJ (! / ?), recalculés avec la progression et réutilisés par les étiquettes. */
 let npcMarkers: Record<string, MarkerState> = {};
@@ -551,7 +553,7 @@ function leaveWorld(): void {
   bossInfo = null;
   mobSystem?.dispose(); mobSystem = null;
   npcSystem?.dispose(); npcSystem = null;
-  catalog = null; myGold = 0; myItems = {}; myQuests = []; myProgress = null; myClog = null; lastMobs = []; currentNpcId = null; npcMarkers = {};
+  catalog = null; myGold = 0; myItems = {}; myQuests = []; myProgress = null; myClog = null; lastMobs = []; currentNpcId = null; myEncounter = null; npcMarkers = {};
   world?.dispose();
   world = null;
   pipeline?.dispose();
@@ -1475,7 +1477,10 @@ function groundY(x: number, z: number): number {
 function ensureRpgSystems(): void {
   if (!scene) return;
   if (!mobSystem) mobSystem = createMobSystem(scene, groundY);
-  if (!npcSystem && catalog) npcSystem = createNpcSystem(scene, catalog.npcs, groundY);
+  if (!npcSystem && catalog) {
+    npcSystem = createNpcSystem(scene, catalog.npcs, groundY);
+    npcSystem.setTransient(myEncounter);
+  }
 }
 
 function resetRpgSystems(): void {
@@ -1485,7 +1490,9 @@ function resetRpgSystems(): void {
 
 function questDef(id: string) { return catalog?.quests.find((q) => q.id === id) ?? catalog?.dailies?.find((q) => q.id === id); }
 function itemDef(id: string) { return catalog?.items.find((i) => i.id === id); }
-function npcDef(id: string) { return catalog?.npcs.find((n) => n.id === id); }
+function npcDef(id: string) {
+  return catalog?.npcs.find((n) => n.id === id) ?? (myEncounter?.id === id ? myEncounter : undefined);
+}
 
 function objectiveHave(state: QuestStateView, index: number, target: string, kind: 'kill' | 'collect' | 'deliver'): number {
   if (kind === 'kill') return Math.max(0, state.progress[index] ?? 0);
@@ -1608,6 +1615,7 @@ function updateQuestUi(): void {
       || (catalog.dailies ?? []).some((d) => d.giver === npc.id && (myProgress?.dailies ?? []).includes(d.id));
     markers[npc.id] = turnIn ? 'turnin' : offer ? 'available' : 'none';
   }
+  if (myEncounter) markers[myEncounter.id] = 'available';
   npcMarkers = markers;
   npcSystem?.setMarkers(markers);
 }
@@ -1623,7 +1631,8 @@ function updateNpcLabels(): void {
   const viewport = camera.viewport.toGlobal(w, h);
   const matrix = scene.getTransformMatrix();
   const labels: NpcLabelView[] = [];
-  for (const npc of catalog.npcs) {
+  const visible = myEncounter ? [...catalog.npcs, myEncounter] : catalog.npcs;
+  for (const npc of visible) {
     const d = Math.hypot(npc.x - predicted.x, npc.z - predicted.z);
     if (d > 34) continue;
     const p = Vector3.Project(new Vector3(npc.x, groundY(npc.x, npc.z) + 3.05, npc.z), identityMatrix, matrix, viewport);
@@ -1650,6 +1659,8 @@ function applyProgress(progress: PlayerProgress): void {
   myGold = progress.gold;
   myItems = progress.items;
   myQuests = progress.quests;
+  myEncounter = progress.encounter ?? null;
+  npcSystem?.setTransient(myEncounter);
   updateQuestUi();
   if (hud?.isJournalOpen) hud.refreshJournal(journalView());
   if (hud?.isNpcOpen && currentNpcId) {
@@ -1661,7 +1672,7 @@ function applyProgress(progress: PlayerProgress): void {
 function nearestNpc(): { id: string; name: string } | null {
   if (!catalog) return null;
   let best: { id: string; name: string; dist: number } | null = null;
-  for (const n of catalog.npcs) {
+  for (const n of myEncounter ? [...catalog.npcs, myEncounter] : catalog.npcs) {
     const d = Math.hypot(n.x - predicted.x, n.z - predicted.z);
     if (!best || d < best.dist) best = { id: n.id, name: n.name, dist: d };
   }
@@ -1672,6 +1683,7 @@ function openNpc(npcId: string): void {
   const view = npcDialogView(npcId);
   if (!view || !hud) return;
   currentNpcId = npcId;
+  if (myEncounter?.id === npcId) send({ t: 'encounter', id: npcId });
   hud.openNpcDialog(view, {
     onAccept: (id) => send({ t: 'quest', action: 'accept', id, npc: npcId }),
     onTurnIn: (id) => send({ t: 'quest', action: 'turnin', id, npc: npcId }),

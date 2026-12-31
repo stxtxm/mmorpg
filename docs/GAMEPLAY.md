@@ -284,6 +284,17 @@ Perrin.
 - Au palier 2 (25 points), Mira la marchande accueille le joueur en lui rappelant que ses
   potions coûtent 10 % moins cher chez elle ; c'est une ligne de dialogue sans autre effet.
 
+### Rencontres itinérantes : le colporteur égaré
+
+- Un joueur humain resté **8 s hors du village, dans une zone sauvage nommée et sans combat**
+  (ni dégât ni poursuite depuis 5 s) peut voir apparaître un **Colporteur égaré** à moins de
+  3 u, jamais dans le village. Une seule rencontre active par joueur.
+- Le bouton existant **« Parler »** / touche **T** ouvre le dialogue habituel et résout
+  l'interaction une seule fois : **1 potion de soin** si le sac en compte moins de 2, sinon un
+  **conseil de zone**. Aucun nouveau panneau ni QTE.
+- Ignoré **45 s**, ou interrompu par un combat ou une mort, il disparaît sans récompense. Après
+  un service, une expiration ou un combat, le joueur attend **120 s** avant une nouvelle rencontre.
+
 ## Économie : or, boutiques, revente, équipement
 
 - L'or vient des monstres, des quêtes, des contrats et de la revente.

@@ -323,6 +323,8 @@ export type MarkerState = 'available' | 'turnin' | 'none';
 export interface NpcSystem {
   update(dt: number, nowMs: number, playerX?: number, playerZ?: number): void;
   setMarkers(states: Record<string, MarkerState>): void;
+  /** PNJ temporaire supplémentaire (rencontre itinérante) : null le retire et libère son modèle. */
+  setTransient(npc: NpcView | null): void;
   nearest(x: number, z: number, maxDist?: number): { npc: NpcView; dist: number } | null;
   dispose(): void;
 }
@@ -337,8 +339,9 @@ interface NpcActor {
 
 export function createNpcSystem(scene: Scene, npcs: NpcView[], groundY: GroundY): NpcSystem {
   const actors = new Map<string, NpcActor>();
+  let transientId: string | null = null;
 
-  npcs.forEach((npc) => {
+  const makeActor = (npc: NpcView): NpcActor => {
     const model = createUniqueNpcModel(scene, npc.id);
     const root = model.root;
     root.position.set(npc.x, groundY(npc.x, npc.z), npc.z);
@@ -354,8 +357,17 @@ export function createNpcSystem(scene: Scene, npcs: NpcView[], groundY: GroundY)
     markers.available.setEnabled(false);
     markers.turnin.setEnabled(false);
 
-    actors.set(npc.id, { npc, root, model, markers, baseRotY });
-  });
+    return { npc, root, model, markers, baseRotY };
+  };
+  const removeActor = (id: string): void => {
+    const a = actors.get(id);
+    if (!a) return;
+    a.markers.dispose();
+    a.model.dispose();
+    actors.delete(id);
+  };
+
+  npcs.forEach((npc) => actors.set(npc.id, makeActor(npc)));
 
   return {
     update: (dt, nowMs, playerX, playerZ) => {
@@ -394,6 +406,25 @@ export function createNpcSystem(scene: Scene, npcs: NpcView[], groundY: GroundY)
         a.markers.turnin.setEnabled(state === 'turnin');
       }
     },
+    setTransient: (npc) => {
+      if (!npc) {
+        if (transientId) { removeActor(transientId); transientId = null; }
+        return;
+      }
+      if (transientId === npc.id) {
+        const a = actors.get(npc.id);
+        if (a) {
+          if (a.npc.x !== npc.x || a.npc.z !== npc.z) {
+            a.npc = npc;
+            a.root.position.set(npc.x, groundY(npc.x, npc.z), npc.z);
+          } else a.npc = npc;
+          return;
+        }
+      }
+      if (transientId) removeActor(transientId);
+      transientId = npc.id;
+      actors.set(npc.id, makeActor(npc));
+    },
     nearest: (x, z, maxDist = Infinity) => {
       let best: { npc: NpcView; dist: number } | null = null;
       for (const [, a] of actors) {
@@ -408,6 +439,7 @@ export function createNpcSystem(scene: Scene, npcs: NpcView[], groundY: GroundY)
         a.model.dispose();
       }
       actors.clear();
+      transientId = null;
     },
   };
 }

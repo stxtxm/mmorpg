@@ -4,7 +4,10 @@ import type { MobView, ServerPlayer, ServerToClient } from '../server/src/protoc
 import { WORLD_RADIUS } from '../server/src/movement';
 import { MAX_LEVEL, RESPAWN_MS, maxHpForLevel } from '../server/src/combat';
 import { encodeBits, zoneIdAt } from '../server/src/zones';
-import { POTION_COOLDOWN_MS, QUESTS, RECALL_CHANNEL_MS, RECALL_ITEM, WAYPOINT_COOLDOWN_MS, ZONES, zoneCenter } from '../server/src/gameplay';
+import {
+  ENCOUNTER_COOLDOWN_MS, ENCOUNTER_NPC, ENCOUNTER_SPAWN_MS, ENCOUNTER_TTL_MS, POTION_COOLDOWN_MS, QUESTS, RECALL_CHANNEL_MS,
+  RECALL_ITEM, WAYPOINT_COOLDOWN_MS, ZONES, encounterOffer, zoneCenter,
+} from '../server/src/gameplay';
 import { newBotBalance } from '../server/src/bots';
 import { SHORTCUTS, SHORTCUT_CHANNEL_MS } from '../server/src/shortcuts';
 import type { Mob } from '../server/src/mobs';
@@ -1919,5 +1922,97 @@ describe('journal de collection (moteur)', () => {
     const id2 = w.join('Ana', KEY, saved?.profile ?? null);
     const clog = w.last(id2, 'welcome').clog!;
     expect(clog.bestiary['sanglier']?.kills ?? 0).toBeGreaterThan(0);
+  });
+});
+
+describe('rencontres itinérantes : colporteur égaré', () => {
+  type EncounterPlayer = {
+    x: number; z: number; lastThreatAt: number; items: Record<string, number>;
+    encounter?: { id: string; x: number; z: number; expiresAt: number };
+  };
+  const playerOf = (w: ReturnType<typeof makeWorld>, id: string): EncounterPlayer =>
+    (w.engine as unknown as { players: Map<string, EncounterPlayer> }).players.get(id)!;
+
+  it('hors village et hors combat seulement, jamais dans la zone sûre ni en double', () => {
+    const w = makeWorld();
+    const id = w.join('Ana');
+    const p = playerOf(w, id);
+    // Village : aucune apparition, même après le délai et un long séjour.
+    w.run((ENCOUNTER_SPAWN_MS + 2_000) / 1000);
+    expect(p.encounter).toBeUndefined();
+    // Hors village mais en combat continu : le colporteur attend le calme.
+    p.x = 25;
+    p.z = 0;
+    for (let i = 0; i < 10; i += 1) { p.lastThreatAt = w.now(); w.run(1); }
+    expect(p.encounter).toBeUndefined();
+    // Combat terminé : après le calme, apparition proche mais hors du village.
+    w.run(5.5);
+    expect(p.encounter).toMatchObject({ id: ENCOUNTER_NPC.id });
+    const e = p.encounter!;
+    expect(Math.hypot(e.x - p.x, e.z - p.z)).toBeLessThan(4);
+    expect(Math.hypot(e.x, e.z)).toBeGreaterThan(16);
+    // Un seul PNJ actif : pas de nouvelle apparition pendant sa durée de vie.
+    const expiresAt = e.expiresAt;
+    w.run(5);
+    expect(p.encounter?.expiresAt).toBe(expiresAt);
+    const withEncounter = w.all(id, 'progress').filter((m) => m.progress.encounter);
+    expect(withEncounter).toHaveLength(1);
+    expect(withEncounter[0].progress.encounter).toMatchObject({ id: ENCOUNTER_NPC.id, name: ENCOUNTER_NPC.name });
+  });
+
+  it('interaction unique : récompense une seule fois, plafonnée, puis cooldown par joueur', () => {
+    const w = makeWorld();
+    const id = w.join('Ana');
+    const p = playerOf(w, id);
+    p.x = 25;
+    p.z = 0; // Lisière, hors zone sûre
+    w.run(ENCOUNTER_SPAWN_MS / 1000 + 1);
+    expect(p.encounter?.id).toBe(ENCOUNTER_NPC.id);
+    w.say(id, { t: 'encounter', id: ENCOUNTER_NPC.id });
+    expect(p.items['potion-soin']).toBe(1);
+    expect(p.encounter).toBeUndefined();
+    expect(w.last(id, 'progress').progress.encounter).toBeUndefined();
+    expect(w.toasts(id).some((t) => t.includes('Colporteur égaré'))).toBe(true);
+    // Un second message pour la même rencontre ne redonne rien.
+    w.say(id, { t: 'encounter', id: ENCOUNTER_NPC.id });
+    expect(p.items['potion-soin']).toBe(1);
+    // Pendant le cooldown, aucune réapparition.
+    w.run(ENCOUNTER_SPAWN_MS / 1000 + 2);
+    expect(p.encounter).toBeUndefined();
+    // Cooldown écoulé : nouvelle rencontre ; au plafond de potions, conseil sans objet.
+    p.items['potion-soin'] = 2;
+    w.run(ENCOUNTER_COOLDOWN_MS / 1000 + 1);
+    expect(p.encounter?.id).toBe(ENCOUNTER_NPC.id);
+    w.say(id, { t: 'encounter', id: ENCOUNTER_NPC.id });
+    expect(p.items['potion-soin']).toBe(2);
+    expect(w.toasts(id).some((t) => t.includes('Conseil pour'))).toBe(true);
+  });
+
+  it('ignoré : disparaît à l’expiration sans récompense et respecte le cooldown', () => {
+    const w = makeWorld();
+    const id = w.join('Ana');
+    const p = playerOf(w, id);
+    p.x = 25;
+    p.z = 0;
+    w.run(ENCOUNTER_SPAWN_MS / 1000 + 1);
+    expect(p.encounter).toBeDefined();
+    w.run(ENCOUNTER_TTL_MS / 1000 + 1);
+    expect(p.encounter).toBeUndefined();
+    expect(p.items['potion-soin']).toBeUndefined();
+    expect(w.last(id, 'progress').progress.encounter).toBeUndefined();
+    expect(w.toasts(id).some((t) => t.includes('repart'))).toBe(true);
+    // Le cooldown bloque une réapparition immédiate, même après le délai de calme.
+    w.run(ENCOUNTER_SPAWN_MS / 1000 + 2);
+    expect(p.encounter).toBeUndefined();
+  });
+
+  it('offre déterministe : présent sous le plafond, sinon conseil de zone', () => {
+    const gift = encounterOffer('lisiere', {});
+    expect(gift).toMatchObject({ kind: 'gift', item: 'potion-soin' });
+    expect(gift.text).toContain('Lisière');
+    const tip = encounterOffer('lisiere', { 'potion-soin': 2 });
+    expect(tip.kind).toBe('tip');
+    expect(tip.item).toBeUndefined();
+    expect(encounterOffer(null, {}).kind).toBe('tip');
   });
 });
