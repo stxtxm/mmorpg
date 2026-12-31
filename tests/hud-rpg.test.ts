@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
-import { forgeSlot, gearBonus, pickPotion, untilReset } from '../client/src/hud';
-import { GEAR, ITEMS, POTIONS, SELL, upgradeGear } from '../server/src/gameplay';
+import { forgeSlot, gearBonus, homeSheetEntries, pickPotion, untilReset } from '../client/src/hud';
+import { GEAR, ITEMS, POTIONS, SELL, canBuildHome, homeCatalog, upgradeGear } from '../server/src/gameplay';
 
 const name = (id: string): string => ITEMS[id]?.name ?? id;
 
@@ -75,5 +75,45 @@ describe('potion rapide : laquelle boire', () => {
   it('seulement parmi celles du sac', () => {
     expect(pickPotion({ 'potion-majeure': 1 }, POTIONS, 10)).toBe('potion-majeure');
     expect(pickPotion({ 'potion-soin': 0, 'defense-sanglier': 5 }, POTIONS, 50)).toBeNull();
+  });
+});
+
+describe('foyer : feuille et serveur d’accord sur l’état des boutons', () => {
+  it('même raison de refus que canBuildHome, et possible exactement quand le serveur accepte', () => {
+    const cat = homeCatalog();
+    const itemName = name;
+    const allIds = [...cat.rooms, ...cat.furniture].map((x) => x.id);
+    const homes = [
+      { rooms: [], furniture: [] },
+      { rooms: ['halte'], furniture: ['lit-de-paille'] },
+      { rooms: ['halte', 'atelier'], furniture: [] },
+    ];
+    for (const home of homes) {
+      for (const level of [1, 2, 6, 10, 14, 16]) for (const gold of [0, 50, 300, 5000]) for (const n of [0, 2, 5, 40]) {
+        const items = Object.fromEntries([...new Set(cat.furniture.flatMap((f) => f.mats.map((m) => m.id)))].map((id) => [id, n]));
+        const view = homeSheetEntries(cat, home, level, gold, items, n * 2, itemName);
+        const entries = new Map([...view.rooms, ...view.furniture].map((e) => [e.id, e]));
+        for (const id of allIds) {
+          const e = entries.get(id)!;
+          const server = canBuildHome(id, { level, gold, items, home, collection: n * 2 });
+          if (e.owned) expect(server.ok).toBe(false);
+          else {
+            expect(e.why === '', `${id} niveau ${level} or ${gold}`).toBe(server.ok);
+            if (!server.ok) expect(e.why).toBe(server.reason);
+          }
+        }
+      }
+    }
+  });
+
+  it('libellés attendus : niveau, matériaux, déjà construit', () => {
+    const cat = homeCatalog();
+    const view = homeSheetEntries(cat, { rooms: ['halte'], furniture: [] }, 1, 0, {}, 0, name);
+    expect(view.rooms.find((r) => r.id === 'halte')!.owned).toBe(true);
+    expect(view.rooms.find((r) => r.id === 'atelier')!.why).toBe('Niveau 6 requis.');
+    expect(view.furniture.find((f) => f.id === 'lit-de-paille')!.why).toBe('Niveau 2 requis.');
+    const rich = homeSheetEntries(cat, { rooms: ['halte'], furniture: [] }, 16, 5000, {}, 40, name);
+    expect(rich.furniture.find((f) => f.id === 'etabli-de-fortune')!.why).toBe('Construis d’abord : Atelier d’artisan.');
+    expect(rich.furniture.find((f) => f.id === 'lit-de-paille')!.why).toBe(`Il te manque 4 × ${name('defense-sanglier')}.`);
   });
 });

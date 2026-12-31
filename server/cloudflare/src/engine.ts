@@ -12,7 +12,7 @@ import {
   type QuestView, type ServerBoss, type ServerPlayer, type ServerToClient, type ToastKind,
 } from './protocol.js';
 import { applyMove, clamp, clampWorld, facingRot, finite, SPEED, TICK_HZ, WORLD_RADIUS } from './movement.js';
-import { collectionView, retroCollectionLog, sanitizeCollectionLog, updateCollectionLog, type CollectionEvent, type CollectionLog } from './gameplay.js';
+import { applyBuildHome, collectionView, homeCatalog, homeView, retroCollectionLog, sanitizeCollectionLog, sanitizeHome, updateCollectionLog, HOME_BUILD_ACTION, HOME_PREFIX, type CollectionEvent, type CollectionLog, type HomeState } from './gameplay.js';
 import { zoneProgress } from './zones.js';
 import { SHORTCUT_CHANNEL_MS, SHORTCUT_PREFIX, shortcutById, shortcutEndNear, shortcutOther, shortcutRefusal, type ShortcutEnd } from './shortcuts.js';
 import { RateLimiter } from './ratelimit.js';
@@ -101,6 +101,8 @@ export interface PlayerProfile {
   bountySeq?: number;
   bountyReadyAt?: number;
   garden?: GardenState;
+  /** Foyer personnel (absent d'un ancien profil = foyer vide). */
+  home?: HomeState;
 }
 
 export interface BotStats {
@@ -241,6 +243,7 @@ const CATALOG: GameCatalog = {
   potionCooldownMs: POTION_COOLDOWN_MS,
   gear: { npc: GEAR_NPC, ...GEAR },
   garden: GARDEN_SEEDS,
+  home: homeCatalog(),
 };
 
 /** Catalogue du joueur : même contenu que CATALOG, PNJ accordés à sa réputation d'Edda. */
@@ -326,6 +329,7 @@ interface Player {
   /** Prime de chasse active, nombre de primes acceptées (rotation) et fin du délai après abandon. */
   bounty: BountyState | null; bountySeq: number; bountyReadyAt: number;
   garden: GardenState;
+  home: HomeState;
   /** Jour UTC connu du joueur : ses contrats d'un autre jour ont été purgés. */
   day: number;
   /** Réputation d'Edda (points et dernier jour UTC appliqué) : état en mémoire, hors profil. */
@@ -423,6 +427,7 @@ function readProfile(raw: unknown): PlayerProfile | null {
     collectionLog: sanitizeCollectionLog(r.collectionLog) ?? undefined,
     bounty, bountySeq: Math.max(0, Math.floor(finite(r.bountySeq))), bountyReadyAt: Math.max(0, finite(r.bountyReadyAt)),
     garden: sanitizeGarden(r.garden),
+    home: sanitizeHome(r.home),
   };
 }
 
@@ -1356,6 +1361,7 @@ export class GameEngine {
       if (typeof item === 'string' && item.startsWith(SHORTCUT_PREFIX)) return;
     }
     if (typeof item === 'string' && item.startsWith(SHORTCUT_PREFIX)) { this.useShortcut(p, item.slice(SHORTCUT_PREFIX.length), now); return; }
+    if (typeof item === 'string' && item.startsWith(HOME_PREFIX)) { this.useHome(p, item.slice(HOME_PREFIX.length)); return; }
     if (typeof item === 'string' && item.startsWith(WAYPOINT_PREFIX)) { this.useWaypoint(p, item.slice(WAYPOINT_PREFIX.length), now); return; }
     if (item === RECALL_ITEM) { this.useRecall(p, now); return; }
     if (p.deadUntil > 0) return;
@@ -1365,6 +1371,24 @@ export class GameEngine {
     p.items = res.items;
     p.potionReadyAt = now + POTION_COOLDOWN_MS;
     this.toast(p, 'info', `Potion bue : +${res.healed} PV.`);
+    this.progress(p);
+  }
+
+  /** Foyer : `foyer:<action>:<id>` ; construction atomique (tout ou rien) sans nouveau message. */
+  private useHome(p: Player, raw: string): void {
+    if (p.deadUntil > 0) { this.toast(p, 'danger', 'Impossible en étant mort.'); return; }
+    const sep = raw.indexOf(':');
+    const action = sep < 0 ? raw : raw.slice(0, sep);
+    const id = sep < 0 ? '' : raw.slice(sep + 1);
+    if (action !== HOME_BUILD_ACTION || !id) { this.toast(p, 'danger', 'Action de foyer inconnue.'); return; }
+    const res = applyBuildHome(id, {
+      level: p.level, gold: p.gold, items: p.items, home: p.home, collection: collectionView(p.collectionLog).discovered,
+    });
+    if (!res.ok) { this.toast(p, 'danger', res.reason); return; }
+    p.home = res.home;
+    p.gold = res.gold;
+    p.items = res.items;
+    this.toast(p, 'loot', `Foyer aménagé : ${res.def.name}.`);
     this.progress(p);
   }
 
@@ -1687,6 +1711,7 @@ export class GameEngine {
       potionReadyAt: p.potionReadyAt, gear: p.gear, collectionLog: p.collectionLog,
       bounty: p.bounty ?? undefined, bountySeq: p.bountySeq || undefined, bountyReadyAt: p.bountyReadyAt || undefined,
       garden: hasGarden(p.garden) ? p.garden : undefined,
+      ...(p.home.rooms.length > 0 || p.home.furniture.length > 0 ? { home: homeView(p.home) } : {}),
     };
   }
 
@@ -1775,6 +1800,7 @@ export class GameEngine {
       bounty: profile?.bounty ?? null, bountySeq: profile?.bountySeq ?? 0, bountyReadyAt: Math.min(profile?.bountyReadyAt ?? 0, now + BOUNTY_ABANDON_COOLDOWN_MS),
       explored, unlocked: unlockedZones(GRID, explored), lastChatAt: 0, lastWarnAt: 0, collectionLog,
       garden: sanitizeGarden(profile?.garden),
+      home: sanitizeHome(profile?.home),
       dirty: false, fromX: x, fromZ: z, stuckMs: 0,
     };
   }
@@ -2052,6 +2078,7 @@ export class GameEngine {
       encounter: p.encounter ? { ...ENCOUNTER_NPC, x: round2(p.encounter.x), z: round2(p.encounter.z) } : undefined,
       bounty: this.bountyView(p),
       garden: hasGarden(p.garden) ? p.garden : undefined,
+      home: homeView(p.home),
     };
   }
 

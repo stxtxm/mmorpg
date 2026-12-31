@@ -71,12 +71,12 @@ gauche de l'écran) et `+Z` au **sud** (en bas).
 **Desktop** (remappables dans le menu → Commandes) :
 - Se déplacer : **Z Q S D** (AZERTY) ou flèches.
 - **Espace** attaque de base · **E** compétence · **F** esquive (i-frames) · **R** potion rapide.
-- **T** parler au PNJ le plus proche ou franchir un passage · **J** journal de quêtes / sac · **M** carte · **C** chat · **Échap** menu.
+- **T** parler au PNJ le plus proche ou franchir un passage · **J** journal de quêtes / sac · **M** carte · **H** foyer · **C** chat · **Échap** menu.
 
 **Mobile** (PWA, boutons ≥ 44 px, safe-area) :
 - Joystick de déplacement à gauche, boutons de compétence et de potion à droite.
 - Bouton contextuel **« Parler à … »** quand un PNJ est proche, ou **« Franchir le passage »** près d'une entrée.
-- Boutons 🗺 (carte), 📜 (journal/sac), 💬 (chat), ☰ (menu), ⛶ (plein écran).
+- Boutons 🗺 (carte), 📜 (journal/sac), 💬 (chat), ☰ (menu), ⛶ (plein écran) ; bouton 🏠 **Foyer** contextuel dans l'enceinte du village.
 - Le journal, la carte et les dialogues s'ouvrent en **feuille plein écran** (bottom sheet).
 
 **Dans le HUD** (bureau et mobile) :
@@ -364,6 +364,12 @@ nouveau panneau HUD, aucun clic de précision.
 
 Mûrissement calculé paresseusement avec l'horloge serveur : aucun tick, alarme ni écriture
 périodique supplémentaire, y compris sur le Worker Cloudflare.
+
+## Foyer personnel
+
+- Depuis le village (bouton 🏠 contextuel), le menu (Échap → « Aménager le Foyer ») ou la touche **H** (desktop), le joueur ouvre la feuille **Foyer** : 4 pièces progressives (halte, atelier, salle des trophées, jardin) et 12 meubles/trophées, payés en or et en butin du monde (défenses, crocs, essences, plumes, griffes, écailles, plaques, fourrures, bois de cerf, potions). Chaque élément a un prérequis simple : niveau, pièce précédente ou palier de découvertes de collection.
+- Construction **atomique et autoritaire** via le message `use` existant (`foyer:build:<id>`) : le serveur vérifie niveau, prérequis, or et quantités, puis débite tout ou refuse sans rien modifier (« Niveau 14 requis », « Déjà construit », matériaux manquants). Aucun bonus de PV, dégâts, XP ni vitesse : c'est un puits d'or et de butin purement décoratif.
+- L'état (`rooms` et `furniture`) vit dans le profil sauvegardé (jeton) et survit à la reconnexion, au redémarrage et au redéploiement ; un ancien profil sans foyer démarre vide. Les bots ignorent le foyer (politique et simulation inchangées). Les trophées affichent les compteurs déjà connus (élites vaincues, quêtes rendues, zones explorées, découvertes de collection).
 
 ## Chat et bots habitants
 

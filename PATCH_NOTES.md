@@ -1,4 +1,11 @@
 # Notes de patch
+## 2026-12-31 · Foyer personnel : aménager sa maison avec l'or et le butin (#256)
+- Nouveau foyer personnel à Clairière-du-Vent : 4 pièces (halte, atelier, salle des trophées, jardin) et 12 meubles/trophées payés en or et en matériaux excédentaires (butin des zones, potions), sans aucun bonus de combat.
+- Construction atomique côté serveur via `use{foyer:build:<id>}` : niveau, prérequis, or et quantités vérifiés avant tout débit ; refus explicites (« Niveau 14 requis », « Déjà construit », etc.).
+- État `home` conservé dans le profil sauvegardé (reconnexion, redémarrage Node, redéploiement Cloudflare) ; anciens profils lisibles avec un foyer vide, bots et équilibrage inchangés.
+- Feuille Foyer accessible au clavier (H), depuis le menu et via le bouton 🏠 contextuel au village, avec boutons accessibles (≥ 44 px) et raisons de refus annoncées.
+- Catalogue et règles pures dans `server/src/gameplay.ts` (+ copie Cloudflare identique), protocole additif (`home?` dans `PlayerProgress` et le catalogue), client `hud.ts`/`main.ts`/`menu.ts`/`input.ts`, documentation `docs/GAMEPLAY.md` et tests dédiés.
+
 ## 2026-12-31 · Jardin de Clairière : cultures quotidiennes et Herbier des six zones (#340)
 - Sylvie la jardinière s'installe au village : elle vend la graine de prairie, fait planter et récolter sur une parcelle unique dont la maturation suit le minuit UTC, et débloque les cinq autres variétés contre un panier de butins de zone.
 - Règles pures `plantSeed`, `harvestGarden`, `unlockSeed`, `buyGardenSeed`, `sanitizeGarden` et `hasGarden` dans `server/src/gameplay.ts` (copie identique `server/cloudflare/src/gameplay.ts`), état `garden` persisté dans le profil par `server/src/engine.ts` (copie CF) : aucun tick, alarme ni écriture périodique, mûrissement calculé avec `now`.

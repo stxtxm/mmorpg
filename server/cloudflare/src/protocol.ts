@@ -97,6 +97,8 @@ export interface PlayerProgress {
   /** Prime de chasse de Rowan : active (ou proposée) avec progression, lieu et récompense. */
   bounty?: BountyView;
   garden?: GardenState;
+  /** Foyer personnel : pièces et meubles construits (absent d'un ancien serveur/profil = foyer vide). */
+  home?: HomeView;
 }
 
 /** Prime de chasse de Rowan : une seule active à la fois, à rendre près de lui. */
@@ -163,6 +165,22 @@ export interface QuestView {
 
 export interface ShopView { npc: string; items: Array<{ item: string; price: number }>; }
 
+/** Coût d'un élément du foyer : or et matériaux du catalogue `items` (ids + quantités). */
+export interface HomeMatView { id: string; count: number; }
+/** Définition d'une pièce du foyer (catalogue). */
+export interface HomeRoomView {
+  id: string; name: string; description: string; icon: string;
+  minLevel: number; gold: number; mats: HomeMatView[];
+  /** Pièce précédente nécessaire. */
+  requiresRoom?: string;
+}
+/** Meuble ou trophée du foyer : sa pièce, et éventuellement un palier de collection découvertes. */
+export interface HomeFurnitureView extends HomeRoomView { room: string; collection?: number; }
+/** Catalogue du foyer envoyé dans le `welcome` (champ optionnel : absent d'un ancien serveur). */
+export interface HomeCatalogView { rooms: HomeRoomView[]; furniture: HomeFurnitureView[]; }
+/** État du foyer d'un joueur : ids de pièces et de meubles construits. */
+export interface HomeView { rooms: string[]; furniture: string[]; }
+
 /** Contenu statique envoyé une fois au client (le serveur reste la source de vérité). */
 export interface GameCatalog {
   quests: QuestView[];
@@ -185,6 +203,8 @@ export interface GameCatalog {
    */
   dailies?: QuestView[];
   garden?: GardenSeedView[];
+  /** Foyer personnel : catalogue des pièces et meubles (absent d'un ancien serveur). */
+  home?: HomeCatalogView;
 }
 
 export type ToastKind = 'quest' | 'loot' | 'level' | 'info' | 'danger' | 'chat';
