@@ -394,6 +394,7 @@ Réglages faits par la simulation (une constante, un pas ; les autres valeurs so
 | Dégâts de la Vieille Écaille | 28 → 25 | 96 % des PV perdus → 84 % |
 | Dégâts du Sanglier des bois | 5 → 4 | Lisière : 1,53 mort/h hors fourchette (≤ 0) → ramenée dans sa fourchette |
 | Dégâts du Sanglier des bois | 3 → 2 | Lisière : 2,98 morts/h hors fourchette (≤ 0) → ramenée dans sa fourchette |
+| Dégâts de la vipère des roseaux | 14 → 13 | Marais du Couchant : type le plus meurtrier de la pire zone, morts par heure par bot ramenées vers la fourchette (0,5 à 3) |
 
 ## Sauvegarde du personnage
 
