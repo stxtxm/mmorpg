@@ -2004,7 +2004,7 @@ describe('dialogue de Mira à la réputation 2 (#305)', () => {
   it('ligne définie dans le NpcDef de Mira, seuil 25, sans effet ailleurs', () => {
     const mira = node.npcById('npc-marchande')!;
     expect(mira.dialogues).toEqual([{ minReputation: 25, text: LINE }]);
-    for (const n of node.NPCS.filter((x) => x.id !== 'npc-marchande')) expect(n.dialogues).toBeUndefined();
+    for (const n of node.NPCS.filter((x) => !['npc-marchande', 'npc-chasseur', 'npc-forgeron'].includes(x.id))) expect(n.dialogues).toBeUndefined();
     expect(node.npcDialogues(mira, 0)).toEqual([]);
     expect(node.npcDialogues(mira, 24)).toEqual([]);
     expect(node.npcDialogues(mira, 25)).toEqual([LINE]);
@@ -2016,6 +2016,24 @@ describe('dialogue de Mira à la réputation 2 (#305)', () => {
     const source = readFileSync(resolve(import.meta.dirname, '../server/src/gameplay.ts'), 'utf8');
     expect(source).toContain(LINE);
   });
+});
+
+describe('dialogues de réputation pour Rowan et Bruni (#351)', () => {
+  for (const [id, cfId] of [['npc-chasseur', 'npc-chasseur'], ['npc-forgeron', 'npc-forgeron']] as const) {
+    it(`${id} : ligne débloquée au palier 25, accueil inchangé avant`, () => {
+      const npc = node.npcById(id)!;
+      const cfn = cf.npcById(cfId)!;
+      expect(npc.dialogues).toHaveLength(1);
+      expect(npc.dialogues![0].minReputation).toBe(25);
+      expect(npc.dialogues![0].text.length).toBeGreaterThan(10);
+      expect(node.npcGreeting(npc, 0)).toBe(npc.greeting);
+      expect(node.npcGreeting(npc, 24)).toBe(npc.greeting);
+      const unlocked = node.npcGreeting(npc, 25);
+      expect(unlocked).toBe(`${npc.greeting} ${npc.dialogues![0].text}`);
+      expect(cf.npcGreeting(cfn, 25)).toBe(unlocked);
+      expect(cfn.dialogues).toEqual(npc.dialogues);
+    });
+  }
 });
 
 describe('journal de collection (bestiaire / collection / exploration)', () => {
