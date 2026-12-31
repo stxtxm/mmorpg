@@ -17,6 +17,8 @@ export type ClientToServer =
   // `npc` marchand. upgrade : `slot` ; se fait chez `GameCatalog.gear.npc`, `npc` est ignoré.
   | { t: 'shop'; action?: 'buy' | 'sell' | 'upgrade'; item?: string; npc?: string; count?: number; slot?: 'weapon' | 'armor' }
   | { t: 'chat'; text: string }
+  // Interaction avec la rencontre itinérante active du joueur (identifiant vérifié côté serveur).
+  | { t: 'encounter'; id: string }
   | { t: 'ping'; ts: number };
 
 export type ServerPlayer = {
@@ -70,6 +72,8 @@ export interface PlayerProgress {
   dailies?: string[];
   /** Heure serveur (ms) du prochain minuit UTC : les contrats du jour sont alors retirés et renouvelés. */
   dailyResetAt?: number;
+  /** Rencontre itinérante active propre au joueur (PNJ temporaire) ; absente = aucune. */
+  encounter?: NpcView | null;
 }
 
 export interface MobView {

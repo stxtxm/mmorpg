@@ -21,9 +21,10 @@ import {
   type AbilityId, type Boss,
 } from './combat.js';
 import {
-  ALL_DAILY_QUESTS, DAY_MS, GEAR, GEAR_NPC, ITEMS, NPCS, NPC_TALK_RANGE, POTIONS, POTION_COOLDOWN_MS, QUESTS,
+  ALL_DAILY_QUESTS, DAY_MS, ENCOUNTER_CALM_MS, ENCOUNTER_COOLDOWN_MS, ENCOUNTER_NPC, ENCOUNTER_SPAWN_DISTANCE, ENCOUNTER_SPAWN_MS,
+  ENCOUNTER_TTL_MS, GEAR, GEAR_NPC, ITEMS, NPCS, NPC_TALK_RANGE, POTIONS, POTION_COOLDOWN_MS, QUESTS,
   RECALL_CHANNEL_MS, RECALL_ITEM, REPUTATION_THRESHOLDS, SELL, SHOPS, VILLAGE_CENTER, VILLAGE_SAFE_RADIUS, WAYPOINT_COOLDOWN_MS, WAYPOINT_PREFIX, ZONES,
-  acceptQuest, addItem, applyQuestRewards, applyReputationDecay, buyItem, canAcceptQuest, countItem, dailyOffers, dayIndex,
+  acceptQuest, addItem, applyQuestRewards, applyReputationDecay, buyItem, canAcceptQuest, countItem, dailyOffers, dayIndex, encounterOffer,
   isQuestCompleted, npcGreeting, purgeDailies, questById, questReady, recallRefusal, recordKill, removeItem, reputationLevel, sellItem, shopFor,
   turnInQuest, upgradeGear, usePotion, waypointRefusal, zoneCenter,
   type Gear, type QuestDef, type QuestState,
@@ -309,6 +310,9 @@ interface Player {
   recallUntil: number; recallX: number; recallZ: number;
   /** Fin du cooldown partagé waypoints / pierre de rappel après une téléportation (0 = prêt). */
   teleportReadyAt: number;
+  /** Rencontre itinérante active (PNJ temporaire propre au joueur), cooldown et début du calme éligible. */
+  encounter?: { id: string; x: number; z: number; expiresAt: number };
+  encounterReadyAt: number; encounterSince: number;
   gold: number; items: Record<string, number>; quests: QuestState[]; gear: Gear; collectionLog: CollectionLog;
   /** Jour UTC connu du joueur : ses contrats d'un autre jour ont été purgés. */
   day: number;
@@ -433,8 +437,9 @@ export class GameEngine {
   private readonly anomalySeen = new Map<string, number>();
   private readonly limiter = new RateLimiter(120, 1000); // 120 msg/s/connexion max
   private readonly perf = { sumMs: 0, samples: 0, maxMs: 0, slow: 0, peakPlayers: 0, invalid: 0, rateLimited: 0 };
-  /** Dernière passe d'aggro (ms). */
+  /** Dernière passe d'aggro (ms) et dernière passe des rencontres itinérantes (ms). */
   private aggroAt = 0;
+  private encounterAt = 0;
   /** Jour UTC du dernier pas : à son changement, les contrats du jour sont purgés. */
   private day: number;
   /** Densité : dernière passe (ms), numéro du prochain monstre ajouté, facteur de réapparition par zone. */
@@ -602,6 +607,7 @@ export class GameEngine {
         case 'use': this.use(p, msg.item, now); break;
         case 'shop': this.shop(p, msg); break;
         case 'chat': this.chat(p, msg.text, now); break;
+        case 'encounter': this.encounterTalk(p, msg.id, now); break;
         case 'ping': this.send(p, { t: 'pong', ts: finite(msg.ts) }); break;
       }
     } catch (error) {
@@ -678,6 +684,7 @@ export class GameEngine {
       p.hp = Math.min(p.maxHp, p.hp + REGEN_RATIO * p.maxHp * dt);
     }
 
+    this.encounterPass(now);
     if (this.opts.bossEnabled) this.updateBoss(now, dt);
     this.tick += 1;
     // Audit du monde par les bots (détection de bugs moteur/gameplay), 1×/s à 20 Hz.
@@ -1509,6 +1516,65 @@ export class GameEngine {
     };
   }
 
+  /**
+   * Rencontres itinérantes : un PNJ temporaire par joueur humain, hors village et hors combat.
+   * Ignoré, il expire ; servi ou interrompu par un combat, il disparaît puis attend le cooldown.
+   */
+  private encounterPass(now: number): void {
+    if (now - this.encounterAt < 250) return;
+    this.encounterAt = now;
+    const targeted = new Set<string>();
+    for (const m of this.mobs) if (m.targetId) targeted.add(m.targetId);
+    for (const p of this.humans) {
+      const active = p.encounter;
+      const combat = targeted.has(p.id) || now - Math.max(p.lastDamagedAt, p.lastThreatAt) < ENCOUNTER_CALM_MS;
+      if (active) {
+        if (p.deadUntil > 0 || combat || now >= active.expiresAt) {
+          p.encounter = undefined;
+          p.encounterReadyAt = now + ENCOUNTER_COOLDOWN_MS;
+          p.encounterSince = 0;
+          if (p.deadUntil <= 0 && !combat) this.toast(p, 'info', 'Le colporteur égaré repart sans demander son reste.');
+          this.progress(p);
+        }
+        continue;
+      }
+      const safe = Math.hypot(p.x - VILLAGE_CENTER.x, p.z - VILLAGE_CENTER.z) <= VILLAGE_SAFE_RADIUS;
+      // Zone sauvage nommée uniquement : jamais dans le village ni dans la plaine inhabitée.
+      if (p.deadUntil > 0 || safe || zoneIdAt(ZONES, p.x, p.z) === null) { p.encounterSince = 0; continue; }
+      if (p.encounterSince === 0) { p.encounterSince = now; continue; }
+      if (combat || now - p.encounterSince < ENCOUNTER_SPAWN_MS || now < p.encounterReadyAt) continue;
+      const angle = this.opts.rng() * Math.PI * 2;
+      let x = p.x + Math.cos(angle) * ENCOUNTER_SPAWN_DISTANCE;
+      let z = p.z + Math.sin(angle) * ENCOUNTER_SPAWN_DISTANCE;
+      if (Math.hypot(x - VILLAGE_CENTER.x, z - VILLAGE_CENTER.z) <= VILLAGE_SAFE_RADIUS) {
+        const d = Math.hypot(p.x - VILLAGE_CENTER.x, p.z - VILLAGE_CENTER.z) || 1;
+        x = p.x + ((p.x - VILLAGE_CENTER.x) / d) * ENCOUNTER_SPAWN_DISTANCE;
+        z = p.z + ((p.z - VILLAGE_CENTER.z) / d) * ENCOUNTER_SPAWN_DISTANCE;
+      }
+      p.encounter = { id: ENCOUNTER_NPC.id, x: clampWorld(x), z: clampWorld(z), expiresAt: now + ENCOUNTER_TTL_MS };
+      p.encounterSince = 0;
+      this.toast(p, 'info', 'Un colporteur égaré s’approche : parle-lui avant qu’il ne reparte.');
+      this.progress(p);
+    }
+  }
+
+  /** Interaction unique avec le colporteur actif : vérifie l'identifiant, la portée, applique une seule fois. */
+  private encounterTalk(p: Player, id: unknown, now: number): void {
+    const e = p.encounter;
+    if (!e || typeof id !== 'string' || id !== e.id || now >= e.expiresAt) return;
+    if (p.deadUntil > 0 || dist(p.x, p.z, e.x, e.z) > NPC_TALK_RANGE) {
+      this.toast(p, 'danger', 'Approche-toi du colporteur.');
+      return;
+    }
+    const offer = encounterOffer(zoneIdAt(ZONES, p.x, p.z), p.items);
+    if (offer.item) p.items = addItem(p.items, offer.item, 1);
+    p.encounter = undefined;
+    p.encounterReadyAt = now + ENCOUNTER_COOLDOWN_MS;
+    p.encounterSince = 0;
+    this.toast(p, 'info', `Colporteur égaré : ${offer.text}`);
+    this.progress(p);
+  }
+
   private makePlayer(id: string, name: string, profile: PlayerProfile | null, now: number): Player {
     const level = profile?.level ?? 1;
     const gear = profile?.gear ?? { weapon: 0, armor: 0 };
@@ -1530,6 +1596,7 @@ export class GameEngine {
       // Borné : une valeur corrompue ne prive pas de potions pour toujours.
       potionReadyAt: Math.min(profile?.potionReadyAt ?? 0, now + POTION_COOLDOWN_MS),
       recallUntil: 0, recallX: 0, recallZ: 0, teleportReadyAt: 0,
+      encounterReadyAt: 0, encounterSince: 0,
       gold: profile?.gold ?? 0, items, quests, gear, day, reputation: 0, reputationDay: day,
       explored, unlocked: unlockedZones(GRID, explored), lastChatAt: 0, lastWarnAt: 0, collectionLog,
       dirty: false, fromX: x, fromZ: z, stuckMs: 0,
@@ -1806,6 +1873,7 @@ export class GameEngine {
       gold: p.gold, items: { ...p.items }, quests: p.quests.map((q) => ({ id: q.id, progress: [...q.progress], acceptedAt: q.acceptedAt, completedAt: q.completedAt })), unlocked: p.unlocked,
       potionReadyAt: p.potionReadyAt || undefined, gear: p.gear,
       dailies: dailyOffers(p.level, p.day, p.unlocked, p.quests, p.reputation).map((q) => q.id), dailyResetAt: (p.day + 1) * DAY_MS,
+      encounter: p.encounter ? { ...ENCOUNTER_NPC, x: round2(p.encounter.x), z: round2(p.encounter.z) } : undefined,
     };
   }
 

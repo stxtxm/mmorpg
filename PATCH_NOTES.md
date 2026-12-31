@@ -1,4 +1,10 @@
 # Notes de patch
+## 2026-12-31 · Rencontres itinérantes : le colporteur égaré (#316)
+- Un PNJ temporaire par joueur apparaît hors du village, dans une zone sauvage nommée, après 8 s sans combat ; il ignore le joueur s'il expire (45 s) et respecte un cooldown de 120 s.
+- Interaction unique par le bouton « Parler » / touche T existant : une potion de soin (plafonnée à 2 dans le sac) ou un conseil de zone, appliqué côté serveur une seule fois.
+- Rendu réutilisant le pipeline PNJ du client (modèle, étiquette et marqueur `!`) dans `client/src/entities.ts` et `client/src/main.ts` ; aucun nouveau panneau HUD.
+- Tests moteur sur l'apparition hors zone sûre/en combat, la non-duplication, l'expiration et le cooldown (`tests/engine.test.ts`) ; copies Cloudflare identiques.
+
 ## 2026-12-31 · Équilibrage : morts aux Falaises du Sud (#350)
 - Dégâts du Harfang des falaises (type le plus meurtrier de la zone) ramenés de 8 à 7 (−10 %, un pas) dans `server/src/mobs.ts` (copie identique dans `server/cloudflare/src/mobs.ts`) pour ramener `zones.falaises.deathsPerHour` dans sa fourchette (≤ 4).
 - `docs/GAMEPLAY.md` et test de régression `tests/mobs.test.ts` mis à jour avec la nouvelle valeur.

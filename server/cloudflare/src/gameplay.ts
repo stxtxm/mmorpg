@@ -344,6 +344,38 @@ export function npcGreeting(npc: NpcDef, reputation = 0): string {
   return lines.length === 0 ? npc.greeting : [npc.greeting, ...lines].join(' ');
 }
 
+// --- Rencontres itinérantes -------------------------------------------------
+/** PNJ temporaire propre à un joueur, hors du village : jamais ajouté au catalogue statique. */
+export const ENCOUNTER_NPC = {
+  id: 'npc-colporteur',
+  name: 'Colporteur égaré',
+  role: 'Colporteur itinérant',
+  greeting: 'Halte un instant, voyageur : j’ai un conseil ou un petit présent avant de reprendre la route.',
+} as const;
+/** Durée hors zone sûre et hors combat avant l'apparition (ms). */
+export const ENCOUNTER_SPAWN_MS = 8_000;
+/** Délai sans dégât ni poursuite exigé pour apparaître ou rester (ms). */
+export const ENCOUNTER_CALM_MS = 5_000;
+/** Durée de vie avant disparition si le joueur ignore le colporteur (ms). */
+export const ENCOUNTER_TTL_MS = 45_000;
+/** Délai de réapparition par joueur après un service, une expiration ou un combat (ms). */
+export const ENCOUNTER_COOLDOWN_MS = 120_000;
+/** Distance d'apparition autour du joueur (unités). */
+export const ENCOUNTER_SPAWN_DISTANCE = 2.5;
+/** Plafond de potions de soin possédées au-delà duquel le colporteur donne un conseil (pas d'objet). */
+export const ENCOUNTER_MAX_POTIONS = 2;
+export const ENCOUNTER_GIFT_ITEM = 'potion-soin';
+
+/** Contenu déterministe et borné de la rencontre : petit présent si le sac n'est pas déjà plein, sinon conseil. */
+export function encounterOffer(zoneId: string | null, potions: Readonly<Record<string, number>>): { kind: 'gift' | 'tip'; text: string; item?: string } {
+  const zone = zoneId ? ZONES.find((z) => z.id === zoneId) : undefined;
+  if (zone && countItem(potions, ENCOUNTER_GIFT_ITEM) < ENCOUNTER_MAX_POTIONS) {
+    return { kind: 'gift', text: `Tiens, une potion de soin pour la route — ${zone.name} n’est pas tendre.`, item: ENCOUNTER_GIFT_ITEM };
+  }
+  if (zone) return { kind: 'tip', text: `Conseil pour ${zone.name} : ${zone.description}` };
+  return { kind: 'tip', text: 'Garde le village en vue et longe les zones : c’est là que la chasse rapporte.' };
+}
+
 // --- Quêtes ---------------------------------------------------------------
 export type ObjectiveKind = 'kill' | 'collect' | 'deliver';
 
