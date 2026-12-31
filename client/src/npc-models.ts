@@ -131,6 +131,29 @@ export const NPC_LOOKS: Record<string, NpcLook> = {
       }
     },
   },
+  'npc-jardiniere': {
+    // Jardinière : chapeau de paille, tablier vert, panier de fleurs et arrosoir.
+    design: npc({ archetype: 'mage', hairStyle: 'braids', skinTone: '#e4bb96', hairColor: '#8a5a32', outfitColor: '#3f7a4b', accentColor: '#d8b25a' }),
+    dress: (r, k) => {
+      const straw = tone('#dec078');
+      k.at(k.cyl(0.04, 0.46, 0.46, 12), r.head, 0, 0.22, 0, straw);
+      k.at(k.cyl(0.2, 0.3, 0.34, 10), r.head, 0, 0.3, 0, straw);
+      k.at(k.cyl(0.31, 0.02, 0.04, 8), r.head, 0, 0.24, 0, tone('#5c8c4a'));
+      k.at(k.box(0.32, 0.54, 0.03), r.body, 0, 0.2, 0.16, tone('#2d5e38'));
+      const basket = k.node(r.elbowL, 0, HAND_Y, 0.04, UPRIGHT);
+      k.at(k.cyl(0.15, 0.12, 0.1, 8), basket, 0, -0.06, 0, WOOD);
+      for (const [dx, dz, color] of [[-0.04, 0.02, '#ffd24a'], [0.04, -0.02, '#c58be0'], [0, 0.04, '#f28ba8']] as const) {
+        k.at(k.ball(0.05, 6), basket, dx, 0.04, dz, tone(color, 'glow'));
+      }
+      const can = k.node(r.elbowR, 0, HAND_Y, 0.03, UPRIGHT);
+      k.at(k.cyl(0.11, 0.1, 0.11, 8), can, 0, -0.04, 0, tone('#6c8f96', 'metal'));
+      k.at(k.cyl(0.22, 0.03, 0.03, 6), can, 0.12, 0.02, 0, tone('#6c8f96', 'metal'), 0, 0, 0.4);
+    },
+    anim: (c, t, near) => {
+      c.head.rotation.y = Math.sin(t * 0.6) * 0.18;
+      if (near) c.armR.rotation.x = -0.35 + Math.sin(t * 1.4) * 0.1;
+    },
+  },
   'npc-crieuse': {
     // Crieuse publique : tabard bleu et or du village, cloche à main, rouleaux d'affiches sous le bras.
     design: npc({ archetype: 'mage', hairStyle: 'braids', skinTone: '#eac3a0', hairColor: '#a3532c', outfitColor: '#2c4a8c', accentColor: '#c9a03a' }),

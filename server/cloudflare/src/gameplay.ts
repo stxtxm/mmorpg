@@ -4,6 +4,7 @@
 
 import { ARMOR_HP, WEAPON_BONUS, awardXp, xpToNext } from './combat.js';
 import { UNLOCK_RATIO } from './zones.js';
+import type { GardenState } from './protocol.js';
 
 /** Centre du village : point d'apparition (et de réapparition) de tous les joueurs. */
 export const VILLAGE_CENTER = { x: 0, z: 0 } as const;
@@ -306,6 +307,7 @@ export const NPCS: NpcDef[] = [
       { minReputation: 50, text: 'Avec 50 points de réputation, le Défi du jour t’est réservé : seuls les réguliers y ont droit.' },
     ],
   },
+  { id: 'npc-jardiniere', name: 'Sylvie la jardinière', role: 'Jardinière', x: 2.5, z: 8.5, greeting: 'Les cultures poussent avec le jour, pas avec l’impatience. Achète une graine, plante-la et reviens demain.' },
   {
     id: 'npc-eclaireur', name: 'Perrin l’éclaireur', role: 'Éclaireur', x: 19, z: 0,
     zone: 'lisiere',
@@ -1475,6 +1477,64 @@ export function sellItem(
   const sold = Math.min(wanted, countItem(items, itemId));
   if (sold < 1) return no('Tu n’en as pas.');
   return { ok: true, gold: gold + sold * SELL[itemId], items: removeItem(items, itemId, sold), sold };
+}
+
+// --- Jardin de Clairière -----------------------------------------------------
+export const GARDEN_NPC = 'npc-jardiniere';
+export interface GardenSeedDef { id: string; zone: string; name: string; seed: string; flower: string; icon: string; price: number; basket: Array<{ id: string; count: number }>; }
+export const GARDEN_SEEDS: GardenSeedDef[] = [
+  { id: 'prairie', zone: 'lisiere', name: 'Prairie', seed: 'graine-prairie', flower: 'fleur-prairie', icon: '🌼', price: 25, basket: [] },
+  { id: 'bois', zone: 'bois-sombres', name: 'Bois', seed: 'graine-bois', flower: 'fleur-bois', icon: '🍄', price: 35, basket: [{ id: 'croc-de-loup', count: 5 }] },
+  { id: 'landes', zone: 'landes', name: 'Landes', seed: 'graine-landes', flower: 'fleur-landes', icon: '🪻', price: 45, basket: [{ id: 'essence-de-brume', count: 5 }] },
+  { id: 'falaises', zone: 'falaises', name: 'Falaises', seed: 'graine-falaises', flower: 'fleur-falaises', icon: '🌷', price: 60, basket: [{ id: 'plume-de-harfang', count: 5 }, { id: 'griffe-d-ours', count: 5 }] },
+  { id: 'marais', zone: 'marais', name: 'Marais', seed: 'graine-marais', flower: 'fleur-marais', icon: '🪷', price: 80, basket: [{ id: 'ecaille-de-vipere', count: 5 }, { id: 'plaque-de-carapace', count: 5 }] },
+  { id: 'cretes', zone: 'cretes', name: 'Crêtes', seed: 'graine-cretes', flower: 'fleur-cretes', icon: '❄️', price: 100, basket: [{ id: 'fourrure-de-givre', count: 5 }, { id: 'bois-de-cerf', count: 5 }] },
+];
+for (const s of GARDEN_SEEDS) { ITEMS[s.seed] = { id: s.seed, name: `Graine de ${s.name.toLowerCase()}`, icon: '🌱', description: 'À planter sur la parcelle de Sylvie la jardinière ; la fleur se récolte le lendemain UTC.' }; ITEMS[s.flower] = { id: s.flower, name: `Fleur de ${s.name.toLowerCase()}`, icon: s.icon, description: 'Fleur d’Herbier : invendable, sans soin ni bonus de combat.' }; }
+export const emptyGarden = (): GardenState => ({ plot: null, unlocked: ['prairie'], herbarium: [], lastHarvestDay: null });
+/** Un jardin intact n'occupe ni le profil ni la progression (anciens joueurs, clients légers). */
+export const hasGarden = (g: GardenState): boolean => g.plot !== null || g.unlocked.length > 1 || g.herbarium.length > 0 || g.lastHarvestDay !== null;
+export const gardenSeedById = (id: unknown): GardenSeedDef | undefined => typeof id === 'string' ? GARDEN_SEEDS.find((s) => s.id === id || s.seed === id || s.flower === id) : undefined;
+export function sanitizeGarden(raw: unknown): GardenState {
+  const g = raw && typeof raw === 'object' ? raw as Record<string, unknown> : {};
+  const ids = (v: unknown): string[] => Array.isArray(v) ? [...new Set(v.map((x) => gardenSeedById(x)?.id).filter((x): x is string => x !== undefined))] : [];
+  const unlocked = ids(g.unlocked); if (!unlocked.includes('prairie')) unlocked.unshift('prairie');
+  const plot = g.plot && typeof g.plot === 'object' ? g.plot as Record<string, unknown> : null, planted = gardenSeedById(plot?.seed);
+  const day = typeof plot?.day === 'number' && Number.isFinite(plot.day) ? Math.max(0, Math.floor(plot.day)) : 0;
+  const lastHarvestDay = typeof g.lastHarvestDay === 'number' && Number.isFinite(g.lastHarvestDay) ? Math.max(0, Math.floor(g.lastHarvestDay)) : null;
+  return { plot: planted ? { seed: planted.id, day } : null, unlocked, herbarium: ids(g.herbarium), lastHarvestDay };
+}
+export function buyGardenSeed(garden: GardenState, id: unknown, gold: number): { ok: boolean; gold: number; reason?: string } {
+  const seed = gardenSeedById(id);
+  if (!seed || !garden.unlocked.includes(seed.id)) return { ok: false, gold, reason: 'Variété verrouillée.' };
+  if (gold < seed.price) return { ok: false, gold, reason: `Il te faut ${seed.price} or.` };
+  return { ok: true, gold: gold - seed.price };
+}
+export function plantSeed(garden: GardenState, items: Readonly<Record<string, number>>, id: unknown, now: number): { ok: boolean; garden: GardenState; items: Record<string, number>; reason?: string } {
+  const seed = gardenSeedById(id), fail = (reason: string) => ({ ok: false, garden, items: { ...items }, reason });
+  if (garden.plot) return fail("Déjà planté aujourd'hui");
+  if (!seed || !garden.unlocked.includes(seed.id)) return fail('Variété verrouillée.');
+  if ((items[seed.seed] ?? 0) < 1) return fail('Pas de graine');
+  return { ok: true, garden: { ...garden, plot: { seed: seed.id, day: dayIndex(now) } }, items: removeItem(items, seed.seed, 1) };
+}
+export function harvestGarden(garden: GardenState, items: Readonly<Record<string, number>>, now: number): { ok: boolean; garden: GardenState; items: Record<string, number>; flower?: string; reason?: string } {
+  const day = dayIndex(now), fail = (reason: string) => ({ ok: false, garden, items: { ...items }, reason });
+  if (!garden.plot) return fail(garden.lastHarvestDay === day ? "Récolte déjà faite aujourd'hui" : 'Rien à récolter.');
+  const seed = gardenSeedById(garden.plot.seed);
+  if (!seed) return fail('Rien à récolter.');
+  if (garden.plot.day >= day) return fail('Pas encore prête — récolte demain à minuit UTC');
+  const herbarium = garden.herbarium.includes(seed.id) ? garden.herbarium : [...garden.herbarium, seed.id];
+  return { ok: true, garden: { ...garden, plot: null, herbarium, lastHarvestDay: day }, items: addItem(items, seed.flower, 1), flower: seed.flower };
+}
+export function unlockSeed(garden: GardenState, items: Readonly<Record<string, number>>, id: unknown): { ok: boolean; garden: GardenState; items: Record<string, number>; reason?: string } {
+  const seed = gardenSeedById(id), fail = (reason: string) => ({ ok: false, garden, items: { ...items }, reason });
+  if (!seed) return fail('Variété inconnue.');
+  if (garden.unlocked.includes(seed.id)) return fail('Variété déjà débloquée.');
+  const missing = seed.basket.filter((b) => (items[b.id] ?? 0) < b.count);
+  if (missing.length > 0) return fail(`Il te manque ${missing.map((b) => `${b.count - (items[b.id] ?? 0)} × ${ITEMS[b.id]?.name ?? b.id}`).join(', ')}.`);
+  let next = { ...items };
+  for (const b of seed.basket) next = removeItem(next, b.id, b.count);
+  return { ok: true, garden: { ...garden, unlocked: [...garden.unlocked, seed.id] }, items: next };
 }
 
 // --- Équipement -------------------------------------------------------------

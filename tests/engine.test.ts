@@ -2161,3 +2161,81 @@ describe('primes de chasse de Rowan', () => {
     expect(w.last(clamp, 'welcome').me?.bounty).toMatchObject({ id: 'prime-lisiere', progress: 6, accepted: true, ready: true });
   }, 30_000);
 });
+
+describe('moteur : Jardin de Clairière', () => {
+  type GardenPlayer = { x: number; z: number; deadUntil: number; gold: number; items: Record<string, number>; garden: { plot: { seed: string; day: number } | null; unlocked: string[]; herbarium: string[]; lastHarvestDay: number | null } };
+  const eng = (w: ReturnType<typeof makeWorld>) => w.engine as unknown as { players: Map<string, GardenPlayer> };
+  const atSylvie = (w: ReturnType<typeof makeWorld>, id: string) => {
+    const p = eng(w).players.get(id)!;
+    p.x = 2.5; p.z = 8.5; // Sylvie la jardinière
+    return p;
+  };
+
+  it('achat, plantation, refus, récolte au jour UTC suivant et persistance', () => {
+    const w = makeWorld({ now: Date.UTC(2027, 0, 4, 22, 0, 0) });
+    const id = w.join('Ana', KEY, profile({ gold: 200 }));
+    expect(w.last(id, 'welcome').catalog!.garden).toHaveLength(6);
+    expect(w.last(id, 'welcome').me!.garden).toBeUndefined(); // jardin vide : aucun champ sur le fil
+
+    // Distance : aucune action tant que le joueur est loin de Sylvie.
+    w.say(id, { t: 'shop', action: 'seed', seed: 'graine-prairie' });
+    expect(w.toasts(id).at(-1)).toBe('Approche-toi de Sylvie');
+    expect(eng(w).players.get(id)!.gold).toBe(200);
+
+    const p = atSylvie(w, id);
+    w.say(id, { t: 'shop', action: 'seed', seed: 'graine-prairie' });
+    expect(p.gold).toBe(175);
+    expect(p.items['graine-prairie']).toBe(1);
+    expect(w.last(id, 'progress').progress.gold).toBe(175);
+
+    w.say(id, { t: 'shop', action: 'plant', seed: 'prairie' });
+    expect(p.gold).toBe(175);
+    expect(p.items['graine-prairie']).toBeUndefined();
+    expect(p.garden.plot).toEqual({ seed: 'prairie', day: Math.floor(Date.UTC(2027, 0, 4, 22) / 86_400_000) });
+    w.say(id, { t: 'shop', action: 'plant', seed: 'prairie' });
+    expect(w.toasts(id)).toContain("Déjà planté aujourd'hui");
+    w.say(id, { t: 'shop', action: 'harvest' });
+    expect(w.toasts(id)).toContain('Pas encore prête — récolte demain à minuit UTC');
+
+    // Reconnexion après sauvegarde : la parcelle « pousse encore » survit.
+    const left = w.engine.leave(id, w.now())!;
+    expect(left.profile.garden?.plot?.seed).toBe('prairie');
+    const w2 = makeWorld({ now: Date.UTC(2027, 0, 5, 0, 1, 0) });
+    const id2 = w2.join('Ana', KEY, left.profile);
+    const p2 = atSylvie(w2, id2);
+    expect(p2.garden.plot?.seed).toBe('prairie');
+    w2.say(id2, { t: 'shop', action: 'harvest' });
+    expect(p2.garden.herbarium).toEqual(['prairie']);
+    expect(p2.garden.plot).toBeNull();
+    expect(p2.items['fleur-prairie']).toBe(1);
+    expect(p2.gold).toBe(175); // aucune récompense en or ni XP
+    w2.say(id2, { t: 'shop', action: 'harvest' });
+    expect(w2.toasts(id2)).toContain("Récolte déjà faite aujourd'hui");
+    expect(p2.items['fleur-prairie']).toBe(1);
+  });
+
+  it('déblocage par panier, achat de la variété et refus si mort', () => {
+    const w = makeWorld({ now: Date.UTC(2027, 0, 4, 22, 0, 0) });
+    const id = w.join('Ana', KEY, profile({ gold: 100, items: { 'croc-de-loup': 4 } }));
+    const p = atSylvie(w, id);
+    w.say(id, { t: 'shop', action: 'unlock-seed', seed: 'bois' });
+    expect(w.toasts(id).at(-1)).toContain('Il te manque');
+    expect(p.items['croc-de-loup']).toBe(4);
+    expect(p.garden.unlocked).toEqual(['prairie']);
+
+    p.items['croc-de-loup'] = 7;
+    w.say(id, { t: 'shop', action: 'unlock-seed', seed: 'bois' });
+    expect(p.items['croc-de-loup']).toBe(2);
+    expect(p.garden.unlocked).toContain('bois');
+    w.say(id, { t: 'shop', action: 'unlock-seed', seed: 'bois' });
+    expect(w.toasts(id).at(-1)).toBe('Variété déjà débloquée.');
+
+    w.say(id, { t: 'shop', action: 'buy', item: 'graine-bois', npc: 'npc-jardiniere' });
+    expect(p.gold).toBe(65);
+    expect(p.items['graine-bois']).toBe(1);
+    p.deadUntil = w.now() + 5000;
+    w.say(id, { t: 'shop', action: 'plant', seed: 'bois' });
+    expect(p.garden.plot).toBeNull();
+    expect(p.items['graine-bois']).toBe(1);
+  });
+});

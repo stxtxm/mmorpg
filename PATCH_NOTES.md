@@ -1,4 +1,10 @@
 # Notes de patch
+## 2026-12-31 · Jardin de Clairière : cultures quotidiennes et Herbier des six zones (#340)
+- Sylvie la jardinière s'installe au village : elle vend la graine de prairie, fait planter et récolter sur une parcelle unique dont la maturation suit le minuit UTC, et débloque les cinq autres variétés contre un panier de butins de zone.
+- Règles pures `plantSeed`, `harvestGarden`, `unlockSeed`, `buyGardenSeed`, `sanitizeGarden` et `hasGarden` dans `server/src/gameplay.ts` (copie identique `server/cloudflare/src/gameplay.ts`), état `garden` persisté dans le profil par `server/src/engine.ts` (copie CF) : aucun tick, alarme ni écriture périodique, mûrissement calculé avec `now`.
+- Protocole étendu sans nouveau message par tick (`garden` optionnel dans la progression, actions `shop` `plant`/`harvest`/`unlock-seed`/`seed`) ; modèle 3D de Sylvie et fiche Jardin accessible dans `client/src/hud.ts` et `client/src/main.ts`, compteur Herbier n/6 dans l'onglet Collection.
+- Fleurs invendables sans or, XP ni bonus de combat ; `docs/GAMEPLAY.md` et tests `tests/garden.test.ts`, `tests/engine.test.ts`, `tests/content-models.test.ts`.
+
 ## 2026-12-31 · Primes de chasse répétables de Rowan (#286)
 - Rowan propose une prime de chasse répétable adaptée au niveau et aux zones déverrouillées (une seule active, cible unique, compteur sur les seuls monstres demandés), rendue près de lui contre 25–1 175 XP et 16–64 or selon la zone, avec abandon et délai anti-abus de 60 s.
 - État de la prime et progression persistés dans le profil ; nouveau message `bounty` et vue `BountyView` dans `PlayerProgress` (mêmes copies Node/Cloudflare/client).

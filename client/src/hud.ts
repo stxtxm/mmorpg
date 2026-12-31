@@ -59,6 +59,8 @@ export interface QuestFullView {
 }
 
 export interface JournalItemView { id: string; name: string; icon: string; description: string; count: number; usable: boolean; }
+export interface GardenSeedOption { id: string; name: string; seed: string; icon: string; price: number; unlocked: boolean; planted: boolean; ready: boolean; have: number; canBuy: boolean; canPlant: boolean; canUnlock: boolean; basket: Array<{ name: string; have: number; need: number }>; }
+export interface GardenNpcView { plot: string; ready: boolean; seeds: GardenSeedOption[]; herbarium: number; resetIn?: string; }
 
 /** Prime de Rowan, avec l'attente restante (s) après un abandon. */
 export interface BountyCardView extends BountyView { waitS: number; }
@@ -72,6 +74,7 @@ export interface JournalView {
   catalog?: { zones: ZoneView[]; mobs: MobTypeView[]; items: ItemView[]; npcs: NpcView[] };
   /** Prime de chasse de Rowan (affichée dans l'onglet Quêtes). */
   bounty?: BountyCardView | null;
+  herbarium?: { found: number; entries: Array<{ name: string; icon: string; found: boolean }> };
 }
 
 export interface JournalHandlers {
@@ -94,6 +97,7 @@ export interface NpcDialogView {
   contracts?: { offers: QuestFullView[]; resetIn: string };
   /** Prime de chasse (Rowan) : active ou proposée, avec ses boutons d'action. */
   bounty?: BountyCardView | null;
+  garden?: GardenNpcView;
 }
 
 export interface NpcHandlers {
@@ -103,6 +107,7 @@ export interface NpcHandlers {
   onSell(item: string, count: number): void;
   onUpgrade(slot: 'weapon' | 'armor'): void;
   onBounty(action: 'accept' | 'turnin' | 'abandon'): void;
+  onPlant(seed: string): void; onHarvest(): void; onUnlock(seed: string): void;
 }
 
 /** Un emplacement d'équipement chez la forgeronne. */
@@ -1065,7 +1070,18 @@ export class Hud {
       : this.clogTab === 'collection'
         ? `<section role="group" aria-label="Collection ${zname}, ${foundItems} sur ${zItems.length} objets uniques trouvés"><h3 class="section-title">Objets uniques · ${escapeText(zone.name)} (${foundItems}/${zItems.length})</h3><ul class="clog-list">${items || '<li class="empty">Aucun objet référencé.</li>'}</ul></section>`
         : `<section role="group" aria-label="Exploration ${zname}, ${pct} % découverte, ${metNpcs} sur ${zNpcs.length} PNJ rencontrés"><h3 class="section-title">Exploration · ${escapeText(zone.name)}</h3><p class="reward">${pct} % de la zone découverte · ${metNpcs}/${zNpcs.length} PNJ rencontrés</p><ul class="clog-list">${npcs}</ul></section>`;
-    return `${tabs}<div class="clog-head"><b>${escapeText(zone.name)}</b> <span class="sub">${escapeText(zone.description)}</span></div><p class="clog-pager"><button type="button" class="btn" data-clog-page="-1" aria-label="Zone précédente"${zi === 0 ? ' aria-disabled="true"' : ''}>←</button> Zone ${zi + 1} / ${zones.length} <button type="button" class="btn" data-clog-page="1" aria-label="Zone suivante"${zi === zones.length - 1 ? ' aria-disabled="true"' : ''}>→</button></p><p class="clog-rewards">Complétion ${tiers}</p>${body}${log.medallion ? '<p class="reward">🏅 Médaillon du naturaliste — 6 zones complètes à 100 %.</p>' : ''}${log.titles.length ? `<p class="section-note">Titre : ${escapeText(log.titles.at(-1)!)}</p>` : ''}`;
+    const herb = v.herbarium ? `<section class="qcard" aria-label="Herbier ${v.herbarium.found} sur 6 fleurs"><h3 class="section-title">Herbier · ${v.herbarium.found}/6${v.herbarium.found === 6 ? ' 🏅' : ''}</h3><ul class="clog-list">${v.herbarium.entries.map((e) => `<li class="inv-item clog-entry"><span class="ico" aria-hidden="true">${e.found ? e.icon : '?'}</span><div class="txt"><b>${escapeText(e.found ? e.name : '???')}</b><small>${e.found ? 'Fleur de l’Herbier' : 'À récolter au jardin'}</small></div><span class="clog-count">${e.found ? '✓' : '—'}</span></li>`).join('')}</ul></section>` : '';
+    return `${tabs}${herb}<div class="clog-head"><b>${escapeText(zone.name)}</b> <span class="sub">${escapeText(zone.description)}</span></div><p class="clog-pager"><button type="button" class="btn" data-clog-page="-1" aria-label="Zone précédente"${zi === 0 ? ' aria-disabled="true"' : ''}>←</button> Zone ${zi + 1} / ${zones.length} <button type="button" class="btn" data-clog-page="1" aria-label="Zone suivante"${zi === zones.length - 1 ? ' aria-disabled="true"' : ''}>→</button></p><p class="clog-rewards">Complétion ${tiers}</p>${body}${log.medallion ? '<p class="reward">🏅 Médaillon du naturaliste — 6 zones complètes à 100 %.</p>' : ''}${log.titles.length ? `<p class="section-note">Titre : ${escapeText(log.titles.at(-1)!)}</p>` : ''}`;
+  }
+  private gardenHtml(g: GardenNpcView): string {
+    const rows = g.seeds.map((s) => {
+      const detail = s.unlocked ? `Graines en sac : ${s.have}${s.planted ? ` · ${s.ready ? 'prête à récolter' : 'pousse encore'}` : ''}` : s.basket.map((b) => `${b.name} ${b.have}/${b.need}`).join(' · ');
+      const act = s.unlocked
+        ? `<button type="button" class="btn buy" data-buy="${s.seed}" aria-disabled="${!s.canBuy}" aria-label="Acheter ${escapeText(s.name)} pour ${s.price} or">Acheter · ${s.price} or</button><button type="button" class="btn primary" data-plant="${s.id}" aria-disabled="${!s.canPlant}" aria-label="Planter ${escapeText(s.name)}">Planter</button>`
+        : `<button type="button" class="btn" data-unlock="${s.id}" aria-disabled="${!s.canUnlock}" aria-label="Débloquer ${escapeText(s.name)} avec le panier">Échanger le panier</button>`;
+      return `<div class="inv-item"><span class="ico" aria-hidden="true">${s.icon}</span><div class="txt"><b>${escapeText(s.name)}${s.planted ? ` · ${s.ready ? 'prête à récolter' : 'pousse encore'}` : ''}</b><small>${escapeText(detail)}</small></div><div class="act">${act}</div></div>`;
+    }).join('');
+    return `<h3 class="section-title">Jardin · Herbier ${g.herbarium}/6${g.herbarium === 6 ? ' 🏅' : ''}</h3><p class="section-note">Parcelle : <b>${escapeText(g.plot)}</b>${g.resetIn ? ` · prochain minuit UTC dans ${escapeText(g.resetIn)}` : ''}</p>${g.seeds.some((x) => x.planted) ? `<div class="actions"><button type="button" class="btn primary" data-harvest aria-disabled="${!g.ready}" aria-label="Récolter la parcelle">${g.ready ? 'Récolter' : 'Pas encore prête'}</button></div>` : ''}${rows}`;
   }
   private npcHtml(v: NpcDialogView): string {
     const turnIns = v.turnIns.map((q) => this.questCardHtml(q, 'turnin')).join('');
@@ -1104,7 +1120,8 @@ export class Hud {
         + (v.contracts.offers.map((q) => this.questCardHtml(q, 'accept', 'Accepter le contrat')).join('') || '<div class="empty">Aucun contrat à prendre aujourd\'hui.</div>')
       : '';
     const bounty = v.bounty ? `<h3 class="section-title">Prime de chasse</h3>${this.bountyHtml(v.bounty, true)}` : '';
-    const all = turnIns + offers + bounty + contracts + ongoing + shop + resale + forge;
+    const garden = v.garden ? this.gardenHtml(v.garden) : '';
+    const all = turnIns + offers + bounty + contracts + garden + ongoing + shop + resale + forge;
     return `
       <div class="sheet" role="dialog" aria-modal="true" aria-label="Dialogue avec ${escapeText(v.npc.name)}">
         <header><h2>${escapeText(v.npc.name)} <span class="sub">${escapeText(v.npc.role)} · ${this.gold} or</span></h2><button type="button" class="close" aria-label="Fermer">✕</button></header>
@@ -1165,6 +1182,9 @@ export class Hud {
     else if (d.buy) this.npcHandlers?.onBuy(d.buy);
     else if (d.sell) this.npcHandlers?.onSell(d.sell, Number(d.count) || 1);
     else if (d.upgrade === 'weapon' || d.upgrade === 'armor') this.npcHandlers?.onUpgrade(d.upgrade);
+    else if (d.plant) this.npcHandlers?.onPlant(d.plant);
+    else if (d.harvest !== undefined) this.npcHandlers?.onHarvest();
+    else if (d.unlock) this.npcHandlers?.onUnlock(d.unlock);
   }
 
   dispose(): void {
