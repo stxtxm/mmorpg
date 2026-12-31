@@ -413,6 +413,10 @@ export const HUD_CSS = `
 #hud .map-npc{fill:#f0c85a;stroke:#2a1e04;stroke-width:.35}
 #hud .map-waypoint{fill:var(--gold,#f0c85a);stroke:#2a1e04;stroke-width:.4;cursor:pointer;filter:drop-shadow(0 0 2px rgba(240,200,90,.8));animation:map-waypoint-pulse 2.4s ease-in-out infinite}
 #hud .map-waypoint[data-locked="true"]{fill:rgba(160,170,190,.45);stroke:rgba(20,26,44,.8);cursor:default;filter:none;animation:none}
+#hud .map-shortcut-mark{fill:none;stroke:#8fd8c4;stroke-width:.55}
+#hud .map-shortcut[data-locked="true"] .map-shortcut-mark{stroke:rgba(160,170,190,.65);stroke-dasharray:1 0.7}
+#hud .map-shortcut-text{fill:#dcfff4;stroke:#0b1020;stroke-width:.75;paint-order:stroke;font-size:2.9px;font-weight:700}
+#hud .map-shortcut[data-locked="true"] .map-shortcut-text{fill:rgba(210,220,235,.75)}
 @keyframes map-waypoint-pulse{0%,100%{filter:drop-shadow(0 0 1px rgba(240,200,90,.5))}50%{filter:drop-shadow(0 0 4px rgba(240,200,90,.95))}}
 #hud .map-mob{fill:#ff6b5a;stroke:#2a0606;stroke-width:.35}
 #hud .map-player{fill:#fff;stroke:#0b1020;stroke-width:.8}

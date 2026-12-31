@@ -1,4 +1,10 @@
 # Notes de patch
+## 2026-12-31 · Raccourcis de terrain : passages de traverse (#325)
+- Ajout de cinq passages fixes et bidirectionnels entre zones voisines (`Lisière ↔ Bois des Ombres`, `Bois ↔ Landes`, `Landes ↔ Falaises`, `Falaises ↔ Marais`, `Marais ↔ Crêtes`), dans le module pur `shortcuts.ts` (copies identiques `server/src`, `server/cloudflare/src`, `client/src`).
+- Canalisation serveur de 1,5 s via le message `use` existant (`shortcut:<id>`) : refus si mort, combat récent (5 s, même règle que la pierre de rappel), destination verrouillée ou cooldown de téléportation ; annulation sans pénalité au déplacement, aux dégâts, à la mort ou à un nouvel usage. Téléport au point jumeau, poursuites lâchées, cooldown partagé de 3 s, aucun objet/or/XP consommé et aucun déverrouillage de zone.
+- Bouton contextuel « Franchir le passage » (touche T au clavier, priorité aux PNJ), repères de décor aux deux extrémités (cairn, corde, poteaux), marqueurs de carte libellés avec état ouvert/verrouillé et légende.
+- Tests (`tests/shortcuts.test.ts`, `tests/engine.test.ts`) et documentation (`docs/GAMEPLAY.md`) mis à jour.
+
 ## 2026-12-31 · Équilibrage : morts aux Falaises du Sud (#350)
 - Dégâts du Harfang des falaises (type le plus meurtrier de la zone) ramenés de 8 à 7 (−10 %, un pas) dans `server/src/mobs.ts` (copie identique dans `server/cloudflare/src/mobs.ts`) pour ramener `zones.falaises.deathsPerHour` dans sa fourchette (≤ 4).
 - `docs/GAMEPLAY.md` et test de régression `tests/mobs.test.ts` mis à jour avec la nouvelle valeur.
