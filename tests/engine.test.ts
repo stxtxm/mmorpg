@@ -6,6 +6,7 @@ import { MAX_LEVEL, RESPAWN_MS, maxHpForLevel } from '../server/src/combat';
 import { encodeBits, zoneIdAt } from '../server/src/zones';
 import { POTION_COOLDOWN_MS, QUESTS, RECALL_CHANNEL_MS, RECALL_ITEM, WAYPOINT_COOLDOWN_MS, ZONES, zoneCenter } from '../server/src/gameplay';
 import { newBotBalance } from '../server/src/bots';
+import { SHORTCUTS, SHORTCUT_CHANNEL_MS } from '../server/src/shortcuts';
 import type { Mob } from '../server/src/mobs';
 
 // Moteur de jeu partagé (Node + Cloudflare) : testé sans socket, avec un hôte factice,
@@ -1104,6 +1105,123 @@ describe('moteur : combat, quêtes, boutique', () => {
     const dead = w.join('Mort', `${KEY}-d`, profile({ hp: 0, x: 0, z: 40, explored: encodeBits(new Uint8Array(400).fill(255)) }));
     w.say(dead, { t: 'use', item: 'waypoint:lisiere' });
     expect(w.toasts(dead).at(-1)).toBe('Impossible en étant mort.');
+  });
+
+  it('raccourcis de terrain : canalisation 1,5 s, téléport au bout jumeau, aucun coût ni déblocage, cooldown partagé', () => {
+    const w = makeWorld();
+    const everywhere = encodeBits(new Uint8Array(400).fill(255));
+    type P = { unlocked: string[]; iframesUntil: number; dx: number; dz: number; lastDamagedAt: number; deadUntil: number; teleportReadyAt: number; gold: number; xp: number; items: Record<string, number> };
+    const state = (id: string): P => (w.engine as unknown as { players: Map<string, P> }).players.get(id)!;
+    const sc = SHORTCUTS[0];
+    const a = w.join('Ana', KEY, profile({ x: sc.a.x, z: sc.a.z, gold: 12, xp: 7, items: { 'potion-soin': 2 }, explored: everywhere }));
+    const p = state(a);
+    p.iframesUntil = w.now() + 60_000;
+    p.unlocked = ['lisiere', 'bois-sombres']; // seules les deux zones du passage sont ouvertes
+    const mobId = w.place('sanglier', sc.a.x + 1.5, sc.a.z);
+    const mobs = (w.engine as unknown as { mobs: Mob[] }).mobs;
+    const mi = mobs.findIndex((m) => m.id === mobId);
+    mobs[mi] = { ...mobs[mi], targetId: a, state: 'chase', lastAttack: Number.MAX_SAFE_INTEGER };
+    w.say(a, { t: 'use', item: `shortcut:${sc.id}` });
+    expect(w.toasts(a).at(-1)).toContain('Franchissement du passage');
+    w.run((SHORTCUT_CHANNEL_MS - 200) / 1000);
+    expect(w.me(a).x).toBeCloseTo(sc.a.x, 1); // toujours en canalisation
+    w.run(0.3);
+    expect(w.me(a).x).toBeCloseTo(sc.b.x, 5);
+    expect(w.me(a).z).toBeCloseTo(sc.b.z, 5);
+    expect(zoneIdAt(ZONES, w.me(a).x, w.me(a).z)).toBe('bois-sombres');
+    expect([p.dx, p.dz]).toEqual([0, 0]);
+    expect(p.unlocked).toEqual(['lisiere', 'bois-sombres']); // jamais de déverrouillage
+    expect([p.gold, p.xp, p.items]).toEqual([12, 7, { 'potion-soin': 2 }]);
+    expect(p.teleportReadyAt).toBeGreaterThan(w.now());
+    const current = (w.engine as unknown as { mobs: Mob[] }).mobs.find((m) => m.id === mobId)!;
+    expect(current.targetId).toBeNull(); // poursuite lâchée
+    expect(current.state).not.toBe('chase');
+    w.say(a, { t: 'use', item: 'waypoint:lisiere' });
+    expect(w.toasts(a).at(-1)).toMatch(/^Téléportation recharge dans \d s\.$/); // cooldown partagé
+    // Bidirectionnel : le bout jumeau ramène au point de départ.
+    const back = w.join('Retour', `${KEY}-r`, profile({ x: sc.b.x, z: sc.b.z, explored: everywhere }));
+    state(back).iframesUntil = w.now() + 60_000;
+    state(back).unlocked = ['lisiere', 'bois-sombres'];
+    w.say(back, { t: 'use', item: `shortcut:${sc.id}` });
+    w.run(1.6);
+    expect(w.me(back).x).toBeCloseTo(sc.a.x, 5);
+    expect(w.me(back).z).toBeCloseTo(sc.a.z, 5);
+  });
+
+  it('raccourcis de terrain : refus autoritaires et annulations sans pénalité', () => {
+    const w = makeWorld();
+    const everywhere = encodeBits(new Uint8Array(400).fill(255));
+    type P = { unlocked: string[]; iframesUntil: number; dx: number; dz: number; lastDamagedAt: number; deadUntil: number; teleportReadyAt: number };
+    const state = (id: string): P => (w.engine as unknown as { players: Map<string, P> }).players.get(id)!;
+    const sc = SHORTCUTS[0];
+    const use = (id: string): void => w.say(id, { t: 'use', item: `shortcut:${sc.id}` });
+
+    // Destination verrouillée : refus et aucune zone débloquée.
+    const locked = w.join('Verrou', `${KEY}-l`, profile({ x: sc.a.x, z: sc.a.z }));
+    use(locked);
+    expect(w.toasts(locked).at(-1)).toBe("Passage verrouillé : débloque d'abord Bois des Ombres.");
+    expect(state(locked).unlocked).toEqual(['lisiere']);
+
+    // Portée forgée, mort, combat récent.
+    const far = w.join('Loin', `${KEY}-f`, profile({ x: 0, z: 0, explored: everywhere }));
+    state(far).unlocked = ['lisiere', 'bois-sombres'];
+    use(far);
+    expect(w.toasts(far).at(-1)).toBe("Approche-toi d'une entrée du passage.");
+    const dead = w.join('Mort', `${KEY}-m`, profile({ hp: 0, x: sc.a.x, z: sc.a.z, explored: everywhere }));
+    state(dead).unlocked = ['lisiere', 'bois-sombres'];
+    use(dead);
+    expect(w.toasts(dead).at(-1)).toBe('Impossible en étant mort.');
+    const hurt = w.join('Blessé', `${KEY}-h`, profile({ x: sc.a.x, z: sc.a.z, explored: everywhere }));
+    state(hurt).unlocked = ['lisiere', 'bois-sombres'];
+    state(hurt).lastDamagedAt = w.now() - 1_000;
+    use(hurt);
+    expect(w.toasts(hurt).at(-1)).toBe('Combat récent : passage impossible (4 s).');
+    expect(state(hurt).teleportReadyAt).toBe(0);
+
+    // Annulation par déplacement, nouvel usage, dégât reçu, mort : aucune téléportation ni pénalité.
+    const mover = w.join('Marcheur', `${KEY}-w`, profile({ x: sc.a.x, z: sc.a.z, explored: everywhere }));
+    state(mover).unlocked = ['lisiere', 'bois-sombres'];
+    state(mover).iframesUntil = w.now() + 60_000;
+    use(mover);
+    w.run(0.2);
+    w.say(mover, { t: 'input', dx: 1, dz: 0, seq: 1 });
+    expect(w.toasts(mover).at(-1)).toBe('Passage annulé : déplacement.');
+    w.say(mover, { t: 'input', dx: 0, dz: 0, seq: 2 });
+    w.run(2);
+    expect(w.me(mover).x).toBeLessThan(sc.a.x + 2);
+    expect(state(mover).teleportReadyAt).toBe(0);
+
+    const again = w.join('DeuxFois', `${KEY}-t`, profile({ x: sc.a.x, z: sc.a.z, explored: everywhere }));
+    state(again).unlocked = ['lisiere', 'bois-sombres'];
+    state(again).iframesUntil = w.now() + 60_000;
+    use(again);
+    w.run(0.2);
+    use(again);
+    expect(w.toasts(again).at(-1)).toBe('Passage annulé : nouvelle utilisation.');
+    w.run(2);
+    expect(w.me(again).x).toBeCloseTo(sc.a.x, 1);
+    expect(state(again).teleportReadyAt).toBe(0);
+
+    const struck = w.join('Frappé', `${KEY}-s`, profile({ x: sc.a.x, z: sc.a.z, explored: everywhere }));
+    state(struck).unlocked = ['lisiere', 'bois-sombres'];
+    const boarId = w.place('sanglier', sc.a.x + 1.2, sc.a.z);
+    const mobs = (w.engine as unknown as { mobs: Mob[] }).mobs;
+    const bi = mobs.findIndex((m) => m.id === boarId);
+    mobs[bi] = { ...mobs[bi], targetId: struck, state: 'chase', lastAttack: 0 };
+    use(struck);
+    w.run(0.2);
+    expect(w.toasts(struck).at(-1)).toBe('Passage annulé : dégât reçu.');
+    w.run(2);
+    expect(w.me(struck).x).not.toBeCloseTo(sc.b.x, 0);
+
+    const dying = w.join('Tombé', `${KEY}-d`, profile({ x: sc.a.x, z: sc.a.z, explored: everywhere }));
+    state(dying).unlocked = ['lisiere', 'bois-sombres'];
+    state(dying).iframesUntil = w.now() + 60_000;
+    use(dying);
+    state(dying).deadUntil = w.now() + RESPAWN_MS;
+    w.run(0.2);
+    expect(w.toasts(dying).at(-1)).toBe('Passage annulé : tu es tombé.');
+    expect(w.me(dying).x).toBeCloseTo(sc.a.x, 1);
   });
 
   it('ciblage : la cible demandée, sinon le monstre déjà en combat avec moi, sinon le plus proche', () => {

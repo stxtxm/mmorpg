@@ -14,6 +14,7 @@ import {
 import { applyMove, clamp, clampWorld, facingRot, finite, SPEED, TICK_HZ, WORLD_RADIUS } from './movement.js';
 import { collectionView, retroCollectionLog, sanitizeCollectionLog, updateCollectionLog, type CollectionEvent, type CollectionLog } from './gameplay.js';
 import { zoneProgress } from './zones.js';
+import { SHORTCUT_CHANNEL_MS, SHORTCUT_PREFIX, shortcutById, shortcutEndNear, shortcutOther, shortcutRefusal, type ShortcutEnd } from './shortcuts.js';
 import { RateLimiter } from './ratelimit.js';
 import {
   ABILITY, BOSS_WINDUP_MS, CLEAVE_RADIUS, CLEAVE_RATIO, MAX_LEVEL, REGEN_DELAY_MS, REGEN_RATIO, RESPAWN_MS, awardXp, canRespawn, canStartStrike,
@@ -309,6 +310,8 @@ interface Player {
   recallUntil: number; recallX: number; recallZ: number;
   /** Fin du cooldown partagé waypoints / pierre de rappel après une téléportation (0 = prêt). */
   teleportReadyAt: number;
+  /** Canalisation de raccourci de terrain en cours (éphémère, non sauvegardée). */
+  shortcut?: { until: number; x: number; z: number; to: ShortcutEnd };
   gold: number; items: Record<string, number>; quests: QuestState[]; gear: Gear; collectionLog: CollectionLog;
   /** Jour UTC connu du joueur : ses contrats d'un autre jour ont été purgés. */
   day: number;
@@ -622,6 +625,7 @@ export class GameEngine {
           p.dx = clamp(finite(msg.dx), -1, 1);
           p.dz = clamp(finite(msg.dz), -1, 1);
           if (p.recallUntil > 0 && (p.dx !== 0 || p.dz !== 0)) this.cancelRecall(p, 'déplacement');
+          if (p.shortcut && (p.dx !== 0 || p.dz !== 0)) this.cancelShortcut(p, 'déplacement');
           const seq = finite(msg.seq);
           if (seq > p.ackSeq) { p.ackSeq = seq; p.ackMs = 0; }
           break;
@@ -780,6 +784,7 @@ export class GameEngine {
     p.x = after.x;
     p.z = after.z;
     if (p.recallUntil > 0) this.cancelRecall(p, 'déplacement');
+    if (p.shortcut) this.cancelShortcut(p, 'déplacement');
     this.discover(p);
   }
 
@@ -790,14 +795,41 @@ export class GameEngine {
     this.toast(p, 'info', `Retour au village annulé : ${reason}.`);
   }
 
-  /** Résout ou annule les canalisations de rappel arrivées à échéance. */
+  /** Annule la canalisation de raccourci en cours (dégât, déplacement, mort, nouvelle utilisation). */
+  private cancelShortcut(p: Player, reason: string): void {
+    if (!p.shortcut) return;
+    p.shortcut = undefined;
+    this.toast(p, 'info', `Passage annulé : ${reason}.`);
+  }
+
+  /** Résout ou annule les canalisations de rappel et de raccourci arrivées à échéance. */
   private recallPass(now: number): void {
     for (const p of this.players.values()) {
+      if (p.shortcut) {
+        if (p.deadUntil > 0) this.cancelShortcut(p, 'tu es tombé');
+        else if (p.x !== p.shortcut.x || p.z !== p.shortcut.z) this.cancelShortcut(p, 'déplacement');
+        else if (now >= p.shortcut.until) this.completeShortcut(p, now);
+      }
       if (p.recallUntil <= 0) continue;
       if (p.deadUntil > 0) { this.cancelRecall(p, 'tu es tombé'); continue; }
       if (p.x !== p.recallX || p.z !== p.recallZ) { this.cancelRecall(p, 'déplacement'); continue; }
       if (now >= p.recallUntil) this.completeRecall(p, now);
     }
+  }
+
+  /** Fin de canalisation d'un raccourci : téléport au point jumeau, vitesse à zéro, poursuites lâchées. */
+  private completeShortcut(p: Player, now: number): void {
+    const to = p.shortcut!.to;
+    p.shortcut = undefined;
+    p.x = to.x;
+    p.z = to.z;
+    p.dx = 0;
+    p.dz = 0;
+    p.teleportReadyAt = now + WAYPOINT_COOLDOWN_MS;
+    for (let i = 0; i < this.mobs.length; i += 1) {
+      if (this.mobs[i].targetId === p.id) this.mobs[i] = { ...this.mobs[i], targetId: null, state: 'return' };
+    }
+    this.toast(p, 'info', `Passage franchi : ${to.zoneName}.`);
   }
 
   /** Fin de canalisation : 1 pierre consommée, téléportation autoritaire au village, poursuites lâchées. */
@@ -844,6 +876,7 @@ export class GameEngine {
     p.dx = 0;
     p.dz = 0;
     p.recallUntil = 0;
+    p.shortcut = undefined;
     p.x = VILLAGE_CENTER.x;
     p.z = VILLAGE_CENTER.z;
   }
@@ -1145,6 +1178,7 @@ export class GameEngine {
   private damagePlayer(target: Player, amount: number, attackerId: string, x: number, z: number, ability: DamageEvent['ability'], now: number): DamageEvent | null {
     if (target.deadUntil > 0 || target.iframesUntil > now) return null;
     if (target.recallUntil > 0) this.cancelRecall(target, 'dégât reçu');
+    if (target.shortcut) this.cancelShortcut(target, 'dégât reçu');
     const real = Math.min(target.hp, amount);
     target.hp = Math.max(0, target.hp - amount);
     target.lastDamagedAt = now;
@@ -1252,6 +1286,11 @@ export class GameEngine {
 
   /** `item` absent (client d'avant les deux tailles de potion) : potion de soin. */
   private use(p: Player, item: unknown, now: number): void {
+    if (p.shortcut) {
+      this.cancelShortcut(p, 'nouvelle utilisation');
+      if (typeof item === 'string' && item.startsWith(SHORTCUT_PREFIX)) return;
+    }
+    if (typeof item === 'string' && item.startsWith(SHORTCUT_PREFIX)) { this.useShortcut(p, item.slice(SHORTCUT_PREFIX.length), now); return; }
     if (typeof item === 'string' && item.startsWith(WAYPOINT_PREFIX)) { this.useWaypoint(p, item.slice(WAYPOINT_PREFIX.length), now); return; }
     if (item === RECALL_ITEM) { this.useRecall(p, now); return; }
     if (p.deadUntil > 0) return;
@@ -1277,6 +1316,20 @@ export class GameEngine {
     p.recallX = p.x;
     p.recallZ = p.z;
     this.toast(p, 'info', `Retour au village dans ${RECALL_CHANNEL_MS / 1000} s… Ne bouge pas et ne te fais pas frapper.`);
+  }
+
+  /** Démarre la canalisation d'un raccourci de terrain (`use{item: 'shortcut:<id>'}`), refus autoritaire. */
+  private useShortcut(p: Player, id: string, now: number): void {
+    const shortcut = shortcutById(id);
+    const end = shortcut ? shortcutEndNear(shortcut, p.x, p.z) : null;
+    const refusal = shortcutRefusal({
+      shortcut, end, dead: p.deadUntil > 0, now, readyAt: p.teleportReadyAt,
+      lastCombatAt: Math.max(p.lastDamagedAt, p.lastThreatAt), unlocked: p.unlocked,
+    });
+    if (refusal) { this.toast(p, 'danger', refusal); return; }
+    if (p.recallUntil > 0) this.cancelRecall(p, 'nouvelle utilisation');
+    p.shortcut = { until: now + SHORTCUT_CHANNEL_MS, x: p.x, z: p.z, to: shortcutOther(shortcut!, end!) };
+    this.toast(p, 'info', `Franchissement du passage dans ${String(SHORTCUT_CHANNEL_MS / 1000).replace('.', ',')} s… Ne bouge pas et ne te fais pas frapper.`);
   }
 
   /** Téléport waypoint : au centre d'une zone explorée à 50 % (`use{item: 'waypoint:<zoneId>'}`, sans changement de protocole). */

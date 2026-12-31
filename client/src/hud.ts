@@ -10,6 +10,7 @@ import { HUD_CSS } from './hud-styles';
 import type { GearTierView } from './protocol';
 import type { CollectionLogView, ItemView, MobTypeView, NpcView, ZoneView } from './protocol';
 import { pointInPolygon } from './zones';
+import { SHORTCUTS, shortcutOther } from './shortcuts';
 
 const STYLE_ID = 'hud-styles';
 const ABILITY_ORDER: AbilityId[] = ['basic', 'skill', 'dodge'];
@@ -694,10 +695,12 @@ export class Hud {
     if (!label) {
       this.interactEl.dataset.on = 'false';
       this.interactEl.textContent = '';
+      this.interactEl.removeAttribute('aria-label');
       return;
     }
     this.interactEl.dataset.on = 'true';
     this.interactEl.textContent = label;
+    this.interactEl.setAttribute('aria-label', label.replace(/\s*\([^)]*\)$/, ''));
   }
 
   addChat(name: string, text: string, self: boolean): void {
@@ -885,10 +888,18 @@ export class Hud {
         ? `<circle cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="2.4" class="map-waypoint" data-waypoint="${escapeText(z.id)}"><title>${escapeText(title)}</title></circle>`
         : `<circle cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="2" class="map-waypoint" data-locked="true"><title>${escapeText(title)}</title></circle>`;
     }).join('');
+    const zoneName = (id: string): string => zones.find((z) => z.id === id)?.name ?? id;
+    const passages = SHORTCUTS.flatMap((sc) => ([0, 1] as const).map((at) => {
+      const here = at === 0 ? sc.a : sc.b, [x, y] = mapPos(here.x, here.z), other = shortcutOther(sc, at);
+      const open = unlocked.has(other.zone), aria = `Passage vers ${zoneName(other.zone)} — ${open ? 'ouvert' : 'verrouillé'}`;
+      return `<g class="map-shortcut" role="img" aria-label="${escapeText(aria)}" data-shortcut="${escapeText(sc.id)}" data-locked="${!open}">`
+        + `<path class="map-shortcut-mark" d="M${x.toFixed(1)} ${(y - 1.8).toFixed(1)}L${(x + 1.8).toFixed(1)} ${y.toFixed(1)}L${x.toFixed(1)} ${(y + 1.8).toFixed(1)}L${(x - 1.8).toFixed(1)} ${y.toFixed(1)}Z"/>`
+        + `<text class="map-shortcut-text" x="${(x + 2.5).toFixed(1)}" y="${(y + 1).toFixed(1)}">${escapeText(sc.name)}</text><title>${escapeText(aria)}</title></g>`;
+    })).join('');
     const levels = zones.map((z) => z.levelMin);
     const maxLevel = Math.max(...zones.map((z) => z.levelMax));
     const svg = `
-      <svg class="map-svg" viewBox="${view.x.toFixed(1)} ${view.y.toFixed(1)} ${view.size.toFixed(1)} ${view.size.toFixed(1)}" role="img" aria-label="Carte du monde, le nord en haut : le village, les zones de chasse en couleur autour, les habitants en losange, les monstres proches de vous en rouge, les waypoints (dorés ouverts, gris verrouillés), et vous en blanc.">
+      <svg class="map-svg" viewBox="${view.x.toFixed(1)} ${view.y.toFixed(1)} ${view.size.toFixed(1)} ${view.size.toFixed(1)}" role="img" aria-label="Carte du monde, le nord en haut : le village, les zones de chasse en couleur autour, les habitants en losange, les monstres proches de vous en rouge, les waypoints (dorés ouverts, gris verrouillés), les passages de terrain (verts ouverts, gris verrouillés), et vous en blanc.">
         <defs>
           <pattern id="map-locked" width="7" height="7" patternUnits="userSpaceOnUse" patternTransform="rotate(35)">
             <rect width="7" height="7" fill="rgba(14,20,38,.72)"/>
@@ -900,6 +911,7 @@ export class Hud {
         <path d="${circlePath(d.safeRadius)}" class="map-village"/>
         ${npcs}
         ${wps}
+        ${passages}
         <g data-map-live></g>
       </svg>`;
     const zoneList = zones.map((z) => {
@@ -929,7 +941,7 @@ export class Hud {
         <div class="body">
           <div class="map-fig">${svg}<div aria-hidden="true">${tags}<span class="map-north">N</span></div></div>
           <p class="map-where" data-map-where aria-live="polite"></p>
-          <p class="map-legend"><span>◆ habitants</span><span>● monstres proches</span><span>◉ vous</span><span>▨ zone verrouillée</span><span>✦ waypoint ouvert (clic pour téléporter)</span><span>○ waypoint verrouillé (explore la zone à 50 %)</span><span>50 % d'exploration ouvre la zone suivante</span></p>
+          <p class="map-legend"><span>◆ habitants</span><span>● monstres proches</span><span>◉ vous</span><span>▨ zone verrouillée</span><span>✦ waypoint ouvert (clic pour téléporter)</span><span>○ waypoint verrouillé (explore la zone à 50 %)</span><span>◇ passage de terrain (ouvert / verrouillé)</span><span>50 % d'exploration ouvre la zone suivante</span></p>
           <h3>Zones de chasse</h3>
           <ul class="map-list map-zones">${zoneList}</ul>
           <h3>Repères</h3>
