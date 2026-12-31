@@ -1,4 +1,8 @@
 # Notes de patch
+## 2026-12-31 · Tableau d'honneur du village (#272)
+- Onglet « Honneur » dans le menu (Échap) : classement consultatif des aventuriers connectés (humains et bots) trié par niveau puis XP puis nom, limité à 20 entrées, avec la marque « vous » et le nombre de quêtes rendues.
+- Protocole : nouveau message client `leaderboard` et réponse ciblée `leaderboard { entries, online }`, sans identifiant interne ni jeton ; le client rafraîchit uniquement à l'ouverture et toutes les 5 s tant que l'onglet est ouvert.
+- Moteur partagé Node/Cloudflare (`leaderboardFor`), rendu accessible mobile/desktop du panneau et tests dédiés (`tests/leaderboard.test.ts`).
 ## 2026-12-31 · Équilibrage : morts aux Falaises du Sud (#350)
 - Dégâts du Harfang des falaises (type le plus meurtrier de la zone) ramenés de 8 à 7 (−10 %, un pas) dans `server/src/mobs.ts` (copie identique dans `server/cloudflare/src/mobs.ts`) pour ramener `zones.falaises.deathsPerHour` dans sa fourchette (≤ 4).
 - `docs/GAMEPLAY.md` et test de régression `tests/mobs.test.ts` mis à jour avec la nouvelle valeur.

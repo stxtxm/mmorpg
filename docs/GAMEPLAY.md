@@ -410,6 +410,16 @@ Réglages faits par la simulation (une constante, un pas ; les autres valeurs so
   session (« Connecté ailleurs »), qui ne se reconnecte pas toute seule.
 - Supprimer le personnage (ou vider les données du site) oublie le jeton : le suivant repart de zéro.
 
+## Tableau d'honneur
+
+- Le menu (Échap) a un onglet **Honneur** : il liste les aventuriers connectés (humains et bots)
+  triés par niveau décroissant, puis XP décroissante, puis nom, dans la limite de 20 entrées.
+- Chaque ligne affiche le nom, le niveau, le nombre de quêtes rendues et l'XP ; le joueur local
+  porte la marque « vous » et figure toujours dans la liste (même hors du top 20).
+- Classement **consultatif de session** : aucun bonus, aucune pénalité, aucune donnée
+  supplémentaire enregistrée. Le serveur n'envoie que nom, niveau, XP et quêtes rendues, jamais de
+  jeton ni d'identifiant interne ; la mise à jour se fait à l'ouverture et toutes les 5 s au plus.
+
 ## Boss
 
 Le **boss est désactivé** (décision du propriétaire ; `BOSS_ENABLED = false` dans
