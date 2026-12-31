@@ -284,6 +284,8 @@ Perrin.
   retirent comme les autres à minuit UTC. La réputation reste un état serveur en mémoire.
 - Au palier 2 (25 points), Mira la marchande accueille le joueur en lui rappelant que ses
   potions coûtent 10 % moins cher chez elle ; c'est une ligne de dialogue sans autre effet.
+- Edda la crieuse réagit aussi à la réputation : à 25 points elle rappelle qu'elle confie ses contrats
+  aux habitués fiables du village, et à 50 points elle mentionne le Défi du jour réservé aux réguliers.
 
 ### Rencontres itinérantes : le colporteur égaré
 
