@@ -6,6 +6,7 @@ import { QUALITY_PRESETS, clampCam } from './settings';
 import type { KeyAction, Keymap } from './input';
 import { backClose, backOpen, keyLabel } from './input';
 import { renderPatchNotes } from './patchnotes';
+import { leaderboardHtml, type LeaderboardView } from './leaderboard';
 import patchNotesMd from '../../PATCH_NOTES.md?raw';
 
 export interface MenuStats {
@@ -36,6 +37,7 @@ export interface MenuOptions {
   onReconnect(): void;
   onFullscreen(): void;
   onMeasure(): void;   // mesure le FPS réel et adapte la qualité
+  onLeaderboardRequest?(): void; // demande le tableau d'honneur (rafraîchi à l'ouverture et lentement)
 }
 
 const STYLE_ID = 'menu-styles';
@@ -109,6 +111,16 @@ const CSS = `
 #game-menu .combatlog li{background:rgba(255,255,255,.05);border-left:3px solid rgba(255,255,255,.25);
   border-radius:6px;padding:4px 8px}
 #game-menu .combatlog li:first-child{border-left-color:#ffd24d}
+#game-menu .board{list-style:none;margin:0;padding:0;display:grid;gap:6px}
+#game-menu .board-row{display:grid;grid-template-columns:auto minmax(0,1fr) auto;align-items:center;gap:10px;min-height:48px;
+  padding:8px 10px;background:rgba(255,255,255,.05);border:1px solid rgba(255,255,255,.12);border-radius:10px}
+#game-menu .board-row.me{border-color:#ffd24d;background:rgba(255,210,77,.1)}
+#game-menu .board-rank{min-width:1.5em;text-align:right;font-weight:700;opacity:.7;font-variant-numeric:tabular-nums}
+#game-menu .board-who{min-width:0;overflow-wrap:anywhere}
+#game-menu .board-who small{display:block;opacity:.72;font-size:12px;font-weight:400}
+#game-menu .board-you{display:inline-block;padding:1px 6px;border-radius:999px;background:#ffd24d;color:#1a1a1a;
+  font-size:11px;font-weight:700;vertical-align:middle}
+#game-menu .board-xp{font-size:12px;opacity:.75;white-space:nowrap;font-variant-numeric:tabular-nums}
 @media (min-width:640px){#game-menu .actions{grid-template-columns:1fr 1fr}}
 /* --- Étroit (même seuil que les feuilles du HUD) : panneau ancré en bas, pleine largeur.
    À partir de 600 px (paysage, tablette, bureau) : carte centrée, quel que soit le pointeur. --- */
@@ -157,7 +169,9 @@ const ACTION_LABELS: Record<KeyAction, string> = {
 
 export class Menu {
   private root: HTMLElement;
-  private tab: 'game' | 'display' | 'controls' | 'info' | 'notes' = 'game';
+  private tab: 'game' | 'display' | 'controls' | 'honor' | 'info' | 'notes' = 'game';
+  private board: LeaderboardView | null = null;
+  private boardTimer = 0;
   private stats: MenuStats = { fps: 0, p95Ms: 0, lastMeasure: '', ping: -1, online: false, players: 0, x: 0, z: 0, boss: null, quality: 'medium', timeOfDay: 'Jour', combatLog: [] };
   private capturing: KeyAction | null = null;
   private keyCaptureHandler: ((e: KeyboardEvent) => void) | null = null;
@@ -193,12 +207,14 @@ export class Menu {
     backOpen(this.onBack);
     document.getElementById('hud')?.toggleAttribute('inert', true); // Tab ne sort plus du menu vers le HUD
     this.render();
+    if (this.tab === 'honor') this.opts.onLeaderboardRequest?.();
     this.root.querySelector<HTMLButtonElement>('.tabs button')?.focus();
   }
 
   close(): void {
     if (this.root.hidden) return;
     this.stopCapture();
+    this.stopBoardTimer();
     this.root.hidden = true;
     this.root.innerHTML = '';
     backClose(this.onBack);
@@ -227,7 +243,13 @@ export class Menu {
     if (this.isOpen && this.tab === 'info') this.paintInfo();
   }
 
-  dispose(): void { this.stopCapture(); this.root.remove(); }
+  dispose(): void { this.stopCapture(); this.stopBoardTimer(); this.root.remove(); }
+
+  /** Met à jour le tableau d'honneur reçu du serveur (repeint seulement si l'onglet est ouvert). */
+  setLeaderboard(entries: LeaderboardView['entries'], online: number): void {
+    this.board = { entries, online };
+    if (this.isOpen && this.tab === 'honor') this.paintHonor();
+  }
 
   // ---------------------------------------------------------------------
   /**
@@ -249,6 +271,7 @@ export class Menu {
             <button role="tab" data-tab="game" aria-selected="${this.tab === 'game'}">Jeu</button>
             <button role="tab" data-tab="display" aria-selected="${this.tab === 'display'}">Affichage</button>
             <button role="tab" data-tab="controls" aria-selected="${this.tab === 'controls'}">Commandes</button>
+            <button role="tab" data-tab="honor" aria-selected="${this.tab === 'honor'}">Honneur</button>
             <button role="tab" data-tab="info" aria-selected="${this.tab === 'info'}">Infos</button>
             <button role="tab" data-tab="notes" aria-selected="${this.tab === 'notes'}">Notes de patch</button>
           </div>
@@ -263,6 +286,7 @@ export class Menu {
       b.addEventListener('click', () => {
         this.tab = b.dataset.tab as typeof this.tab;
         this.render();
+        if (this.tab === 'honor') this.opts.onLeaderboardRequest?.();
         this.root.querySelector<HTMLButtonElement>(`[data-tab="${this.tab}"]`)?.focus(); // le focus suit l'onglet choisi
       });
     });
@@ -272,9 +296,11 @@ export class Menu {
     else if (this.tab === 'display') body.innerHTML = this.displayTab(s);
     else if (this.tab === 'controls') body.innerHTML = this.controlsTab();
     else if (this.tab === 'notes') body.innerHTML = this.notesTab();
+    else if (this.tab === 'honor') body.innerHTML = this.honorTab();
     else body.innerHTML = this.infoTab();
 
     this.wire(s);
+    this.syncBoardTimer();
     if (focusId) this.root.querySelector<HTMLElement>(`#${focusId}`)?.focus();
   }
 
@@ -356,6 +382,32 @@ export class Menu {
         <button type="button" id="m-measure" class="measure">Mesurer les FPS et adapter la qualité</button>
         <p class="note">3 s de mesure réelle sur cet appareil, puis la qualité (basse/moyenne/haute) est choisie d'après le FPS moyen et les à-coups (p95).</p>
       </fieldset>`;
+  }
+
+  /** Tableau d'honneur : classement de session consultatif (aucun bonus), reçu du serveur. */
+  private honorTab(): string {
+    return `
+      <fieldset>
+        <legend>Tableau d'honneur</legend>
+        <div id="menu-honor-host">${leaderboardHtml(this.board)}</div>
+      </fieldset>`;
+  }
+
+  private paintHonor(): void {
+    const host = this.root.querySelector<HTMLElement>('#menu-honor-host');
+    if (host) host.innerHTML = leaderboardHtml(this.board);
+  }
+
+  /** Rafraîchissement lent (5 s) seulement quand l'onglet Honneur est ouvert : pas à chaque frame. */
+  private syncBoardTimer(): void {
+    this.stopBoardTimer();
+    if (!this.isOpen || this.tab !== 'honor' || !this.opts.onLeaderboardRequest) return;
+    this.boardTimer = window.setInterval(() => this.opts.onLeaderboardRequest?.(), 5000);
+  }
+
+  private stopBoardTimer(): void {
+    if (this.boardTimer) window.clearInterval(this.boardTimer);
+    this.boardTimer = 0;
   }
 
   /** Notes de patch : historique PATCH_NOTES.md (racine du repo, à jour à chaque PR) + version du build. */

@@ -7,8 +7,8 @@
 // Fichier IDENTIQUE dans server/src et server/cloudflare/src (test de parité).
 
 import {
-  DAMAGE_ABILITIES_V2, MOB_STATES_V2,
-  type BossReward, type ClientToServer, type DamageEvent, type GameCatalog, type MobView, type PlayerProgress,
+  DAMAGE_ABILITIES_V2, LEADERBOARD_MAX, MOB_STATES_V2,
+  type BossReward, type ClientToServer, type DamageEvent, type GameCatalog, type LeaderboardEntry, type MobView, type PlayerProgress,
   type QuestView, type ServerBoss, type ServerPlayer, type ServerToClient, type ToastKind,
 } from './protocol.js';
 import { applyMove, clamp, clampWorld, facingRot, finite, SPEED, TICK_HZ, WORLD_RADIUS } from './movement.js';
@@ -580,6 +580,35 @@ export class GameEngine {
     return p.key ? { key: p.key, profile: this.profileOf(p, now) } : null;
   }
 
+  /**
+   * Tableau d'honneur des aventuriers connectés (humains et bots), consultatif : tri niveau
+   * décroissant, XP décroissante, puis nom ; 20 entrées au plus. Le joueur `recipientId` y figure
+   * toujours (marqué `me`), quitte à remplacer la dernière entrée s'il est hors du top 20.
+   */
+  leaderboardFor(recipientId: string): LeaderboardEntry[] {
+    const entryOf = (p: Player): LeaderboardEntry => ({
+      name: p.name,
+      level: p.level,
+      xp: p.xp,
+      quests: p.quests.filter((q) => isQuestCompleted(q)).length,
+      ...(p.id === recipientId ? { me: true as const } : {}),
+    });
+    const sorted = [...this.players.values()].sort((a, b) => (
+      b.level - a.level || b.xp - a.xp
+      || (a.name < b.name ? -1 : a.name > b.name ? 1 : 0)
+      || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0)
+    ));
+    const top = sorted.slice(0, LEADERBOARD_MAX);
+    if (!top.some((p) => p.id === recipientId)) {
+      const self = sorted.find((p) => p.id === recipientId);
+      if (self) {
+        if (top.length >= LEADERBOARD_MAX) top[LEADERBOARD_MAX - 1] = self;
+        else top.push(self);
+      }
+    }
+    return top.map(entryOf);
+  }
+
   /** Message entrant d'un humain en jeu : anti-spam, validation, puis application des règles. */
   message(id: string, raw: string, now: number): void {
     const p = this.players.get(id);
@@ -607,6 +636,7 @@ export class GameEngine {
         case 'shop': this.shop(p, msg); break;
         case 'chat': this.chat(p, msg.text, now); break;
         case 'ping': this.send(p, { t: 'pong', ts: finite(msg.ts) }); break;
+        case 'leaderboard': this.send(p, { t: 'leaderboard', entries: this.leaderboardFor(p.id), online: this.players.size }); break;
       }
     } catch (error) {
       // Un champ au type inattendu ne doit jamais faire tomber le serveur.
