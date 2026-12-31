@@ -31,6 +31,7 @@ import '@babylonjs/core/Meshes/instancedMesh';
 import { QUALITY_PRESETS, type Quality } from './settings';
 import type { SkyState } from './daynight';
 import { biomeMix, deckHeight, DECKS, groundColor, pathDistance, pickBiome, reliefHeight, WATER_LEVEL, type BiomeId } from './biomes';
+import { SHORTCUTS } from './shortcuts';
 import { mergePainted, paintMaterials, paintOf, partKit, tone, type Kit, type Paint } from './paint';
 import {
   clamp01,
@@ -386,6 +387,9 @@ export function buildWoWWorld(scene: Scene, opts: WorldOptions = {}): World {
   const outposts = buildOutposts(scene, heightAt);
   rootMeshes.push(...outposts.meshes);
   if (shadows) shadows.addShadowCaster(outposts.meshes[0]);
+  const shortcuts = buildShortcutMarkers(scene, heightAt);
+  rootMeshes.push(...shortcuts);
+  if (shadows) shadows.addShadowCaster(shortcuts[0]);
 
   // --- FLAQUES DE LUMIÈRE chaude au sol sous lanternes, braseros et feux de camp : un seul mesh additif,
   // allumé la nuit avec les halos (pas de PointLight de plus).
@@ -1038,6 +1042,26 @@ function scatterUndergrowth(scene: Scene, radius: number, seed: number, count: n
   return out;
 }
 
+/** Repères discrets des passages de terrain (cairn, corde, poteaux), un à chaque bout, fusionnés. */
+function buildShortcutMarkers(scene: Scene, heightAt: HeightAt): Mesh[] {
+  const k = partKit(scene, 'shortcut'), root = new TransformNode('shortcutMarkers', scene);
+  const stone = tone('#6b6f75'), wood = tone('#7a5232', 'leather'), dark = tone('#4c3222', 'leather'), rope = tone('#c9b07a');
+  for (const sc of SHORTCUTS) for (const e of [sc.a, sc.b]) {
+    const n = k.node(root, e.x, heightAt(e.x, e.z), e.z, 0, 0, 0);
+    const at = (m: Mesh, x: number, y: number, z: number, p: Paint, rx = 0, ry = 0, rz = 0): Mesh => k.at(m, n, x, y, z, p, rx, ry, rz);
+    if (sc.mark === 'cairn') { at(k.rock(0.3), 0, 0.22, 0, stone); at(k.rock(0.21), 0.05, 0.52, 0, stone); at(k.rock(0.13), -0.03, 0.73, 0.02, stone); }
+    else if (sc.mark === 'corde') {
+      for (const sx of [-0.55, 0.55]) at(k.cyl(1.2, 0.07, 0.09, 6), sx, 0.6, 0, dark);
+      at(k.box(1.15, 0.06, 0.06), 0, 0.98, 0, rope); at(k.box(0.55, 0.04, 0.05), 0, 0.8, 0, rope, 0, 0, 0.18);
+    } else {
+      for (const sx of [-0.45, 0.45]) at(k.box(0.09, 1.35, 0.09), sx, 0.675, 0, dark);
+      at(k.box(0.95, 0.3, 0.06), 0, 1.08, 0, wood);
+    }
+  }
+  const merged = mergePainted('shortcutMarkers', root.getChildMeshes(false) as Mesh[], null, paintMaterials(scene).lit)!.mesh;
+  root.dispose(); merged.receiveShadows = true; merged.freezeWorldMatrix();
+  return [merged];
+}
 /**
  * Décor des six avant-postes, du pont et du ponton, fusionné en deux meshes (éclairé et lumineux) sur les
  * matériaux peints partagés. Renvoie aussi les feux, pour les flaques de lumière de nuit.
