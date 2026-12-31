@@ -79,7 +79,7 @@ gauche de l'écran) et `+Z` au **sud** (en bas).
 
 | Monstre | Niv. | PV | Dégâts / cadence | Vitesse | Comportement | XP | Or | Butin | Réapparition |
 |---|---|---|---|---|---|---|---|---|---|
-| Sanglier des bois | 2 | 120 | 2 / 1,3 s | 3,1 | passif | 20 | 1-3 | défense de sanglier (65 %) | 12 s |
+| Sanglier des bois | 2 | 120 | 1 / 1,3 s | 3,1 | passif | 20 | 1-3 | défense de sanglier (65 %) | 12 s |
 | **Vieux Solitaire** | 3 | 330 | 11 / 1,5 s | 3 | élite, passif | 70 | 8-14 | 3 défenses, potion de soin | 90 s |
 | Loup gris | 4 | 187 | 8 / 1,2 s | 4,2 | passif | 34 | 2-5 | croc de loup (81 %) | 14 s |
 | Ours brun | 6 | 260 | 13 / 1,6 s | 2,9 | passif | 58 | 4-8 | croc de loup (30 %) | 22 s |
@@ -339,7 +339,7 @@ indicateurs en production, mais ils n'y jugent rien (trois bots, peu d'heures, p
 |---|---|---|
 | Morts par heure et par bot | 0,5 à 3 | 1,5 |
 | Morts par heure passée dans la zone | Lisière 0 ; ailleurs ≤ 4 ; Marais et Crêtes ≥ 0,1 | Lisière 0 · Bois 0,8 · Landes 1,5 · Falaises 1,1 · Marais 0,45 · Crêtes 2,9 |
-| Combat seul contre un monstre ordinaire | 3,5 à 5 s en Lisière, 5 à 10 s ailleurs ; 15 à 35 % des PV (sanglier : 5 à 15 %, la Lisière doit rester sans mort) | 4,3 s (sanglier) ; 5,4 s (loup gris) à 9,7 s (cerf) ; 20 à 32 % |
+| Combat seul contre un monstre ordinaire | 3,5 à 5 s en Lisière, 5 à 10 s ailleurs ; 15 à 35 % des PV (sanglier : 4 à 15 %, la Lisière doit rester sans mort) | 4,3 s (sanglier) ; 5,4 s (loup gris) à 9,7 s (cerf) ; 20 à 32 % |
 | Combat contre un élite de quête | 10 à 25 s ; 40 à 95 % des PV | 10,7 s (Vieux Solitaire) à 23,6 s (Vieille Écaille) ; 50 à 89 % |
 | Niveau 10 / niveau 16 / contenu épuisé | 0,8-1,7 h / 3,4-6 h / 3,4-6 h | 1,2 h / 4,6 h / 4,6 h |
 | XP par heure (part des quêtes) | quêtes 20 à 45 % | 27 000 (32 %) |
@@ -395,6 +395,7 @@ Réglages faits par la simulation (une constante, un pas ; les autres valeurs so
 | Dégâts du Sanglier des bois | 5 → 4 | Lisière : 1,53 mort/h hors fourchette (≤ 0) → ramenée dans sa fourchette |
 | Dégâts du Sanglier des bois | 3 → 2 | Lisière : 2,98 morts/h hors fourchette (≤ 0) → ramenée dans sa fourchette |
 | Dégâts du Harfang des falaises | 8 → 7 | Falaises : 5,52 morts/h hors fourchette (≤ 4) → ramenée dans sa fourchette |
+| Dégâts du Sanglier des bois | 2 → 1 | Lisière : 0,83 mort/h hors fourchette (≤ 0) → ramenée dans sa fourchette |
 
 ## Sauvegarde du personnage
 

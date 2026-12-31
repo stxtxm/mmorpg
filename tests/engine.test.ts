@@ -548,7 +548,7 @@ describe('moteur : combat, quêtes, boutique', () => {
     expect(progress.gold).toBeGreaterThanOrEqual(1);
     expect(progress.quests).toMatchObject([{ id: 'q-sangliers', progress: [1] }]);
     // Le sanglier a riposté : dégâts décidés serveur, diffusés avec la cible.
-    expect(w.all(a, 'damage').flatMap((m) => m.events).some((e) => e.target === a && e.ability === 'mob' && e.amount === 2)).toBe(true);
+    expect(w.all(a, 'damage').flatMap((m) => m.events).some((e) => e.target === a && e.ability === 'mob' && e.amount === 1)).toBe(true);
   });
 
   it('quête de livraison : acceptée près du donneur, rendue contre or et XP ; action inconnue ignorée', () => {
@@ -806,7 +806,7 @@ describe('moteur : combat, quêtes, boutique', () => {
     ];
     cases.forEach((c, i) => {
       const boar = w.place('sanglier', i * 10, 40);
-      const id = w.join(`J${i}`, `${KEY}-${i}`, profile({ level: c.level, xp: 77, hp: 2, gold: c.gold, x: i * 10, z: 38.5, items: { 'croc-de-loup': 4 } }));
+      const id = w.join(`J${i}`, `${KEY}-${i}`, profile({ level: c.level, xp: 77, hp: 1, gold: c.gold, x: i * 10, z: 38.5, items: { 'croc-de-loup': 4 } }));
       w.say(id, { t: 'attack', ability: 'basic', target: boar });
       w.run(0.05);
       expect(w.me(id), JSON.stringify(c)).toMatchObject({ dead: true, level: c.level, xp: 77 });
@@ -1288,8 +1288,8 @@ describe('moteur : combat, quêtes, boutique', () => {
     const w = makeWorld();
     const scout = w.join('Éclaireur');
     const boar = w.boar(scout);
-    const a = w.join('Ana', KEY, profile({ hp: 2, x: boar.x - 1.5, z: boar.z, items: { 'potion-soin': 1 } }));
-    w.say(a, { t: 'attack', ability: 'basic' }); // le sanglier riposte : 2 dégâts pour 2 PV
+    const a = w.join('Ana', KEY, profile({ hp: 1, x: boar.x - 1.5, z: boar.z, items: { 'potion-soin': 1 } }));
+    w.say(a, { t: 'attack', ability: 'basic' }); // le sanglier riposte : 1 dégât pour 1 PV
     w.run(0.05);
     expect(w.me(a)).toMatchObject({ dead: true, hp: 0 });
     expect(w.me(a).respawnIn).toBeGreaterThan(RESPAWN_MS - 200);
@@ -1606,11 +1606,11 @@ describe('moteur : bots habitants et rapport', () => {
     w.say(a, { t: 'attack', ability: 'basic' }); // le sanglier riposte : il poursuit Ana
     w.engine.step(w.now(), 2);
     // En un seul pas de 2 s, il sautait 6,2 u (par-dessus Ana) sans frapper. Par sous-pas : il
-    // s'arrête à portée (1,9 u) et frappe deux fois (2 PV, toutes les 1,3 s).
+    // s'arrête à portée (1,9 u) et frappe deux fois (1 PV, toutes les 1,3 s).
     const me = w.me(a);
     const mob = w.mobs(a).find((m) => m.id === boar.id)!;
     expect(Math.hypot(mob.x - me.x, mob.z - me.z)).toBeLessThanOrEqual(1.91);
-    expect(me.hp).toBe(100 - 4);
+    expect(me.hp).toBe(100 - 2);
   });
 
   it('régime « bots seuls » (pas de 2 s) : les bots jouent encore, et la sauvegarde du monde les restaure', () => {

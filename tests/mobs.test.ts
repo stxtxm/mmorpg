@@ -60,9 +60,9 @@ describe('apparition des mobs', () => {
     // Réglage d'équilibrage des Falaises du Sud : harfang des falaises à 7 dégâts (docs/GAMEPLAY.md).
     expect(node.mobType('harfang').damage).toBe(7);
     expect(cf.mobType('harfang').damage).toBe(7);
-    // Réglage d'équilibrage de la Lisière : sanglier des bois à 2 dégâts (docs/GAMEPLAY.md).
-    expect(node.mobType('sanglier').damage).toBe(2);
-    expect(cf.mobType('sanglier').damage).toBe(2);
+    // Réglage d'équilibrage de la Lisière : sanglier des bois à 1 dégât (docs/GAMEPLAY.md).
+    expect(node.mobType('sanglier').damage).toBe(1);
+    expect(cf.mobType('sanglier').damage).toBe(1);
   });
 });
 
