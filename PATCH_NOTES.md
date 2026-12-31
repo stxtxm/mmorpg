@@ -1,4 +1,8 @@
 # Notes de patch
+## 2026-12-31 · Dialogues de réputation pour Rowan et Bruni (#351)
+- Rowan le chasseur et Bruni la forgeronne débloquent une ligne de dialogue supplémentaire au palier de réputation d'Edda de 25 points (même seuil que Mira), sans changement de mécanique ni de protocole.
+- Textes ajoutés dans `server/src/gameplay.ts` et copie identique `server/cloudflare/src/gameplay.ts`, test dédié dans `tests/gameplay.test.ts`.
+
 ## 2026-12-30 · Sanglier des bois : indicateur déjà dans la cible (#327)
 - Aucun changement de règle de jeu : sur master, le Sanglier des bois est déjà à 2 dégâts (`server/src/mobs.ts`, copie identique `server/cloudflare/src/mobs.ts`) et `mobs.sanglier.hpLost` vaut 0,09, ce qui est dans la fourchette dédiée `pv-perdus-sanglier` (4 à 15 %) définie par #346/#347.
 - L'ancienne cible générale (15 à 35 %) citée par #327 est remplacée par cette fourchette dédiée ; remonter les dégâts du sanglier pour l'atteindre ferait ressortir `zones.lisiere.deathsPerHour` de sa fourchette (zone d'apprentissage sans mort).
