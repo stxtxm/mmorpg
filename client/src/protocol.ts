@@ -17,6 +17,8 @@ export type ClientToServer =
   // `npc` marchand. upgrade : `slot` ; se fait chez `GameCatalog.gear.npc`, `npc` est ignoré.
   | { t: 'shop'; action?: 'buy' | 'sell' | 'upgrade'; item?: string; npc?: string; count?: number; slot?: 'weapon' | 'armor' }
   | { t: 'chat'; text: string }
+  // Demande le tableau d'honneur des aventuriers connectés (réponse `leaderboard`, consultative).
+  | { t: 'leaderboard' }
   // Interaction avec la rencontre itinérante active du joueur (identifiant vérifié côté serveur).
   | { t: 'encounter'; id: string }
   | { t: 'ping'; ts: number };
@@ -39,6 +41,19 @@ export type ServerPlayer = {
 
 /** Récompense de progression attribuée à un participant à la mort du boss. */
 export type BossReward = { id: string; xp: number; level: number; leveledUp: boolean };
+
+/** Nombre maximal d'entrées du tableau d'honneur (le joueur local y figure toujours). */
+export const LEADERBOARD_MAX = 20;
+/** Entrée du tableau d'honneur : aucun identifiant interne ni jeton, seulement la progression publique. */
+export interface LeaderboardEntry {
+  name: string;
+  level: number;
+  xp: number;
+  /** Quêtes terminées (rendues). */
+  quests: number;
+  /** Présent uniquement sur l'entrée du joueur à qui le classement est envoyé. */
+  me?: true;
+}
 
 // Événement de dégât AUTORITAIRE : le client n'a plus à deviner qui a frappé quoi.
 // `attacker`/`target` : id de joueur, id de mob (m1…), 'boss' ou 'npc'.
@@ -168,6 +183,7 @@ export type ServerToClient =
   | { t: 'toast'; kind: ToastKind; text: string }
   | { t: 'chat'; from: string; name: string; text: string; at: number }
   | { t: 'pong'; ts: number }
+  | { t: 'leaderboard'; entries: LeaderboardEntry[]; online: number }
   | SnapshotV2;
 
 // --- Protocole v2 (compact) ----------------------------------------------------

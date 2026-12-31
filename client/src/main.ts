@@ -333,6 +333,7 @@ async function enterWorld(design: CharacterDesign, name: string, token: string):
     onReconnect: () => { attempts = 0; connect(); },
     onFullscreen: () => toggleFullscreen(),
     onMeasure: () => measurePerformance(),
+    onLeaderboardRequest: () => send({ t: 'leaderboard' }),
   });
 
   // lumières : ciel + soleil chaud + ombres
@@ -1142,6 +1143,7 @@ function onServerMessage(raw: string): void {
       if (msg.boss !== undefined) applyBoss(msg.boss);
       break;
     }
+    case 'leaderboard': menu?.setLeaderboard(msg.entries, msg.online); break;
     case 'progress': applyProgress(msg.progress); break;
     case 'toast': {
       hud?.toast(msg.kind, msg.text);

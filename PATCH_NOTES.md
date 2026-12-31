@@ -5,6 +5,11 @@
 - Rendu réutilisant le pipeline PNJ du client (modèle, étiquette et marqueur `!`) dans `client/src/entities.ts` et `client/src/main.ts` ; aucun nouveau panneau HUD.
 - Tests moteur sur l'apparition hors zone sûre/en combat, la non-duplication, l'expiration et le cooldown (`tests/engine.test.ts`) ; copies Cloudflare identiques.
 
+## 2026-12-31 · Tableau d'honneur du village (#272)
+- Onglet « Honneur » dans le menu (Échap) : classement consultatif des aventuriers connectés (humains et bots) trié par niveau puis XP puis nom, limité à 20 entrées, avec la marque « vous » et le nombre de quêtes rendues.
+- Protocole : nouveau message client `leaderboard` et réponse ciblée `leaderboard { entries, online }`, sans identifiant interne ni jeton ; le client rafraîchit uniquement à l'ouverture et toutes les 5 s tant que l'onglet est ouvert.
+- Moteur partagé Node/Cloudflare (`leaderboardFor`), rendu accessible mobile/desktop du panneau et tests dédiés (`tests/leaderboard.test.ts`).
+
 ## 2026-12-31 · Raccourcis de terrain : passages de traverse (#325)
 - Ajout de cinq passages fixes et bidirectionnels entre zones voisines (`Lisière ↔ Bois des Ombres`, `Bois ↔ Landes`, `Landes ↔ Falaises`, `Falaises ↔ Marais`, `Marais ↔ Crêtes`), dans le module pur `shortcuts.ts` (copies identiques `server/src`, `server/cloudflare/src`, `client/src`).
 - Canalisation serveur de 1,5 s via le message `use` existant (`shortcut:<id>`) : refus si mort, combat récent (5 s, même règle que la pierre de rappel), destination verrouillée ou cooldown de téléportation ; annulation sans pénalité au déplacement, aux dégâts, à la mort ou à un nouvel usage. Téléport au point jumeau, poursuites lâchées, cooldown partagé de 3 s, aucun objet/or/XP consommé et aucun déverrouillage de zone.
