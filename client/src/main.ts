@@ -50,6 +50,7 @@ import {
   INTERP_DELAY_V2_MS, SNAP_DISTANCE, type ClockSample, type IntentEntry,
 } from './net/sync';
 import { lockedAtFrom } from './zones';
+import { SHORTCUT_PREFIX, nearestShortcut } from './shortcuts';
 import { registerSW } from 'virtual:pwa-register';
 import { installChunkReload } from './chunk-reload';
 
@@ -705,7 +706,9 @@ function onFrame(): void {
     if (blocked) hud.setInteract(null);
     else {
       const near = nearestNpc();
+      const sc = near ? null : nearestShortcut(predicted.x, predicted.z);
       if (near) hud.setInteract(COARSE_POINTER ? `Parler à ${near.name}` : `Parler à ${near.name} (T)`, () => openNpc(near.id));
+      else if (sc) hud.setInteract(COARSE_POINTER ? 'Franchir le passage' : 'Franchir le passage (T)', () => send({ t: 'use', item: `${SHORTCUT_PREFIX}${sc.shortcut.id}` }));
       else hud.setInteract(null);
     }
   }
@@ -1707,8 +1710,10 @@ function drinkPotion(): void {
 
 function interactNearest(): void {
   const near = nearestNpc();
-  if (near) openNpc(near.id);
-  else hud?.toast('info', 'Aucun habitant à portée.');
+  if (near) { openNpc(near.id); return; }
+  const sc = nearestShortcut(predicted.x, predicted.z);
+  if (sc) { send({ t: 'use', item: `${SHORTCUT_PREFIX}${sc.shortcut.id}` }); return; }
+  hud?.toast('info', 'Aucun habitant ni passage à portée.');
 }
 
 let lastMapPaint = 0;

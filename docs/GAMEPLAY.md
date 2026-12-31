@@ -49,19 +49,33 @@ gauche de l'écran) et `+Z` au **sud** (en bas).
 - Touche **M** (ou bouton 🗺 en haut à droite sur mobile). Elle montre les zones (hachurées quand
   verrouillées, surlignée quand c'est la vôtre), le village, les PNJ (losanges), les monstres
   vivants **proches de vous** (points rouges : le serveur n'envoie que les créatures de votre
-  voisinage, ~50 unités) et votre position (point blanc).
+  voisinage, ~50 unités), les **passages de terrain** (losanges verts ouverts, gris pointillés
+  verrouillés, avec leur nom et l'état « Passage vers … — ouvert / verrouillé ») et votre position
+  (point blanc).
 - Sous la carte : la zone où vous êtes (en direct) et une fiche par zone (niveaux, monstres, quêtes).
+- **Passages de terrain** : cinq raccourcis fixes et **bidirectionnels** relient deux zones
+  voisines de la chaîne (`Lisière ↔ Bois des Ombres`, `Bois ↔ Landes`, `Landes ↔ Falaises`,
+  `Falaises ↔ Marais`, `Marais ↔ Crêtes`). Chaque extrémité est signalée dans le monde par un
+  **cairn**, une **corde** ou des **poteaux** (et sur la carte par un losange libellé). À portée
+  (4 u), le bouton contextuel affiche **« Franchir le passage »** (touche **T** au clavier, jamais
+  prioritaire sur un PNJ). Le serveur démarre une **canalisation de 1,5 s** : être mort, un combat
+  récent (5 s, même règle que la pierre de rappel), une destination **verrouillée** ou le cooldown
+  de téléportation la refusent ; un déplacement, un dégât reçu, la mort ou un nouvel usage
+  l'annulent sans pénalité. À l'issue, le joueur est téléporté au point jumeau (vitesse à zéro,
+  poursuites lâchées, cooldown partagé de 3 s avec waypoints et pierre de rappel), sans consommer
+  d'objet, d'or ni d'XP. **Un passage ne déverrouille jamais de zone** : la destination doit déjà
+  être ouverte par l'exploration.
 
 ## Contrôles
 
 **Desktop** (remappables dans le menu → Commandes) :
 - Se déplacer : **Z Q S D** (AZERTY) ou flèches.
 - **Espace** attaque de base · **E** compétence · **F** esquive (i-frames) · **R** potion rapide.
-- **T** parler au PNJ le plus proche · **J** journal de quêtes / sac · **M** carte · **C** chat · **Échap** menu.
+- **T** parler au PNJ le plus proche ou franchir un passage · **J** journal de quêtes / sac · **M** carte · **C** chat · **Échap** menu.
 
 **Mobile** (PWA, boutons ≥ 44 px, safe-area) :
 - Joystick de déplacement à gauche, boutons de compétence et de potion à droite.
-- Bouton contextuel **« Parler à … »** quand un PNJ est proche.
+- Bouton contextuel **« Parler à … »** quand un PNJ est proche, ou **« Franchir le passage »** près d'une entrée.
 - Boutons 🗺 (carte), 📜 (journal/sac), 💬 (chat), ☰ (menu), ⛶ (plein écran).
 - Le journal, la carte et les dialogues s'ouvrent en **feuille plein écran** (bottom sheet).
 
@@ -155,6 +169,11 @@ gauche de l'écran) et `+Z` au **sud** (en bas).
   pierre de rappel après chaque téléportation (ni waypoint ni rappel pendant ce délai). L'état des
   waypoints est déduit de l'exploration (aucune persistance dédiée) et transite par le journal de
   collection déjà envoyé au client ; la demande passe par le message `use` existant (`waypoint:<zone>`).
+- **Passages de terrain** : cinq raccourcis de traverse, un par frontière de la chaîne, signalés
+  aux deux bouts par un décor (cairn, corde ou poteaux) et sur la carte. Canalisation de 1,5 s,
+  refus et annulations identiques à la pierre de rappel (combat récent de 5 s), plus destination
+  verrouillée refusée ; cooldown de téléportation commun de 3 s. Sans objet, or ni XP consommé, et
+  sans jamais déverrouiller de zone ; la demande passe par `use` (`shortcut:<id>`).
 - **Mort** : K.O., plus de déplacement ni d'attaque, plus ciblé ; réapparition au centre du village
   5 s plus tard, PV pleins, brève invulnérabilité. **Frais de réapparition** : `min(10 % de l'or
   porté, 10 × niveau)` (160 or au plus). On ne perd jamais d'XP ni d'objet.
@@ -436,7 +455,7 @@ mort, un événement `bossDefeated` est diffusé puis un boss de tier +1 appara�
   changement d'appareil).
 - Au niveau 16, équipement complet, il ne reste que les contrats du jour : la prochaine zone
   (niveaux 16 à 19, palier 6) est la vraie suite. Pas de puits d'or artificiel en attendant.
-- La découverte des zones verrouillées se limite à la chaîne d'exploration (pas de raccourci).
+- La découverte des zones verrouillées se limite à la chaîne d'exploration (les passages de terrain ne déverrouillent aucune zone).
 - Côté Node, rien n'est sauvegardé entre deux lancements du serveur sans `DATA_DIR`.
 - Pas d'anti-triche avancé, pas de groupes/guilde ni d'échanges entre joueurs.
 - Rendus et ressenti non mesurés dans un navigateur ici (tests automatisés + build seulement).
