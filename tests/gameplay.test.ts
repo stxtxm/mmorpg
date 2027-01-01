@@ -1475,6 +1475,60 @@ describe('quête La voix du village : Aldric → Edda après « Bienvenue » (#2
   });
 });
 
+describe('quête Des graines pour Sylvie : Mira → Sylvie après « Bienvenue » (#374)', () => {
+  const quest = node.questById('q-graines-sylvie')!;
+  const welcomeDone = [{ id: 'q-bienvenue', progress: [1], acceptedAt: 1, completedAt: 2 }];
+
+  it('objet de quête lisible, ni soin ni vendable', () => {
+    const item = node.itemById('sachet-de-graines')!;
+    expect(item).toMatchObject({ id: 'sachet-de-graines', name: 'Sachet de graines' });
+    expect(item.icon.length).toBeGreaterThan(0);
+    expect(item.description).toMatch(/Sylvie/);
+    expect(quest.title).toBe('Des graines pour Sylvie');
+    expect(quest.summary).toMatch(/Sylvie/);
+    expect(node.POTIONS['sachet-de-graines']).toBeUndefined();
+    expect(node.SELL['sachet-de-graines']).toBeUndefined();
+    for (const entries of Object.values(node.SHOPS)) {
+      expect(entries.some((e) => e.item === 'sachet-de-graines')).toBe(false);
+    }
+  });
+
+  it('proposée par Mira après « Bienvenue » au niveau 1, rendue à Sylvie', () => {
+    expect(quest).toMatchObject({
+      giver: 'npc-marchande', turnIn: 'npc-jardiniere', minLevel: 1, requires: ['q-bienvenue'],
+      startItems: [{ id: 'sachet-de-graines', count: 1 }],
+      objectives: [{ kind: 'deliver', target: 'sachet-de-graines', count: 1 }],
+      rewards: { xp: 15, gold: 8 },
+    });
+    expect(quest.zone).toBeUndefined();
+    expect(quest.daily).toBeUndefined();
+    expect(node.canAcceptQuest(quest, [], 1).ok).toBe(false);
+    expect(node.questOffers('npc-marchande', [], 1).map((q) => q.id)).not.toContain('q-graines-sylvie');
+    expect(node.questOffers('npc-marchande', welcomeDone, 1).map((q) => q.id)).toContain('q-graines-sylvie');
+    expect(node.questOffers('npc-jardiniere', welcomeDone, 1).map((q) => q.id)).not.toContain('q-graines-sylvie');
+    const full = Array.from({ length: node.MAX_ACTIVE_QUESTS }, (_, i) => ({ id: `x${i}`, progress: [], acceptedAt: 0 }));
+    expect(node.canAcceptQuest(quest, full, 1).ok).toBe(false);
+  });
+
+  it('livraison : le sachet est remis au départ, consommé au rendu, récompense créditée', () => {
+    const accepted = node.acceptQuest(welcomeDone, quest, {}, 10);
+    expect(accepted.items).toEqual({ 'sachet-de-graines': 1 });
+    const state = accepted.quests.find((q) => q.id === 'q-graines-sylvie')!;
+    expect(node.objectiveProgress(quest, state, accepted.items)).toEqual([1]);
+    expect(node.questReady(quest, state, accepted.items)).toBe(true);
+    expect(node.questTurnIns('npc-jardiniere', accepted.quests, accepted.items).map((q) => q.id)).toContain('q-graines-sylvie');
+    expect(node.questTurnIns('npc-marchande', accepted.quests, accepted.items).map((q) => q.id)).not.toContain('q-graines-sylvie');
+    const turned = node.turnInQuest(accepted.quests, quest, accepted.items, 20);
+    expect(node.countItem(turned.items, 'sachet-de-graines')).toBe(0);
+    expect(turned.quests.find((q) => q.id === 'q-graines-sylvie')!.completedAt).toBe(20);
+    const rewarded = node.applyQuestRewards(quest, 1, 0, 0, turned.items);
+    expect(rewarded.gold).toBe(8);
+    expect(rewarded.xp).toBe(awardXp(1, 0, 15).xp);
+    expect(cf.questById('q-graines-sylvie')).toEqual(quest);
+    expect(cf.ITEMS['sachet-de-graines']).toEqual(node.ITEMS['sachet-de-graines']);
+  });
+});
+
 describe('quête Avis pour la lisière : Edda → Perrin après « La voix du village » (#291)', () => {
   const quest = node.questById('q-avis-perrin')!;
   const proclamationDone = [{ id: 'q-proclamation-edda', progress: [1], acceptedAt: 1, completedAt: 2 }];

@@ -17,6 +17,10 @@
 - Plus fluide : le monde se construit autour de toi à l'arrivée, la carte graphique reçoit environ deux à cinq fois moins d'ordres de dessin, et le serveur envoie jusqu'à deux fois moins de données par joueur, tout en montrant plus loin devant toi.
 - Monter de niveau demande plus d'XP qu'avant, mais monstres et quêtes en donnent plus. Niveaux, or, objets, quêtes et zones ouvertes de tes personnages sont conservés.
 - Pipeline d'auto-développement : chaque jour, un atelier conçoit une extension complète (zone, hameau, chaîne de quêtes, élite, fonctionnalité) et un audit cherche des bugs prouvés par un test.
+## 2027-01-01 · Des graines pour Sylvie : quête d'introduction Mira → Sylvie (#374)
+- Nouvelle quête de livraison `q-graines-sylvie` : après « Bienvenue à Clairière-du-Vent », Mira la marchande confie un sachet de graines à remettre à Sylvie la jardinière (15 XP, 8 or, barème des livraisons d'introduction niveau 1).
+- Objet de quête `sachet-de-graines` (non vendable, non revendable, sans soin), remis à l'acceptation et consommé au rendu ; copie Cloudflare identique.
+- Table des quêtes de `docs/GAMEPLAY.md` mise à jour et tests de contenu/parité ajoutés.
 
 ## 2026-12-31 · Foyer personnel : aménager sa maison avec l'or et le butin (#256)
 - Nouveau foyer personnel à Clairière-du-Vent : 4 pièces (halte, atelier, salle des trophées, jardin) et 12 meubles/trophées payés en or et en matériaux excédentaires (butin des zones, potions), sans aucun bonus de combat.
