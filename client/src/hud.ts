@@ -8,7 +8,7 @@ import { ABILITIES, type AbilityId } from './combat';
 import { HUD_LOG_LINES } from './combatlog';
 import { HUD_CSS } from './hud-styles';
 import type { GearTierView } from './protocol';
-import type { CollectionLogView, ItemView, MobTypeView, NpcView, ZoneView } from './protocol';
+import type { BountyView, CollectionLogView, ItemView, MobTypeView, NpcView, ZoneView } from './protocol';
 import { pointInPolygon } from './zones';
 import { SHORTCUTS, shortcutOther } from './shortcuts';
 
@@ -60,6 +60,9 @@ export interface QuestFullView {
 
 export interface JournalItemView { id: string; name: string; icon: string; description: string; count: number; usable: boolean; }
 
+/** Prime de Rowan, avec l'attente restante (s) après un abandon. */
+export interface BountyCardView extends BountyView { waitS: number; }
+
 export interface JournalView {
   gold: number;
   active: QuestFullView[];
@@ -67,6 +70,8 @@ export interface JournalView {
   items: JournalItemView[];
   clog?: CollectionLogView | null;
   catalog?: { zones: ZoneView[]; mobs: MobTypeView[]; items: ItemView[]; npcs: NpcView[] };
+  /** Prime de chasse de Rowan (affichée dans l'onglet Quêtes). */
+  bounty?: BountyCardView | null;
 }
 
 export interface JournalHandlers {
@@ -87,6 +92,8 @@ export interface NpcDialogView {
   forge?: ForgeSlotView[];
   /** Contrats du jour (crieuse) : ceux acceptables aujourd'hui et le délai avant les suivants (« 5 h 12 »). */
   contracts?: { offers: QuestFullView[]; resetIn: string };
+  /** Prime de chasse (Rowan) : active ou proposée, avec ses boutons d'action. */
+  bounty?: BountyCardView | null;
 }
 
 export interface NpcHandlers {
@@ -95,6 +102,7 @@ export interface NpcHandlers {
   onBuy(item: string): void;
   onSell(item: string, count: number): void;
   onUpgrade(slot: 'weapon' | 'armor'): void;
+  onBounty(action: 'accept' | 'turnin' | 'abandon'): void;
 }
 
 /** Un emplacement d'équipement chez la forgeronne. */
@@ -950,6 +958,27 @@ export class Hud {
       </div>`;
   }
 
+  /** Carte de la prime de chasse de Rowan : état lisible, récompense, lieu et boutons larges. */
+  private bountyHtml(b: BountyCardView, actions: boolean): string {
+    const btns: string[] = [];
+    if (actions && !b.accepted) btns.push(`<button type="button" class="btn primary" data-bounty="accept">Accepter la prime</button>`);
+    if (actions && b.accepted && b.ready) btns.push(`<button type="button" class="btn primary" data-bounty="turnin">Rendre la prime</button>`);
+    if (actions && b.accepted) btns.push(`<button type="button" class="btn" data-bounty="abandon" data-confirm="Confirmer l'abandon">Abandonner la prime</button>`);
+    const state = b.accepted
+      ? (b.ready ? `Prime terminée : ${actions ? 'ta récompense t’attend.' : 'retourne voir Rowan pour toucher la récompense.'}` : `Progression : ${b.progress}/${b.count} · reste ${Math.max(0, b.count - b.progress)}.`)
+      : 'Rowan te propose cette chasse.';
+    const wait = !b.accepted && b.waitS > 0 ? `<p class="section-note">Nouvelle prime disponible dans ${b.waitS} s.</p>` : '';
+    return `
+      <article class="qcard" data-ready="${b.ready}">
+        <h3>Prime de chasse · ${escapeText(b.label)}</h3>
+        <p>${escapeText(state)}</p>
+        <div class="obj" data-done="${b.ready}"><span>${escapeText(b.label)}</span><span>${b.progress}/${b.count}</span></div>
+        <div class="reward">Récompense : ${b.xp} XP · ${b.gold} or</div>
+        <p>Lieu : ${escapeText(b.zoneName)}</p>${wait}
+        ${btns.length ? `<div class="actions">${btns.join('')}</div>` : ''}
+      </article>`;
+  }
+
   private questCardHtml(q: QuestFullView, action: 'accept' | 'turnin' | 'abandon' | null, acceptLabel = 'Accepter la quête'): string {
     const objectives = q.objectives.map((o) => `
       <div class="obj" data-done="${o.have >= o.need}"><span>${escapeText(o.label)}</span><span>${o.have}/${o.need}</span></div>`).join('');
@@ -976,9 +1005,8 @@ export class Hud {
     const quests = this.journalTab === 'quests'
       ? `<div class="empty">Aucune quête active. Parle aux habitants du village (bouton « Parler »).</div>`
       : '';
-    const questBody = v.active.length > 0
-      ? v.active.map((q) => this.questCardHtml(q, 'abandon')).join('')
-      : quests;
+    const questBody = (v.bounty?.accepted ? this.bountyHtml(v.bounty, false) : '')
+      + (v.active.length > 0 ? v.active.map((q) => this.questCardHtml(q, 'abandon')).join('') : quests);
     const completed = v.completed.length > 0
       ? `<h3 class="section-title">Quêtes terminées</h3>` + v.completed.map((q) => `
         <div class="qcard"><h3>✓ ${escapeText(q.title)}</h3><p>${escapeText(q.summary)}</p></div>`).join('')
@@ -1075,7 +1103,8 @@ export class Hud {
       ? `<h3 class="section-title">Contrats du jour</h3><p class="section-note">Nouveaux contrats dans ${v.contracts.resetIn}.</p>`
         + (v.contracts.offers.map((q) => this.questCardHtml(q, 'accept', 'Accepter le contrat')).join('') || '<div class="empty">Aucun contrat à prendre aujourd\'hui.</div>')
       : '';
-    const all = turnIns + offers + contracts + ongoing + shop + resale + forge;
+    const bounty = v.bounty ? `<h3 class="section-title">Prime de chasse</h3>${this.bountyHtml(v.bounty, true)}` : '';
+    const all = turnIns + offers + bounty + contracts + ongoing + shop + resale + forge;
     return `
       <div class="sheet" role="dialog" aria-modal="true" aria-label="Dialogue avec ${escapeText(v.npc.name)}">
         <header><h2>${escapeText(v.npc.name)} <span class="sub">${escapeText(v.npc.role)} · ${this.gold} or</span></h2><button type="button" class="close" aria-label="Fermer">✕</button></header>
@@ -1130,6 +1159,7 @@ export class Hud {
     else if (d.clogPage) this.changeClogPage(Number(d.clogPage) || 0);
     else if (d.abandon) this.journalHandlers?.onAbandon(d.abandon);
     else if (d.use) this.journalHandlers?.onUse(d.use);
+    else if (d.bounty === 'accept' || d.bounty === 'turnin' || d.bounty === 'abandon') this.npcHandlers?.onBounty(d.bounty);
     else if (d.accept) this.npcHandlers?.onAccept(d.accept);
     else if (d.turnin) this.npcHandlers?.onTurnIn(d.turnin);
     else if (d.buy) this.npcHandlers?.onBuy(d.buy);

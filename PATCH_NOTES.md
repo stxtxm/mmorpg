@@ -1,4 +1,10 @@
 # Notes de patch
+## 2026-12-31 · Primes de chasse répétables de Rowan (#286)
+- Rowan propose une prime de chasse répétable adaptée au niveau et aux zones déverrouillées (une seule active, cible unique, compteur sur les seuls monstres demandés), rendue près de lui contre 25–1 175 XP et 16–64 or selon la zone, avec abandon et délai anti-abus de 60 s.
+- État de la prime et progression persistés dans le profil ; nouveau message `bounty` et vue `BountyView` dans `PlayerProgress` (mêmes copies Node/Cloudflare/client).
+- Journal (prime active), feuille de Rowan (boutons « Accepter la prime », « Rendre la prime », « Abandonner la prime ») et marqueur de PNJ mis à jour, sans nouveau panneau HUD.
+- `docs/GAMEPLAY.md` documente les primes ; tests de règles pures, de moteur (progression, refus, récompense unique, abandon, persistance) et de parité ajoutés.
+
 ## 2026-12-31 · Dialogues de réputation pour Edda la crieuse (#367)
 - Edda la crieuse débloque deux lignes de dialogue aux paliers de réputation de 25 et 50 points, ajoutées à son accueil existant dans l’ordre des paliers, sans nouveau panneau, protocole ni changement d’équilibrage.
 - Textes ajoutés dans `server/src/gameplay.ts` et copie identique `server/cloudflare/src/gameplay.ts` ; test dédié dans `tests/gameplay.test.ts` et note dans `docs/GAMEPLAY.md`.

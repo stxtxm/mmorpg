@@ -11,6 +11,8 @@ export type ClientToServer =
   | { t: 'attack'; ability: AbilityId; target?: string }
   // `npc` est ignoré : le serveur vérifie la proximité du donneur (accept) ou du receveur (turnin) de la quête.
   | { t: 'quest'; action: 'accept' | 'turnin' | 'abandon'; id: string; npc?: string }
+  // Prime de chasse de Rowan : le serveur choisit la cible selon le niveau et les zones déverrouillées.
+  | { t: 'bounty'; action: 'accept' | 'turnin' | 'abandon' }
   // `item` : une potion du catalogue (`ItemView.heal`) ; absent = 'potion-soin'.
   | { t: 'use'; item?: string }
   // `action` absente = 'buy'. buy : `item`, `npc` marchand. sell : `item`, `count` (défaut 1, borné au sac),
@@ -89,6 +91,18 @@ export interface PlayerProgress {
   dailyResetAt?: number;
   /** Rencontre itinérante active propre au joueur (PNJ temporaire) ; absente = aucune. */
   encounter?: NpcView | null;
+  /** Prime de chasse de Rowan : active (ou proposée) avec progression, lieu et récompense. */
+  bounty?: BountyView;
+}
+
+/** Prime de chasse de Rowan : une seule active à la fois, à rendre près de lui. */
+export interface BountyView {
+  id: string; label: string; target: string; zoneName: string;
+  count: number; progress: number; xp: number; gold: number;
+  /** `false` : simple proposition que Rowan propose d'accepter. */
+  accepted: boolean; ready: boolean;
+  /** Après un abandon : heure serveur (ms) à partir de laquelle une nouvelle prime est acceptable. */
+  readyAt?: number;
 }
 
 export interface MobView {

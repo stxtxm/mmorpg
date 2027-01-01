@@ -29,6 +29,7 @@ const T0 = 1_700_000_000_000;
 const FRESH = {
   gold: 0, items: {}, quests: [], unlocked: ['lisiere'], gear: { weapon: 0, armor: 0 },
   dailies: ['daily-chasse-lisiere', 'daily-recolte-lisiere', 'daily-pli-lisiere'], dailyResetAt: Date.UTC(2023, 10, 15),
+  bounty: { id: 'prime-lisiere', label: 'Vaincre des sangliers', target: 'sanglier', zoneName: 'Lisière de Clairière', count: 6, progress: 0, xp: 25, gold: 16, accepted: false, ready: false },
 };
 
 function makeWorld(opts: { bots?: number; seed?: number; saved?: unknown; now?: number; boss?: boolean; mobs?: number; decide?: number } = {}) {
@@ -2039,4 +2040,124 @@ describe('rencontres itinérantes : colporteur égaré', () => {
     expect(tip.item).toBeUndefined();
     expect(encounterOffer(null, {}).kind).toBe('tip');
   });
+});
+
+
+describe('primes de chasse de Rowan', () => {
+  const ROWAN = { x: 6, z: 4.5 };
+
+  it('offre adaptée au niveau et aux zones déverrouillées, acceptation près de Rowan, une seule active', () => {
+    const w = makeWorld();
+    const a = w.join('Ana', KEY);
+    expect(w.last(a, 'welcome').me?.bounty).toMatchObject({ id: 'prime-lisiere', target: 'sanglier', count: 6, progress: 0, accepted: false, ready: false });
+    // Loin de Rowan : refus.
+    w.say(a, { t: 'bounty', action: 'accept' });
+    expect(w.toasts(a).at(-1)).toBe('Approche-toi de Rowan le chasseur.');
+    expect(w.last(a, 'welcome').me?.bounty?.accepted).toBe(false);
+    // Près de Rowan : prime acceptée, puis unique prime active.
+    w.walk(a, ROWAN.x, ROWAN.z, 2);
+    w.say(a, { t: 'bounty', action: 'accept' });
+    let pr = w.last(a, 'progress').progress;
+    expect(pr.bounty).toMatchObject({ id: 'prime-lisiere', count: 6, progress: 0, accepted: true, ready: false, xp: 25, gold: 16 });
+    expect(w.toasts(a).at(-1)).toBe('Prime acceptée : Vaincre des sangliers (0/6).');
+    const seq = JSON.stringify(pr.bounty);
+    w.say(a, { t: 'bounty', action: 'accept' });
+    expect(w.toasts(a).at(-1)).toBe('Tu as déjà une prime en cours.');
+    expect(JSON.stringify(w.last(a, 'progress').progress.bounty)).toBe(seq);
+    // Les contrats d'Edda restent proposés en parallèle.
+    expect(pr.dailies).toEqual(FRESH.dailies);
+    // Niveau 16 : prime des Crêtes uniquement si la zone est déverrouillée.
+    const high = w.join('Bob', 'cle-bob', profile({ level: 16, xp: 0 }));
+    expect(w.last(high, 'welcome').me?.bounty).toBeUndefined();
+  });
+
+  it('progression : seul le type demandé compte, remise près de Rowan, récompense unique et reprise possible', () => {
+    const w = makeWorld({ seed: 3 });
+    const a = w.join('Ana', KEY, profile({ level: 4, xp: 0, gear: { weapon: 5, armor: 5 }, x: ROWAN.x, z: ROWAN.z }));
+    w.run(0.05);
+    w.say(a, { t: 'bounty', action: 'accept' });
+    expect(w.last(a, 'progress').progress.bounty).toMatchObject({ id: 'prime-lisiere', accepted: true, progress: 0 });
+    // Un loup gris tué ne progresse pas.
+    const wolf = w.place('loup-gris', 20.8, 0);
+    w.kill(a, wolf);
+    expect(w.last(a, 'progress').progress.bounty?.progress).toBe(0);
+    // Six sangliers : progression plafonnée et prime prête.
+    const boars = Array.from({ length: 6 }, (_, i) => w.place('sanglier', 20.8, 4 + i * 2));
+    for (const id of boars) w.kill(a, id);
+    let pr = w.last(a, 'progress').progress;
+    expect(pr.bounty).toMatchObject({ id: 'prime-lisiere', progress: 6, ready: true, accepted: true });
+    expect(w.toasts(a).some((t) => t.includes('Prime prête'))).toBe(true);
+    // Rendre loin de Rowan : refus, aucune récompense.
+    const beforeGold = pr.gold;
+    w.say(a, { t: 'bounty', action: 'turnin' });
+    expect(w.toasts(a).at(-1)).toBe('Approche-toi de Rowan le chasseur.');
+    expect(w.last(a, 'progress').progress.gold).toBe(beforeGold);
+    // Rendre près de Rowan : +16 or et +25 XP, une seule fois.
+    w.walk(a, ROWAN.x, ROWAN.z, 2);
+    const state = (w.engine as unknown as { players: Map<string, { xp: number; level: number }> }).players;
+    const beforeXp = state.get(a)!.xp, beforeLevel = state.get(a)!.level;
+    w.say(a, { t: 'bounty', action: 'turnin' });
+    pr = w.last(a, 'progress').progress;
+    expect(pr.gold).toBe(beforeGold + 16);
+    const after = state.get(a)!;
+    expect(after.xp + (after.level > beforeLevel ? 100 * beforeLevel * beforeLevel : 0)).toBe(beforeXp + 25);
+    expect(pr.bounty).toMatchObject({ accepted: false, progress: 0, id: 'prime-lisiere' });
+    expect(w.toasts(a).at(-1)).toBe('Prime rendue : Vaincre des sangliers · +25 XP · +16 or.');
+    w.say(a, { t: 'bounty', action: 'turnin' });
+    expect(w.toasts(a).at(-1)).toBe('Aucune prime active.');
+    expect(w.last(a, 'progress').progress.gold).toBe(pr.gold);
+    // Nouvelle prime possible (répétable).
+    w.say(a, { t: 'bounty', action: 'accept' });
+    expect(w.last(a, 'progress').progress.bounty).toMatchObject({ id: 'prime-lisiere', accepted: true, progress: 0 });
+  }, 30_000);
+
+  it('abandon : réinitialise et applique un délai anti-abus avant de reprendre', () => {
+    const w = makeWorld();
+    const a = w.join('Ana', KEY, profile({ x: ROWAN.x, z: ROWAN.z }));
+    w.say(a, { t: 'bounty', action: 'accept' });
+    w.say(a, { t: 'bounty', action: 'abandon' });
+    let pr = w.last(a, 'progress').progress;
+    expect(pr.bounty).toMatchObject({ accepted: false, progress: 0, readyAt: w.now() + 60_000 });
+    expect(w.toasts(a).at(-1)).toContain('Prime abandonnée');
+    w.say(a, { t: 'bounty', action: 'accept' });
+    expect(w.toasts(a).at(-1)).toBe('Nouvelle prime disponible dans 60 s.');
+    expect(w.last(a, 'progress').progress.bounty?.accepted).toBe(false);
+    w.run(60.05);
+    w.say(a, { t: 'bounty', action: 'accept' });
+    expect(w.last(a, 'progress').progress.bounty).toMatchObject({ accepted: true, progress: 0 });
+    // Action inconnue sans effet.
+    w.say(a, { t: 'bounty', action: 'jeter' });
+    expect(w.last(a, 'progress').progress.bounty?.accepted).toBe(true);
+  });
+
+  it('persistance : prime active, progression et délai survivent à la reconnexion et aux profils douteux', () => {
+    const w = makeWorld({ seed: 4 });
+    const a = w.join('Ana', KEY, profile({ level: 4, gear: { weapon: 5, armor: 5 }, x: ROWAN.x, z: ROWAN.z }));
+    w.run(0.05);
+    w.say(a, { t: 'bounty', action: 'accept' });
+    const boar = w.place('sanglier', 20.8, 0);
+    w.kill(a, boar);
+    expect(w.last(a, 'progress').progress.bounty?.progress).toBe(1);
+    const left = w.engine.leave(a, w.now())!;
+    expect(left.profile.bounty).toMatchObject({ id: 'prime-lisiere', progress: 1 });
+    const b = w.join('Ana', KEY, JSON.parse(JSON.stringify(left.profile)));
+    expect(w.last(b, 'welcome').me?.bounty).toMatchObject({ id: 'prime-lisiere', progress: 1, accepted: true });
+    // Abandon puis reconnexion : le délai est conservé.
+    w.walk(b, ROWAN.x, ROWAN.z, 2);
+    w.say(b, { t: 'bounty', action: 'abandon' });
+    const saved = w.engine.leave(b, w.now())!;
+    expect(saved.profile.bounty).toBeUndefined();
+    expect(saved.profile.bountyReadyAt).toBeGreaterThan(w.now());
+    const c = w.join('Ana', KEY, saved.profile);
+    expect(w.last(c, 'welcome').me?.bounty).toMatchObject({ accepted: false, progress: 0 });
+    expect(w.last(c, 'welcome').me?.bounty?.readyAt).toBe(saved.profile.bountyReadyAt);
+    // Un délai aberrant (horloge déréglée) est ramené à une minute au plus.
+    const far = w.join('Dora', 'cle-dora', { ...profile({ level: 2 }), bountyReadyAt: w.now() + 1e12 });
+    expect(w.last(far, 'welcome').me?.bounty?.readyAt).toBe(w.now() + 60_000);
+    // Profil avec prime inconnue ou progression aberrante : nettoyé sans plantage.
+    const bad = w.join('Bob', 'cle-bob', { ...profile({ level: 2 }), bounty: { id: 'prime-inconnue', progress: 99 }, bountySeq: 'x', bountyReadyAt: -5 });
+    expect(w.last(bad, 'welcome').me?.bounty).toMatchObject({ id: 'prime-lisiere', accepted: false, progress: 0 });
+    const clamp = w.join('Carl', 'cle-carl', { ...profile({ level: 2 }), bounty: { id: 'prime-lisiere', progress: 999, acceptedAt: w.now() } });
+    expect(w.last(clamp, 'welcome').me?.bounty).toMatchObject({ id: 'prime-lisiere', progress: 6, accepted: true, ready: true });
+  }, 30_000);
 });

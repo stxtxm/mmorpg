@@ -273,6 +273,22 @@ Perrin.
 - À minuit UTC, les contrats de la veille (finis ou non) et le pli non remis sont retirés, et une
   nouvelle offre arrive. Au niveau maximal, ils rapportent encore l'or et les potions.
 
+### Primes de chasse
+
+- **Rowan le chasseur** propose une prime répétable, sans créneau quotidien et distincte des contrats
+  d'Edda : une seule cible de chasse par prime, à rendre près de lui (portée 4 u).
+- La cible tourne parmi les zones déjà déverrouillées dont la tranche de niveau correspond au joueur :
+  Lisière 1-4 (6 sangliers), Bois 4-7 (8 loups gris), Landes 6-9 (8 loups de brume), Falaises 8-11
+  (6 harfangs), Marais 10-13 (6 vipères des roseaux), Crêtes 13-16 (8 lynx des neiges).
+- Une seule prime active à la fois ; seuls les monstres du type demandé font progresser le compteur,
+  plafonné à la cible. La remise auprès de Rowan accorde une récompense unique : 6 % de
+  `xpToNext(niveau de la zone)` en XP et `8 + 4 × niveau de la zone` en or (Lisière : 25 XP et 16 or ;
+  Crêtes : 1 175 XP et 64 or), puis une nouvelle prime est disponible.
+- Abandonner la prime la réinitialise sans récompense et impose 60 s avant d'en reprendre une (anti-abus).
+  L'état (prime active, progression, délai) est conservé dans le profil à la reconnexion.
+- L'interface reste dans le journal (carte de la prime active) et dans la feuille de Rowan (boutons
+  « Accepter la prime », « Rendre la prime », « Abandonner la prime »), sans panneau HUD supplémentaire.
+
 ### Réputation d'Edda
 
 - La réputation se gagne en jouant : **+1 par monstre tué**, **+5 par quête rendue**, **+3 par

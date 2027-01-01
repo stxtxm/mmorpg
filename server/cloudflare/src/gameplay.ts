@@ -529,6 +529,48 @@ export const EDDA_BONUS_DAILIES: QuestDef[] = [
 /** Tous les contrats du jour (réserve ordinaire + bonus de réputation). */
 export const ALL_DAILY_QUESTS: QuestDef[] = [...DAILY_QUESTS, ...EDDA_BONUS_DAILIES];
 
+// --- Primes de chasse (Rowan) ------------------------------------------------
+// Boucle répétable d'endgame : une seule prime active, cible unique, récompense modeste et remise
+// auprès de Rowan uniquement. Distincte des contrats du jour d'Edda (pas de créneau quotidien).
+export const BOUNTY_NPC = 'npc-chasseur';
+/** Délai après un abandon avant d'accepter une nouvelle prime (anti-abus de reroll). */
+export const BOUNTY_ABANDON_COOLDOWN_MS = 60_000;
+export interface BountyTemplate {
+  id: string; zone: string; mob: string; label: string; count: number;
+  minLevel: number; maxLevel: number; xp: number; gold: number;
+}
+export interface BountyState { id: string; progress: number; acceptedAt: number; }
+const BOUNTY_ROWS: Array<[string, number, number, number, string, string, number]> = [
+  ['lisiere', 1, 4, 2, 'sanglier', 'sangliers', 6],
+  ['bois-sombres', 4, 7, 5, 'loup-gris', 'loups gris', 8],
+  ['landes', 6, 9, 7, 'loup-de-brume', 'loups de brume', 8],
+  ['falaises', 8, 11, 9, 'harfang', 'harfangs', 6],
+  ['marais', 10, 13, 11, 'vipere-des-roseaux', 'vipères des roseaux', 6],
+  ['cretes', 13, 16, 14, 'lynx-des-neiges', 'lynx des neiges', 8],
+];
+/** Primes de chasse : une par zone (6 % de `xpToNext(niveau de la zone)` et 8 + 4 × niveau en or). */
+export const BOUNTIES: BountyTemplate[] = BOUNTY_ROWS.map(([zone, minLevel, maxLevel, lvl, mob, mobs, count]) => ({
+  id: `prime-${zone}`, zone, mob, label: `Vaincre des ${mobs}`, count, minLevel, maxLevel,
+  xp: r5(0.06 * xpToNext(lvl)), gold: 8 + 4 * lvl,
+}));
+export function bountyTemplate(id: string): BountyTemplate | undefined { return BOUNTIES.find((b) => b.id === id); }
+/** Primes possibles pour ce niveau et ces zones déverrouillées. */
+export function bountyOffers(level: number, unlocked: readonly string[]): BountyTemplate[] {
+  return BOUNTIES.filter((b) => b.minLevel <= level && level <= b.maxLevel && unlocked.includes(b.zone));
+}
+/** Prime proposée : rotation déterministe par `seq` parmi les zones éligibles. */
+export function bountyOffer(level: number, unlocked: readonly string[], seq = 0): BountyTemplate | null {
+  const pool = bountyOffers(level, unlocked);
+  const n = Number.isFinite(seq) ? Math.abs(Math.floor(seq)) : 0;
+  return pool.length > 0 ? pool[n % pool.length] : null;
+}
+/** Progression d'une prime sur un monstre vaincu : seul le type demandé compte, plafonné à `count`. */
+export function recordBountyKill(state: BountyState, mob: string): BountyState {
+  const def = bountyTemplate(state.id);
+  if (!def || def.mob !== mob || state.progress >= def.count) return state;
+  return { ...state, progress: state.progress + 1 };
+}
+
 export const QUESTS: QuestDef[] = [
   {
     id: 'q-bienvenue',
