@@ -1,0 +1,1265 @@
+{
+  "startedAt": "2027-01-01T10-15-12-711Z",
+  "durationMs": 901811,
+  "status": "ok",
+  "fatal": null,
+  "mode": "local",
+  "wsUrl": "ws://127.0.0.1:2567",
+  "botsPlanned": 4,
+  "botsConnected": 4,
+  "net": {
+    "samples": 718,
+    "avgPingMs": 0,
+    "p95PingMs": 1,
+    "maxPingMs": 2
+  },
+  "coverage": {
+    "mobsVisible": true,
+    "questAccepted": true,
+    "questDone": true,
+    "mobKilled": true,
+    "skillUsed": true,
+    "dodgeUsed": true,
+    "shopBought": true,
+    "damageTaken": true,
+    "potionUsed": true,
+    "itemSold": true,
+    "gearUpgraded": true,
+    "dailyAccepted": true,
+    "pingMeasured": true,
+    "bossEngaged": false,
+    "inGameBots": true,
+    "ok": true
+  },
+  "anomalyCount": 0,
+  "anomalies": [],
+  "inGame": {
+    "at": 1798799414514,
+    "server": "node",
+    "uptimeMs": 901709,
+    "tick": 17911,
+    "world": {
+      "players": 3,
+      "bots": 3,
+      "mobs": 112,
+      "bossEnabled": false
+    },
+    "perf": {
+      "tickAvgMs": 0.4,
+      "tickMaxMs": 8.24,
+      "slowTicks": 0,
+      "wsPeakPlayers": 7,
+      "wsInvalidMsgs": 0,
+      "wsRateLimited": 0
+    },
+    "combat": {
+      "kills": 507,
+      "deaths": 0,
+      "skills": 376,
+      "dodges": 29,
+      "potionsUsed": 12,
+      "bossHits": 0,
+      "damageDealt": 39925,
+      "damageTaken": 5970
+    },
+    "economy": {
+      "totalGold": 1835,
+      "totalPotions": 16,
+      "shopBuys": 9,
+      "topHoardedItem": {
+        "id": "croc-de-loup",
+        "maxStack": 11,
+        "total": 28
+      }
+    },
+    "coverage": {
+      "inGameBots": true,
+      "combatActive": true,
+      "skillsUsed": true,
+      "dodgeUsed": true,
+      "potionUsed": true,
+      "shopUsed": true,
+      "questsProgressed": true,
+      "bossEnabled": false,
+      "bossEngaged": false,
+      "deathsOccurred": false
+    },
+    "signals": [],
+    "serverCpuMsPerTick": 0.83,
+    "balance": {
+      "bots": 3,
+      "hours": 0.75,
+      "lives": 0,
+      "killsPerHour": 674.92,
+      "deathsPerHour": 0,
+      "xpPerHour": 22478.86,
+      "questXpShare": 0.56,
+      "restShare": 0.21,
+      "fightShare": 0.31,
+      "potionsUsedPerHour": 15.97,
+      "potionsBoughtPerHour": 11.98,
+      "potionsLootedPerHour": 1.33,
+      "gold": {
+        "mob": 1002.4,
+        "quest": 1903.63,
+        "sale": 0,
+        "potion": 143.77,
+        "gear": 319.49,
+        "death": 0,
+        "spentRatio": 0.16
+      },
+      "maxStack": 15,
+      "stuck": 0,
+      "level10H": null,
+      "capH": null,
+      "doneH": null,
+      "levels": {
+        "1": {
+          "n": 3,
+          "minutes": 0.47
+        },
+        "2": {
+          "n": 3,
+          "minutes": 0.76
+        },
+        "3": {
+          "n": 3,
+          "minutes": 1.7
+        },
+        "4": {
+          "n": 3,
+          "minutes": 4.82
+        },
+        "5": {
+          "n": 2,
+          "minutes": 6.75
+        }
+      },
+      "gear": {
+        "armor1": 0.12,
+        "weapon1": 0.07
+      },
+      "zones": {
+        "lisiere": {
+          "hours": 0.26,
+          "deaths": 0,
+          "deathsPerHour": 0,
+          "alive": 9.24,
+          "slots": 18,
+          "added": 0,
+          "hunters": 3.5,
+          "aliveRatio": 0.51
+        },
+        "bois-sombres": {
+          "hours": 0.39,
+          "deaths": 0,
+          "deathsPerHour": 0,
+          "alive": 17.58,
+          "slots": 20,
+          "added": 0,
+          "hunters": 2.02,
+          "aliveRatio": 0.88
+        },
+        "landes": {
+          "hours": 0,
+          "deaths": 0,
+          "deathsPerHour": 0,
+          "alive": 16,
+          "slots": 16,
+          "added": 0,
+          "hunters": 0,
+          "aliveRatio": 1
+        },
+        "falaises": {
+          "hours": 0,
+          "deaths": 0,
+          "deathsPerHour": 0,
+          "alive": 16,
+          "slots": 16,
+          "added": 0,
+          "hunters": 0,
+          "aliveRatio": 1
+        },
+        "marais": {
+          "hours": 0,
+          "deaths": 0,
+          "deathsPerHour": 0,
+          "alive": 24,
+          "slots": 24,
+          "added": 0,
+          "hunters": 0,
+          "aliveRatio": 1
+        },
+        "cretes": {
+          "hours": 0,
+          "deaths": 0,
+          "deathsPerHour": 0,
+          "alive": 24,
+          "slots": 24,
+          "added": 0,
+          "hunters": 0,
+          "aliveRatio": 1
+        }
+      },
+      "mobs": {
+        "sanglier": {
+          "level": 2,
+          "elite": false,
+          "kills": 367,
+          "deaths": 0,
+          "duels": 17,
+          "ttkS": 4.17,
+          "hpLost": 0.02
+        },
+        "vieux-solitaire": {
+          "level": 3,
+          "elite": true,
+          "kills": 6,
+          "deaths": 0,
+          "duels": 0,
+          "ttkS": null,
+          "hpLost": null
+        },
+        "loup-gris": {
+          "level": 4,
+          "elite": false,
+          "kills": 91,
+          "deaths": 0,
+          "duels": 18,
+          "ttkS": 6.31,
+          "hpLost": 0.25
+        },
+        "ours-brun": {
+          "level": 6,
+          "elite": false,
+          "kills": 43,
+          "deaths": 0,
+          "duels": 22,
+          "ttkS": 9.14,
+          "hpLost": 0.4
+        }
+      }
+    },
+    "anomalyCount": 0,
+    "bots": [
+      {
+        "name": "Bot-Aria",
+        "level": 6,
+        "xp": 343,
+        "gold": 659,
+        "hp": 3,
+        "maxHp": 220,
+        "dead": false,
+        "kills": 171,
+        "deaths": 0,
+        "questsDone": 25,
+        "potions": 3,
+        "skills": 127,
+        "dodges": 11,
+        "shopBuys": 3,
+        "bossHits": 0,
+        "damageDealt": 12848,
+        "damageTaken": 2006,
+        "distance": 1909,
+        "lastAction": "observe",
+        "quests": [
+          {
+            "id": "q-bienvenue",
+            "done": true,
+            "progress": [
+              0
+            ]
+          },
+          {
+            "id": "q-proclamation-edda",
+            "done": true,
+            "progress": [
+              0
+            ]
+          },
+          {
+            "id": "daily-chasse-lisiere",
+            "done": true,
+            "progress": [
+              8
+            ]
+          },
+          {
+            "id": "daily-recolte-lisiere",
+            "done": true,
+            "progress": [
+              0
+            ]
+          },
+          {
+            "id": "daily-pli-lisiere",
+            "done": true,
+            "progress": [
+              0
+            ]
+          },
+          {
+            "id": "q-sangliers",
+            "done": true,
+            "progress": [
+              6
+            ]
+          },
+          {
+            "id": "q-rapport-rowan",
+            "done": true,
+            "progress": [
+              0
+            ]
+          },
+          {
+            "id": "q-bon-bruni",
+            "done": true,
+            "progress": [
+              0
+            ]
+          },
+          {
+            "id": "q-couteau-rowan",
+            "done": true,
+            "progress": [
+              0
+            ]
+          },
+          {
+            "id": "q-colis-eclaireur",
+            "done": true,
+            "progress": [
+              0
+            ]
+          },
+          {
+            "id": "q-eclaireur",
+            "done": true,
+            "progress": [
+              10
+            ]
+          },
+          {
+            "id": "q-avis-perrin",
+            "done": true,
+            "progress": [
+              0
+            ]
+          },
+          {
+            "id": "q-defenses",
+            "done": true,
+            "progress": [
+              0
+            ]
+          },
+          {
+            "id": "daily-defi-edda",
+            "done": true,
+            "progress": [
+              12
+            ]
+          },
+          {
+            "id": "q-solitaire",
+            "done": true,
+            "progress": [
+              1
+            ]
+          },
+          {
+            "id": "q-piquets-perrin",
+            "done": true,
+            "progress": [
+              0
+            ]
+          },
+          {
+            "id": "q-lame",
+            "done": true,
+            "progress": [
+              0
+            ]
+          },
+          {
+            "id": "q-ordre-tomas",
+            "done": true,
+            "progress": [
+              0
+            ]
+          },
+          {
+            "id": "q-loups",
+            "done": true,
+            "progress": [
+              6
+            ]
+          },
+          {
+            "id": "q-renfort",
+            "done": true,
+            "progress": [
+              8
+            ]
+          },
+          {
+            "id": "q-crocs",
+            "done": true,
+            "progress": [
+              0
+            ]
+          },
+          {
+            "id": "daily-compagnon-edda",
+            "done": true,
+            "progress": [
+              0
+            ]
+          },
+          {
+            "id": "q-rapport-perrin",
+            "done": true,
+            "progress": [
+              0
+            ]
+          },
+          {
+            "id": "q-sentiers",
+            "done": true,
+            "progress": [
+              8,
+              3
+            ]
+          },
+          {
+            "id": "q-crocs-forge",
+            "done": true,
+            "progress": [
+              0
+            ]
+          },
+          {
+            "id": "q-ours",
+            "done": false,
+            "progress": [
+              0
+            ]
+          },
+          {
+            "id": "q-alpha",
+            "done": false,
+            "progress": [
+              0
+            ]
+          }
+        ],
+        "items": {
+          "potion-soin": 6,
+          "croc-de-loup": 8
+        }
+      },
+      {
+        "name": "Bot-Borin",
+        "level": 6,
+        "xp": 1108,
+        "gold": 713,
+        "hp": 188,
+        "maxHp": 220,
+        "dead": false,
+        "kills": 193,
+        "deaths": 0,
+        "questsDone": 26,
+        "potions": 4,
+        "skills": 126,
+        "dodges": 8,
+        "shopBuys": 3,
+        "bossHits": 0,
+        "damageDealt": 14443,
+        "damageTaken": 1626,
+        "distance": 2045,
+        "lastAction": "attaque basic",
+        "quests": [
+          {
+            "id": "q-bienvenue",
+            "done": true,
+            "progress": [
+              0
+            ]
+          },
+          {
+            "id": "q-proclamation-edda",
+            "done": true,
+            "progress": [
+              0
+            ]
+          },
+          {
+            "id": "daily-chasse-lisiere",
+            "done": true,
+            "progress": [
+              8
+            ]
+          },
+          {
+            "id": "daily-recolte-lisiere",
+            "done": true,
+            "progress": [
+              0
+            ]
+          },
+          {
+            "id": "daily-pli-lisiere",
+            "done": true,
+            "progress": [
+              0
+            ]
+          },
+          {
+            "id": "q-sangliers",
+            "done": true,
+            "progress": [
+              6
+            ]
+          },
+          {
+            "id": "q-rapport-rowan",
+            "done": true,
+            "progress": [
+              0
+            ]
+          },
+          {
+            "id": "q-bon-bruni",
+            "done": true,
+            "progress": [
+              0
+            ]
+          },
+          {
+            "id": "q-couteau-rowan",
+            "done": true,
+            "progress": [
+              0
+            ]
+          },
+          {
+            "id": "q-colis-eclaireur",
+            "done": true,
+            "progress": [
+              0
+            ]
+          },
+          {
+            "id": "q-eclaireur",
+            "done": true,
+            "progress": [
+              10
+            ]
+          },
+          {
+            "id": "q-avis-perrin",
+            "done": true,
+            "progress": [
+              0
+            ]
+          },
+          {
+            "id": "q-defenses",
+            "done": true,
+            "progress": [
+              0
+            ]
+          },
+          {
+            "id": "daily-defi-edda",
+            "done": true,
+            "progress": [
+              12
+            ]
+          },
+          {
+            "id": "q-solitaire",
+            "done": true,
+            "progress": [
+              1
+            ]
+          },
+          {
+            "id": "q-piquets-perrin",
+            "done": true,
+            "progress": [
+              0
+            ]
+          },
+          {
+            "id": "q-lame",
+            "done": true,
+            "progress": [
+              0
+            ]
+          },
+          {
+            "id": "q-ordre-tomas",
+            "done": true,
+            "progress": [
+              0
+            ]
+          },
+          {
+            "id": "q-loups",
+            "done": true,
+            "progress": [
+              6
+            ]
+          },
+          {
+            "id": "q-renfort",
+            "done": true,
+            "progress": [
+              8
+            ]
+          },
+          {
+            "id": "q-crocs",
+            "done": true,
+            "progress": [
+              0
+            ]
+          },
+          {
+            "id": "q-rapport-perrin",
+            "done": true,
+            "progress": [
+              0
+            ]
+          },
+          {
+            "id": "q-sentiers",
+            "done": true,
+            "progress": [
+              8,
+              3
+            ]
+          },
+          {
+            "id": "daily-compagnon-edda",
+            "done": true,
+            "progress": [
+              0
+            ]
+          },
+          {
+            "id": "q-crocs-forge",
+            "done": true,
+            "progress": [
+              0
+            ]
+          },
+          {
+            "id": "q-ours",
+            "done": true,
+            "progress": [
+              4
+            ]
+          },
+          {
+            "id": "q-alpha",
+            "done": false,
+            "progress": [
+              0
+            ]
+          },
+          {
+            "id": "q-avertissement-tomas",
+            "done": false,
+            "progress": [
+              0
+            ]
+          }
+        ],
+        "items": {
+          "potion-soin": 8,
+          "croc-de-loup": 11,
+          "defense-sanglier": 1,
+          "avertissement-de-tomas": 1
+        }
+      },
+      {
+        "name": "Bot-Selene",
+        "level": 5,
+        "xp": 1435,
+        "gold": 463,
+        "hp": 54,
+        "maxHp": 200,
+        "dead": false,
+        "kills": 143,
+        "deaths": 0,
+        "questsDone": 20,
+        "potions": 5,
+        "skills": 123,
+        "dodges": 10,
+        "shopBuys": 3,
+        "bossHits": 0,
+        "damageDealt": 12634,
+        "damageTaken": 2338,
+        "distance": 1396,
+        "lastAction": "observe",
+        "quests": [
+          {
+            "id": "q-bienvenue",
+            "done": true,
+            "progress": [
+              0
+            ]
+          },
+          {
+            "id": "q-proclamation-edda",
+            "done": true,
+            "progress": [
+              0
+            ]
+          },
+          {
+            "id": "daily-chasse-lisiere",
+            "done": true,
+            "progress": [
+              8
+            ]
+          },
+          {
+            "id": "daily-recolte-lisiere",
+            "done": true,
+            "progress": [
+              0
+            ]
+          },
+          {
+            "id": "daily-pli-lisiere",
+            "done": true,
+            "progress": [
+              0
+            ]
+          },
+          {
+            "id": "q-sangliers",
+            "done": true,
+            "progress": [
+              6
+            ]
+          },
+          {
+            "id": "q-rapport-rowan",
+            "done": true,
+            "progress": [
+              0
+            ]
+          },
+          {
+            "id": "q-bon-bruni",
+            "done": true,
+            "progress": [
+              0
+            ]
+          },
+          {
+            "id": "q-couteau-rowan",
+            "done": true,
+            "progress": [
+              0
+            ]
+          },
+          {
+            "id": "q-colis-eclaireur",
+            "done": true,
+            "progress": [
+              0
+            ]
+          },
+          {
+            "id": "q-eclaireur",
+            "done": true,
+            "progress": [
+              10
+            ]
+          },
+          {
+            "id": "q-avis-perrin",
+            "done": true,
+            "progress": [
+              0
+            ]
+          },
+          {
+            "id": "q-defenses",
+            "done": true,
+            "progress": [
+              0
+            ]
+          },
+          {
+            "id": "q-lame",
+            "done": true,
+            "progress": [
+              0
+            ]
+          },
+          {
+            "id": "daily-defi-edda",
+            "done": true,
+            "progress": [
+              12
+            ]
+          },
+          {
+            "id": "q-solitaire",
+            "done": false,
+            "progress": [
+              0
+            ]
+          },
+          {
+            "id": "q-piquets-perrin",
+            "done": true,
+            "progress": [
+              0
+            ]
+          },
+          {
+            "id": "q-ordre-tomas",
+            "done": true,
+            "progress": [
+              0
+            ]
+          },
+          {
+            "id": "q-loups",
+            "done": true,
+            "progress": [
+              6
+            ]
+          },
+          {
+            "id": "q-renfort",
+            "done": true,
+            "progress": [
+              8
+            ]
+          },
+          {
+            "id": "q-crocs",
+            "done": true,
+            "progress": [
+              0
+            ]
+          },
+          {
+            "id": "daily-compagnon-edda",
+            "done": false,
+            "progress": [
+              0
+            ]
+          },
+          {
+            "id": "q-sentiers",
+            "done": false,
+            "progress": [
+              3,
+              3
+            ]
+          }
+        ],
+        "items": {
+          "potion-soin": 2,
+          "croc-de-loup": 9
+        }
+      }
+    ],
+    "anomalies": []
+  },
+  "bots": [
+    {
+      "name": "CI-Bot-1",
+      "connected": true,
+      "connectedAtEnd": true,
+      "pingSamples": 180,
+      "pingAvgMs": 0,
+      "pingMaxMs": 2,
+      "level": 5,
+      "xp": 2004,
+      "xpToNext": 2500,
+      "kills": 287,
+      "questsAccepted": 23,
+      "questsDone": 21,
+      "deaths": 0,
+      "respawns": 0,
+      "potions": 5,
+      "shopBuys": 1,
+      "damageDealt": 17852,
+      "damageTaken": 774,
+      "distance": 2695.35976603107,
+      "casts": {
+        "basic": 912,
+        "skill": 161,
+        "dodge": 33
+      },
+      "reconnects": 0,
+      "wsErrors": 0,
+      "sold": 9,
+      "upgrades": 2
+    },
+    {
+      "name": "CI-Bot-2",
+      "connected": true,
+      "connectedAtEnd": true,
+      "pingSamples": 180,
+      "pingAvgMs": 1,
+      "pingMaxMs": 1,
+      "level": 5,
+      "xp": 2316,
+      "xpToNext": 2500,
+      "kills": 295,
+      "questsAccepted": 24,
+      "questsDone": 23,
+      "deaths": 0,
+      "respawns": 0,
+      "potions": 5,
+      "shopBuys": 1,
+      "damageDealt": 17445,
+      "damageTaken": 743,
+      "distance": 2855.580987137162,
+      "casts": {
+        "basic": 871,
+        "skill": 157,
+        "dodge": 15
+      },
+      "reconnects": 0,
+      "wsErrors": 0,
+      "sold": 11,
+      "upgrades": 2
+    },
+    {
+      "name": "CI-Bot-3",
+      "connected": true,
+      "connectedAtEnd": true,
+      "pingSamples": 179,
+      "pingAvgMs": 1,
+      "pingMaxMs": 2,
+      "level": 5,
+      "xp": 1696,
+      "xpToNext": 2500,
+      "kills": 277,
+      "questsAccepted": 23,
+      "questsDone": 20,
+      "deaths": 0,
+      "respawns": 0,
+      "potions": 7,
+      "shopBuys": 2,
+      "damageDealt": 17857,
+      "damageTaken": 789,
+      "distance": 2799.2319468615883,
+      "casts": {
+        "basic": 879,
+        "skill": 154,
+        "dodge": 15
+      },
+      "reconnects": 0,
+      "wsErrors": 0,
+      "sold": 14,
+      "upgrades": 2
+    },
+    {
+      "name": "CI-Bot-4",
+      "connected": true,
+      "connectedAtEnd": true,
+      "pingSamples": 179,
+      "pingAvgMs": 0,
+      "pingMaxMs": 2,
+      "level": 5,
+      "xp": 2285,
+      "xpToNext": 2500,
+      "kills": 306,
+      "questsAccepted": 24,
+      "questsDone": 23,
+      "deaths": 0,
+      "respawns": 0,
+      "potions": 8,
+      "shopBuys": 2,
+      "damageDealt": 16905,
+      "damageTaken": 977,
+      "distance": 2856.9458341018812,
+      "casts": {
+        "basic": 878,
+        "skill": 155,
+        "dodge": 26
+      },
+      "reconnects": 0,
+      "wsErrors": 0,
+      "sold": 7,
+      "upgrades": 2
+    }
+  ],
+  "needsAiTriage": true,
+  "triageReasons": [
+    "mode=local"
+  ],
+  "balanceFindings": {
+    "solo": [
+      {
+        "id": "morts",
+        "path": "deathsPerHour",
+        "value": 6.31,
+        "range": "0.5 à 3",
+        "label": "Morts par heure et par bot",
+        "constant": "voir les lignes par zone : assistRange du monstre de meute de la pire zone, sinon damage de son type le plus meurtrier (server/src/mobs.ts)",
+        "step": "±1 u, sinon ±10 %",
+        "scenario": "solo",
+        "command": "npm run sim -- --worlds 12 --bots 1 --hours 9 --seed 1"
+      },
+      {
+        "id": "morts-bois-sombres",
+        "path": "zones.bois-sombres.deathsPerHour",
+        "value": 5.15,
+        "range": "≤ 4",
+        "label": "Morts par heure passée au Bois des Ombres",
+        "constant": "assistRange du loup gris, sinon damage du type le plus meurtrier de la zone (server/src/mobs.ts)",
+        "step": "−1 u, sinon −10 %",
+        "scenario": "solo",
+        "command": "npm run sim -- --worlds 12 --bots 1 --hours 9 --seed 1"
+      },
+      {
+        "id": "morts-landes",
+        "path": "zones.landes.deathsPerHour",
+        "value": 4.16,
+        "range": "≤ 4",
+        "label": "Morts par heure passée dans les Landes de Brume",
+        "constant": "assistRange du loup de brume, sinon damage du type le plus meurtrier de la zone (server/src/mobs.ts)",
+        "step": "−1 u, sinon −10 %",
+        "scenario": "solo",
+        "command": "npm run sim -- --worlds 12 --bots 1 --hours 9 --seed 1"
+      },
+      {
+        "id": "morts-falaises",
+        "path": "zones.falaises.deathsPerHour",
+        "value": 5.8,
+        "range": "≤ 4",
+        "label": "Morts par heure passée aux Falaises du Sud",
+        "constant": "damage du type le plus meurtrier de la zone (server/src/mobs.ts)",
+        "step": "−10 %",
+        "scenario": "solo",
+        "command": "npm run sim -- --worlds 12 --bots 1 --hours 9 --seed 1"
+      },
+      {
+        "id": "morts-marais",
+        "path": "zones.marais.deathsPerHour",
+        "value": 12.16,
+        "range": "≤ 4",
+        "label": "Morts par heure passée au Marais du Couchant",
+        "constant": "damage du type le plus meurtrier de la zone (server/src/mobs.ts)",
+        "step": "−10 %",
+        "scenario": "solo",
+        "command": "npm run sim -- --worlds 12 --bots 1 --hours 9 --seed 1"
+      },
+      {
+        "id": "pv-perdus",
+        "path": "mobs.harfang.hpLost",
+        "value": 0.13,
+        "range": "0.15 à 0.35",
+        "label": "Part des PV max perdue dans un duel contre un monstre ordinaire",
+        "constant": "damage du type (server/src/mobs.ts)",
+        "step": "±10 % (au moins ±1)",
+        "scenario": "solo",
+        "command": "npm run sim -- --worlds 12 --bots 1 --hours 9 --seed 1"
+      },
+      {
+        "id": "pv-perdus-sanglier",
+        "path": "mobs.sanglier.hpLost",
+        "value": 0.02,
+        "range": "0.04 à 0.15",
+        "label": "Part des PV max perdue dans un duel contre un sanglier (zone d’apprentissage, la Lisière prime)",
+        "constant": "damage du sanglier (server/src/mobs.ts)",
+        "step": "±1",
+        "scenario": "solo",
+        "command": "npm run sim -- --worlds 12 --bots 1 --hours 9 --seed 1"
+      },
+      {
+        "id": "niveau-1",
+        "path": "levels.1.minutes",
+        "value": 0.38,
+        "range": "0.4 à 0.8",
+        "label": "Durée du niveau 1 (min) : cible 0,6 ±35 %",
+        "constant": "XP de la quête principale de ce niveau (server/src/gameplay.ts) ; si trois niveaux consécutifs dérivent, coefficient de xpToNext (server/src/combat.ts)",
+        "step": "±15 % ; ±10 %",
+        "scenario": "solo",
+        "command": "npm run sim -- --worlds 12 --bots 1 --hours 9 --seed 1"
+      },
+      {
+        "id": "niveau-3",
+        "path": "levels.3.minutes",
+        "value": 1.22,
+        "range": "2.6 à 5.4",
+        "label": "Durée du niveau 3 (min) : cible 4 ±35 %",
+        "constant": "XP de la quête principale de ce niveau (server/src/gameplay.ts) ; si trois niveaux consécutifs dérivent, coefficient de xpToNext (server/src/combat.ts)",
+        "step": "±15 % ; ±10 %",
+        "scenario": "solo",
+        "command": "npm run sim -- --worlds 12 --bots 1 --hours 9 --seed 1"
+      },
+      {
+        "id": "niveau-7",
+        "path": "levels.7.minutes",
+        "value": 4.87,
+        "range": "9.5 à 19.7",
+        "label": "Durée du niveau 7 (min) : cible 14,6 ±35 %",
+        "constant": "XP de la quête principale de ce niveau (server/src/gameplay.ts) ; si trois niveaux consécutifs dérivent, coefficient de xpToNext (server/src/combat.ts)",
+        "step": "±15 % ; ±10 %",
+        "scenario": "solo",
+        "command": "npm run sim -- --worlds 12 --bots 1 --hours 9 --seed 1"
+      },
+      {
+        "id": "niveau-9",
+        "path": "levels.9.minutes",
+        "value": 9.68,
+        "range": "9.8 à 20.3",
+        "label": "Durée du niveau 9 (min) : cible 15 ±35 %",
+        "constant": "XP de la quête principale de ce niveau (server/src/gameplay.ts) ; si trois niveaux consécutifs dérivent, coefficient de xpToNext (server/src/combat.ts)",
+        "step": "±15 % ; ±10 %",
+        "scenario": "solo",
+        "command": "npm run sim -- --worlds 12 --bots 1 --hours 9 --seed 1"
+      },
+      {
+        "id": "niveau-10",
+        "path": "levels.10.minutes",
+        "value": 7.48,
+        "range": "15 à 31.2",
+        "label": "Durée du niveau 10 (min) : cible 23,1 ±35 %",
+        "constant": "XP de la quête principale de ce niveau (server/src/gameplay.ts) ; si trois niveaux consécutifs dérivent, coefficient de xpToNext (server/src/combat.ts)",
+        "step": "±15 % ; ±10 %",
+        "scenario": "solo",
+        "command": "npm run sim -- --worlds 12 --bots 1 --hours 9 --seed 1"
+      },
+      {
+        "id": "niveau-11",
+        "path": "levels.11.minutes",
+        "value": 18.54,
+        "range": "20.9 à 43.5",
+        "label": "Durée du niveau 11 (min) : cible 32,2 ±35 %",
+        "constant": "XP de la quête principale de ce niveau (server/src/gameplay.ts) ; si trois niveaux consécutifs dérivent, coefficient de xpToNext (server/src/combat.ts)",
+        "step": "±15 % ; ±10 %",
+        "scenario": "solo",
+        "command": "npm run sim -- --worlds 12 --bots 1 --hours 9 --seed 1"
+      },
+      {
+        "id": "niveau-13",
+        "path": "levels.13.minutes",
+        "value": 12.19,
+        "range": "21.6 à 44.8",
+        "label": "Durée du niveau 13 (min) : cible 33,2 ±35 %",
+        "constant": "XP de la quête principale de ce niveau (server/src/gameplay.ts) ; si trois niveaux consécutifs dérivent, coefficient de xpToNext (server/src/combat.ts)",
+        "step": "±15 % ; ±10 %",
+        "scenario": "solo",
+        "command": "npm run sim -- --worlds 12 --bots 1 --hours 9 --seed 1"
+      },
+      {
+        "id": "niveau-14",
+        "path": "levels.14.minutes",
+        "value": 20.76,
+        "range": "29.3 à 60.9",
+        "label": "Durée du niveau 14 (min) : cible 45,1 ±35 %",
+        "constant": "XP de la quête principale de ce niveau (server/src/gameplay.ts) ; si trois niveaux consécutifs dérivent, coefficient de xpToNext (server/src/combat.ts)",
+        "step": "±15 % ; ±10 %",
+        "scenario": "solo",
+        "command": "npm run sim -- --worlds 12 --bots 1 --hours 9 --seed 1"
+      },
+      {
+        "id": "niveau-10-atteint",
+        "path": "level10H",
+        "value": 0.79,
+        "range": "0.8 à 1.7",
+        "label": "Niveau 10 atteint (h)",
+        "constant": "coefficient de xpToNext (server/src/combat.ts)",
+        "step": "±10 %",
+        "scenario": "solo",
+        "command": "npm run sim -- --worlds 12 --bots 1 --hours 9 --seed 1"
+      },
+      {
+        "id": "niveau-max",
+        "path": "capH",
+        "value": 2.73,
+        "range": "3.4 à 6",
+        "label": "Niveau maximal atteint (h)",
+        "constant": "coefficient de xpToNext (server/src/combat.ts)",
+        "step": "±10 %",
+        "scenario": "solo",
+        "command": "npm run sim -- --worlds 12 --bots 1 --hours 9 --seed 1"
+      },
+      {
+        "id": "contenu-epuise",
+        "path": "doneH",
+        "value": 2.95,
+        "range": "3.4 à 6",
+        "label": "Contenu épuisé : niveau maximal, quêtes finies, équipement complet (h)",
+        "constant": "or du palier 5 d’équipement (server/src/gameplay.ts)",
+        "step": "±15 %",
+        "scenario": "solo",
+        "command": "npm run sim -- --worlds 12 --bots 1 --hours 9 --seed 1"
+      },
+      {
+        "id": "part-quetes",
+        "path": "questXpShare",
+        "value": 0.5,
+        "range": "0.2 à 0.45",
+        "label": "Part des quêtes dans l’XP",
+        "constant": "XP des quêtes de la zone en défaut (server/src/gameplay.ts)",
+        "step": "±15 %",
+        "scenario": "solo",
+        "command": "npm run sim -- --worlds 12 --bots 1 --hours 9 --seed 1"
+      }
+    ],
+    "foule": [
+      {
+        "id": "foule-xp",
+        "path": "xpPerHour",
+        "value": 48169.14,
+        "range": "21600 à 37800",
+        "label": "XP par heure et par bot, entre 0,8 et 1,4 fois le solo (27 000 mesurés par le scénario A)",
+        "constant": "bonus de groupe par contributeur, groupXpBonus (server/src/combat.ts)",
+        "step": "±0,05",
+        "scenario": "foule",
+        "command": "npm run sim -- --worlds 1 --bots 100 --hours 4 --seed 1 --stagger 60"
+      },
+      {
+        "id": "foule-vivants-falaises",
+        "path": "zones.falaises.aliveRatio",
+        "value": 0.49,
+        "range": "0.5 à 0.85",
+        "label": "Monstres vivants / emplacements, zone d’au moins 5 chasseurs (Falaises)",
+        "constant": "MOBS_PER_HUNTER (server/src/mobs.ts)",
+        "step": "±0,5",
+        "scenario": "foule",
+        "command": "npm run sim -- --worlds 1 --bots 100 --hours 4 --seed 1 --stagger 60"
+      },
+      {
+        "id": "foule-morts-par-zone",
+        "path": "zones.landes.deathsPerHour",
+        "value": 7.49,
+        "range": "≤ 4",
+        "label": "Morts par heure passée dans la zone",
+        "constant": "assistRange du monstre de meute de la zone, sinon damage du type le plus meurtrier (server/src/mobs.ts)",
+        "step": "−1 u, sinon −10 %",
+        "scenario": "foule",
+        "command": "npm run sim -- --worlds 1 --bots 100 --hours 4 --seed 1 --stagger 60"
+      },
+      {
+        "id": "foule-morts-par-zone",
+        "path": "zones.marais.deathsPerHour",
+        "value": 4.27,
+        "range": "≤ 4",
+        "label": "Morts par heure passée dans la zone",
+        "constant": "assistRange du monstre de meute de la zone, sinon damage du type le plus meurtrier (server/src/mobs.ts)",
+        "step": "−1 u, sinon −10 %",
+        "scenario": "foule",
+        "command": "npm run sim -- --worlds 1 --bots 100 --hours 4 --seed 1 --stagger 60"
+      }
+    ]
+  }
+}

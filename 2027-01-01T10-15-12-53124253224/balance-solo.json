@@ -1,0 +1,851 @@
+{
+ "options": {
+  "worlds": 12,
+  "bots": 1,
+  "hours": 9,
+  "seed": 1,
+  "stagger": 0
+ },
+ "balance": {
+  "bots": 12,
+  "hours": 107.06,
+  "lives": 25,
+  "killsPerHour": 273.42,
+  "deathsPerHour": 6.31,
+  "xpPerHour": 41583.36,
+  "questXpShare": 0.5,
+  "restShare": 0.36,
+  "fightShare": 0.52,
+  "potionsUsedPerHour": 21.77,
+  "potionsBoughtPerHour": 11.89,
+  "potionsLootedPerHour": 2.98,
+  "gold": {
+   "mob": 2399.47,
+   "quest": 1015.3,
+   "sale": 228.07,
+   "potion": 379.12,
+   "gear": 2711.91,
+   "death": 386.62,
+   "spentRatio": 0.95
+  },
+  "maxStack": 99,
+  "stuck": 0,
+  "level10H": 0.79,
+  "capH": 2.73,
+  "doneH": 2.95,
+  "levels": {
+   "1": {
+    "n": 37,
+    "minutes": 0.38
+   },
+   "2": {
+    "n": 37,
+    "minutes": 0.63
+   },
+   "3": {
+    "n": 36,
+    "minutes": 1.22
+   },
+   "4": {
+    "n": 36,
+    "minutes": 3.46
+   },
+   "5": {
+    "n": 35,
+    "minutes": 8.14
+   },
+   "6": {
+    "n": 34,
+    "minutes": 7.22
+   },
+   "7": {
+    "n": 33,
+    "minutes": 4.87
+   },
+   "8": {
+    "n": 32,
+    "minutes": 12.04
+   },
+   "9": {
+    "n": 32,
+    "minutes": 9.68
+   },
+   "10": {
+    "n": 32,
+    "minutes": 7.48
+   },
+   "11": {
+    "n": 32,
+    "minutes": 18.54
+   },
+   "12": {
+    "n": 31,
+    "minutes": 31.48
+   },
+   "13": {
+    "n": 31,
+    "minutes": 12.19
+   },
+   "14": {
+    "n": 30,
+    "minutes": 20.76
+   },
+   "15": {
+    "n": 28,
+    "minutes": 27.67
+   }
+  },
+  "gear": {
+   "armor1": 0.05,
+   "armor2": 0.34,
+   "armor3": 0.81,
+   "armor4": 1.79,
+   "armor5": 2.5,
+   "weapon1": 0.04,
+   "weapon2": 0.19,
+   "weapon3": 0.72,
+   "weapon4": 1.45,
+   "weapon5": 2.92
+  },
+  "zones": {
+   "lisiere": {
+    "hours": 2.53,
+    "deaths": 0,
+    "deathsPerHour": 0,
+    "alive": 17.94,
+    "slots": 18,
+    "added": 0,
+    "hunters": 0.02,
+    "aliveRatio": 1
+   },
+   "bois-sombres": {
+    "hours": 8.93,
+    "deaths": 46,
+    "deathsPerHour": 5.15,
+    "alive": 19.89,
+    "slots": 20,
+    "added": 0,
+    "hunters": 0.08,
+    "aliveRatio": 0.99
+   },
+   "landes": {
+    "hours": 6.73,
+    "deaths": 28,
+    "deathsPerHour": 4.16,
+    "alive": 15.92,
+    "slots": 16,
+    "added": 0,
+    "hunters": 0.06,
+    "aliveRatio": 0.99
+   },
+   "falaises": {
+    "hours": 7.42,
+    "deaths": 43,
+    "deathsPerHour": 5.8,
+    "alive": 15.87,
+    "slots": 16,
+    "added": 0,
+    "hunters": 0.07,
+    "aliveRatio": 0.99
+   },
+   "marais": {
+    "hours": 30.25,
+    "deaths": 368,
+    "deathsPerHour": 12.16,
+    "alive": 23.63,
+    "slots": 24,
+    "added": 0,
+    "hunters": 0.28,
+    "aliveRatio": 0.98
+   },
+   "cretes": {
+    "hours": 41.91,
+    "deaths": 140,
+    "deathsPerHour": 3.34,
+    "alive": 23.38,
+    "slots": 24,
+    "added": 0,
+    "hunters": 0.39,
+    "aliveRatio": 0.97
+   }
+  },
+  "mobs": {
+   "sanglier": {
+    "level": 2,
+    "elite": false,
+    "kills": 1864,
+    "deaths": 0,
+    "duels": 842,
+    "ttkS": 3.92,
+    "hpLost": 0.02
+   },
+   "vieux-solitaire": {
+    "level": 3,
+    "elite": true,
+    "kills": 54,
+    "deaths": 0,
+    "duels": 20,
+    "ttkS": 10.17,
+    "hpLost": 0.4
+   },
+   "loup-gris": {
+    "level": 4,
+    "elite": false,
+    "kills": 2033,
+    "deaths": 21,
+    "duels": 881,
+    "ttkS": 5.29,
+    "hpLost": 0.19
+   },
+   "ours-brun": {
+    "level": 6,
+    "elite": false,
+    "kills": 1052,
+    "deaths": 33,
+    "duels": 566,
+    "ttkS": 7.41,
+    "hpLost": 0.3
+   },
+   "croc-noir": {
+    "level": 7,
+    "elite": true,
+    "kills": 35,
+    "deaths": 1,
+    "duels": 24,
+    "ttkS": 14.28,
+    "hpLost": 0.6
+   },
+   "loup-de-brume": {
+    "level": 7,
+    "elite": false,
+    "kills": 1637,
+    "deaths": 2,
+    "duels": 1001,
+    "ttkS": 5.9,
+    "hpLost": 0.22
+   },
+   "oeil-pale": {
+    "level": 9,
+    "elite": true,
+    "kills": 32,
+    "deaths": 17,
+    "duels": 21,
+    "ttkS": 15.65,
+    "hpLost": 0.64
+   },
+   "harfang": {
+    "level": 8,
+    "elite": false,
+    "kills": 1223,
+    "deaths": 12,
+    "duels": 400,
+    "ttkS": 5.86,
+    "hpLost": 0.13
+   },
+   "ours-des-falaises": {
+    "level": 9,
+    "elite": false,
+    "kills": 1219,
+    "deaths": 11,
+    "duels": 478,
+    "ttkS": 8.41,
+    "hpLost": 0.23
+   },
+   "patriarche": {
+    "level": 10,
+    "elite": true,
+    "kills": 35,
+    "deaths": 20,
+    "duels": 15,
+    "ttkS": 20.33,
+    "hpLost": 0.5
+   },
+   "vipere-des-roseaux": {
+    "level": 11,
+    "elite": false,
+    "kills": 4556,
+    "deaths": 29,
+    "duels": 2924,
+    "ttkS": 6.71,
+    "hpLost": 0.24
+   },
+   "tortue-des-vases": {
+    "level": 12,
+    "elite": false,
+    "kills": 2966,
+    "deaths": 256,
+    "duels": 1932,
+    "ttkS": 9.83,
+    "hpLost": 0.3
+   },
+   "vieille-ecaille": {
+    "level": 13,
+    "elite": true,
+    "kills": 31,
+    "deaths": 83,
+    "duels": 22,
+    "ttkS": 23.68,
+    "hpLost": 0.81
+   },
+   "lynx-des-neiges": {
+    "level": 14,
+    "elite": false,
+    "kills": 7739,
+    "deaths": 74,
+    "duels": 4259,
+    "ttkS": 7.57,
+    "hpLost": 0.19
+   },
+   "cerf-de-givre": {
+    "level": 15,
+    "elite": false,
+    "kills": 4764,
+    "deaths": 83,
+    "duels": 2591,
+    "ttkS": 9.56,
+    "hpLost": 0.22
+   },
+   "griffe-blanche": {
+    "level": 16,
+    "elite": true,
+    "kills": 33,
+    "deaths": 34,
+    "duels": 22,
+    "ttkS": 23.67,
+    "hpLost": 0.93
+   }
+  }
+ },
+ "anomalies": [],
+ "perf": {
+  "steps": 7776000,
+  "stepAvgMs": 0.066,
+  "stepMaxMs": 5.735,
+  "lastHourAvgMs": 0.065,
+  "lastHourMaxMs": 5.516,
+  "mobs": 124,
+  "cpuS": 520.7,
+  "wallS": 513.6
+ },
+ "scenario": "solo",
+ "checks": [
+  {
+   "id": "morts",
+   "path": "deathsPerHour",
+   "value": 6.31,
+   "min": 0.5,
+   "max": 3,
+   "ok": false
+  },
+  {
+   "id": "morts-lisiere",
+   "path": "zones.lisiere.deathsPerHour",
+   "value": 0,
+   "max": 0,
+   "ok": true
+  },
+  {
+   "id": "morts-bois-sombres",
+   "path": "zones.bois-sombres.deathsPerHour",
+   "value": 5.15,
+   "max": 4,
+   "ok": false
+  },
+  {
+   "id": "morts-landes",
+   "path": "zones.landes.deathsPerHour",
+   "value": 4.16,
+   "max": 4,
+   "ok": false
+  },
+  {
+   "id": "morts-falaises",
+   "path": "zones.falaises.deathsPerHour",
+   "value": 5.8,
+   "max": 4,
+   "ok": false
+  },
+  {
+   "id": "morts-marais",
+   "path": "zones.marais.deathsPerHour",
+   "value": 12.16,
+   "max": 4,
+   "ok": false
+  },
+  {
+   "id": "morts-cretes",
+   "path": "zones.cretes.deathsPerHour",
+   "value": 3.34,
+   "max": 4,
+   "ok": true
+  },
+  {
+   "id": "morts-marais-plancher",
+   "path": "zones.marais.deathsPerHour",
+   "value": 12.16,
+   "min": 0.1,
+   "ok": true
+  },
+  {
+   "id": "morts-cretes-plancher",
+   "path": "zones.cretes.deathsPerHour",
+   "value": 3.34,
+   "min": 0.1,
+   "ok": true
+  },
+  {
+   "id": "duel-lisiere",
+   "path": "mobs.sanglier.ttkS",
+   "value": 3.92,
+   "min": 3.5,
+   "max": 5,
+   "ok": true
+  },
+  {
+   "id": "duel-ordinaire",
+   "path": "mobs.loup-gris.ttkS",
+   "value": 5.29,
+   "min": 5,
+   "max": 10,
+   "ok": true
+  },
+  {
+   "id": "duel-ordinaire",
+   "path": "mobs.ours-brun.ttkS",
+   "value": 7.41,
+   "min": 5,
+   "max": 10,
+   "ok": true
+  },
+  {
+   "id": "duel-ordinaire",
+   "path": "mobs.loup-de-brume.ttkS",
+   "value": 5.9,
+   "min": 5,
+   "max": 10,
+   "ok": true
+  },
+  {
+   "id": "duel-ordinaire",
+   "path": "mobs.harfang.ttkS",
+   "value": 5.86,
+   "min": 5,
+   "max": 10,
+   "ok": true
+  },
+  {
+   "id": "duel-ordinaire",
+   "path": "mobs.ours-des-falaises.ttkS",
+   "value": 8.41,
+   "min": 5,
+   "max": 10,
+   "ok": true
+  },
+  {
+   "id": "duel-ordinaire",
+   "path": "mobs.vipere-des-roseaux.ttkS",
+   "value": 6.71,
+   "min": 5,
+   "max": 10,
+   "ok": true
+  },
+  {
+   "id": "duel-ordinaire",
+   "path": "mobs.tortue-des-vases.ttkS",
+   "value": 9.83,
+   "min": 5,
+   "max": 10,
+   "ok": true
+  },
+  {
+   "id": "duel-ordinaire",
+   "path": "mobs.lynx-des-neiges.ttkS",
+   "value": 7.57,
+   "min": 5,
+   "max": 10,
+   "ok": true
+  },
+  {
+   "id": "duel-ordinaire",
+   "path": "mobs.cerf-de-givre.ttkS",
+   "value": 9.56,
+   "min": 5,
+   "max": 10,
+   "ok": true
+  },
+  {
+   "id": "pv-perdus",
+   "path": "mobs.loup-gris.hpLost",
+   "value": 0.19,
+   "min": 0.15,
+   "max": 0.35,
+   "ok": true
+  },
+  {
+   "id": "pv-perdus",
+   "path": "mobs.ours-brun.hpLost",
+   "value": 0.3,
+   "min": 0.15,
+   "max": 0.35,
+   "ok": true
+  },
+  {
+   "id": "pv-perdus",
+   "path": "mobs.loup-de-brume.hpLost",
+   "value": 0.22,
+   "min": 0.15,
+   "max": 0.35,
+   "ok": true
+  },
+  {
+   "id": "pv-perdus",
+   "path": "mobs.harfang.hpLost",
+   "value": 0.13,
+   "min": 0.15,
+   "max": 0.35,
+   "ok": false
+  },
+  {
+   "id": "pv-perdus",
+   "path": "mobs.ours-des-falaises.hpLost",
+   "value": 0.23,
+   "min": 0.15,
+   "max": 0.35,
+   "ok": true
+  },
+  {
+   "id": "pv-perdus",
+   "path": "mobs.vipere-des-roseaux.hpLost",
+   "value": 0.24,
+   "min": 0.15,
+   "max": 0.35,
+   "ok": true
+  },
+  {
+   "id": "pv-perdus",
+   "path": "mobs.tortue-des-vases.hpLost",
+   "value": 0.3,
+   "min": 0.15,
+   "max": 0.35,
+   "ok": true
+  },
+  {
+   "id": "pv-perdus",
+   "path": "mobs.lynx-des-neiges.hpLost",
+   "value": 0.19,
+   "min": 0.15,
+   "max": 0.35,
+   "ok": true
+  },
+  {
+   "id": "pv-perdus",
+   "path": "mobs.cerf-de-givre.hpLost",
+   "value": 0.22,
+   "min": 0.15,
+   "max": 0.35,
+   "ok": true
+  },
+  {
+   "id": "pv-perdus-sanglier",
+   "path": "mobs.sanglier.hpLost",
+   "value": 0.02,
+   "min": 0.04,
+   "max": 0.15,
+   "ok": false
+  },
+  {
+   "id": "duel-elite",
+   "path": "mobs.vieux-solitaire.ttkS",
+   "value": 10.17,
+   "min": 10,
+   "max": 25,
+   "ok": true
+  },
+  {
+   "id": "duel-elite",
+   "path": "mobs.croc-noir.ttkS",
+   "value": 14.28,
+   "min": 10,
+   "max": 25,
+   "ok": true
+  },
+  {
+   "id": "duel-elite",
+   "path": "mobs.oeil-pale.ttkS",
+   "value": 15.65,
+   "min": 10,
+   "max": 25,
+   "ok": true
+  },
+  {
+   "id": "duel-elite",
+   "path": "mobs.patriarche.ttkS",
+   "value": 20.33,
+   "min": 10,
+   "max": 25,
+   "ok": true
+  },
+  {
+   "id": "duel-elite",
+   "path": "mobs.vieille-ecaille.ttkS",
+   "value": 23.68,
+   "min": 10,
+   "max": 25,
+   "ok": true
+  },
+  {
+   "id": "duel-elite",
+   "path": "mobs.griffe-blanche.ttkS",
+   "value": 23.67,
+   "min": 10,
+   "max": 25,
+   "ok": true
+  },
+  {
+   "id": "pv-perdus-elite",
+   "path": "mobs.vieux-solitaire.hpLost",
+   "value": 0.4,
+   "min": 0.4,
+   "max": 0.95,
+   "ok": true
+  },
+  {
+   "id": "pv-perdus-elite",
+   "path": "mobs.croc-noir.hpLost",
+   "value": 0.6,
+   "min": 0.4,
+   "max": 0.95,
+   "ok": true
+  },
+  {
+   "id": "pv-perdus-elite",
+   "path": "mobs.oeil-pale.hpLost",
+   "value": 0.64,
+   "min": 0.4,
+   "max": 0.95,
+   "ok": true
+  },
+  {
+   "id": "pv-perdus-elite",
+   "path": "mobs.patriarche.hpLost",
+   "value": 0.5,
+   "min": 0.4,
+   "max": 0.95,
+   "ok": true
+  },
+  {
+   "id": "pv-perdus-elite",
+   "path": "mobs.vieille-ecaille.hpLost",
+   "value": 0.81,
+   "min": 0.4,
+   "max": 0.95,
+   "ok": true
+  },
+  {
+   "id": "pv-perdus-elite",
+   "path": "mobs.griffe-blanche.hpLost",
+   "value": 0.93,
+   "min": 0.4,
+   "max": 0.95,
+   "ok": true
+  },
+  {
+   "id": "niveau-1",
+   "path": "levels.1.minutes",
+   "value": 0.38,
+   "min": 0.4,
+   "max": 0.8,
+   "ok": false
+  },
+  {
+   "id": "niveau-2",
+   "path": "levels.2.minutes",
+   "value": 0.63,
+   "min": 0.5,
+   "max": 1.1,
+   "ok": true
+  },
+  {
+   "id": "niveau-3",
+   "path": "levels.3.minutes",
+   "value": 1.22,
+   "min": 2.6,
+   "max": 5.4,
+   "ok": false
+  },
+  {
+   "id": "niveau-4",
+   "path": "levels.4.minutes",
+   "value": 3.46,
+   "min": 3.4,
+   "max": 7.2,
+   "ok": true
+  },
+  {
+   "id": "niveau-5",
+   "path": "levels.5.minutes",
+   "value": 8.14,
+   "min": 6.9,
+   "max": 14.3,
+   "ok": true
+  },
+  {
+   "id": "niveau-6",
+   "path": "levels.6.minutes",
+   "value": 7.22,
+   "min": 3.8,
+   "max": 8,
+   "ok": true
+  },
+  {
+   "id": "niveau-7",
+   "path": "levels.7.minutes",
+   "value": 4.87,
+   "min": 9.5,
+   "max": 19.7,
+   "ok": false
+  },
+  {
+   "id": "niveau-8",
+   "path": "levels.8.minutes",
+   "value": 12.04,
+   "min": 10.5,
+   "max": 21.7,
+   "ok": true
+  },
+  {
+   "id": "niveau-9",
+   "path": "levels.9.minutes",
+   "value": 9.68,
+   "min": 9.8,
+   "max": 20.3,
+   "ok": false
+  },
+  {
+   "id": "niveau-10",
+   "path": "levels.10.minutes",
+   "value": 7.48,
+   "min": 15,
+   "max": 31.2,
+   "ok": false
+  },
+  {
+   "id": "niveau-11",
+   "path": "levels.11.minutes",
+   "value": 18.54,
+   "min": 20.9,
+   "max": 43.5,
+   "ok": false
+  },
+  {
+   "id": "niveau-12",
+   "path": "levels.12.minutes",
+   "value": 31.48,
+   "min": 20.4,
+   "max": 42.4,
+   "ok": true
+  },
+  {
+   "id": "niveau-13",
+   "path": "levels.13.minutes",
+   "value": 12.19,
+   "min": 21.6,
+   "max": 44.8,
+   "ok": false
+  },
+  {
+   "id": "niveau-14",
+   "path": "levels.14.minutes",
+   "value": 20.76,
+   "min": 29.3,
+   "max": 60.9,
+   "ok": false
+  },
+  {
+   "id": "niveau-15",
+   "path": "levels.15.minutes",
+   "value": 27.67,
+   "min": 23.3,
+   "max": 48.5,
+   "ok": true
+  },
+  {
+   "id": "niveau-10-atteint",
+   "path": "level10H",
+   "value": 0.79,
+   "min": 0.8,
+   "max": 1.7,
+   "ok": false
+  },
+  {
+   "id": "niveau-max",
+   "path": "capH",
+   "value": 2.73,
+   "min": 3.4,
+   "max": 6,
+   "ok": false
+  },
+  {
+   "id": "contenu-epuise",
+   "path": "doneH",
+   "value": 2.95,
+   "min": 3.4,
+   "max": 6,
+   "ok": false
+  },
+  {
+   "id": "part-quetes",
+   "path": "questXpShare",
+   "value": 0.5,
+   "min": 0.2,
+   "max": 0.45,
+   "ok": false
+  },
+  {
+   "id": "or-depense",
+   "path": "gold.spentRatio",
+   "value": 0.95,
+   "min": 0.6,
+   "max": 1.1,
+   "ok": true
+  },
+  {
+   "id": "potions-achetees",
+   "path": "potionsBoughtPerHour",
+   "value": 11.89,
+   "min": 3,
+   "max": 15,
+   "ok": true
+  },
+  {
+   "id": "pile-max",
+   "path": "maxStack",
+   "value": 99,
+   "max": 100,
+   "ok": true
+  },
+  {
+   "id": "repos",
+   "path": "restShare",
+   "value": 0.36,
+   "min": 0.3,
+   "max": 0.5,
+   "ok": true
+  },
+  {
+   "id": "kills",
+   "path": "killsPerHour",
+   "value": 273.42,
+   "min": 180,
+   "max": 320,
+   "ok": true
+  },
+  {
+   "id": "blocages",
+   "path": "stuck",
+   "value": 0,
+   "max": 0,
+   "ok": true
+  }
+ ]
+}
