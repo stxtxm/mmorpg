@@ -220,6 +220,7 @@ objets de départ et redevient disponible.
 |---|---|---|---|---|---|
 | Bienvenue à Clairière-du-Vent | Aldric → Mira | 1 | — | remettre la lettre cachetée | 15 XP, 8 or |
 | La voix du village | Aldric → Edda | 1 | Bienvenue à Clairière-du-Vent | remettre la proclamation du maire | 15 XP, 8 or |
+| Des graines pour Sylvie | Mira → Sylvie | 1 | Bienvenue à Clairière-du-Vent | remettre le sachet de graines | 15 XP, 8 or |
 | Avis pour la lisière | Edda → Perrin | 2 | La voix du village | remettre l'avis d'Edda | 40 XP, 10 or |
 | Un colis pour l’éclaireur | Mira → Perrin | 2 | Bienvenue à Clairière-du-Vent | remettre le colis de marchandises | 40 XP, 10 or |
 | Sangliers en pagaille | Rowan | 1 | — | vaincre 6 sangliers | 90 XP, 12 or, potion de soin |
@@ -305,12 +306,12 @@ objets de départ et redevient disponible.
 | Un galet pour le silence | Ysolde | 9 | Œil-Pâle | visiter l’Autel de Brume et l’Obélisque des Vents | 810 XP, 35 or |
 | Ce qu’on voit du col | Cael | 10 | Le Patriarche | visiter les Ossements du Dragon et la Vigie du Sud | 1 000 XP, 40 or |
 
-Les 86 quêtes rapportent 98 614 XP, la moitié du chemin jusqu'au niveau 16. Règle pour le contenu
+Les 87 quêtes rapportent 98 629 XP, la moitié du chemin jusqu'au niveau 16. Règle pour le contenu
 futur, en fonction du niveau requis n : quête ordinaire = 18 × n², quête d'élite = 30 × n², livraison ou visite =
 10 × n² (11, 19 et 6 % de `xpToNext(n)`). Aux Ruines, la moitié : le niveau 16 est tout proche, l'or prend le relais.
 Exceptions réglées par la simulation : les livraisons d’introduction du village (« Bienvenue à Clairière-du-Vent »,
-« La voix du village ») à 15 XP, les deux élites de niveau 9 (Œil-Pâle, le Patriarche) à 1 756, « Le repaire des
-vieux ours » à 551 et « Renfort aux Bois des Ombres » à 245.
+« La voix du village » et « Des graines pour Sylvie ») à 15 XP, les deux élites de niveau 9 (Œil-Pâle, le Patriarche)
+à 1 756, « Le repaire des vieux ours » à 551 et « Renfort aux Bois des Ombres » à 245.
 
 Trois fils ajoutés avec le grand monde : la **chaîne d'Isaure** aux Ruines (dix quêtes, du pli d'Halvard aux noms
 rapportés au maire), le **Hameau du Gué** (neuf quêtes de niveaux 2 à 11 entre le village, le hameau et le bac) et les

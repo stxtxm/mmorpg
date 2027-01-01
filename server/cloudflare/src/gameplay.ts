@@ -176,6 +176,10 @@ export const ITEMS: Record<string, ItemDef> = {
     id: 'sachet-d-herbes', name: 'Sachet d’herbes', icon: '🌿',
     description: 'Un sachet d’herbes séchées confié par Ysolde l’ermite, à remettre à Mira la marchande pour ses grigris.',
   },
+  'sachet-de-graines': {
+    id: 'sachet-de-graines', name: 'Sachet de graines', icon: '🌱',
+    description: 'Un sachet de graines confié par Mira la marchande, à remettre à Sylvie la jardinière pour son jardin.',
+  },
   'plume-de-harfang': {
     id: 'plume-de-harfang', name: 'Plume de harfang', icon: '🪶',
     description: 'Une plume lourde et claire, tombée des Falaises du Sud.',
@@ -735,6 +739,21 @@ export const QUESTS: QuestDef[] = [
     startItems: [{ id: 'proclamation-du-maire', count: 1 }],
     objectives: [
       { kind: 'deliver', target: 'proclamation-du-maire', count: 1, label: 'Remettre la proclamation à Edda' },
+    ],
+    // Livraison de début de jeu : même barème que « Bienvenue à Clairière-du-Vent » (réglé à 15 XP pour levels.1.minutes).
+    rewards: { xp: 15, gold: 8 },
+  },
+  {
+    id: 'q-graines-sylvie',
+    title: 'Des graines pour Sylvie',
+    summary: 'Mira la marchande te confie un sachet de graines à porter à Sylvie la jardinière, au village.',
+    giver: 'npc-marchande',
+    turnIn: 'npc-jardiniere',
+    requires: ['q-bienvenue'],
+    minLevel: 1,
+    startItems: [{ id: 'sachet-de-graines', count: 1 }],
+    objectives: [
+      { kind: 'deliver', target: 'sachet-de-graines', count: 1, label: 'Remettre le sachet de graines à Sylvie' },
     ],
     // Livraison de début de jeu : même barème que « Bienvenue à Clairière-du-Vent » (réglé à 15 XP pour levels.1.minutes).
     rewards: { xp: 15, gold: 8 },
