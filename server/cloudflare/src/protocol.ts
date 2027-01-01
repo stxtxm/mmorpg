@@ -17,7 +17,7 @@ export type ClientToServer =
   | { t: 'use'; item?: string }
   // `action` absente = 'buy'. buy : `item`, `npc` marchand. sell : `item`, `count` (défaut 1, borné au sac),
   // `npc` marchand. upgrade : `slot` ; se fait chez `GameCatalog.gear.npc`, `npc` est ignoré.
-  | { t: 'shop'; action?: 'buy' | 'sell' | 'upgrade'; item?: string; npc?: string; count?: number; slot?: 'weapon' | 'armor' }
+  | { t: 'shop'; action?: 'buy' | 'sell' | 'upgrade' | 'plant' | 'harvest' | 'unlock-seed' | 'seed'; item?: string; npc?: string; count?: number; slot?: 'weapon' | 'armor'; seed?: string }
   | { t: 'chat'; text: string }
   // Demande le tableau d'honneur des aventuriers connectés (réponse `leaderboard`, consultative).
   | { t: 'leaderboard' }
@@ -74,6 +74,9 @@ export interface ServerBoss { id: string; name: string; x: number; z: number; hp
 // --- RPG : quêtes, inventaire, mobs, catalogue ------------------------------
 export interface QuestStateView { id: string; progress: number[]; acceptedAt: number; completedAt?: number; }
 
+export interface GardenState { plot: { seed: string; day: number } | null; unlocked: string[]; herbarium: string[]; lastHarvestDay: number | null; }
+export interface GardenSeedView { id: string; zone: string; name: string; seed: string; flower: string; price: number; basket: Array<{ id: string; count: number }>; }
+
 export interface PlayerProgress {
   gold: number;
   items: Record<string, number>;
@@ -93,6 +96,7 @@ export interface PlayerProgress {
   encounter?: NpcView | null;
   /** Prime de chasse de Rowan : active (ou proposée) avec progression, lieu et récompense. */
   bounty?: BountyView;
+  garden?: GardenState;
 }
 
 /** Prime de chasse de Rowan : une seule active à la fois, à rendre près de lui. */
@@ -180,6 +184,7 @@ export interface GameCatalog {
    * pas. Seuls ceux de `PlayerProgress.dailies` sont acceptables ; `maxLevel` borne leur tranche.
    */
   dailies?: QuestView[];
+  garden?: GardenSeedView[];
 }
 
 export type ToastKind = 'quest' | 'loot' | 'level' | 'info' | 'danger' | 'chat';

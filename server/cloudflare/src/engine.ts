@@ -8,7 +8,7 @@
 
 import {
   DAMAGE_ABILITIES_V2, LEADERBOARD_MAX, MOB_STATES_V2,
-  type BossReward, type BountyView, type ClientToServer, type DamageEvent, type GameCatalog, type LeaderboardEntry, type MobView, type PlayerProgress,
+  type BossReward, type BountyView, type ClientToServer, type DamageEvent, type GameCatalog, type GardenState, type LeaderboardEntry, type MobView, type PlayerProgress,
   type QuestView, type ServerBoss, type ServerPlayer, type ServerToClient, type ToastKind,
 } from './protocol.js';
 import { applyMove, clamp, clampWorld, facingRot, finite, SPEED, TICK_HZ, WORLD_RADIUS } from './movement.js';
@@ -23,11 +23,11 @@ import {
 } from './combat.js';
 import {
   ALL_DAILY_QUESTS, BOUNTY_ABANDON_COOLDOWN_MS, BOUNTY_NPC, DAY_MS, ENCOUNTER_CALM_MS, ENCOUNTER_COOLDOWN_MS, ENCOUNTER_NPC, ENCOUNTER_SPAWN_DISTANCE, ENCOUNTER_SPAWN_MS,
-  ENCOUNTER_TTL_MS, GEAR, GEAR_NPC, ITEMS, NPCS, NPC_TALK_RANGE, POTIONS, POTION_COOLDOWN_MS, QUESTS,
+  ENCOUNTER_TTL_MS, GARDEN_NPC, GARDEN_SEEDS, GEAR, GEAR_NPC, ITEMS, NPCS, NPC_TALK_RANGE, POTIONS, POTION_COOLDOWN_MS, QUESTS,
   RECALL_CHANNEL_MS, RECALL_ITEM, REPUTATION_THRESHOLDS, SELL, SHOPS, VILLAGE_CENTER, VILLAGE_SAFE_RADIUS, WAYPOINT_COOLDOWN_MS, WAYPOINT_PREFIX, ZONES,
-  acceptQuest, addItem, applyQuestRewards, applyReputationDecay, bountyOffer, bountyTemplate, buyItem, canAcceptQuest, countItem, dailyOffers, dayIndex, encounterOffer,
-  isQuestCompleted, npcGreeting, purgeDailies, questById, questReady, recallRefusal, recordBountyKill, recordKill, removeItem, reputationLevel, sellItem, shopFor,
-  turnInQuest, upgradeGear, usePotion, waypointRefusal, zoneCenter,
+  acceptQuest, addItem, applyQuestRewards, applyReputationDecay, bountyOffer, bountyTemplate, buyGardenSeed, buyItem, canAcceptQuest, countItem, dailyOffers, dayIndex, encounterOffer,
+  gardenSeedById, harvestGarden, hasGarden, isQuestCompleted, npcGreeting, plantSeed, purgeDailies, questById, questReady, recallRefusal, recordBountyKill, recordKill, removeItem, reputationLevel, sanitizeGarden, sellItem, shopFor,
+  turnInQuest, unlockSeed, upgradeGear, usePotion, waypointRefusal, zoneCenter,
   type BountyState, type Gear, type QuestDef, type QuestState,
 } from './gameplay.js';
 import {
@@ -100,6 +100,7 @@ export interface PlayerProfile {
   bounty?: BountyState;
   bountySeq?: number;
   bountyReadyAt?: number;
+  garden?: GardenState;
 }
 
 export interface BotStats {
@@ -239,6 +240,7 @@ const CATALOG: GameCatalog = {
   maxLevel: MAX_LEVEL,
   potionCooldownMs: POTION_COOLDOWN_MS,
   gear: { npc: GEAR_NPC, ...GEAR },
+  garden: GARDEN_SEEDS,
 };
 
 /** Catalogue du joueur : même contenu que CATALOG, PNJ accordés à sa réputation d'Edda. */
@@ -323,6 +325,7 @@ interface Player {
   gold: number; items: Record<string, number>; quests: QuestState[]; gear: Gear; collectionLog: CollectionLog;
   /** Prime de chasse active, nombre de primes acceptées (rotation) et fin du délai après abandon. */
   bounty: BountyState | null; bountySeq: number; bountyReadyAt: number;
+  garden: GardenState;
   /** Jour UTC connu du joueur : ses contrats d'un autre jour ont été purgés. */
   day: number;
   /** Réputation d'Edda (points et dernier jour UTC appliqué) : état en mémoire, hors profil. */
@@ -419,6 +422,7 @@ function readProfile(raw: unknown): PlayerProfile | null {
     potionReadyAt: Math.max(0, finite(r.potionReadyAt)), gear,
     collectionLog: sanitizeCollectionLog(r.collectionLog) ?? undefined,
     bounty, bountySeq: Math.max(0, Math.floor(finite(r.bountySeq))), bountyReadyAt: Math.max(0, finite(r.bountyReadyAt)),
+    garden: sanitizeGarden(r.garden),
   };
 }
 
@@ -651,7 +655,7 @@ export class GameEngine {
         case 'quest': this.quest(p, msg.action, msg.id, now); break;
         case 'bounty': this.bounty(p, msg.action, now); break;
         case 'use': this.use(p, msg.item, now); break;
-        case 'shop': this.shop(p, msg); break;
+        case 'shop': this.shop(p, msg, now); break;
         case 'chat': this.chat(p, msg.text, now); break;
         case 'encounter': this.encounterTalk(p, msg.id, now); break;
         case 'ping': this.send(p, { t: 'pong', ts: finite(msg.ts) }); break;
@@ -970,15 +974,15 @@ export class GameEngine {
       if (countItem(p.items, action.usePotion) < before) stats.potions += 1;
     }
     for (const sale of action.sell?.items ?? []) {
-      balance.goldIn.sale -= paid(() => this.shop(p, { action: 'sell', npc: action.sell!.npc, item: sale.item, count: sale.count }));
+      balance.goldIn.sale -= paid(() => this.shop(p, { action: 'sell', npc: action.sell!.npc, item: sale.item, count: sale.count }, now));
     }
     for (const slot of action.upgrade ?? []) {
       const tier = p.gear[slot];
-      balance.goldOut.gear += paid(() => this.shop(p, { action: 'upgrade', slot }));
+      balance.goldOut.gear += paid(() => this.shop(p, { action: 'upgrade', slot }, now));
       if (p.gear[slot] > tier) balance.gearAt[`${slot}${p.gear[slot]}`] = balance.ms.life;
     }
     if (action.buy) {
-      const cost = paid(() => this.shop(p, action.buy!));
+      const cost = paid(() => this.shop(p, action.buy!, now));
       balance.goldOut.potion += cost;
       if (cost > 0) stats.shopBuys += 1;
     }
@@ -1421,9 +1425,40 @@ export class GameEngine {
    * portée (l'amélioration se fait chez la forgeronne, quel que soit le `npc` envoyé) ; or et
    * objets ne changent que par les règles pures de gameplay.ts.
    */
-  private shop(p: Player, m: { action?: unknown; item?: unknown; npc?: unknown; count?: unknown; slot?: unknown }): void {
+  private shop(p: Player, m: { action?: unknown; item?: unknown; npc?: unknown; count?: unknown; slot?: unknown; seed?: unknown }, now: number): void {
     if (p.deadUntil > 0) return;
     const action = m.action ?? 'buy'; // client d'avant la revente : pas d'`action`
+    if (action === 'plant' || action === 'harvest' || action === 'unlock-seed' || action === 'seed' || (action === 'buy' && m.npc === GARDEN_NPC)) {
+      if (!this.nearNpc(p, GARDEN_NPC)) { this.toast(p, 'danger', 'Approche-toi de Sylvie'); return; }
+      const id = m.seed ?? m.item;
+      if (action === 'seed' || action === 'buy') {
+        const res = buyGardenSeed(p.garden, id, p.gold);
+        if (!res.ok) { this.toast(p, 'danger', res.reason ?? 'Achat impossible.'); return; }
+        const seed = gardenSeedById(id)!;
+        p.gold = res.gold; p.items = addItem(p.items, seed.seed, 1);
+        this.logEvent(p, { k: 'item', id: seed.seed });
+        this.toast(p, 'loot', `Achat : ${ITEMS[seed.seed].name}.`);
+      } else if (action === 'plant') {
+        const res = plantSeed(p.garden, p.items, id, now);
+        if (!res.ok) { this.toast(p, 'danger', res.reason ?? 'Impossible.'); return; }
+        p.garden = res.garden; p.items = res.items;
+        this.toast(p, 'info', 'Graine plantée : reviens demain à minuit UTC pour la récolte.');
+      } else if (action === 'harvest') {
+        const res = harvestGarden(p.garden, p.items, now);
+        if (!res.ok) { this.toast(p, 'danger', res.reason ?? 'Impossible.'); return; }
+        p.garden = res.garden; p.items = res.items;
+        if (res.flower) this.logEvent(p, { k: 'item', id: res.flower });
+        this.toast(p, 'loot', `Récolte : ${ITEMS[res.flower ?? '']?.name ?? 'fleur'} (Herbier ${p.garden.herbarium.length}/6).`);
+      } else {
+        const res = unlockSeed(p.garden, p.items, id);
+        if (!res.ok) { this.toast(p, 'danger', res.reason ?? 'Impossible.'); return; }
+        p.garden = res.garden; p.items = res.items;
+        const seed = gardenSeedById(id);
+        this.toast(p, 'info', `Variété débloquée : ${seed ? ITEMS[seed.seed].name : 'graine'}.`);
+      }
+      this.progress(p);
+      return;
+    }
     if (action === 'upgrade') {
       if (!this.nearNpc(p, GEAR_NPC)) { this.toast(p, 'danger', 'Approche-toi de la forgeronne.'); return; }
       const res = upgradeGear(m.slot, p.gear, p.level, p.gold, p.items);
@@ -1651,6 +1686,7 @@ export class GameEngine {
       explored: encodeBits(p.explored), x: p.x, z: p.z, at: now,
       potionReadyAt: p.potionReadyAt, gear: p.gear, collectionLog: p.collectionLog,
       bounty: p.bounty ?? undefined, bountySeq: p.bountySeq || undefined, bountyReadyAt: p.bountyReadyAt || undefined,
+      garden: hasGarden(p.garden) ? p.garden : undefined,
     };
   }
 
@@ -1738,6 +1774,7 @@ export class GameEngine {
       gold: profile?.gold ?? 0, items, quests, gear, day, reputation: 0, reputationDay: day,
       bounty: profile?.bounty ?? null, bountySeq: profile?.bountySeq ?? 0, bountyReadyAt: Math.min(profile?.bountyReadyAt ?? 0, now + BOUNTY_ABANDON_COOLDOWN_MS),
       explored, unlocked: unlockedZones(GRID, explored), lastChatAt: 0, lastWarnAt: 0, collectionLog,
+      garden: sanitizeGarden(profile?.garden),
       dirty: false, fromX: x, fromZ: z, stuckMs: 0,
     };
   }
@@ -2014,6 +2051,7 @@ export class GameEngine {
       dailies: dailyOffers(p.level, p.day, p.unlocked, p.quests, p.reputation).map((q) => q.id), dailyResetAt: (p.day + 1) * DAY_MS,
       encounter: p.encounter ? { ...ENCOUNTER_NPC, x: round2(p.encounter.x), z: round2(p.encounter.z) } : undefined,
       bounty: this.bountyView(p),
+      garden: hasGarden(p.garden) ? p.garden : undefined,
     };
   }
 

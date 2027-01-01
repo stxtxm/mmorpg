@@ -1542,7 +1542,15 @@ function journalView(): JournalView {
       const d = itemDef(id);
       return { id, name: d?.name ?? id, icon: d?.icon ?? '•', description: d?.description ?? '', count, usable: (d?.heal ?? 0) > 0 || d?.recall === true };
     });
-  return { gold: myGold, active, completed, items, clog: myClog, bounty: bountyCard(), catalog: catalog ? { zones: catalog.zones, mobs: catalog.mobs, items: catalog.items, npcs: catalog.npcs } : undefined };
+  const herbarium = catalog?.garden ? {
+    found: myProgress?.garden?.herbarium.length ?? 0,
+    entries: catalog.garden.map((s) => ({
+      name: itemDef(s.flower)?.name ?? s.name,
+      icon: itemDef(s.flower)?.icon ?? '🌱',
+      found: (myProgress?.garden?.herbarium ?? []).includes(s.id),
+    })),
+  } : undefined;
+  return { gold: myGold, active, completed, items, clog: myClog, bounty: bountyCard(), herbarium, catalog: catalog ? { zones: catalog.zones, mobs: catalog.mobs, items: catalog.items, npcs: catalog.npcs } : undefined };
 }
 
 function bountyCard(): BountyCardView | null {
@@ -1585,10 +1593,39 @@ function npcDialogView(npcId: string): NpcDialogView | null {
     offers: daily.filter((d) => myProgress?.dailies?.includes(d.id)).map((d) => questViewFrom(d)),
     resetIn: untilReset((myProgress?.dailyResetAt ?? 0) - serverNow()),
   };
+  const garden = catalog?.garden && npcId === 'npc-jardiniere' ? (() => {
+    const g = myProgress?.garden ?? { plot: null, unlocked: ['prairie'], herbarium: [], lastHarvestDay: null };
+    const today = dayIndexNow();
+    const seedName = (id: string) => itemDef(catalog!.garden!.find((s) => s.id === id)?.flower ?? '')?.name ?? id;
+    const plotName = g.plot
+      ? `${seedName(g.plot.seed)} · ${g.plot.day >= today ? 'pousse encore' : 'prête à récolter'}`
+      : (g.lastHarvestDay === today ? 'vide · récolte déjà faite aujourd\'hui' : 'vide');
+    const ready = !!g.plot && g.plot.day < today;
+    const now = serverNow();
+    return {
+      plot: plotName, ready,
+      resetIn: untilReset(Math.ceil(now / 86_400_000) * 86_400_000 - now),
+      herbarium: g.herbarium.length,
+      seeds: catalog!.garden!.map((s) => {
+        const unlocked = g.unlocked.includes(s.id);
+        const planted = g.plot?.seed === s.id;
+        const basket = s.basket.map((b) => ({ name: itemDef(b.id)?.name ?? b.id, have: myItems[b.id] ?? 0, need: b.count }));
+        return {
+          id: s.id, name: s.name, seed: s.seed, icon: itemDef(s.flower)?.icon ?? '🌱',
+          price: s.price, unlocked, planted, ready: planted && ready,
+          have: myItems[s.seed] ?? 0,
+          canBuy: unlocked && s.price > 0 && myGold >= s.price,
+          canPlant: unlocked && !g.plot && (myItems[s.seed] ?? 0) > 0,
+          canUnlock: !unlocked && basket.length > 0 && basket.every((b) => b.have >= b.need),
+          basket,
+        };
+      }),
+    };
+  })() : undefined;
   return {
     npc: { id: npc.id, name: npc.name, role: npc.role },
     greeting: npc.greeting,
-    offers, turnIns, inProgress, shop, sell, forge, contracts,
+    offers, turnIns, inProgress, shop, sell, forge, contracts, garden,
     bounty: npcId === 'npc-chasseur' ? bountyCard() : undefined,
   };
 }
@@ -1700,11 +1737,15 @@ function openNpc(npcId: string): void {
     onSell: (item, count) => send({ t: 'shop', action: 'sell', item, count, npc: npcId }),
     onUpgrade: (slot) => send({ t: 'shop', action: 'upgrade', slot }),
     onBounty: (action) => send({ t: 'bounty', action }),
+    onPlant: (seed) => send({ t: 'shop', action: 'plant', seed, npc: npcId }),
+    onHarvest: () => send({ t: 'shop', action: 'harvest', npc: npcId }),
+    onUnlock: (seed) => send({ t: 'shop', action: 'unlock-seed', seed, npc: npcId }),
   });
 }
 
 /** Heure serveur estimée (ms) : horloge client moins le décalage suivi (welcome, puis chaque snapshot v2). */
 const serverNow = (): number => performance.now() - clockDelta;
+const dayIndexNow = (): number => Math.floor(serverNow() / 86_400_000);
 const potionWaitMs = (): number => Math.max(0, (myProgress?.potionReadyAt ?? 0) - serverNow());
 function potionCount(): number {
   let n = 0;

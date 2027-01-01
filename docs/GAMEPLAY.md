@@ -10,7 +10,7 @@ affiche, prédit son déplacement et envoie des intentions. Les nombres viennent
 - Apparition et réapparition **au centre du village** `(0, 0)`. Le village est une **zone sûre**
   (rayon 16) : les monstres n'y entrent jamais, même en poursuite, et on ne peut pas s'y battre.
 - Au village : **Maire Aldric**, **Mira la marchande**, **Rowan le chasseur**, **Bruni la
-  forgeronne** et **Edda la crieuse**. Un marqueur flotte au-dessus des PNJ : `!` = quête
+  forgeronne**, **Edda la crieuse** et **Sylvie la jardinière**. Un marqueur flotte au-dessus des PNJ : `!` = quête
   disponible, `?` = quête à rendre. Chaque PNJ proche porte aussi une **étiquette** (nom, rôle)
   dessinée par-dessus le décor dans le HUD : même derrière une maison, on le repère et on sait à
   qui parler. Mira se tient sur le bord de la place, près de son étal, bien dégagée.
@@ -335,6 +335,36 @@ Perrin.
 | 4 | 11 | Dard des tourbières (+40 %) | 30 écailles de vipère, 12 plaques de carapace | Cuirasse d'écailles (+110 PV) | 30 plaques de carapace, 12 écailles de vipère | 1 500 |
 | 5 | 14 | Ramure de givre (+50 %) | 30 bois de cerf, 15 fourrures de givre | Pelisse de givre (+150 PV) | 30 fourrures de givre, 15 bois de cerf | 2 600 |
 
+## Jardin de Clairière
+
+Boucle quotidienne non combattante, ouverte à **Sylvie la jardinière** (dans l'enceinte du village) et
+résumée dans l'onglet **Collection** du journal. Tout passe par sa fiche PNJ et l'Herbier : aucun
+nouveau panneau HUD, aucun clic de précision.
+
+- **Une parcelle unique** : on achète une graine en or, on la plante ; elle reste « pousse encore »
+  jusqu'au **minuit UTC suivant** (`dayIndex(now)`), puis passe « prête à récolter ». Une seule
+  culture par jour UTC, une seule récolte : les refus sont explicites (« Pas de graine », « Déjà
+  planté aujourd'hui », « Pas encore prête — récolte demain à minuit UTC », « Récolte déjà faite
+  aujourd'hui », « Approche-toi de Sylvie »).
+- **Herbier des six zones** : récolter une fleur l'enregistre dans l'Herbier (`n/6`, badge à 6/6).
+  Les fleurs sont **invendables**, sans soin, XP, or ni bonus de combat ; aucune statistique n'est
+  accordée et `collectionPercent` reste inchangé.
+- **Déblocage par panier** : la **graine de prairie** (Lisière, 25 or) est disponible d'emblée ;
+  les cinq autres variétés se débloquent une fois en apportant un panier de butins de leur zone
+  (consommé une seule fois, la variété reste débloquée), puis leur graine s'achète en or.
+
+| Variété | Graine (or) | Panier de déblocage |
+|---|---|---|
+| Prairie (Lisière) | 25 | — |
+| Bois (Bois des Ombres) | 35 | 5 crocs de loup |
+| Landes (Landes de Brume) | 45 | 5 essences de brume |
+| Falaises (Falaises du Sud) | 60 | 5 plumes de harfang, 5 griffes d'ours |
+| Marais (Marais du Couchant) | 80 | 5 écailles de vipère, 5 plaques de carapace |
+| Crêtes (Crêtes de Givre) | 100 | 5 fourrures de givre, 5 bois de cerf |
+
+Mûrissement calculé paresseusement avec l'horloge serveur : aucun tick, alarme ni écriture
+périodique supplémentaire, y compris sur le Worker Cloudflare.
+
 ## Chat et bots habitants
 
 - **Chat** (fil en haut à gauche, champ en bas) : 140 caractères max, anti-spam 1 msg/s, assaini serveur.
@@ -482,8 +512,9 @@ mort, un événement `bossDefeated` est diffusé puis un boss de tier +1 appara�
 - Pas de collision avec les bâtiments (on peut les traverser) : les positions restent bornées au monde.
 - Pas de comptes : la sauvegarde tient au jeton gardé par le navigateur (pas de récupération ni de
   changement d'appareil).
-- Au niveau 16, équipement complet, il ne reste que les contrats du jour : la prochaine zone
-  (niveaux 16 à 19, palier 6) est la vraie suite. Pas de puits d'or artificiel en attendant.
+- Au niveau 16, équipement complet, il reste les contrats du jour et le Jardin de Clairière
+  (une fleur par jour UTC, sans récompense de combat) : la prochaine zone (niveaux 16 à 19,
+  palier 6) est la vraie suite. Pas de puits d'or artificiel en attendant.
 - La découverte des zones verrouillées se limite à la chaîne d'exploration (les passages de terrain ne déverrouillent aucune zone).
 - Côté Node, rien n'est sauvegardé entre deux lancements du serveur sans `DATA_DIR`.
 - Pas d'anti-triche avancé, pas de groupes/guilde ni d'échanges entre joueurs.
