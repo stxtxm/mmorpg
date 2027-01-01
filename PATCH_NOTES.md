@@ -1,5 +1,14 @@
 # Notes de patch
 
+## 2027-01-01 · La reine sous l'eau (#381)
+
+- Nouvelle quête `q-reine-noyee` donnée et rendue par Maëlle (`npc-passeuse`), minLevel 12, `requires: ['q-plaques-carapace']` (chaîne du Marais, pas de cycle, niveau requis ne baisse pas : 11 → 12).
+- Objectif : atteindre le lieu-dit `statue-engloutie` (POI existant, dans le Marais, atteignable à pied).
+- Récompense de visite niv. 12 (barème 10×n²) : 1440 XP, 50 or, aucun objet.
+- Réplique `story` de Maëlle après la quête (souvenir concret, voix pragmatique).
+- Insérer la quête dans `QUESTS` après `q-plaques-carapace` (avant `q-vieille-ecaille`). Ajouter la réplique `story` dans la liste `story` de `npc-passeuse` avant la ligne `q-vieille-ecaille` (la dernière débloquée l'emporte).
+- Aucune modification des `requires` existants.
+
 ## 2027-01-01 · Le grand monde (#371)
 
 - L'île passe de 200 à 600 m de large : la traverser à pied prend plus d'une minute et demie. Elle est ronde, avec ses plages, une rivière, des étangs, deux kilomètres de routes et un horizon de montagnes.

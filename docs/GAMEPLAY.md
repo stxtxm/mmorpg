@@ -265,6 +265,7 @@ objets de départ et redevient disponible.
 | Peaux de vipère | Maëlle | 10 | Les eaux qui sifflent | rapporter 6 écailles de vipère | 1 800 XP, 70 or |
 | Les dos de pierre | Maëlle | 11 | Les eaux qui sifflent | vaincre 6 tortues des vases | 2 180 XP, 85 or, grande potion |
 | Plaques pour le bac | Maëlle | 11 | Les dos de pierre | rapporter 6 plaques de carapace | 2 180 XP, 70 or |
+| La reine sous l'eau | Maëlle | 12 | Les dos de pierre | atteindre la statue engloutie | 1 440 XP, 50 or |
 | Des plaques pour la forge | Bruni | 11 | Griffes pour l'établi | rapporter 8 plaques de carapace | 2 180 XP, 70 or, grande potion |
 | La Vieille Écaille | Maëlle | 12 | Les dos de pierre | vaincre la Vieille Écaille | 4 320 XP, 150 or, 2 grandes potions |
 | Le rapport de la passeuse | Maëlle → Aldric | 12 | La Vieille Écaille | remettre le rapport de Maëlle | 1 690 XP, 70 or |

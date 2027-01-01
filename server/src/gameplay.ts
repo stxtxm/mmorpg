@@ -428,6 +428,7 @@ export const NPCS: NpcDef[] = [
     story: [
       { after: 'q-ecailles', text: 'Dix brasses de corde, et pas une fibre de pourrie. Les vipères servent enfin à quelque chose. Toi aussi, note bien.' },
       { after: 'q-tonnelet', text: 'Le tonnelet d’Odon n’a pas passé la nuit. S’il demande, dis-lui qu’il a servi à calfater le bac.' },
+      { after: 'q-reine-noyee', text: 'L’eau au diadème, tu dis. Je déplace mes piquets d’une brasse. La reine sait tenir un chenal, au moins.' },
       { after: 'q-vieille-ecaille', text: 'La Vieille Écaille dort pour de bon. J’ai planté un piquet à sa place : c’est le seul du marais qui ne bouge pas.' },
     ],
   },
@@ -1192,6 +1193,11 @@ export const QUESTS: QuestDef[] = [
     giver: 'npc-passeuse', turnIn: 'npc-passeuse', zone: 'marais', minLevel: 11, requires: ['q-dos-de-pierre'],
     objectives: [{ kind: 'collect', target: 'plaque-de-carapace', count: 6, label: 'Récupérer des plaques de carapace' }],
     rewards: { xp: 2180, gold: 70 },
+  },
+  {
+    id: 'q-reine-noyee', title: 'La reine sous l\'eau', summary: 'Maëlle se repère à la statue noyée pour tenir le chenal. Elle veut savoir si l\'eau a monté jusqu\'au diadème.', giver: 'npc-passeuse', turnIn: 'npc-passeuse', minLevel: 12, requires: ['q-plaques-carapace'],
+    objectives: [{ kind: 'visit', target: 'statue-engloutie', count: 1, label: 'Atteindre la statue engloutie' }],
+    rewards: { xp: 1440, gold: 50 },
   },
   {
     id: 'q-vieille-ecaille', title: 'La Vieille Écaille', summary: 'Au cœur du marais dort une tortue plus vieille que le village. Maëlle veut traverser sans la réveiller ; il est trop tard pour ça.',
