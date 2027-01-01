@@ -219,6 +219,10 @@ export const ITEMS: Record<string, ItemDef> = {
     id: 'rapport-du-veilleur', name: 'Rapport du veilleur', icon: '🧾',
     description: 'Le rapport de Halvard sur les Crêtes de Givre, pour le maire Aldric.',
   },
+  'medaille-des-cretes': {
+    id: 'medaille-des-cretes', name: 'Médaille des Crêtes', icon: '🎖️',
+    description: 'Une médaille frappée par le maire Aldric en l’honneur des veilleurs des Crêtes de Givre, à remettre à Halvard.',
+  },
   'rapport-de-perrin': {
     id: 'rapport-de-perrin', name: 'Rapport de Perrin', icon: '🧾',
     description: 'Le compte-rendu de Perrin sur la Lisière, destiné au maire Aldric.',
@@ -1042,6 +1046,13 @@ export const QUESTS: QuestDef[] = [
     giver: 'npc-veilleur', turnIn: 'npc-maire', minLevel: 15, requires: ['q-griffe-blanche'],
     startItems: [{ id: 'rapport-du-veilleur', count: 1 }],
     objectives: [{ kind: 'deliver', target: 'rapport-du-veilleur', count: 1, label: 'Remettre le rapport au maire' }],
+    rewards: { xp: 2250, gold: 150 },
+  },
+  {
+    id: 'q-medaille-cretes', title: 'La médaille des Crêtes', summary: 'Le rapport de Halvard est arrivé au village. Le maire Aldric te confie une médaille pour lui porter la reconnaissance de Clairière-du-Vent.',
+    giver: 'npc-maire', turnIn: 'npc-veilleur', minLevel: 15, requires: ['q-rapport'],
+    startItems: [{ id: 'medaille-des-cretes', count: 1 }],
+    objectives: [{ kind: 'deliver', target: 'medaille-des-cretes', count: 1, label: 'Remettre la médaille à Halvard' }],
     rewards: { xp: 2250, gold: 150 },
   },
   ...ALL_DAILY_QUESTS,

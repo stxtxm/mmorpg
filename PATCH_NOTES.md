@@ -1,4 +1,9 @@
 # Notes de patch
+## 2026-12-31 · La médaille des Crêtes, retour au veilleur (#362)
+- Nouvelle quête de livraison `q-medaille-cretes` : après « Le rapport du veilleur », le maire Aldric confie la `medaille-des-cretes` à rapporter à Halvard aux Crêtes de Givre (2 250 XP, 150 or).
+- Objet de quête `medaille-des-cretes` non vendable, sans nouveau type d'objectif ni changement de protocole ; copie Cloudflare identique.
+- Tests de contenu et moteur (offre, remise, consommation, abandon) et documentation `docs/GAMEPLAY.md` mis à jour.
+
 ## 2026-12-31 · Rencontres itinérantes : le colporteur égaré (#316)
 - Un PNJ temporaire par joueur apparaît hors du village, dans une zone sauvage nommée, après 8 s sans combat ; il ignore le joueur s'il expire (45 s) et respecte un cooldown de 120 s.
 - Interaction unique par le bouton « Parler » / touche T existant : une potion de soin (plafonnée à 2 dans le sac) ou un conseil de zone, appliqué côté serveur une seule fois.

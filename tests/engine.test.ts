@@ -614,6 +614,30 @@ describe('moteur : combat, quêtes, boutique', () => {
     expect(w.me(a).xp).toBe(40);
   });
 
+  it('quête La médaille des Crêtes : acceptée près d’Aldric, abandon retire la médaille, remise près de Halvard', () => {
+    const w = makeWorld();
+    withoutMobs(w);
+    const done = [{ id: 'q-rapport', progress: [1], acceptedAt: 1, completedAt: 2 }];
+    const a = w.join('Ana', KEY, profile({
+      level: 15, hp: maxHpForLevel(15, 0), quests: done, explored: encodeBits(new Uint8Array(400).fill(255)), x: 0, z: -4.5,
+    })); // près du maire Aldric
+    w.say(a, { t: 'quest', action: 'accept', id: 'q-medaille-cretes' });
+    expect(w.last(a, 'progress').progress.items).toEqual({ 'medaille-des-cretes': 1 });
+    w.say(a, { t: 'quest', action: 'abandon', id: 'q-medaille-cretes' });
+    expect(w.last(a, 'progress').progress.items).toEqual({});
+    expect(w.last(a, 'progress').progress.quests.map((q) => q.id)).toEqual(['q-rapport']);
+    expect(w.toasts(a).at(-1)).toBe('Quête abandonnée : « La médaille des Crêtes ».');
+    w.say(a, { t: 'quest', action: 'accept', id: 'q-medaille-cretes' });
+    expect(w.last(a, 'progress').progress.items).toEqual({ 'medaille-des-cretes': 1 });
+    w.walk(a, 26, -50, 3);
+    w.say(a, { t: 'quest', action: 'turnin', id: 'q-medaille-cretes' });
+    const progress = w.last(a, 'progress').progress;
+    expect(progress).toMatchObject({ gold: 150, items: {} });
+    expect(progress.quests.find((q) => q.id === 'q-medaille-cretes')!.completedAt).toBe(w.now());
+    w.run(0.05);
+    expect(w.me(a)).toMatchObject({ level: 15, xp: 2250 });
+  });
+
   it('quête Le baume d’Ysolde : acceptation près d’Ysolde, abandon retire le baume, remise près de Cael', () => {
     const w = makeWorld();
     withoutMobs(w);
