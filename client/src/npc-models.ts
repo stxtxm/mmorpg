@@ -749,6 +749,44 @@ scalp(r, 0.03, p.hair);
     },
   },
 
+  'npc-gardien-phare': {
+    // Rémi, gardien du phare : caban ciré, lanterne de veille, fiole d'huile, barbe salée.
+    design: npc({ bodyType: 'slim', eyeColor: '#6b8a8e', skinTone: '#c89a74', hairColor: '#5a4638', outfitColor: '#55686e', accentColor: '#d6a04a' }),
+    stance: { ...right([-0.25, -0.05, 0.22, -1.1, 0.9]), ...left([0.1, 0, 0.18, -0.6, 1.57]), legLZ: -0.08, legRZ: 0.1 },
+    dress: (r) => {
+      const { paint: p, u, head, body, torso, g } = r, oil = dyed('#d8b04a'), tar = dyed('#3e3a36', 'leather');
+      buildBody(r, CREAM_DARK, null, p.leatherDark, 0.7);
+      skirt(r, p.clothDark, -0.42, { flare: 0.07, folds: 7, hem: tar, lining: p.clothDark });
+      bodice(r, p.cloth, p.leatherDark, CREAM_DARK, 0.12);
+      belt(r, p.leatherDark, GOLD, 0.065, 0.12, 0.03);
+      pouch(r, -1.4, 0);
+      // Caban ciré à col haut
+      r.tube(shell(mantle(g), (t) => 0.42 + 0.012 * Math.cos(t * 5), 0.62, 0.012, 20, 4), body, p.clothDark);
+      r.tube(bead(mantle(g), 0.62, 0.014, 14), body, p.leather);
+      cape(r, p.clothDark, p.leatherDark, null, -0.52, 0.1);
+      for (const s of SIDES) bracer(r, s, p.leather, p.leatherDark, -0.52, -0.36);
+      // Chapeau ciré à bord court
+      hairUnder(r, 0, 0.74);
+      const hat = r.node(head, 0, 0.68 * u, -0.02 * u, -0.05);
+      brim(r, hat, 0.34 * u, 0.78 * u, (t) => (-0.1 + 0.04 * Math.cos(2 * t)) * u, tar, p.leatherDark, p.leatherDark);
+      r.at(loft([[0, -0.02 * u, 0, 0.36 * u, 0.4 * u], [0, 0.12 * u, 0, 0.33 * u, 0.37 * u], [0, 0.28 * u, -0.01 * u, 0.24 * u, 0.28 * u], [0, 0.32 * u, -0.02 * u, 0.08 * u, 0.12 * u]], 12), hat, 0, 0, 0, tar);
+      r.at(loft([[0, 0.0, 0, 0.365 * u, 0.405 * u], [0, 0.04 * u, 0, 0.38 * u, 0.42 * u], [0, 0.08 * u, 0, 0.36 * u, 0.4 * u]], 12), hat, 0, 0, 0, p.accent);
+      // Barbe salée courte
+      buildBeard(r, p.hair, p.hair, 0.28, false);
+      // Fiole d'huile à la ceinture
+      const vpos = torso.at(1.2, -0.02, 0.08);
+      vial(r, r.hips, vpos.x, vpos.y - 0.04, vpos.z, oil, 1.1);
+      // Lanterne de veille dans la main droite
+      lantern(r, r.weaponPivot, 0, -0.02, 0.06, 1.05);
+    },
+    act: (to, t, near) => {
+      // Lève la lanterne pour scruter l'horizon.
+      const k = gesture(t, 8, 2.2) * (1 - near * 0.4);
+      blend(to, { armRX: -0.9, armRY: -0.3, armRZ: 0.1, elbowR: -1.4, weapon: 2.1 }, k);
+      to.headY += 0.35 * k; to.headZ -= 0.05 * k;
+    },
+  },
+
   'npc-jardiniere': {
     // Sylvie, jardinière : grand chapeau de paille fleuri, tablier vert, gants, gerbe au creux du bras, arrosoir de cuivre.
     design: npc({ feminine: true, eyeColor: '#7a5230', skinTone: '#bd8257', hairColor: '#3a2418', outfitColor: '#8c4f7e', accentColor: '#6f9a3c' }),

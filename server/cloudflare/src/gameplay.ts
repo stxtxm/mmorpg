@@ -236,6 +236,14 @@ export const ITEMS: Record<string, ItemDef> = {
     id: 'rapport-de-rowan', name: 'Rapport de chasse', icon: '🧾',
     description: 'Le rapport de chasse de Rowan sur la Lisière, à remettre au maire Aldric.',
   },
+  'huile-de-phare': {
+    id: 'huile-de-phare', name: 'Fiole d’huile de lampe', icon: '🫙',
+    description: 'Une fiole d’huile épaisse, enveloppée dans un chiffon. Perrin l’a gardée pour le gardien du phare.',
+  },
+  'croquis-de-rowan': {
+    id: 'croquis-de-rowan', name: 'Croquis de Rowan', icon: '🗒️',
+    description: 'Un croquis de traces relevées dans la vase, près des Cabanes du Couchant. Quatre pattes, pas de sabot.',
+  },
   'rapport-de-tomas': {
     id: 'rapport-de-tomas', name: 'Rapport du garde', icon: '🧾',
     description: 'Le rapport de Tomas sur les Bois des Ombres, destiné au maire Aldric.',
@@ -344,11 +352,16 @@ export const NPCS: NpcDef[] = [
     greeting: 'Les sangliers pullulent à l’ouest, passé le Vif. Ils ne mordent que si on les provoque… mais ils mordent bien.',
     dialogues: [
       { minReputation: 25, text: 'Avec 25 points de réputation, on te sait chasseur fiable : les bêtes de la lisière te craignent désormais.' },
+      { minReputation: 50, text: 'Tu chasses propre. Si Perrin te raconte une histoire, demande-moi la mienne avant d’y croire.' },
     ],
     story: [
+      { after: 'q-piece-au-vif', text: 'Tu as jeté la pièce ? Bien. Je ne crois pas aux vieux gestes, mais je les rate moins que les sangliers.' },
       { after: 'q-sangliers', text: 'Six, je les ai comptés. La harde respire mieux, et nous aussi. Je ne les déteste pas, tu sais : un sanglier, ça se respecte.' },
+      { after: 'q-rapport-rowan', text: 'Aldric a mon compte. Qu’il le lise ou non, les bêtes, elles, savent qu’on est passés.' },
+      { after: 'q-couteau-rowan', text: 'Le couteau de Bruni coupe net. Un bon outil ne tremble pas. Le reste, c’est des nerfs.' },
       { after: 'q-compte-rowan', text: 'Alors, tu as lu mon compte ? Bien. Tu peux graver le tien en dessous. Laisse de la place, je n’ai pas fini.' },
       { after: 'q-solitaire', text: 'Le Vieux Solitaire… Trois hivers de suite, je l’ai manqué. Je n’ai rien gravé pour lui : cette encoche-là te revient.' },
+      { after: 'q-traces-de-rowan', text: 'Perrin a vu mon croquis. Il dit que ce n’est rien. Moi j’ai compté quatre pattes et pas de sabot. Qu’il compte lui-même.' },
     ],
   },
   {
@@ -389,8 +402,20 @@ export const NPCS: NpcDef[] = [
   {
     ...posted('npc-eclaireur'), name: 'Perrin l’éclaireur', role: 'Éclaireur',
     greeting: 'Tu tiens la lisière, maintenant. Les sangliers sont nerveux ; reste au vent et frappe avant qu’ils ne chargent.',
+    dialogues: [
+      { minReputation: 25, text: 'Edda crie ton nom jusqu’ici. Même les sangliers savent qui tu es ; ça ne les rend pas plus malins.' },
+      { minReputation: 50, text: 'Tu reviens toujours. C’est bien : la lisière n’aime pas les gens qui passent une seule fois.' },
+    ],
     story: [
+      { after: 'q-piece-au-vif', text: 'Une pièce dans le Vif, ça ne nourrit personne. Mais les anciens le faisaient, alors je regarde la rivière quand je passe.' },
+      { after: 'q-avis-perrin', text: 'L’avis d’Edda est cloué droit. Si les sangliers savaient lire, ils partiraient d’eux-mêmes.' },
+      { after: 'q-colis-eclaireur', text: 'Le colis de Mira est arrivé entier. J’ai partagé le pain dur, pas les nouvelles.' },
+      { after: 'q-eclaireur', text: 'Dix de moins sur la lisière. Tu frappes propre. Les bêtes ne t’en voudront pas, moi non plus.' },
+      { after: 'q-piquets-perrin', text: 'Les piquets tiennent. Avec des défenses de sanglier, la palissade mord plus fort que ce qu’elle garde.' },
       { after: 'q-solitaire', text: 'Deux nuits sans entendre gratter la palissade. J’avais oublié le bruit du vent tout seul. Reste au large de sa bauge : une autre bête la prendra.' },
+      { after: 'q-huile-pour-remi', text: 'Tu as trouvé Rémi. Bien. Je lui dois plus qu’une fiole, mais l’huile, c’est déjà un aveu.' },
+      { after: 'q-rapport-perrin', text: 'Aldric a mon rapport. Il sait ce que je vois. Pour ce que je tais, il faudra me demander en face.' },
+      { after: 'q-traces-de-rowan', text: 'Le croquis de Rowan… Des pattes, pas des sabots. Il a raison sur le dessin. Pas sur le reste.' },
       { after: 'q-route-ouest', text: 'Une flamme sans gardien, des cabanes sans pêcheurs. L’ouest est plus vide que je ne croyais. Je garde un œil dessus, d’ici.' },
     ],
   },
@@ -475,6 +500,18 @@ export const NPCS: NpcDef[] = [
       { after: 'q-ormeaux', text: 'La table mise, la porte ouverte… Quand on part, on ferme. On ne laisse ouvert que quand on court.' },
       { after: 'q-traces', text: 'La meute est remontée sur sa lande. J’ai mis une lampe à la fenêtre des Ormeaux. S’ils reviennent, ils verront qu’on les attendait.' },
       { after: 'q-fleurs', text: 'Tu les as posées face au large ? Bien. Il aimait voir venir le temps. Le bac reviendra quand il voudra ; le grain, lui, n’attend pas.' },
+    ],
+  },
+  {
+    id: 'npc-gardien-phare', name: 'Rémi le gardien du phare', role: 'Gardien du phare', x: 10, z: 122,
+    greeting: 'Le phare brûle encore, si le vent ne ment pas. Je ne suis pas parti par lâcheté : l’eau montait trop vite.',
+    dialogues: [
+      { minReputation: 25, text: 'On te connaît même ici. Si tu passes par la côte, regarde la flamme : c’est moi qui la dois au vent.' },
+      { minReputation: 50, text: 'Tu as fait plus pour la côte que les gardes du port. Le port n’a plus de gardes, c’est vrai.' },
+    ],
+    story: [
+      { after: 'q-huile-pour-remi', text: 'L’huile de Perrin… Il n’oublie pas ses dettes, lui. Moi, j’ai laissé la flamme seule, et ça me ronge plus que le froid.' },
+      { after: 'q-nouvelles-du-phare', text: 'La flamme tient. Alors je peux respirer. Mais les cabanes sont vides pour une raison, et Perrin ne veut pas l’entendre.' },
     ],
   },
 ];
@@ -1402,6 +1439,44 @@ export const QUESTS: QuestDef[] = [
     id: 'q-route-ouest', title: 'La route de l’ouest', summary: 'Perrin voit une flamme à l’ouest chaque nuit, et personne n’en descend jamais. Passe par les cabanes, pousse jusqu’au phare, et dis-lui qui veille.',
     giver: 'npc-eclaireur', turnIn: 'npc-eclaireur', minLevel: 5, requires: ['q-solitaire'],
     objectives: [{ kind: 'visit', target: 'cabanes-du-couchant', count: 1, label: 'Passer aux Cabanes du Couchant' }, { kind: 'visit', target: 'phare-du-ponant', count: 1, label: 'Atteindre le Phare du Ponant' }],
+    rewards: { xp: 250, gold: 25 },
+  },
+  {
+    id: 'q-huile-pour-remi',
+    title: 'De l’huile pour la flamme',
+    summary: 'Perrin garde une fiole d’huile pour une lampe qu’il prétend ne pas connaître. Porte-la à Rémi, au Hameau du Gué.',
+    giver: 'npc-eclaireur',
+    turnIn: 'npc-gardien-phare',
+    minLevel: 3,
+    requires: ['q-solitaire'],
+    startItems: [{ id: 'huile-de-phare', count: 1 }],
+    objectives: [{ kind: 'deliver', target: 'huile-de-phare', count: 1, label: 'Remettre l’huile à Rémi' }],
+    // Livraison : 10 × n² = 10 × 9 = 90 XP. Or niv. 3 livraison : 15.
+    rewards: { xp: 90, gold: 15 },
+  },
+  {
+    id: 'q-traces-de-rowan',
+    title: 'Des traces dans la vase',
+    summary: 'Rowan a relevé des empreintes près des Cabanes du Couchant. Il te confie un croquis à montrer à Perrin.',
+    giver: 'npc-chasseur',
+    turnIn: 'npc-eclaireur',
+    minLevel: 4,
+    requires: ['q-huile-pour-remi'],
+    startItems: [{ id: 'croquis-de-rowan', count: 1 }],
+    objectives: [{ kind: 'deliver', target: 'croquis-de-rowan', count: 1, label: 'Remettre le croquis à Perrin' }],
+    // Livraison : 10 × n² = 10 × 16 = 160 XP. Or niv. 4 livraison : 20.
+    rewards: { xp: 160, gold: 20 },
+  },
+  {
+    id: 'q-nouvelles-du-phare',
+    title: 'La flamme tient encore',
+    summary: 'Rémi veut savoir si sa flamme brûle toujours au Phare du Ponant. Va voir, et reviens lui dire ce que tu as vu.',
+    giver: 'npc-gardien-phare',
+    turnIn: 'npc-gardien-phare',
+    minLevel: 5,
+    requires: ['q-huile-pour-remi'],
+    objectives: [{ kind: 'visit', target: 'phare-du-ponant', count: 1, label: 'Vérifier le Phare du Ponant' }],
+    // Visite : 10 × n² = 10 × 25 = 250 XP. Or niv. 5 visite : 25.
     rewards: { xp: 250, gold: 25 },
   },
   {

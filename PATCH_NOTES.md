@@ -1,5 +1,12 @@
 # Notes de patch
 
+## 2027-01-01 · La flamme que Perrin n’avouait pas (#378)
+
+- Rémi le gardien du phare s'installe au Hameau du Gué : il tient la flamme du Phare du Ponant depuis trois hivers, et Perrin cachait sa présence.
+- Perrin et Rowan se souviennent désormais de presque toutes leurs quêtes, avec de nouvelles répliques à 25 et 50 points de réputation.
+- Trois nouvelles quêtes de relation, sans combat, entre Perrin, Rowan et Rémi : porter une fiole d'huile au hameau, montrer à Perrin le croquis d'empreintes de Rowan, puis vérifier que la flamme tient encore au phare.
+- Les Cabanes du Couchant ont livré leurs premières traces : quatre pattes dans la vase, pas de sabot, et une eau montée trop vite.
+
 ## 2027-01-01 · Le grand monde (#371)
 
 - L'île passe de 200 à 600 m de large : la traverser à pied prend plus d'une minute et demie. Elle est ronde, avec ses plages, une rivière, des étangs, deux kilomètres de routes et un horizon de montagnes.

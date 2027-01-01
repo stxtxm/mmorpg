@@ -36,7 +36,7 @@ describe('contenu RPG (village, objets, PNJ, quêtes)', () => {
 
   it('PNJ du village dans le rayon sûr ou au hameau ; avant-postes dans leur zone', () => {
     const away = node.NPCS.filter((n) => !n.zone && Math.hypot(n.x - node.VILLAGE_CENTER.x, n.z - node.VILLAGE_CENTER.z) >= node.VILLAGE_SAFE_RADIUS - 2);
-    expect(away.map((n) => n.id)).toEqual(['npc-aubergiste', 'npc-meuniere']);
+    expect(away.map((n) => n.id)).toEqual(['npc-aubergiste', 'npc-meuniere', 'npc-gardien-phare']);
     for (const n of away) expect(HAMLETS.some((h) => Math.hypot(n.x - h.x, n.z - h.z) < 2 * h.r), n.id).toBe(true);
     for (const n of node.NPCS.filter((x) => x.zone)) {
       const z = node.zoneById(n.zone!)!;
@@ -2175,12 +2175,126 @@ describe('dialogue de Mira à la réputation 2 (#305)', () => {
   });
 });
 
+describe('chaîne du phare et de Perrin (#378)', () => {
+  const doneQuest = (id: string): node.QuestState[] => [{ id, progress: [], acceptedAt: 1, completedAt: 2 }];
+
+  it('données : objets de quête, Rémi au Gué, Perrin et Rowan enrichis', () => {
+    const huile = node.ITEMS['huile-de-phare']!, croquis = node.ITEMS['croquis-de-rowan']!;
+    expect(huile).toEqual({
+      id: 'huile-de-phare', name: 'Fiole d’huile de lampe', icon: '🫙',
+      description: 'Une fiole d’huile épaisse, enveloppée dans un chiffon. Perrin l’a gardée pour le gardien du phare.',
+    });
+    expect(croquis).toEqual({
+      id: 'croquis-de-rowan', name: 'Croquis de Rowan', icon: '🗒️',
+      description: 'Un croquis de traces relevées dans la vase, près des Cabanes du Couchant. Quatre pattes, pas de sabot.',
+    });
+    for (const id of ['huile-de-phare', 'croquis-de-rowan']) expect(node.SELL[id], id).toBeUndefined();
+
+    const remi = node.npcById('npc-gardien-phare')!;
+    expect(remi).toMatchObject({
+      name: 'Rémi le gardien du phare', role: 'Gardien du phare', x: 10, z: 122,
+      greeting: 'Le phare brûle encore, si le vent ne ment pas. Je ne suis pas parti par lâcheté : l’eau montait trop vite.',
+    });
+    expect(remi.dialogues!.map((d) => d.minReputation)).toEqual([25, 50]);
+    expect(remi.story!.map((l) => l.after)).toEqual(['q-huile-pour-remi', 'q-nouvelles-du-phare']);
+
+    const perrin = node.npcById('npc-eclaireur')!;
+    expect(perrin.dialogues!.map((d) => d.minReputation)).toEqual([25, 50]);
+    expect(perrin.story!.map((l) => l.after)).toEqual([
+      'q-piece-au-vif', 'q-avis-perrin', 'q-colis-eclaireur', 'q-eclaireur', 'q-piquets-perrin',
+      'q-solitaire', 'q-huile-pour-remi', 'q-rapport-perrin', 'q-traces-de-rowan', 'q-route-ouest',
+    ]);
+
+    const rowan = node.npcById('npc-chasseur')!;
+    expect(rowan.dialogues!.map((d) => d.minReputation)).toEqual([25, 50]);
+    expect(rowan.story!.map((l) => l.after)).toEqual([
+      'q-piece-au-vif', 'q-sangliers', 'q-rapport-rowan', 'q-couteau-rowan', 'q-compte-rowan', 'q-solitaire', 'q-traces-de-rowan',
+    ]);
+
+    expect(cf.npcById('npc-gardien-phare')).toEqual(remi);
+    expect(cf.ITEMS['huile-de-phare']).toEqual(huile);
+    expect(cf.ITEMS['croquis-de-rowan']).toEqual(croquis);
+  });
+
+  it('cycle : accepter et rendre les trois quêtes dans l’ordre, objets consommés et récompenses', () => {
+    const huileQ = node.questById('q-huile-pour-remi')!;
+    const tracesQ = node.questById('q-traces-de-rowan')!;
+    const phareQ = node.questById('q-nouvelles-du-phare')!;
+    expect(huileQ).toMatchObject({
+      title: 'De l’huile pour la flamme', giver: 'npc-eclaireur', turnIn: 'npc-gardien-phare', minLevel: 3,
+      requires: ['q-solitaire'], startItems: [{ id: 'huile-de-phare', count: 1 }],
+      objectives: [{ kind: 'deliver', target: 'huile-de-phare', count: 1, label: 'Remettre l’huile à Rémi' }],
+      rewards: { xp: 90, gold: 15 },
+    });
+    expect(tracesQ).toMatchObject({
+      title: 'Des traces dans la vase', giver: 'npc-chasseur', turnIn: 'npc-eclaireur', minLevel: 4,
+      requires: ['q-huile-pour-remi'], startItems: [{ id: 'croquis-de-rowan', count: 1 }],
+      objectives: [{ kind: 'deliver', target: 'croquis-de-rowan', count: 1, label: 'Remettre le croquis à Perrin' }],
+      rewards: { xp: 160, gold: 20 },
+    });
+    expect(phareQ).toMatchObject({
+      title: 'La flamme tient encore', giver: 'npc-gardien-phare', turnIn: 'npc-gardien-phare', minLevel: 5,
+      requires: ['q-huile-pour-remi'],
+      objectives: [{ kind: 'visit', target: 'phare-du-ponant', count: 1, label: 'Vérifier le Phare du Ponant' }],
+      rewards: { xp: 250, gold: 25 },
+    });
+    for (const q of [huileQ, tracesQ, phareQ]) { expect(q.zone).toBeUndefined(); expect(cf.questById(q.id)).toEqual(q); }
+
+    // Sans q-solitaire, la première quête n’est pas proposée par Perrin.
+    expect(node.questOffers('npc-eclaireur', [], 3).map((q) => q.id)).not.toContain('q-huile-pour-remi');
+    const afterSolitaire = doneQuest('q-solitaire');
+    expect(node.questOffers('npc-eclaireur', afterSolitaire, 3).map((q) => q.id)).toContain('q-huile-pour-remi');
+
+    // 1. Livraison de l’huile à Rémi.
+    const a1 = node.acceptQuest(afterSolitaire, huileQ, {}, 3);
+    expect(node.countItem(a1.items, 'huile-de-phare')).toBe(1);
+    expect(node.questReady(huileQ, a1.quests.find((q) => q.id === huileQ.id)!, a1.items)).toBe(true);
+    expect(node.questTurnIns('npc-gardien-phare', a1.quests, a1.items).map((q) => q.id)).toEqual(['q-huile-pour-remi']);
+    expect(node.questTurnIns('npc-eclaireur', a1.quests, a1.items).map((q) => q.id)).not.toContain('q-huile-pour-remi');
+    const t1 = node.turnInQuest(a1.quests, huileQ, a1.items, 4);
+    expect(t1.quests.find((q) => q.id === huileQ.id)!.completedAt).toBe(4);
+    expect(node.countItem(t1.items, 'huile-de-phare')).toBe(0);
+    const r1 = node.applyQuestRewards(huileQ, 3, 0, 0, t1.items);
+    expect(r1.xp).toBe(awardXp(3, 0, 90).xp);
+    expect(r1.gold).toBe(15);
+
+    // 2. Rémi propose d’aller voir la flamme ; Rowan confie son croquis à montrer à Perrin.
+    expect(node.questOffers('npc-gardien-phare', t1.quests, 4).map((q) => q.id)).not.toContain('q-nouvelles-du-phare');
+    expect(node.questOffers('npc-gardien-phare', t1.quests, 5).map((q) => q.id)).toContain('q-nouvelles-du-phare');
+    expect(node.questOffers('npc-chasseur', t1.quests, 3).map((q) => q.id)).not.toContain('q-traces-de-rowan');
+    expect(node.questOffers('npc-chasseur', t1.quests, 4).map((q) => q.id)).toContain('q-traces-de-rowan');
+    const a2 = node.acceptQuest(t1.quests, tracesQ, {}, 4);
+    expect(node.countItem(a2.items, 'croquis-de-rowan')).toBe(1);
+    expect(node.questReady(tracesQ, a2.quests.find((q) => q.id === tracesQ.id)!, a2.items)).toBe(true);
+    const t2 = node.turnInQuest(a2.quests, tracesQ, a2.items, 5);
+    expect(node.countItem(t2.items, 'croquis-de-rowan')).toBe(0);
+    const r2 = node.applyQuestRewards(tracesQ, 4, 0, 0, t2.items);
+    expect(r2.xp).toBe(awardXp(4, 0, 160).xp);
+    expect(r2.gold).toBe(20);
+
+    // 3. Visite du Phare du Ponant pour le compte de Rémi.
+    expect(node.questOffers('npc-gardien-phare', t2.quests, 4).map((q) => q.id)).not.toContain('q-nouvelles-du-phare');
+    const a3 = node.acceptQuest(t2.quests, phareQ, {}, 5);
+    expect(a3.items).toEqual(t2.items);
+    expect(a3.quests.find((q) => q.id === phareQ.id)!.progress).toEqual([0]);
+    const visited = node.recordVisit(a3.quests, 'phare-du-ponant');
+    expect(visited.touched).toEqual(['q-nouvelles-du-phare']);
+    expect(node.questReady(phareQ, visited.quests.find((q) => q.id === phareQ.id)!, a3.items)).toBe(true);
+    expect(node.questTurnIns('npc-gardien-phare', visited.quests, a3.items).map((q) => q.id)).toEqual(['q-nouvelles-du-phare']);
+    const t3 = node.turnInQuest(visited.quests, phareQ, a3.items, 6);
+    const r3 = node.applyQuestRewards(phareQ, 5, 0, 0, t3.items);
+    expect(r3.xp).toBe(awardXp(5, 0, 250).xp);
+    expect(r3.gold).toBe(25);
+  });
+});
+
 describe('dialogues de réputation pour Rowan et Bruni (#351)', () => {
-  for (const [id, cfId] of [['npc-chasseur', 'npc-chasseur'], ['npc-forgeron', 'npc-forgeron']] as const) {
+  for (const [id, cfId, tiers] of [['npc-chasseur', 'npc-chasseur', [25, 50]], ['npc-forgeron', 'npc-forgeron', [25]]] as const) {
     it(`${id} : ligne débloquée au palier 25, accueil inchangé avant`, () => {
       const npc = node.npcById(id)!;
       const cfn = cf.npcById(cfId)!;
-      expect(npc.dialogues).toHaveLength(1);
+      expect(npc.dialogues).toHaveLength(tiers.length);
+      expect(npc.dialogues!.map((d) => d.minReputation)).toEqual(tiers);
       expect(npc.dialogues![0].minReputation).toBe(25);
       expect(npc.dialogues![0].text.length).toBeGreaterThan(10);
       expect(node.npcGreeting(npc, 0)).toBe(npc.greeting);
