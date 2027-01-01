@@ -1,50 +1,54 @@
-// HUD accessible : statut, PV, barre de compétences (cooldowns), joystick tactile, menu.
-// Cibles tactiles ≥44px, labels ARIA, zone de statut aria-live, pas d'info uniquement par la couleur.
-// Zoom navigateur NON bloqué ; seul le canvas a touch-action:none.
+// HUD accessible : cadres du joueur et de la cible, barre d'action, mini-carte, suivi de quêtes, bandeau de lieu,
+// notifications, chat, joystick, et les feuilles (journal, sac, collection, dialogue, carte, foyer).
+// Cibles ≥ 44 px, libellés ARIA, rien porté par la couleur seule. Aucune écriture dans le DOM sans changement de valeur.
+// Langage visuel et mise en page : hud-styles.ts ; dessin des cartes : worldmap.ts.
 
 import type { InputManager, KeyAction } from './input';
 import { backClose, backOpen, keyLabel } from './input';
 import { ABILITIES, type AbilityId } from './combat';
 import { HUD_LOG_LINES } from './combatlog';
-import { HUD_CSS } from './hud-styles';
-import type { GearTierView } from './protocol';
-import type { BountyView, CollectionLogView, HomeCatalogView, HomeView as HomeStateView, ItemView, MobTypeView, NpcView, ZoneView } from './protocol';
-import { pointInPolygon } from './zones';
-import { SHORTCUTS, shortcutOther } from './shortcuts';
+import { escapeText, HUD_CSS, icon, THEME_CSS, useStyle, type IconId } from './hud-styles';
+import type { CollectionLogView, GearTierView, HomeCatalogView, HomeView, ItemView, MobTypeView, NpcView, ZoneView } from './protocol';
+import { IslandMap, type MapData, type MapLive } from './worldmap';
 
-const STYLE_ID = 'hud-styles';
 const ABILITY_ORDER: AbilityId[] = ['basic', 'skill', 'dodge'];
 /** Boutons de la barre d'action : les trois capacités, puis la potion rapide. */
 type ActionId = AbilityId | 'potion';
 const ACTION_ORDER: ActionId[] = [...ABILITY_ORDER, 'potion'];
 
-
 /** Étiquette de PNJ projetée à l'écran, dessinée au-dessus du décor (jamais masquée par les maisons). */
 export interface NpcLabelView {
-  id: string; name: string; role: string;
+  id: string; name: string;
   marker: 'available' | 'turnin' | 'none';
-  near: boolean;
+  /** Distance au joueur (u). */
+  dist: number;
   x: number; y: number;
 }
 
 export interface HudOptions {
+  /** Nom du personnage, dans le cadre du joueur. */
+  name?: string;
   onFullscreen?: () => void;
   onMenu?: () => void;
   onJournal?: () => void;
   onMap?: () => void;
   onPotion?: () => void;
-  /** Téléport waypoint demandé depuis la carte (icône dorée ou bouton « Se téléporter »). */
+  /** Téléportation demandée depuis la fiche d'une zone. */
   onWaypoint?: (zoneId: string) => void;
-  /** Ouvre la feuille du Foyer personnel (bouton contextuel au village). */
-  onHome?: () => void;
 }
 
 export type ConnectionState = 'connecting' | 'online' | 'offline';
 export type FloatKind = 'hit' | 'hurt' | 'crit';
 export type ToastKind = 'quest' | 'loot' | 'level' | 'info' | 'danger' | 'chat';
 
-/** Quête suivie dans le tracker compact (desktop). */
-export interface TrackedQuest { id: string; title: string; lines: string[]; ready: boolean; }
+/** Cible de la prochaine attaque ; `levelDelta` : son niveau moins le tien ; `windup` : elle prépare sa frappe lourde. */
+export interface TargetView { name: string; level: number; hp: number; maxHp: number; elite: boolean; levelDelta: number; windup: boolean; }
+
+/** Bandeau du centre : zone ou hameau où l'on entre, danger, lieu découvert, niveau gagné. */
+export interface PlaceView { title: string; subtitle: string; tone: 'zone' | 'danger' | 'poi' | 'level'; }
+
+/** Prochain but d'une quête suivie ; `angle` : cap en degrés depuis le nord (null = sur place), `dir` : le même en toutes lettres. */
+export interface GoalView { text: string; dir: string; angle: number | null; }
 
 /** Quête complète affichée dans le journal ou un dialogue PNJ. */
 export interface QuestFullView {
@@ -54,29 +58,25 @@ export interface QuestFullView {
   giverName: string;
   turnInName: string;
   objectives: Array<{ label: string; have: number; need: number }>;
-  rewards: string;
+  rewards: Array<{ kind: 'xp' | 'gold' | 'item'; text: string }>;
   ready: boolean;
   /** Ligne de plus sous le résumé (contrat du jour : zone et niveau maximal). */
   note?: string;
 }
 
-export interface JournalItemView { id: string; name: string; icon: string; description: string; count: number; usable: boolean; }
-export interface GardenSeedOption { id: string; name: string; seed: string; icon: string; price: number; unlocked: boolean; planted: boolean; ready: boolean; have: number; canBuy: boolean; canPlant: boolean; canUnlock: boolean; basket: Array<{ name: string; have: number; need: number }>; }
-export interface GardenNpcView { plot: string; ready: boolean; seeds: GardenSeedOption[]; herbarium: number; resetIn?: string; }
-
-/** Prime de Rowan, avec l'attente restante (s) après un abandon. */
-export interface BountyCardView extends BountyView { waitS: number; }
+export interface JournalItemView { id: string; name: string; icon: string; description: string; count: number; usable: boolean; /** Prix de revente, à l'unité. */ sell?: number; }
 
 export interface JournalView {
   gold: number;
   active: QuestFullView[];
   completed: QuestFullView[];
   items: JournalItemView[];
+  /** Équipement porté : arme puis armure. */
+  gear?: ForgeSlotView[];
   clog?: CollectionLogView | null;
   catalog?: { zones: ZoneView[]; mobs: MobTypeView[]; items: ItemView[]; npcs: NpcView[] };
-  /** Prime de chasse de Rowan (affichée dans l'onglet Quêtes). */
-  bounty?: BountyCardView | null;
-  herbarium?: { found: number; entries: Array<{ name: string; icon: string; found: boolean }> };
+  /** Fleurs cueillies au jardin de Sylvie. */
+  herbarium?: ReadonlyArray<{ name: string; icon: string; found: boolean }>;
 }
 
 export interface JournalHandlers {
@@ -97,10 +97,19 @@ export interface NpcDialogView {
   forge?: ForgeSlotView[];
   /** Contrats du jour (crieuse) : ceux acceptables aujourd'hui et le délai avant les suivants (« 5 h 12 »). */
   contracts?: { offers: QuestFullView[]; resetIn: string };
-  /** Prime de chasse (Rowan) : active ou proposée, avec ses boutons d'action. */
-  bounty?: BountyCardView | null;
-  garden?: GardenNpcView;
+  /** Prime de chasse à prendre (chasseur) ; une fois acceptée, elle se lit comme une quête en cours. */
+  bounty?: QuestFullView;
+  garden?: GardenView;
 }
+
+/** Parcelle du joueur (jardinière) : fleur en terre ('' = vide), attente avant de la cueillir ('' = prête), graines. */
+export interface GardenView {
+  planted: string;
+  ripeIn: string;
+  /** Une variété verrouillée s'ouvre contre son panier de butin. */
+  seeds: Array<{ id: string; name: string; icon: string; price: number; have: number; unlocked: boolean; basket: Array<{ name: string; have: number; need: number }> }>;
+}
+export type GardenAction = 'seed' | 'plant' | 'harvest' | 'unlock-seed';
 
 export interface NpcHandlers {
   onAccept(id: string): void;
@@ -108,72 +117,47 @@ export interface NpcHandlers {
   onBuy(item: string): void;
   onSell(item: string, count: number): void;
   onUpgrade(slot: 'weapon' | 'armor'): void;
-  onBounty(action: 'accept' | 'turnin' | 'abandon'): void;
-  onPlant(seed: string): void; onHarvest(): void; onUnlock(seed: string): void;
+  onGarden(action: GardenAction, seed?: string): void;
 }
 
-/** Un emplacement du Foyer, prêt à afficher : possédé, ou constructible, ou grisé avec sa raison. */
+/** Une pièce ou un meuble du foyer. */
 export interface HomeEntryView {
   id: string; name: string; description: string; icon: string;
-  kind: 'room' | 'furniture';
-  minLevel: number; gold: number;
-  mats: Array<{ id: string; name: string; have: number; count: number }>;
-  requiresRoom?: string; collection?: number;
+  /** Pièce qui l'accueille, ou pièce à construire avant elle. */
+  room?: string;
   owned: boolean;
-  /** Raison du refus, la première que le serveur opposerait ; vide = constructible (ou déjà construit). */
+  /** Possédé / requis : découvertes, or, puis chaque matériau. */
+  cost: Array<{ label: string; have: number; need: number }>;
+  /** Raison du refus, la première que le serveur opposerait ; vide = constructible, ou déjà construit. */
   why: string;
 }
 export interface HomeSheetView {
-  gold: number; level: number; discovered: number;
-  /** Compteurs déjà connus affichés dans la salle des trophées. */
-  counts: { elites: number; quests: number; zones: number };
-  rooms: HomeEntryView[];
-  furniture: HomeEntryView[];
+  rooms: HomeEntryView[]; furniture: HomeEntryView[];
+  /** Exploits du joueur, en toutes lettres. */
+  trophies: string[];
 }
-export interface HomeHandlers { onBuild(id: string): void; }
 
-/**
- * Construit la vue de la feuille Foyer à partir du catalogue et de la progression.
- * Même ordre de refus et mêmes libellés que `canBuildHome` côté serveur : le bouton n'est
- * actif que si le serveur accepterait (testé).
- */
+/** État du foyer d'après le catalogue et la progression : mêmes refus, dans le même ordre, que `canBuildHome` (testé). */
 export function homeSheetEntries(
-  cat: HomeCatalogView,
-  home: HomeStateView | undefined,
-  level: number,
-  gold: number,
-  items: Readonly<Record<string, number>>,
-  discovered: number,
-  itemName: (id: string) => string,
-): { rooms: HomeEntryView[]; furniture: HomeEntryView[] } {
-  const ownedRooms = new Set(home?.rooms ?? []);
-  const ownedFurniture = new Set(home?.furniture ?? []);
-  const roomName = (id: string): string => cat.rooms.find((r) => r.id === id)?.name ?? id;
-  const entry = (def: HomeCatalogView['rooms'][number] & { collection?: number; room?: string }, kind: 'room' | 'furniture', owned: boolean, requiredRoom: string | undefined): HomeEntryView => {
-    let why = '';
-    if (owned) why = '';
-    else if (requiredRoom && !ownedRooms.has(requiredRoom)) why = `Construis d’abord : ${roomName(requiredRoom)}.`;
-    else if (level < def.minLevel) why = `Niveau ${def.minLevel} requis.`;
-    else if (def.collection !== undefined && discovered < def.collection) why = `Collection : ${def.collection} découvertes requises.`;
-    else if (gold < def.gold) why = `Il te manque ${def.gold - gold} or.`;
-    else {
-      for (const m of def.mats) {
-        const have = Math.max(0, Math.floor(items[m.id] ?? 0));
-        if (have < m.count) { why = `Il te manque ${m.count - have} × ${itemName(m.id)}.`; break; }
-      }
-    }
-    return {
-      id: def.id, name: def.name, description: def.description, icon: def.icon, kind,
-      minLevel: def.minLevel, gold: def.gold,
-      mats: def.mats.map((m) => ({ id: m.id, name: itemName(m.id), have: Math.max(0, Math.floor(items[m.id] ?? 0)), count: m.count })),
-      requiresRoom: kind === 'furniture' ? (def as { room?: string }).room : def.requiresRoom,
-      collection: def.collection, owned, why,
-    };
+  cat: HomeCatalogView, home: HomeView | undefined, level: number, gold: number,
+  items: Readonly<Record<string, number>>, discovered: number, itemName: (id: string) => string,
+): Pick<HomeSheetView, 'rooms' | 'furniture'> {
+  const owned = new Set([...(home?.rooms ?? []), ...(home?.furniture ?? [])]);
+  const entry = (d: HomeCatalogView['rooms'][number] & { room?: string; collection?: number }): HomeEntryView => {
+    const room = d.room ?? d.requiresRoom;
+    const cost = [
+      { label: 'Découvertes', have: discovered, need: d.collection ?? 0 }, { label: 'Or', have: gold, need: d.gold },
+      ...d.mats.map((m) => ({ label: itemName(m.id), have: items[m.id] ?? 0, need: m.count })),
+    ];
+    const i = cost.findIndex((c) => c.have < c.need);
+    const why = owned.has(d.id) ? ''
+      : room && !owned.has(room) ? `Construis d’abord : ${cat.rooms.find((r) => r.id === room)?.name ?? room}.`
+        : level < d.minLevel ? `Niveau ${d.minLevel} requis.`
+          : i < 0 ? '' : i === 0 ? `Collection : ${d.collection} découvertes requises.`
+            : `Il te manque ${cost[i].need - cost[i].have}${i === 1 ? ' or' : ` × ${cost[i].label}`}.`;
+    return { id: d.id, name: d.name, description: d.description, icon: d.icon, room, owned: owned.has(d.id), cost: cost.filter((c) => c.need > 0), why };
   };
-  return {
-    rooms: cat.rooms.map((r) => entry(r, 'room', ownedRooms.has(r.id), r.requiresRoom)),
-    furniture: cat.furniture.map((f) => entry(f, 'furniture', ownedFurniture.has(f.id), f.room)),
-  };
+  return { rooms: cat.rooms.map(entry), furniture: cat.furniture.map(entry) };
 }
 
 /** Un emplacement d'équipement chez la forgeronne. */
@@ -216,7 +200,7 @@ export function forgeSlot(
 export const gearBonus = (slot: 'weapon' | 'armor', bonus: number): string =>
   slot === 'weapon' ? `+${Math.round(bonus * 100)} % de dégâts` : `+${bonus} PV`;
 
-/** Délai avant les contrats suivants : « 5 h 12 », « 12 min » (minute entamée comptée, 1 min au moins). */
+/** Délai avant les contrats suivants ou la fleur : « 5 h 12 », « 12 min » (minute entamée comptée, 1 min au moins). */
 export function untilReset(ms: number): string {
   const min = Math.max(1, Math.ceil(ms / 60_000));
   return min >= 60 ? `${Math.floor(min / 60)} h ${String(min % 60).padStart(2, '0')}` : `${min} min`;
@@ -233,77 +217,40 @@ export function pickPotion(items: Readonly<Record<string, number>>, heals: Reado
   return best;
 }
 
-/** Carte du monde : données statiques fixées à l'ouverture (zones, repères). */
-export interface MapMob { type: string; name: string; level: number; }
-export interface MapZone { id: string; name: string; description: string; levelMin: number; levelMax: number; poly: Array<[number, number]>; from?: string; mobs: MapMob[]; }
-export interface MapQuest { id: string; title: string; minLevel: number; zone: string; }
-export interface MapPoint { id: string; name: string; where: string; x: number; z: number; }
-export interface MapData { zones: MapZone[]; npcs: MapPoint[]; quests: MapQuest[]; safeRadius: number; worldRadius: number; unlocked: string[]; /** Zones dont le waypoint est ouvert (exploration ≥ 50 %). */ waypoints: string[]; }
-/** Positions vivantes (joueur, monstres proches), rafraîchies pendant l'ouverture. */
-export interface MapLive { player: { x: number; z: number }; mobs: { id: string; x: number; z: number }[]; }
-
-/** Monde -> écran : écran-droite = -X, écran-bas = +Z (cf. input.ts). */
-const mapPos = (x: number, z: number): [number, number] => [-x, z];
-const circlePath = (r: number): string => `M${-r} 0a${r} ${r} 0 1 0 ${2 * r} 0a${r} ${r} 0 1 0 ${-2 * r} 0Z`;
-const polyPath = (poly: ReadonlyArray<readonly [number, number]>): string =>
-  `M${poly.map(([x, z]) => `${(-x).toFixed(1)} ${z.toFixed(1)}`).join('L')}Z`;
-const zoneCenter = (poly: ReadonlyArray<readonly [number, number]>): [number, number] => {
-  const n = Math.max(1, poly.length);
-  return [poly.reduce((a, p) => a + p[0], 0) / n, poly.reduce((a, p) => a + p[1], 0) / n];
-};
-/** Demi-taille d'une étiquette de zone en unités de carte (environ 76 × 44 px sur un téléphone de 360 px). */
-const LABEL_W = 19, LABEL_H = 11;
-
-/**
- * Cadrage et étiquettes de la carte, calculés depuis les zones reçues (rien de codé en dur : une zone
- * ajoutée au catalogue agrandit le cadre). Coordonnées de carte, cf. mapPos.
- *  - `labels` : centre de l'étiquette de chaque zone, dans l'ordre reçu, glissé hors du village ;
- *  - `view` : carré contenant zones, village (et son nom au-dessus), habitants et étiquettes, marge de 4.
- */
-export function mapLayout(
-  zones: ReadonlyArray<{ poly: ReadonlyArray<readonly [number, number]> }>,
-  safeRadius: number,
-  npcs: ReadonlyArray<{ x: number; z: number }> = [],
-): { view: { x: number; y: number; size: number }; labels: Array<{ x: number; y: number }> } {
-  let x0 = -safeRadius, x1 = safeRadius, y0 = -safeRadius - 8, y1 = safeRadius;
-  const grow = (ax: number, ay: number, bx = ax, by = ay): void => {
-    x0 = Math.min(x0, ax); x1 = Math.max(x1, bx); y0 = Math.min(y0, ay); y1 = Math.max(y1, by);
-  };
-  const labels = zones.map((z) => {
-    for (const [px, pz] of z.poly) grow(...mapPos(px, pz));
-    let [x, y] = mapPos(...zoneCenter(z.poly));
-    // Une zone qui épouse le village a son centre dans le creux : l'étiquette glisse vers l'extérieur,
-    // le long du rayon village → zone, jusqu'à ne plus toucher le disque du village.
-    const d = Math.hypot(x, y);
-    const [ux, uy] = d > 0.01 ? [x / d, y / d] : [0, 1];
-    for (let i = 0; i < 200 && Math.hypot(Math.max(Math.abs(x) - LABEL_W, 0), Math.max(Math.abs(y) - LABEL_H, 0)) < safeRadius; i++) {
-      x += ux; y += uy;
-    }
-    grow(x - LABEL_W, y - LABEL_H, x + LABEL_W, y + LABEL_H);
-    return { x, y };
+/** Étiquette à l'écran : `x` son milieu, `y` son bas, `dy` le décalage qui la dégage des autres (null : effacée). */
+interface Tag { x: number; y: number; w: number; h: number; dy: number | null }
+/** De la plus proche à la plus lointaine : celle qui en couvrirait une plus proche passe au-dessus ou au-dessous d'elle, sinon s'efface. */
+export function spreadTags(tags: readonly Tag[]): void {
+  tags.forEach((t, i) => {
+    const under = (y: number): Tag | undefined => tags.slice(0, i).find((o) => o.dy !== null && Math.abs(o.x - t.x) < (o.w + t.w) / 2 + 4 && Math.abs(o.y + o.dy - y) < t.h);
+    let y = t.y;
+    for (let turn = 0; turn < 2; turn++) { const o = under(y); if (o) { const oy = o.y + (o.dy ?? 0); y = y > oy ? oy + t.h : oy - t.h; } }
+    t.dy = under(y) ? null : y - t.y;
   });
-  for (const n of npcs) grow(...mapPos(n.x, n.z));
-  const size = Math.max(x1 - x0, y1 - y0) + 8;
-  return { view: { x: (x0 + x1 - size) / 2, y: (y0 + y1 - size) / 2, size }, labels };
 }
-
-const mapWhere = (d: MapData, live: MapLive): string => {
-  const r = Math.hypot(live.player.x, live.player.z);
-  if (r <= d.safeRadius) return 'Vous êtes au village (zone sûre).';
-  const zone = d.zones.find((z) => pointInPolygon(live.player.x, live.player.z, z.poly));
-  return zone
-    ? `Vous êtes dans ${zone.name} (niveaux ${zone.levelMin} à ${zone.levelMax}).`
-    : 'Vous êtes hors des zones de chasse.';
-};
 
 /** Sélecteur stable d'un contrôle de feuille (ses attributs data-*) : lui rendre le focus après un re-rendu. */
 const focusKey = (el: Element): string =>
   [...el.attributes].filter((a) => a.name.startsWith('data-') && a.name !== 'data-armed').map((a) => `[${a.name}="${CSS.escape(a.value)}"]`).join('');
 
-const SIGILS: Record<AbilityId, string> = { basic: '⚔', skill: '✦', dodge: '⇢' };
-const DEFAULT_KEYS: Record<ActionId, string> = { basic: 'Espace', skill: 'E', dodge: 'F', potion: 'R' };
+const SIGILS: Record<ActionId, IconId> = { basic: 'sword', skill: 'burst', dodge: 'dash', potion: 'potion' };
+const TOAST_ICONS: Record<ToastKind, IconId> = { quest: 'scroll', loot: 'bag', level: 'star', info: 'info', danger: 'warn', chat: 'chat' };
+const REWARD_ICONS = { xp: 'star', gold: 'coin', item: 'bag' } as const;
+const PLACE_MS = 5200; // durée de l'animation `placeIn`
+const NPC_NEAR = 4; // portée de « Parler » (u)
+
+/** Écrit un texte seulement s'il change. */
+const setText = (el: HTMLElement, text: string): void => { if (el.textContent !== text) el.textContent = text; };
+/** Remplissage d'une barre (0..1), par transformation : aucune mise en page. */
+const setBar = (fill: HTMLElement, ratio: number): void => {
+  const t = `scaleX(${Math.max(0, Math.min(1, ratio)).toFixed(3)})`;
+  if (fill.style.transform !== t) fill.style.transform = t;
+};
+/** Nombre arrondi, milliers séparés à la française. */
+const num = (n: number): string => Math.round(n).toLocaleString('fr-FR');
 
 export class Hud {
+  private readonly map: IslandMap;
   private statusEl: HTMLElement;
   private statusTextEl: HTMLElement;
   private retryEl: HTMLButtonElement;
@@ -311,123 +258,130 @@ export class Hud {
   private fpsEl: HTMLElement;
   private floatsEl: HTMLElement;
   private npcLabelsEl: HTMLElement;
-  private npcLabelEls = new Map<string, { el: HTMLElement; mark: HTMLElement; name: HTMLElement; role: HTMLElement }>();
+  private npcLabelEls = new Map<string, Tag & { el: HTMLElement; marker: string; near: boolean; shift: string; seen: number }>();
+  private npcTags: Array<Tag & { el: HTMLElement; shift: string }> = [];
+  private npcFrame = 0;
   private logEl: HTMLElement;
   private hurtEl: HTMLElement;
+  private hpBar: HTMLElement;
   private hpFill: HTMLElement;
   private hpNum: HTMLElement;
   private xpBar: HTMLElement;
   private xpFill: HTMLElement;
+  private xpNum: HTMLElement;
   private levelEl: HTMLElement;
-  private xpNumEl: HTMLElement;
+  private goldEl: HTMLElement;
+  private targetEl: HTMLElement;
+  private targetKey = '';
+  private zoneEl: HTMLElement;
   private cdEls: Partial<Record<ActionId, HTMLElement>> = {};
   private btns: Partial<Record<ActionId, HTMLButtonElement>> = {};
-  private keyEls: Partial<Record<ActionId, HTMLElement>> = {};
   private lastPaint = 0;
   private lastCd: Partial<Record<ActionId, number>> = {};
   /** Potion rapide : dernier état reçu (setPotion) ; le voile de délai est peint avec ceux des capacités. */
   private potion = { count: -1, wait: 0, total: 1, sec: -1 };
-  private potionQty: HTMLElement;
   private lastKoSec = -1;
   private opts: HudOptions;
   private mount: HTMLElement;
-  // --- RPG : or, suivi de quêtes, notifications, interaction, chat, modale ---
-  private goldEl: HTMLElement;
   private trackerEl: HTMLElement;
+  private trackerHtml = '';
+  private goalEls: Array<Array<{ text: HTMLElement; dir: HTMLElement; arrow: SVGElement }>> = [];
+  private goalAngles: number[] = [];
+  private placeEl: HTMLElement;
+  private places: PlaceView[] = [];
   private toastsEl: HTMLElement;
   private interactEl: HTMLButtonElement;
-  private chatEl: HTMLElement;
+  private interactHandler: (() => void) | null = null;
+  private lastInteract: string | null = null;
+  private chatEl: HTMLFormElement;
   private chatFeedEl: HTMLElement;
   private chatInput: HTMLInputElement;
-  private chatForm: HTMLFormElement;
-  private modalEl: HTMLElement;
-  private questBadgeEl: HTMLElement;
-  private interactHandler: (() => void) | null = null;
-  private modalMode: 'journal' | 'npc' | 'map' | 'home' | null = null;
-  private mapData: MapData | null = null;
-  private mapLive: MapLive | null = null;
-  private journalTab: 'quests' | 'bag' | 'collection' = 'quests';
-  private clogTab: 'bestiary' | 'collection' | 'exploration' = 'bestiary';
-  private clogPage = 0;
-  private lastJournal: JournalView | null = null;
-  private lastNpc: NpcDialogView | null = null;
-  private lastHome: HomeSheetView | null = null;
-  private journalHandlers: JournalHandlers | null = null;
-  private npcHandlers: NpcHandlers | null = null;
-  private homeHandlers: HomeHandlers | null = null;
   private chatSend: ((text: string) => void) | null = null;
   private chatBtn: HTMLButtonElement;
   private chatBadgeEl: HTMLElement;
   private chatCloseEl: HTMLElement;
   private unread = 0;
+  private questBtn: HTMLButtonElement;
+  private questBadgeEl: HTMLElement;
+  private modalEl: HTMLElement;
+  private modalMode: 'journal' | 'npc' | 'map' | 'home' | null = null;
+  private modalReturn: HTMLElement | null = null; // élément à qui rendre le focus à la fermeture
+  private journalTab: 'quests' | 'bag' | 'collection' = 'quests';
+  private bagItem = '';
+  private clogTab: 'bestiary' | 'collection' | 'exploration' = 'bestiary';
+  private clogPage = 0;
+  private lastJournal: JournalView | null = null;
+  private lastNpc: NpcDialogView | null = null;
+  private journalHandlers: JournalHandlers | null = null;
+  private npcHandlers: NpcHandlers | null = null;
+  private onBuild: ((id: string) => void) | null = null;
   private gold = 0;
   private hudEl: HTMLElement;
   private input: InputManager;
-  private modalReturn: HTMLElement | null = null; // élément à qui rendre le focus à la fermeture
   private backModal = (): void => this.closeModal();
   private backChat = (): void => this.closeChat();
-  private lastInteractLabel: string | null = null;
 
   constructor(mount: HTMLElement, input: InputManager, opts?: HudOptions) {
     this.opts = opts ?? {};
     this.mount = mount;
     this.input = input;
+    useStyle('ui-theme', THEME_CSS);
+    useStyle('hud-styles', HUD_CSS);
 
-    if (!document.getElementById(STYLE_ID)) {
-      const style = document.createElement('style');
-      style.id = STYLE_ID;
-      style.textContent = HUD_CSS;
-      document.head.appendChild(style);
-    }
-
+    const corner = (id: string, label: string, glyph: IconId, extra = ''): string =>
+      `<button type="button" id="${id}" aria-label="${label}">${icon(glyph)}${extra}</button>`;
     mount.innerHTML = `
       <div id="hud" role="region" aria-label="Interface de jeu">
-        <div class="status" id="hud-status" role="status" aria-live="polite"><span id="hud-status-text">Connexion…</span><button type="button" id="hud-retry" hidden>Réessayer</button></div>
-        <div class="fps" id="hud-fps" aria-hidden="true" hidden>-- FPS</div>
-        <div class="corner">
-          <button type="button" id="btn-home" aria-label="Foyer personnel" aria-keyshortcuts="H" hidden>🏠</button>
-          <button type="button" id="btn-map" aria-label="Carte du monde" aria-keyshortcuts="M">🗺</button>
-          <button type="button" id="btn-quests" aria-label="Journal de quêtes et sac">📜<span id="hud-quest-badge" aria-hidden="true"></span></button>
-          <button type="button" id="btn-chat" aria-label="Chat">💬<span id="hud-chat-badge" aria-hidden="true"></span></button>
-          <button type="button" id="btn-menu" aria-label="Menu du jeu">☰</button>
-          <button type="button" id="btn-fullscreen" aria-label="Plein écran">⛶</button>
+        <div class="frame self" role="group" aria-label="Ton personnage">
+          <div class="lvl" id="hud-level" role="img" aria-label="Niveau 1">1</div>
+          <div>
+            <div class="who"><b id="hud-name">${escapeText(this.opts.name ?? '')}</b><span class="gold" id="hud-gold">0 or</span></div>
+            <div class="bar" id="hud-hpbar" role="progressbar" aria-label="Points de vie" aria-valuemin="0" aria-valuemax="100" aria-valuenow="100"><i id="hud-hp-fill"></i><span id="hud-hp-num">100 / 100</span></div>
+            <div class="bar xp-bar" id="hud-xpbar" role="progressbar" aria-label="Expérience" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><i id="hud-xp-fill"></i><span id="hud-xp-num"></span></div>
+          </div>
+        </div>
+        <div class="frame target" id="hud-target" role="group" aria-label="Cible" hidden>
+          <div class="lvl"></div>
+          <div><div class="who"><b></b></div><div class="bar"><i></i><span></span></div><small class="note"></small></div>
         </div>
 
-        <div class="vitals">
-          <div class="who"><span id="hud-level">Niv. 1</span><span id="hud-hp-num">100 / 100</span></div>
-          <div class="hp-bar" role="progressbar" aria-label="Points de vie" aria-valuemin="0" aria-valuemax="100" aria-valuenow="100" id="hud-hpbar">
-            <div class="hp-fill" id="hud-hp-fill"></div>
+        <div class="mapbox">
+          <button type="button" id="btn-map" aria-label="Carte de l’île"><canvas aria-hidden="true"></canvas><span class="k" data-key="map" aria-hidden="true"></span></button>
+          <div class="zone" id="hud-zone"><b></b><span></span></div>
+          <div class="corner">
+            ${corner('btn-quests', 'Journal de quêtes et sac', 'journal', '<span class="badge" id="hud-quest-badge" aria-hidden="true"></span><span class="k" data-key="journal" aria-hidden="true"></span>')}
+            ${corner('btn-chat', 'Chat', 'chat', '<span class="badge" id="hud-chat-badge" aria-hidden="true"></span><span class="k" data-key="chat" aria-hidden="true"></span>')}
+            ${corner('btn-menu', 'Menu du jeu', 'menu')}
+            ${corner('btn-fullscreen', 'Plein écran', 'full')}
           </div>
-          <div class="xp-bar" id="hud-xpbar" role="progressbar" aria-label="Expérience" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" hidden>
-            <div class="xp-fill" id="hud-xp-fill"></div>
-          </div>
-          <div class="foot"><span class="gold" id="hud-gold">0 or</span><span class="xp-num" id="hud-xp-num"></span></div>
         </div>
 
-        <div class="tracker" id="hud-tracker" aria-label="Quêtes suivies"></div>
-        <div class="toasts" id="hud-toasts" role="status" aria-live="polite"></div>
+        <div class="tracker" id="hud-tracker" role="region" aria-label="Quêtes suivies" data-empty="true"></div>
+
+        <div class="top">
+          <div class="status" id="hud-status" role="status" aria-live="polite"><span id="hud-status-text">Connexion…</span><button type="button" class="ui-btn" id="hud-retry" hidden>Réessayer</button></div>
+          <div id="hud-place" role="status" aria-live="polite"></div>
+          <div class="toasts" id="hud-toasts" role="status" aria-live="polite"></div>
+        </div>
 
         <form class="chat" id="hud-chat">
-          <div class="chat-feed" id="hud-chat-feed" role="log" aria-live="polite" aria-label="Chat du village"></div>
-          <input class="chat-input" id="hud-chat-input" type="text" maxlength="140" autocomplete="off" placeholder="Message… (Entrée pour envoyer)" aria-label="Message de chat">
-          <button type="button" class="chat-close" id="hud-chat-close" aria-label="Fermer le chat">✕</button>
+          <div class="chat-feed" id="hud-chat-feed" role="log" aria-live="polite" aria-label="Messages des joueurs"></div>
+          <div class="chat-form">
+            <input class="ui-field" id="hud-chat-input" type="text" maxlength="140" autocomplete="off" enterkeyhint="send" placeholder="Écris à tous" aria-label="Message de chat, Entrée pour envoyer">
+            <button type="button" class="ui-close chat-close" id="hud-chat-close" aria-label="Fermer le chat">${icon('close')}</button>
+          </div>
         </form>
 
         <button type="button" class="interact" id="hud-interact"></button>
 
         <div class="abilities" role="group" aria-label="Compétences">
-          ${ABILITY_ORDER.map((id) => `
-            <button type="button" class="ability" data-ability="${id}" aria-label="${escapeText(ABILITIES[id].label)}">
-              <span class="sigil" aria-hidden="true">${SIGILS[id]}</span>
-              <span class="key">${DEFAULT_KEYS[id]}</span>
-              <span class="cd" aria-hidden="true" data-cd="${id}"></span>
+          ${ACTION_ORDER.map((id) => `
+            <button type="button" class="ability" data-ability="${id}" aria-label="${id === 'potion' ? 'Boire une potion : aucune en sac' : escapeText(ABILITIES[id].label)}"${id === 'potion' ? ' aria-disabled="true"' : ''}>
+              ${icon(SIGILS[id])}
+              <span class="cd" aria-hidden="true"></span>
+              ${id === 'potion' ? '<span class="qty" aria-hidden="true">0</span>' : ''}
+              <span class="key" data-key="${id === 'basic' ? 'action' : id}" aria-hidden="true"></span>
             </button>`).join('')}
-          <button type="button" class="ability" data-ability="potion" aria-label="Boire une potion : aucune en sac" aria-disabled="true">
-            <span class="sigil" aria-hidden="true">🧪</span>
-            <span class="qty" aria-hidden="true">×0</span>
-            <span class="key">${DEFAULT_KEYS.potion}</span>
-            <span class="cd" aria-hidden="true" data-cd="potion"></span>
-          </button>
         </div>
 
         <div class="touch">
@@ -439,66 +393,82 @@ export class Hud {
         <div class="npc-labels" id="hud-npc-labels" aria-hidden="true"></div>
         <div class="floats" id="hud-floats" aria-hidden="true"></div>
         <div class="log" id="hud-log" role="log" aria-live="off" aria-label="Journal de combat"></div>
+        <div class="fps" id="hud-fps" aria-hidden="true" hidden>-- FPS</div>
         <div class="hurt" id="hud-hurt" aria-hidden="true"></div>
         <div class="modal" id="hud-modal" hidden></div>
-        <div class="hint" id="hud-hint"></div>
       </div>`;
 
-    this.hudEl = mount.querySelector('#hud')!;
-    this.statusEl = mount.querySelector('#hud-status')!;
-    this.statusTextEl = mount.querySelector('#hud-status-text')!;
-    this.retryEl = mount.querySelector('#hud-retry')!;
-    this.retryEl.addEventListener('click', () => this.retryHandler?.());
-    this.fpsEl = mount.querySelector('#hud-fps')!;
-    this.npcLabelsEl = mount.querySelector('#hud-npc-labels')!;
-    this.floatsEl = mount.querySelector('#hud-floats')!;
-    this.logEl = mount.querySelector('#hud-log')!;
-    this.hurtEl = mount.querySelector('#hud-hurt')!;
-    this.hpFill = mount.querySelector('#hud-hp-fill')!;
-    this.hpNum = mount.querySelector('#hud-hp-num')!;
-    this.xpBar = mount.querySelector('#hud-xpbar')!;
-    this.xpFill = mount.querySelector('#hud-xp-fill')!;
-    this.levelEl = mount.querySelector('#hud-level')!;
-    this.xpNumEl = mount.querySelector('#hud-xp-num')!;
-    this.goldEl = mount.querySelector('#hud-gold')!;
-    this.trackerEl = mount.querySelector('#hud-tracker')!;
-    this.toastsEl = mount.querySelector('#hud-toasts')!;
-    this.interactEl = mount.querySelector('#hud-interact')!;
-    this.chatEl = mount.querySelector('#hud-chat')!;
-    this.chatFeedEl = mount.querySelector('#hud-chat-feed')!;
-    this.chatInput = mount.querySelector('#hud-chat-input')!;
-    this.chatForm = mount.querySelector('#hud-chat')! as HTMLFormElement;
-    this.modalEl = mount.querySelector('#hud-modal')!;
-    this.questBadgeEl = mount.querySelector('#hud-quest-badge')!;
-    this.chatBtn = mount.querySelector('#btn-chat')!;
-    this.chatBadgeEl = mount.querySelector('#hud-chat-badge')!;
-    this.chatCloseEl = mount.querySelector('#hud-chat-close')!;
+    const $ = <T extends HTMLElement = HTMLElement>(sel: string): T => mount.querySelector<T>(sel)!;
+    this.hudEl = $('#hud');
+    this.statusEl = $('#hud-status');
+    this.statusTextEl = $('#hud-status-text');
+    this.retryEl = $<HTMLButtonElement>('#hud-retry');
+    this.fpsEl = $('#hud-fps');
+    this.npcLabelsEl = $('#hud-npc-labels');
+    this.floatsEl = $('#hud-floats');
+    this.logEl = $('#hud-log');
+    this.hurtEl = $('#hud-hurt');
+    this.hpBar = $('#hud-hpbar');
+    this.hpFill = $('#hud-hp-fill');
+    this.hpNum = $('#hud-hp-num');
+    this.xpBar = $('#hud-xpbar');
+    this.xpFill = $('#hud-xp-fill');
+    this.xpNum = $('#hud-xp-num');
+    this.levelEl = $('#hud-level');
+    this.goldEl = $('#hud-gold');
+    this.targetEl = $('#hud-target');
+    this.zoneEl = $('#hud-zone');
+    this.trackerEl = $('#hud-tracker');
+    this.placeEl = $('#hud-place');
+    this.toastsEl = $('#hud-toasts');
+    this.interactEl = $<HTMLButtonElement>('#hud-interact');
+    this.chatEl = $<HTMLFormElement>('#hud-chat');
+    this.chatFeedEl = $('#hud-chat-feed');
+    this.chatInput = $<HTMLInputElement>('#hud-chat-input');
+    this.chatBtn = $<HTMLButtonElement>('#btn-chat');
+    this.chatBadgeEl = $('#hud-chat-badge');
+    this.chatCloseEl = $('#hud-chat-close');
+    this.questBtn = $<HTMLButtonElement>('#btn-quests');
+    this.questBadgeEl = $('#hud-quest-badge');
+    this.modalEl = $('#hud-modal');
+    this.map = new IslandMap(mount.querySelector<HTMLCanvasElement>('#btn-map canvas')!);
 
-    mount.querySelector<HTMLButtonElement>('#btn-fullscreen')!.addEventListener('click', () => this.opts.onFullscreen?.());
-    mount.querySelector<HTMLButtonElement>('#btn-menu')!.addEventListener('click', () => this.opts.onMenu?.());
-    mount.querySelector<HTMLButtonElement>('#btn-map')!.addEventListener('click', () => this.opts.onMap?.());
-    mount.querySelector<HTMLButtonElement>('#btn-home')!.addEventListener('click', () => this.opts.onHome?.());
-    mount.querySelector<HTMLButtonElement>('#btn-quests')!.addEventListener('click', () => this.opts.onJournal?.());
+    this.retryEl.addEventListener('click', () => this.retryHandler?.());
+    $('#btn-fullscreen').addEventListener('click', () => this.opts.onFullscreen?.());
+    $('#btn-menu').addEventListener('click', () => this.opts.onMenu?.());
+    $('#btn-map').addEventListener('click', () => this.opts.onMap?.());
+    this.questBtn.addEventListener('click', () => this.opts.onJournal?.());
     this.chatBtn.addEventListener('click', () => this.toggleChat());
     this.chatCloseEl.addEventListener('click', () => this.closeChat());
     this.interactEl.addEventListener('click', () => this.interactHandler?.());
+    this.trackerEl.addEventListener('click', (e) => {
+      const b = (e.target as HTMLElement).closest('.tq-toggle');
+      if (!b) return;
+      const open = this.trackerEl.dataset.open !== 'true';
+      this.trackerEl.dataset.open = String(open);
+      b.setAttribute('aria-expanded', String(open));
+    });
     this.modalEl.addEventListener('click', (e) => this.onModalClick(e)); // un seul écouteur pour toutes les feuilles
     this.modalEl.addEventListener('keydown', (e) => { if (this.modalMode !== 'journal' || this.journalTab !== 'collection' || (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight')) return; e.preventDefault(); this.changeClogPage(e.key === 'ArrowRight' ? 1 : -1); });
-    this.chatForm.addEventListener('submit', (e) => {
+    // Infobulle d'un objet : au survol et au focus (au doigt, l'appui ouvre la fiche)
+    this.modalEl.addEventListener('pointerover', (e) => { if (e.pointerType === 'mouse') this.tip(e.target as Element); });
+    this.modalEl.addEventListener('focusin', (e) => { if ((e.target as Element).matches(':focus-visible')) this.tip(e.target as Element); });
+    this.modalEl.addEventListener('focusout', () => this.tip(null));
+    this.modalEl.addEventListener('scroll', () => this.tip(null), true);
+    this.chatEl.addEventListener('submit', (e) => {
       e.preventDefault();
       const value = this.chatInput.value.trim();
       if (!value) return;
       this.chatSend?.(value.slice(0, 140));
       this.chatInput.value = '';
-      // Chat en panneau (le ✕ n'est affiché que là) : on rend l'écran au jeu après l'envoi.
-      if (this.chatCloseEl.offsetParent) this.closeChat();
+      // Chat en panneau (petit écran) : on rend l'écran au jeu après l'envoi.
+      if (matchMedia('(max-width:599px),(max-height:500px)').matches) this.closeChat();
     });
 
     for (const id of ACTION_ORDER) {
-      const btn = mount.querySelector<HTMLButtonElement>(`[data-ability="${id}"]`)!;
+      const btn = $<HTMLButtonElement>(`[data-ability="${id}"]`);
       this.btns[id] = btn;
       this.cdEls[id] = btn.querySelector<HTMLElement>('.cd')!;
-      this.keyEls[id] = btn.querySelector<HTMLElement>('.key')!;
       const act = (): void => { if (id === 'potion') this.opts.onPotion?.(); else input.queueTouchAbility(id); };
       btn.addEventListener('pointerdown', (e) => {
         e.preventDefault();
@@ -507,13 +477,13 @@ export class Hud {
       // Activation sans pointeur (Espace ou Entrée au focus, lecteur d'écran) : `detail` vaut 0.
       btn.addEventListener('click', (e) => { if (e.detail === 0) act(); });
     }
-    this.potionQty = this.btns.potion!.querySelector<HTMLElement>('.qty')!;
 
-    this.wireJoystick(mount.querySelector<HTMLElement>('#joystick')!, mount.querySelector<HTMLElement>('#stick')!, input);
+    this.wireJoystick($('#joystick'), $('#stick'), input);
+    this.setAbilityKeys();
   }
 
   setStatus(text: string, state?: ConnectionState): void {
-    this.statusTextEl.textContent = text;
+    setText(this.statusTextEl, text);
     if (state) this.statusEl.dataset.state = state;
   }
 
@@ -524,63 +494,100 @@ export class Hud {
   }
 
   setFps(fps: number, visible: boolean): void {
-    this.fpsEl.hidden = !visible;
-    if (visible) this.fpsEl.textContent = `${fps.toFixed(0)} FPS`;
+    if (this.fpsEl.hidden === visible) this.fpsEl.hidden = !visible;
+    if (visible) setText(this.fpsEl, `${fps.toFixed(0)} FPS`);
   }
 
   /** PV du joueur (vérité serveur) ; `hp` peut être 0. XP optionnelle (progression serveur). */
   setVitals(hp: number, maxHp: number, level: number, xp?: number, xpToNext?: number): void {
-    const max = Math.max(1, maxHp);
-    const pct = Math.max(0, Math.min(100, (hp / max) * 100));
-    this.hpFill.style.width = `${pct}%`;
-    this.hpFill.dataset.low = hp / max <= 0.3 ? 'true' : 'false';
-    this.hpNum.textContent = `${Math.max(0, Math.round(hp))} / ${Math.round(max)}`;
-    this.levelEl.textContent = `Niv. ${level}`;
-    this.xpNumEl.textContent = xpToNext === 0 ? 'Niveau max' // le serveur envoie 0 au niveau maximal, et seulement là
-      : xpToNext && xpToNext > 0 ? `${Math.max(0, Math.round(xp ?? 0))} / ${Math.round(xpToNext)} XP`
-        : '';
-    if (xpToNext && xpToNext > 0) {
-      const pct = Math.max(0, Math.min(100, ((xp ?? 0) / xpToNext) * 100));
-      this.xpBar.hidden = false;
-      this.xpFill.style.width = `${pct}%`;
-      this.xpBar.setAttribute('aria-valuenow', String(Math.round(pct)));
-      this.xpBar.setAttribute('aria-valuetext', `${Math.round(xp ?? 0)} XP sur ${Math.round(xpToNext)} avant le niveau suivant`);
-    } else {
-      this.xpBar.hidden = true;
-    }
-    const bar = this.mount.querySelector<HTMLElement>('#hud-hpbar');
-    if (bar) {
-      bar.setAttribute('aria-valuenow', String(Math.round(hp)));
-      bar.setAttribute('aria-valuemax', String(Math.round(max)));
-      bar.setAttribute('aria-valuetext', `${Math.round(hp)} sur ${Math.round(max)} points de vie`);
-    }
+    const max = Math.max(1, Math.round(maxHp)), now = Math.max(0, Math.round(hp));
+    setText(this.levelEl, String(level));
+    this.levelEl.setAttribute('aria-label', `Niveau ${level}`);
+    setBar(this.hpFill, now / max);
+    setText(this.hpNum, `${now} / ${max}`);
+    this.hpBar.dataset.low = String(now / max <= 0.3);
+    this.hpBar.setAttribute('aria-valuenow', String(now));
+    this.hpBar.setAttribute('aria-valuemax', String(max));
+    this.hpBar.setAttribute('aria-valuetext', `${now} sur ${max} points de vie`);
+    const next = Math.round(xpToNext ?? 0), have = Math.max(0, Math.round(xp ?? 0)); // le serveur envoie 0 au niveau maximal, et seulement là
+    setBar(this.xpFill, next > 0 ? have / next : 1);
+    setText(this.xpNum, xpToNext === 0 ? 'Niveau maximal' : next > 0 ? `${num(have)} / ${num(next)} XP` : '');
+    this.xpBar.setAttribute('aria-valuenow', String(next > 0 ? Math.round((have / next) * 100) : 100));
+    this.xpBar.setAttribute('aria-valuetext', next > 0 ? `${have} XP sur ${next} avant le niveau suivant` : 'Niveau maximal');
   }
 
+  setGold(gold: number): void {
+    this.gold = Math.max(0, Math.round(gold));
+    setText(this.goldEl, `${num(this.gold)} or`);
+  }
+
+  /** Cadre de la cible, à côté du tien : le monstre que ta prochaine attaque viserait. */
+  setTarget(t: TargetView | null): void {
+    const key = t ? [t.name, t.level, t.hp, t.maxHp, t.levelDelta, t.windup].join() : '';
+    if (key === this.targetKey) return;
+    this.targetKey = key;
+    this.targetEl.hidden = !t;
+    if (!t) return;
+    const $ = (sel: string): HTMLElement => this.targetEl.querySelector<HTMLElement>(sel)!;
+    this.targetEl.dataset.elite = String(t.elite);
+    setText($('.lvl'), String(t.level));
+    setText($('b'), t.name);
+    setBar($('i'), t.hp / Math.max(1, t.maxHp));
+    setText($('.bar span'), `${Math.max(0, Math.round(t.hp))} / ${Math.round(t.maxHp)}`);
+    const gap = t.levelDelta >= 3 ? 'bien plus fort que toi' : t.levelDelta <= -6 ? 'ne rapporte plus d’XP' : t.levelDelta <= -4 ? 'rapporte peu d’XP' : '';
+    this.targetEl.dataset.windup = String(t.windup);
+    setText($('.note'), t.windup ? 'Prépare sa frappe, écarte-toi !' : [t.elite ? 'Élite' : '', gap].filter(Boolean).join(', '));
+  }
+
+  // --- Mini-carte et carte ---------------------------------------------------
+  /** Contenu des cartes : catalogue, exploration, marqueurs, buts des quêtes suivies. */
+  setMap(data: MapData): void { this.map.setData(data); }
+  /** Une cellule vient d'être explorée. */
+  revealMap(cell: number): void { this.map.reveal(cell); }
+  /** Positions vivantes : ~10 Hz suffisent. */
+  tickMap(live: MapLive): void {
+    if (this.modalMode === 'map') this.map.refresh(live);
+    else if (this.modalMode === null) this.map.drawMini(live);
+  }
+  /** Lieu écrit sous la mini-carte. */
+  setZone(name: string, sub: string): void {
+    setText(this.zoneEl.firstElementChild as HTMLElement, name);
+    setText(this.zoneEl.lastElementChild as HTMLElement, sub);
+  }
+
+  /** Bandeau de lieu ; deux au plus attendent leur tour. */
+  showPlace(p: PlaceView): void {
+    this.places.push(p);
+    if (this.places.length > 3) this.places.splice(1, 1);
+    if (this.places.length === 1) this.nextPlace();
+  }
+  private nextPlace(): void {
+    const p = this.places[0];
+    this.placeEl.innerHTML = p ? `<div class="place" data-tone="${p.tone}"><b>${escapeText(p.title)}</b><span>${escapeText(p.subtitle)}</span></div>` : '';
+    if (p) window.setTimeout(() => { this.places.shift(); this.nextPlace(); }, PLACE_MS);
+  }
+
+  // --- Barre d'action --------------------------------------------------------
   /** Cooldowns restants (ms) par compétence — rafraîchi au maximum ~20 Hz. */
   setCooldowns(remaining: Record<AbilityId, number>): void {
     const now = performance.now();
     if (now - this.lastPaint < 50) return;
     this.lastPaint = now;
     for (const id of ABILITY_ORDER) {
-      if (this.paintCd(id, remaining[id], ABILITIES[id].cooldownMs)) this.btns[id]?.setAttribute('aria-disabled', remaining[id] > 0 ? 'true' : 'false');
+      if (this.paintCd(id, remaining[id], ABILITIES[id].cooldownMs)) this.btns[id]!.setAttribute('aria-disabled', String(remaining[id] > 0));
     }
     this.paintCd('potion', this.potion.wait, this.potion.total);
   }
 
-  /** Voile de délai d'un bouton d'action : hauteur = part restante, secondes dedans. Faux si rien n'a bougé. */
+  /** Voile de recharge d'un bouton : balayage radial, secondes au centre. Faux si rien n'a bougé. */
   private paintCd(id: ActionId, remainingMs: number, totalMs: number): boolean {
-    const ms = Math.max(0, remainingMs);
-    const last = this.lastCd[id];
-    // Ne repeint que si ça bouge vraiment (et toujours quand le délai retombe à 0).
-    if (ms === 0 ? (last ?? 0) === 0 : last !== undefined && Math.abs(last - ms) < 90) return false;
+    const ms = Math.max(0, remainingMs), last = this.lastCd[id] ?? 0;
+    if (ms === 0 ? last === 0 : last > 0 && Math.abs(last - ms) < Math.min(90, totalMs / 40)) return false;
     this.lastCd[id] = ms;
-    const pct = Math.min(100, (ms / (totalMs || 1)) * 100);
-    const cd = this.cdEls[id];
-    if (cd) {
-      cd.style.height = `${pct}%`;
-      // Sous le quart de la hauteur, une ligne de chiffres n'y tient plus : retirée plutôt que coupée.
-      cd.textContent = ms > 120 && pct >= 25 ? (ms / 1000).toFixed(1) : '';
-    }
+    const cd = this.cdEls[id]!;
+    cd.dataset.on = String(ms > 0);
+    cd.style.setProperty('--p', (1 - Math.min(1, ms / (totalMs || 1))).toFixed(3));
+    setText(cd, ms > 9500 ? String(Math.ceil(ms / 1000)) : ms > 500 ? (ms / 1000).toFixed(1).replace('.', ',') : '');
     return true;
   }
 
@@ -589,67 +596,49 @@ export class Hud {
    * Sans potion ou pendant le délai, le bouton est grisé ; « Utiliser » du sac suit le même délai.
    */
   setPotion(count: number, waitMs: number, totalMs: number): void {
-    const wait = Math.max(0, waitMs);
-    const sec = Math.ceil(wait / 1000);
-    const btn = this.btns.potion!;
-    if (count !== this.potion.count) {
-      this.potionQty.textContent = `×${count}`;
+    const p = this.potion, wait = Math.max(0, waitMs), sec = Math.ceil(wait / 1000), btn = this.btns.potion!;
+    if (count !== p.count) {
+      setText(btn.querySelector<HTMLElement>('.qty')!, String(count));
       btn.setAttribute('aria-label', count > 0 ? `Boire une potion (${count} en sac)` : 'Boire une potion : aucune en sac');
     }
-    if (count !== this.potion.count || sec !== this.potion.sec) {
+    if (count !== p.count || sec !== p.sec) {
       btn.setAttribute('aria-disabled', String(count === 0 || sec > 0));
       this.paintBagWait(sec);
     }
-    this.potion = { count, wait, total: totalMs, sec };
+    p.count = count; p.wait = wait; p.total = totalMs; p.sec = sec;
   }
 
   /** « Utiliser » du sac : seules les potions suivent le délai commun ; la pierre de rappel reste active. */
   private paintBagWait(sec: number): void {
     const items = this.lastJournal?.catalog?.items ?? [];
     for (const b of this.modalEl.querySelectorAll<HTMLElement>('[data-use]')) {
-      const id = b.dataset.use;
-      const potion = (items.find((i) => i.id === id)?.heal ?? 0) > 0;
-      const blocked = potion && sec > 0;
+      const blocked = (items.find((i) => i.id === b.dataset.use)?.heal ?? 0) > 0 && sec > 0;
       b.setAttribute('aria-disabled', String(blocked));
       if (b.nextElementSibling) b.nextElementSibling.textContent = blocked ? `Prête dans ${sec} s` : '';
     }
   }
 
-  /** Libellés de touches affichés sur les boutons (mis à jour après remap). */
-  setAbilityKeys(labels: Record<AbilityId, string>): void {
-    const km = this.input.keymap;
-    const all: Record<ActionId, string> = { ...labels, potion: keyLabel(km.potion.slice(0, 1)) };
-    for (const id of ACTION_ORDER) {
-      const el = this.keyEls[id];
-      if (el) el.textContent = all[id] ?? DEFAULT_KEYS[id];
-      const label = el?.textContent ?? '';
-      // aria-keyshortcuts attend un nom de touche (« Space »), pas le libellé traduit affiché.
-      this.btns[id]?.setAttribute('aria-keyshortcuts', label === 'Espace' ? 'Space' : label);
-    }
-    // Rappel clavier (bureau large) écrit depuis le keymap : il suit les touches réassignées.
-    const k = (a: KeyAction): string => escapeText(keyLabel(km[a].slice(0, 1)));
-    const acts: Array<[KeyAction, string]> = [['action', 'attaque'], ['skill', 'compétence'], ['dodge', 'esquive'], ['potion', 'potion'], ['interact', 'parler'], ['journal', 'journal'], ['chat', 'chat'], ['map', 'carte']];
-    this.mount.querySelector('#hud-hint')!.innerHTML = `${k('forward')} ${k('left')} ${k('back')} ${k('right')}${km.forward.includes('ArrowUp') ? ' / flèches' : ''}`
-      + acts.map(([a, label]) => ` · <b>${k(a)}</b> ${label}`).join('') + ' · <b>Échap</b> menu';
+  /** Touches affichées sur les boutons (mises à jour après une réassignation). */
+  setAbilityKeys(): void {
+    const km = this.input.keymap, first = (a: KeyAction): string => keyLabel(km[a].slice(0, 1));
+    // aria-keyshortcuts attend un nom de touche (« Space »), pas le libellé traduit affiché.
+    const bind = (btn: HTMLElement, el: HTMLElement, label: string): void => { setText(el, label); btn.setAttribute('aria-keyshortcuts', label === 'Espace' ? 'Space' : label); };
+    for (const el of this.mount.querySelectorAll<HTMLElement>('[data-key]')) bind(el.closest<HTMLElement>('button')!, el, first(el.dataset.key as KeyAction));
   }
 
+  // --- Combat ----------------------------------------------------------------
   /** Texte flottant à une position écran (px) : dégâts infligés/subis. */
   spawnFloat(x: number, y: number, text: string, kind: FloatKind): void {
     const el = document.createElement('div');
     el.className = 'float';
     el.dataset.kind = kind;
     el.textContent = text;
-    // Position projetée parfois hors écran (entité derrière la caméra) : on borne en
-    // tenant compte de la largeur du texte (le nombre est centré via translate(-50%)).
+    // Position projetée parfois hors écran (entité derrière la caméra) : bornée, à une demi-largeur de texte près.
+    const half = text.length * 9 + 6;
+    el.style.left = `${Math.max(half, Math.min(window.innerWidth - half, x))}px`;
+    el.style.top = `${Math.max(60, Math.min(window.innerHeight - 16, y))}px`;
     this.floatsEl.appendChild(el);
-    const half = el.offsetWidth / 2 + 6;
-    const cx = Math.max(half, Math.min(window.innerWidth - half, x));
-    const cy = Math.max(16, Math.min(window.innerHeight - 16, y));
-    el.style.left = `${cx}px`;
-    el.style.top = `${cy}px`;
-    el.addEventListener('animationend', () => el.remove(), { once: true });
-    // filet de sécurité si l'animation est désactivée (reduced motion / moteur)
-    window.setTimeout(() => el.remove(), 1600);
+    window.setTimeout(() => el.remove(), 1000);
   }
 
   /**
@@ -669,16 +658,13 @@ export class Hud {
       el.id = 'hud-ko';
       el.setAttribute('role', 'status');
       el.setAttribute('aria-live', 'assertive');
-      el.style.cssText = 'position:fixed;inset:0;z-index:9;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:6px;background:rgba(30,4,6,.55);color:#fff;font-family:system-ui,sans-serif;text-align:center;pointer-events:none';
       document.body.appendChild(el);
       this.lastKoSec = -1;
     }
     const sec = Math.ceil(Math.max(0, remainingMs) / 1000);
     if (sec === this.lastKoSec) return; // on ne repeint qu'au changement de seconde
     this.lastKoSec = sec;
-    el.innerHTML =
-      '<div style="font-size:54px;font-weight:800;letter-spacing:4px;color:#ff6b5e">K.O.</div>' +
-      `<div style="font-size:18px">Réapparition dans ${sec} s</div>`;
+    el.innerHTML = `<b>À terre</b><span>Tu te relèves au village dans ${sec} s</span>`;
   }
 
   /**
@@ -700,27 +686,47 @@ export class Hud {
     window.setTimeout(() => { this.hurtEl.dataset.on = 'false'; }, 140);
   }
 
-  // -------------------------------------------------------------------------
-  // RPG : or, quêtes, notifications, PNJ, sac, chat
-  // -------------------------------------------------------------------------
-  setGold(gold: number): void {
-    this.gold = Math.max(0, Math.round(gold));
-    this.goldEl.textContent = `${this.gold} or`;
+  // --- Quêtes suivies, notifications, PNJ --------------------------------------
+  /** Quêtes suivies, la plus utile d'abord (petit écran : une ligne qui se déplie), et pastille du journal. */
+  setQuestTracker(quests: QuestFullView[]): void {
+    const goal = (q: QuestFullView): string => `<span class="goal">${icon('arrow')}<span>${q.ready ? 'À rendre à ' : ''}<span data-goal></span><span class="sr"></span></span></span>`;
+    const left = (q: QuestFullView): string => q.objectives.filter((o) => o.have < o.need).map((o) => ` ${o.have}/${o.need}`)[0] ?? '';
+    const html = quests.length === 0 ? '' : `
+      <button type="button" class="tq-toggle" aria-expanded="${this.trackerEl.dataset.open === 'true'}" aria-controls="hud-tq"><span><b>${escapeText(quests[0].title)}</b>${quests[0].ready ? '' : left(quests[0])}${goal(quests[0])}</span></button>
+      <div class="tq-list" id="hud-tq">${quests.slice(0, 4).map((q) => `
+        <div class="tq" data-ready="${q.ready}">
+          <b>${escapeText(q.title)}</b>
+          ${q.ready ? '' : q.objectives.map((o) => `<span data-done="${o.have >= o.need}">${o.have >= o.need ? icon('check') : ''}${escapeText(o.label)}${o.need > 1 ? ` ${o.have}/${o.need}` : ''}</span>`).join('')}
+          ${goal(q)}
+        </div>`).join('')}</div>`;
+    if (html !== this.trackerHtml) {
+      this.trackerHtml = html;
+      this.trackerEl.dataset.empty = String(quests.length === 0);
+      this.trackerEl.innerHTML = html;
+      const refs = (el: Element | null): { text: HTMLElement; dir: HTMLElement; arrow: SVGElement } => ({ text: el!.querySelector<HTMLElement>('[data-goal]')!, dir: el!.querySelector<HTMLElement>('.sr')!, arrow: el!.querySelector('svg')! });
+      this.goalEls = [...this.trackerEl.querySelectorAll('.tq')].map((el, i) => [refs(el.querySelector('.goal')), ...(i === 0 ? [refs(this.trackerEl.querySelector('.tq-toggle .goal'))] : [])]);
+    }
+    const ready = quests.filter((q) => q.ready).length;
+    setText(this.questBadgeEl, quests.length > 0 ? String(quests.length) : '');
+    this.questBadgeEl.dataset.ready = String(ready > 0);
+    this.questBtn.setAttribute('aria-label', `Journal de quêtes et sac${quests.length > 0 ? ` (${quests.length} en cours, ${ready} à rendre)` : ''}`);
   }
 
-  /** Tracker compact des quêtes suivies + pastille sur le bouton Journal. */
-  setQuestTracker(entries: TrackedQuest[]): void {
-    this.trackerEl.innerHTML = entries.slice(0, 3).map((q) => `
-      <div class="tq" data-ready="${q.ready}">
-        <b>${escapeText(q.title)}</b>
-        ${q.lines.map((l) => `<span>${escapeText(l)}</span>`).join('')}
-      </div>`).join('');
-    const ready = entries.filter((q) => q.ready).length;
-    const active = entries.length;
-    this.questBadgeEl.textContent = active > 0 ? String(active) : '';
-    this.questBadgeEl.style.background = ready > 0 ? '#e8590c' : '#2e6bff';
-    const btn = this.mount.querySelector<HTMLButtonElement>('#btn-quests');
-    if (btn) btn.setAttribute('aria-label', active > 0 ? `Journal de quêtes et sac (${active} active(s), ${ready} à rendre)` : 'Journal de quêtes et sac');
+  /** Prochain but de chaque quête suivie, dans le même ordre : quelques fois par seconde. */
+  setGoals(goals: ReadonlyArray<GoalView | null>): void {
+    this.goalEls.forEach((els, i) => {
+      const g = goals[i], last = this.goalAngles[i] ?? 0;
+      // Par le plus court chemin : de 350° à 10°, l'aiguille tourne de 20°
+      const angle = g?.angle == null ? last : last + (((Math.round(g.angle / 5) * 5 - last) % 360) + 540) % 360 - 180;
+      this.goalAngles[i] = angle;
+      for (const { text, dir, arrow } of els) {
+        setText(text, g?.text ?? '');
+        setText(dir, g?.dir ? ` ${g.dir}` : '');
+        const off = g?.angle == null ? 'none' : '', turn = `${angle}deg`;
+        if (arrow.style.display !== off) arrow.style.display = off;
+        if (arrow.style.rotate !== turn) arrow.style.rotate = turn;
+      }
+    });
   }
 
   /** Notification éphémère (quête, butin, niveau, erreur). */
@@ -730,62 +736,62 @@ export class Hud {
     const el = document.createElement('div');
     el.className = 'toast';
     el.dataset.kind = kind;
-    el.textContent = text;
+    el.innerHTML = `${icon(TOAST_ICONS[kind] ?? 'info')}<span>${escapeText(text)}</span>`;
     this.toastsEl.appendChild(el);
     while (this.toastsEl.childElementCount > 4) this.toastsEl.firstElementChild?.remove();
     window.setTimeout(() => el.remove(), 5200);
   }
 
   /**
-   * Étiquettes de PNJ toujours visibles par-dessus le décor (maisons, rochers, arbres) : nom, rôle
-   * et marqueur de quête. Reconstruit uniquement les entrées nouvelles/disparues ; la position ne
-   * fait que bouger le transform (pas de churn DOM).
+   * Étiquettes de PNJ par-dessus le décor (maisons, rochers, arbres) : nom et marqueur de quête, la plus proche d'abord.
+   * Appelé à chaque image : n'écrit que ce qui a changé (`labels` peut être un tableau réutilisé).
    */
   setNpcLabels(labels: ReadonlyArray<NpcLabelView>): void {
-    const seen = new Set<string>();
+    const frame = ++this.npcFrame, tags = this.npcTags;
+    tags.length = 0;
     for (const l of labels) {
-      seen.add(l.id);
       let n = this.npcLabelEls.get(l.id);
       if (!n) {
         const el = document.createElement('div');
         el.className = 'npc-label';
-        const mark = document.createElement('span'); mark.className = 'npc-mark';
-        const name = document.createElement('span'); name.className = 'npc-name';
-        const role = document.createElement('span'); role.className = 'npc-role';
-        el.append(mark, name, role);
+        el.innerHTML = `<span class="npc-mark"></span><span class="npc-name">${escapeText(l.name)}</span>`;
         this.npcLabelsEl.appendChild(el);
-        n = { el, mark, name, role };
-        this.npcLabelEls.set(l.id, n);
+        this.npcLabelEls.set(l.id, n = { el, marker: '', near: false, shift: '', seen: frame, x: NaN, y: NaN, w: 0, h: 0, dy: 0 });
       }
-      if (n.name.textContent !== l.name) n.name.textContent = l.name;
-      if (n.role.textContent !== l.role) n.role.textContent = l.role;
-      const mark = l.marker === 'available' ? '!' : l.marker === 'turnin' ? '?' : '';
-      if (n.mark.textContent !== mark) n.mark.textContent = mark;
-      n.el.dataset.marker = l.marker;
-      n.el.dataset.near = String(l.near);
-      n.el.style.transform = `translate3d(${l.x.toFixed(1)}px, ${l.y.toFixed(1)}px, 0) translate(-50%, -100%)`;
+      n.seen = frame;
+      if (n.marker !== l.marker) {
+        n.el.dataset.marker = n.marker = l.marker;
+        (n.el.firstElementChild as HTMLElement).textContent = l.marker === 'available' ? '!' : l.marker === 'turnin' ? '?' : '';
+        n.w = n.el.offsetWidth; n.h = n.el.offsetHeight + 4; // shortcut: mesurée ici seulement (jamais de mise en page par image), à refaire au redimensionnement si --z change en cours de partie
+      }
+      if (n.near !== l.dist <= NPC_NEAR) n.el.dataset.near = String((n.near = l.dist <= NPC_NEAR));
+      if (!(Math.abs(n.x - l.x) < 0.2 && Math.abs(n.y - l.y) < 0.2)) {
+        n.x = l.x; n.y = l.y;
+        n.el.style.transform = `translate3d(${l.x.toFixed(1)}px,${l.y.toFixed(1)}px,0) translate(-50%,-100%)`;
+      }
+      tags.push(n);
     }
-    for (const [id, n] of this.npcLabelEls) {
-      if (!seen.has(id)) { n.el.remove(); this.npcLabelEls.delete(id); }
+    spreadTags(tags);
+    for (const n of tags) {
+      const shift = n.dy === null ? 'off' : n.dy === 0 ? 'none' : `0 ${Math.round(n.dy)}px`;
+      if (shift === n.shift) continue;
+      n.shift = shift;
+      n.el.dataset.off = String(n.dy === null);
+      if (n.dy !== null) n.el.style.translate = shift; // animé par la feuille de style, à part de `transform` qui suit la caméra
     }
+    for (const [id, n] of this.npcLabelEls) if (n.seen !== frame) { n.el.remove(); this.npcLabelEls.delete(id); }
   }
 
   /** Bouton contextuel « Parler à X » (null pour le cacher). */
   setInteract(label: string | null, handler?: () => void): void {
     this.interactHandler = handler ?? null;
-    if (label === this.lastInteractLabel) return; // pas de churn DOM à chaque frame
-    this.lastInteractLabel = label;
-    if (!label) {
-      this.interactEl.dataset.on = 'false';
-      this.interactEl.textContent = '';
-      this.interactEl.removeAttribute('aria-label');
-      return;
-    }
-    this.interactEl.dataset.on = 'true';
-    this.interactEl.textContent = label;
-    this.interactEl.setAttribute('aria-label', label.replace(/\s*\([^)]*\)$/, ''));
+    if (label === this.lastInteract) return;
+    this.lastInteract = label;
+    this.interactEl.dataset.on = String(label !== null);
+    this.interactEl.innerHTML = label === null ? '' : `<kbd aria-hidden="true">${escapeText(keyLabel(this.input.keymap.interact.slice(0, 1)))}</kbd>${escapeText(label)}`;
   }
 
+  // --- Chat --------------------------------------------------------------------
   addChat(name: string, text: string, self: boolean): void {
     // Fil replié dans un panneau fermé (écran étroit ou bas) : pastille de non-lus sur le bouton Chat.
     if (!self && !this.chatFeedEl.offsetParent) this.setUnread(this.unread + 1);
@@ -794,8 +800,7 @@ export class Hud {
     line.dataset.self = String(self);
     const who = document.createElement('b');
     who.textContent = `${name} : `;
-    line.appendChild(who);
-    line.appendChild(document.createTextNode(text));
+    line.append(who, text);
     this.chatFeedEl.appendChild(line);
     while (this.chatFeedEl.childElementCount > 30) this.chatFeedEl.firstElementChild?.remove();
     this.chatFeedEl.scrollTop = this.chatFeedEl.scrollHeight; // toujours calé sur le dernier message
@@ -821,22 +826,15 @@ export class Hud {
     this.chatEl.dataset.open = 'false';
     this.chatInput.blur();
   }
-  toggleChat(): void {
-    if (this.chatEl.dataset.open === 'true') this.closeChat(); else this.openChat();
-  }
+  toggleChat(): void { if (this.isChatOpen) this.closeChat(); else this.openChat(); }
 
+  // --- Feuilles ------------------------------------------------------------------
   get isModalOpen(): boolean { return this.modalMode !== null; }
   get isJournalOpen(): boolean { return this.modalMode === 'journal'; }
   get isNpcOpen(): boolean { return this.modalMode === 'npc'; }
   get isMapOpen(): boolean { return this.modalMode === 'map'; }
   get isHomeOpen(): boolean { return this.modalMode === 'home'; }
   get isChatOpen(): boolean { return this.chatEl.dataset.open === 'true'; }
-
-  /** Bouton « Foyer » contextuel : visible seulement au village. */
-  setHomeAvailable(on: boolean): void {
-    const btn = this.mount.querySelector<HTMLButtonElement>('#btn-home');
-    if (btn && btn.hidden !== !on) btn.hidden = !on;
-  }
 
   openJournal(view: JournalView, handlers: JournalHandlers): void {
     this.modalMode = 'journal';
@@ -864,38 +862,28 @@ export class Hud {
     if (this.modalMode === 'npc') this.renderModal(true);
   }
 
-  openMap(data: MapData, live: MapLive): void {
-    this.modalMode = 'map';
-    this.mapData = data;
-    this.mapLive = live;
-    this.renderModal();
-  }
-
-  openHome(view: HomeSheetView, handlers: HomeHandlers): void {
+  openHome(view: HomeSheetView, onBuild: (id: string) => void): void {
     this.modalMode = 'home';
-    this.lastHome = view;
-    this.homeHandlers = handlers;
-    this.renderModal();
+    this.onBuild = onBuild;
+    this.show(this.homeHtml(view), false);
   }
 
   refreshHome(view: HomeSheetView): void {
-    this.lastHome = view;
-    if (this.modalMode === 'home') this.renderModal(true);
+    if (this.modalMode === 'home') this.show(this.homeHtml(view), true);
   }
 
-  /** Met à jour seulement la couche vivante (joueur, monstres) sans reconstruire la modale. */
-  refreshMap(live: MapLive): void {
-    this.mapLive = live;
-    if (this.modalMode === 'map') this.applyMapLive();
+  /** Carte de l'île, avec le contenu donné à `setMap`. */
+  openMap(live: MapLive): void {
+    this.modalMode = 'map';
+    this.show(this.map.html(live), false);
+    this.map.open(this.modalEl, live);
   }
 
   closeModal(): void {
+    if (this.modalMode === 'map') this.map.close();
     this.modalMode = null;
     this.lastJournal = null;
     this.lastNpc = null;
-    this.lastHome = null;
-    this.mapData = null;
-    this.mapLive = null;
     this.modalEl.hidden = true;
     this.modalEl.innerHTML = '';
     backClose(this.backModal);
@@ -906,9 +894,14 @@ export class Hud {
 
   /** Le HUD derrière une feuille ouverte sort de l'ordre de tabulation ; statut et notifications restent annoncés. */
   private setInert(on: boolean): void {
-    for (const el of this.hudEl.children) {
-      if (el !== this.modalEl && el !== this.statusEl && el !== this.toastsEl) (el as HTMLElement).inert = on;
-    }
+    for (const el of this.hudEl.children) if (el !== this.modalEl && !el.classList.contains('top')) (el as HTMLElement).inert = on;
+  }
+
+  private renderModal(keep = false): void {
+    if (this.modalMode === 'journal' && this.lastJournal) {
+      this.show(this.journalHtml(this.lastJournal), keep);
+      this.paintBagWait(this.potion.sec);
+    } else if (this.modalMode === 'npc' && this.lastNpc) this.show(this.npcHtml(this.lastNpc), keep);
   }
 
   /**
@@ -916,8 +909,7 @@ export class Hud {
    * ou pièce gagnée) : le défilement est conservé. Le focus revient sur le même contrôle s'il existe
    * encore, sinon sur ✕ ; à l'ouverture il part sur ✕ et sera rendu à la fermeture.
    */
-  private renderModal(keep = false): void {
-    if (!this.modalMode) { this.modalEl.hidden = true; this.modalEl.innerHTML = ''; return; }
+  private show(html: string, keep: boolean): void {
     const active = document.activeElement;
     const top = keep ? this.modalEl.querySelector('.body')?.scrollTop ?? 0 : 0;
     const key = active && this.modalEl.contains(active) ? focusKey(active) : '';
@@ -927,356 +919,186 @@ export class Hud {
       backOpen(this.backModal);
     }
     this.modalEl.hidden = false;
-    if (this.modalMode === 'journal' && this.lastJournal) {
-      this.modalEl.innerHTML = this.journalHtml(this.lastJournal);
-      this.paintBagWait(this.potion.sec);
-    } else if (this.modalMode === 'npc' && this.lastNpc) this.modalEl.innerHTML = this.npcHtml(this.lastNpc);
-    else if (this.modalMode === 'home' && this.lastHome) this.modalEl.innerHTML = this.homeHtml(this.lastHome);
-    else if (this.modalMode === 'map' && this.mapData) {
-      this.modalEl.innerHTML = this.mapHtml(this.mapData);
-      this.applyMapLive();
-    }
-    const body = this.modalEl.querySelector<HTMLElement>('.body');
+    this.modalEl.innerHTML = `${html}<div class="tip" id="hud-tip" role="tooltip" hidden></div>`;
+    const body = this.modalEl.querySelector('.body');
     if (body) body.scrollTop = top;
     ((key && this.modalEl.querySelector<HTMLElement>(key)) || this.modalEl.querySelector<HTMLElement>('.close'))?.focus({ preventScroll: true });
   }
 
-  private applyMapLive(): void {
-    if (!this.mapData || !this.mapLive) return;
-    const layer = this.modalEl.querySelector('[data-map-live]');
-    if (layer) {
-      const mobs = this.mapLive.mobs.map((m) => {
-        const [x, y] = mapPos(m.x, m.z);
-        return `<circle cx="${x.toFixed(2)}" cy="${y.toFixed(2)}" r="1.1" class="map-mob"/>`;
-      }).join('');
-      const [px, py] = mapPos(this.mapLive.player.x, this.mapLive.player.z);
-      layer.innerHTML = `${mobs}<circle cx="${px.toFixed(2)}" cy="${py.toFixed(2)}" r="2.2" class="map-player"/>`;
-    }
-    const zid = this.mapData.zones.find((z) => pointInPolygon(this.mapLive!.player.x, this.mapLive!.player.z, z.poly))?.id ?? null;
-    for (const el of this.modalEl.querySelectorAll('[data-zone-id]')) {
-      el.setAttribute('data-current', String(el.getAttribute('data-zone-id') === zid));
-    }
-    const where = this.modalEl.querySelector('[data-map-where]');
-    if (where) where.textContent = mapWhere(this.mapData, this.mapLive);
+  /** Infobulle de l'objet sous le pointeur ou au focus, au-dessus de sa case. */
+  private tip(target: Element | null): void {
+    const el = this.modalEl.querySelector<HTMLElement>('#hud-tip'), on = target?.closest<HTMLElement>('[data-tip]');
+    if (!el) return;
+    el.hidden = !on;
+    if (!on) return;
+    el.innerHTML = `<b>${escapeText(on.dataset.tipName ?? '')}</b>${escapeText(on.dataset.tip ?? '')}`;
+    const r = on.getBoundingClientRect();
+    const x = Math.max(8, Math.min(innerWidth - el.offsetWidth - 8, r.left + r.width / 2 - el.offsetWidth / 2));
+    el.style.transform = `translate(${x}px,${r.top - el.offsetHeight - 8 > 8 ? r.top - el.offsetHeight - 8 : r.bottom + 8}px)`;
   }
 
-  private mapHtml(d: MapData): string {
-    const unlocked = new Set(d.unlocked);
-    const waypoints = new Set(d.waypoints);
-    const zones = [...d.zones].sort((a, b) => a.levelMin - b.levelMin);
-    const { view, labels } = mapLayout(zones, d.safeRadius, d.npcs);
-    const zonePaths = zones.map((z, i) => {
-      const locked = !unlocked.has(z.id);
-      return `<path d="${polyPath(z.poly)}" class="map-zone" data-style="${i % 4}" data-zone-id="${escapeText(z.id)}" data-locked="${locked}"><title>${escapeText(z.name)} · niv. ${z.levelMin}–${z.levelMax}${locked ? ' (verrouillée)' : ''}</title></path>`;
-    }).join('');
-    // Étiquettes en HTML par-dessus le dessin, placées en pourcentage du cadre : leur texte reste à
-    // 12 et 11 px quel que soit le cadrage (dans le SVG il rétrécirait avec chaque zone ajoutée).
-    const tag = (x: number, y: number, html: string): string =>
-      `<span class="map-tag" style="left:${(((x - view.x) / view.size) * 100).toFixed(2)}%;top:${(((y - view.y) / view.size) * 100).toFixed(2)}%">${html}</span>`;
-    const tags = zones.map((z, i) =>
-      tag(labels[i].x, labels[i].y, `<b>${escapeText(z.name)}</b>${unlocked.has(z.id) ? '' : '🔒 '}<span class="lv">niv. ${z.levelMin}–${z.levelMax}</span>`)).join('')
-      + tag(0, -d.safeRadius - 4, 'Village');
-    const npcs = d.npcs.map((n) => {
-      const [x, y] = mapPos(n.x, n.z);
-      return `<path d="M${x} ${y - 2.4}L${x + 2.4} ${y}L${x} ${y + 2.4}L${x - 2.4} ${y}Z" class="map-npc"><title>${escapeText(n.name)} · ${escapeText(n.where)}</title></path>`;
-    }).join('');
-    // Waypoints : pastille au centre de CHAQUE zone — grise verrouillée (exploration < 50 %),
-    // dorée cliquable quand le waypoint est ouvert. Le joueur voit la mécanique dès la première carte.
-    const wps = zones.map((z) => {
-      const [x, y] = mapPos(...zoneCenter(z.poly));
-      const open = waypoints.has(z.id);
-      const title = open
-        ? `Waypoint · ${z.name} — clic pour téléporter`
-        : `Waypoint verrouillé · ${z.name} : explore la zone à 50 %`;
-      return open
-        ? `<circle cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="2.4" class="map-waypoint" data-waypoint="${escapeText(z.id)}"><title>${escapeText(title)}</title></circle>`
-        : `<circle cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="2" class="map-waypoint" data-locked="true"><title>${escapeText(title)}</title></circle>`;
-    }).join('');
-    const zoneName = (id: string): string => zones.find((z) => z.id === id)?.name ?? id;
-    const passages = SHORTCUTS.flatMap((sc) => ([0, 1] as const).map((at) => {
-      const here = at === 0 ? sc.a : sc.b, [x, y] = mapPos(here.x, here.z), other = shortcutOther(sc, at);
-      const open = unlocked.has(other.zone), aria = `Passage vers ${zoneName(other.zone)} — ${open ? 'ouvert' : 'verrouillé'}`;
-      return `<g class="map-shortcut" role="img" aria-label="${escapeText(aria)}" data-shortcut="${escapeText(sc.id)}" data-locked="${!open}">`
-        + `<path class="map-shortcut-mark" d="M${x.toFixed(1)} ${(y - 1.8).toFixed(1)}L${(x + 1.8).toFixed(1)} ${y.toFixed(1)}L${x.toFixed(1)} ${(y + 1.8).toFixed(1)}L${(x - 1.8).toFixed(1)} ${y.toFixed(1)}Z"/>`
-        + `<text class="map-shortcut-text" x="${(x + 2.5).toFixed(1)}" y="${(y + 1).toFixed(1)}">${escapeText(sc.name)}</text><title>${escapeText(aria)}</title></g>`;
-    })).join('');
-    const levels = zones.map((z) => z.levelMin);
-    const maxLevel = Math.max(...zones.map((z) => z.levelMax));
-    const svg = `
-      <svg class="map-svg" viewBox="${view.x.toFixed(1)} ${view.y.toFixed(1)} ${view.size.toFixed(1)} ${view.size.toFixed(1)}" role="img" aria-label="Carte du monde, le nord en haut : le village, les zones de chasse en couleur autour, les habitants en losange, les monstres proches de vous en rouge, les waypoints (dorés ouverts, gris verrouillés), les passages de terrain (verts ouverts, gris verrouillés), et vous en blanc.">
-        <defs>
-          <pattern id="map-locked" width="7" height="7" patternUnits="userSpaceOnUse" patternTransform="rotate(35)">
-            <rect width="7" height="7" fill="rgba(14,20,38,.72)"/>
-            <line x1="0" y1="0" x2="0" y2="7" stroke="rgba(255,255,255,.2)" stroke-width="2.4"/>
-          </pattern>
-        </defs>
-        <rect x="${-d.worldRadius}" y="${-d.worldRadius}" width="${2 * d.worldRadius}" height="${2 * d.worldRadius}" class="map-world"/>
-        ${zonePaths}
-        <path d="${circlePath(d.safeRadius)}" class="map-village"/>
-        ${npcs}
-        ${wps}
-        ${passages}
-        <g data-map-live></g>
-      </svg>`;
-    const zoneList = zones.map((z) => {
-      const locked = !unlocked.has(z.id);
-      const wp = waypoints.has(z.id);
-      const parent = z.from ? zones.find((p) => p.id === z.from) : undefined;
-      const mobs = (z.mobs ?? []).map((m) => `${escapeText(m.name)} · niv. ${m.level}`).join(', ');
-      const quests = d.quests.filter((q) => q.zone === z.id);
-      return `
-        <li data-zone-card data-zone-id="${escapeText(z.id)}" data-locked="${locked}">
-          <div class="map-zone-head"><b>${escapeText(z.name)}</b><span class="map-badge">niv. ${z.levelMin}–${z.levelMax}</span></div>
-          <p class="map-note">${escapeText(z.description)}</p>
-          <p class="map-note"><span class="map-k">Monstres</span> ${escapeText(mobs || 'aucun')}</p>
-          <p class="map-note"><span class="map-k">Quêtes</span> ${escapeText(quests.map((q) => q.title).join(' · ') || 'aucune')}</p>
-          ${locked ? `<p class="map-lock">🔒 À débloquer : explore <b>${escapeText(parent?.name ?? z.from ?? 'la zone précédente')}</b> à 50 %.</p>` : wp
-            ? `<p class="map-note"><button type="button" class="btn primary" data-waypoint="${escapeText(z.id)}">Se téléporter au centre de ${escapeText(z.name)}</button></p>`
-            : `<p class="map-note"><span class="map-k">Waypoint</span> explore cette zone à 50 % pour le débloquer.</p>`}
-        </li>`;
-    }).join('');
-    const npcList = d.npcs.map((n) => `<li><b>${escapeText(n.name)}</b> · ${escapeText(n.where)}</li>`).join('');
-    return `
-      <div class="sheet map-sheet" role="dialog" aria-modal="true" aria-label="Carte du monde">
-        <header>
-          <div class="map-title"><h2>Carte du monde</h2><span class="sub">${zones.length} zones · niveaux ${Math.min(...levels)} à ${maxLevel}</span></div>
-          <button type="button" class="close" aria-label="Fermer">✕</button>
-        </header>
-        <div class="body">
-          <div class="map-fig">${svg}<div aria-hidden="true">${tags}<span class="map-north">N</span></div></div>
-          <p class="map-where" data-map-where aria-live="polite"></p>
-          <p class="map-legend"><span>◆ habitants</span><span>● monstres proches</span><span>◉ vous</span><span>▨ zone verrouillée</span><span>✦ waypoint ouvert (clic pour téléporter)</span><span>○ waypoint verrouillé (explore la zone à 50 %)</span><span>◇ passage de terrain (ouvert / verrouillé)</span><span>50 % d'exploration ouvre la zone suivante</span></p>
-          <h3>Zones de chasse</h3>
-          <ul class="map-list map-zones">${zoneList}</ul>
-          <h3>Repères</h3>
-          <ul class="map-list">${npcList}</ul>
-        </div>
-      </div>`;
-  }
-
-  /** Carte de la prime de chasse de Rowan : état lisible, récompense, lieu et boutons larges. */
-  private bountyHtml(b: BountyCardView, actions: boolean): string {
-    const btns: string[] = [];
-    if (actions && !b.accepted) btns.push(`<button type="button" class="btn primary" data-bounty="accept">Accepter la prime</button>`);
-    if (actions && b.accepted && b.ready) btns.push(`<button type="button" class="btn primary" data-bounty="turnin">Rendre la prime</button>`);
-    if (actions && b.accepted) btns.push(`<button type="button" class="btn" data-bounty="abandon" data-confirm="Confirmer l'abandon">Abandonner la prime</button>`);
-    const state = b.accepted
-      ? (b.ready ? `Prime terminée : ${actions ? 'ta récompense t’attend.' : 'retourne voir Rowan pour toucher la récompense.'}` : `Progression : ${b.progress}/${b.count} · reste ${Math.max(0, b.count - b.progress)}.`)
-      : 'Rowan te propose cette chasse.';
-    const wait = !b.accepted && b.waitS > 0 ? `<p class="section-note">Nouvelle prime disponible dans ${b.waitS} s.</p>` : '';
-    return `
-      <article class="qcard" data-ready="${b.ready}">
-        <h3>Prime de chasse · ${escapeText(b.label)}</h3>
-        <p>${escapeText(state)}</p>
-        <div class="obj" data-done="${b.ready}"><span>${escapeText(b.label)}</span><span>${b.progress}/${b.count}</span></div>
-        <div class="reward">Récompense : ${b.xp} XP · ${b.gold} or</div>
-        <p>Lieu : ${escapeText(b.zoneName)}</p>${wait}
-        ${btns.length ? `<div class="actions">${btns.join('')}</div>` : ''}
-      </article>`;
+  /** En-tête commun : titre, sous-titre, bourse, fermer. */
+  private head(title: string, sub: string, seal = ''): string {
+    return `<header>${seal}<div class="head"><h2>${escapeText(title)}</h2>${sub ? `<span class="sub">${escapeText(sub)}</span>` : ''}</div><span class="purse">${icon('coin')} ${num(this.gold)} or</span><button type="button" class="ui-close close" aria-label="Fermer">${icon('close')}</button></header>`;
   }
 
   private questCardHtml(q: QuestFullView, action: 'accept' | 'turnin' | 'abandon' | null, acceptLabel = 'Accepter la quête'): string {
-    const objectives = q.objectives.map((o) => `
-      <div class="obj" data-done="${o.have >= o.need}"><span>${escapeText(o.label)}</span><span>${o.have}/${o.need}</span></div>`).join('');
-    const btn = action === 'accept'
-      ? `<button type="button" class="btn primary" data-accept="${escapeText(q.id)}">${acceptLabel}</button>`
-      : action === 'turnin'
-        ? `<button type="button" class="btn primary" data-turnin="${escapeText(q.id)}">Remettre la quête</button>`
-        : action === 'abandon'
-          ? `<button type="button" class="btn" data-abandon="${escapeText(q.id)}" data-confirm="Confirmer l'abandon">Abandonner</button>`
-          : '';
+    const id = escapeText(q.id);
+    const btn = action === 'accept' ? `<button type="button" class="ui-btn primary" data-accept="${id}">${acceptLabel}</button>`
+      : action === 'turnin' ? `<button type="button" class="ui-btn primary" data-turnin="${id}">Rendre la quête</button>`
+        : action === 'abandon' ? `<button type="button" class="ui-btn" data-abandon="${id}" data-confirm="Confirmer l’abandon">Abandonner</button>` : '';
+    const who = action === 'turnin' ? '' : q.ready ? `Prête : va voir ${q.turnInName}` : action === 'accept' && q.giverName === q.turnInName ? '' : `À rendre à ${q.turnInName}`;
     return `
-      <article class="qcard" data-ready="${q.ready}">
+      <article class="qcard ui-parch" data-ready="${q.ready}">
         <h3>${escapeText(q.title)}</h3>
         <p>${escapeText(q.summary)}</p>
-        ${q.note ? `<p>${escapeText(q.note)}</p>` : ''}
-        ${objectives}
-        <div class="reward">Récompense : ${escapeText(q.rewards)}</div>
-        ${q.giverName ? `<p>Donneur : ${escapeText(q.giverName)} · À rendre à : ${escapeText(q.turnInName)}</p>` : ''}
-        ${btn ? `<div class="actions">${btn}</div>` : ''}
+        ${objsHtml(q.objectives)}
+        <div class="reward">Récompense ${q.rewards.map((r) => `<span class="chip">${icon(REWARD_ICONS[r.kind])}${escapeText(r.text)}</span>`).join('')}</div>
+        ${btn || who || q.note ? `<div class="actions"><span class="hint">${escapeText([q.note, who].filter(Boolean).join('. '))}</span>${btn}</div>` : ''}
       </article>`;
   }
 
   private journalHtml(v: JournalView): string {
-    const quests = this.journalTab === 'quests'
-      ? `<div class="empty">Aucune quête active. Parle aux habitants du village (bouton « Parler »).</div>`
-      : '';
-    const questBody = (v.bounty?.accepted ? this.bountyHtml(v.bounty, false) : '')
-      + (v.active.length > 0 ? v.active.map((q) => this.questCardHtml(q, 'abandon')).join('') : quests);
-    const completed = v.completed.length > 0
-      ? `<h3 class="section-title">Quêtes terminées</h3>` + v.completed.map((q) => `
-        <div class="qcard"><h3>✓ ${escapeText(q.title)}</h3><p>${escapeText(q.summary)}</p></div>`).join('')
-      : '';
-    const bag = v.items.length > 0
-      ? v.items.map((it) => `
-        <div class="inv-item">
-          <span class="ico" aria-hidden="true">${escapeText(it.icon)}</span>
-          <div class="txt"><b>${escapeText(it.name)} ×${it.count}</b><small>${escapeText(it.description)}</small></div>
-          ${it.usable ? `<div class="act"><button type="button" class="btn primary" data-use="${escapeText(it.id)}">Utiliser</button><small class="why"></small></div>` : ''}
-        </div>`).join('')
-      : '<div class="empty">Sac vide. Les sangliers lâchent parfois des défenses et des potions.</div>';
+    const tab = (id: Hud['journalTab'], glyph: IconId, label: string): string => `<button type="button" data-jtab="${id}" aria-pressed="${this.journalTab === id}">${icon(glyph)}${label}</button>`;
+    const quests = `
+      <ul class="grid">${v.active.map((q) => `<li>${this.questCardHtml(q, 'abandon')}</li>`).join('')}</ul>
+      ${v.active.length ? '' : '<p class="empty">Aucune quête en cours. Parle aux habitants marqués d’un « ! » sur la carte.</p>'}
+      ${v.completed.length ? `<h3 class="section-title">Quêtes terminées : ${v.completed.length}</h3><ul class="done">${v.completed.map((q) => `<li>${icon('check')}${escapeText(q.title)}</li>`).join('')}</ul>` : ''}`;
     return `
-      <div class="sheet" role="dialog" aria-modal="true" aria-label="Journal de quêtes et sac">
-        <header><h2>Journal <span class="sub">${v.gold} or</span></h2><button type="button" class="close" aria-label="Fermer">✕</button></header>
-        <div class="tabs">
-          <button type="button" data-jtab="quests" aria-pressed="${this.journalTab === 'quests'}">Quêtes (${v.active.length})</button>
-          <button type="button" data-jtab="bag" aria-pressed="${this.journalTab === 'bag'}">Sac (${v.items.length})</button>
-          <button type="button" data-jtab="collection" aria-pressed="${this.journalTab === 'collection'}">Collection (${v.clog?.discovered ?? 0}/${v.clog?.entries ?? 0})</button>
-        </div>
-        <div class="body">${this.journalTab === 'quests' ? questBody + completed : this.journalTab === 'bag' ? bag : this.collectionHtml(v)}</div>
+      <div class="sheet tall ui-frame" role="dialog" aria-modal="true" aria-label="Journal de quêtes et sac">
+        ${this.head('Journal', '')}
+        <div class="ui-tabs">${tab('quests', 'scroll', `Quêtes (${v.active.length})`)}${tab('bag', 'bag', `Sac (${v.items.length})`)}${tab('collection', 'star', `Collection (${v.clog?.discovered ?? 0}/${v.clog?.entries ?? 0})`)}</div>
+        <div class="body">${this.journalTab === 'quests' ? quests : this.journalTab === 'bag' ? this.bagHtml(v) : this.collectionHtml(v)}</div>
       </div>`;
+  }
+
+  /** Sac : une case par objet, sa fiche à côté, puis l'équipement porté. */
+  private bagHtml(v: JournalView): string {
+    const it = v.items.find((i) => i.id === this.bagItem) ?? v.items[0];
+    const cells = v.items.map((i) => `<button type="button" class="cell" data-item="${escapeText(i.id)}" aria-pressed="${i === it}" aria-label="${escapeText(i.name)}, ${i.count}" data-tip-name="${escapeText(i.name)}" data-tip="${escapeText(i.description)}">${escapeText(i.icon)}<span class="n" aria-hidden="true">${i.count}</span></button>`).join('')
+      + '<span class="cell" data-empty="true"></span>'.repeat(Math.max(0, 24 - v.items.length));
+    const detail = it ? `
+      <div class="detail ui-parch">
+        <h3>${escapeText(it.name)}</h3>
+        <p>${escapeText(it.description)}</p>
+        ${it.sell ? `<p class="hint">Mira t’en donne ${it.sell} or pièce.</p>` : ''}
+        ${it.usable ? `<button type="button" class="ui-btn primary" data-use="${escapeText(it.id)}">Utiliser</button><span class="why"></span>` : ''}
+      </div>` : '<p class="empty">Sac vide. Les monstres y laisseront leur butin.</p>';
+    const gear = (v.gear ?? []).map((g) => `<div class="ware"><span class="cell" aria-hidden="true">${icon(g.slot === 'weapon' ? 'sword' : 'shield')}</span><span class="txt"><b>${escapeText(g.current?.name ?? (g.slot === 'weapon' ? 'Arme de départ' : 'Tenue de départ'))}</b><small>${g.current ? gearBonus(g.slot, g.current.bonus) : 'Bruni peut l’améliorer'}</small>${tierHtml(g)}</span></div>`).join('');
+    return `<div class="bag"><div class="cells">${cells}</div><div class="grid">${detail}${gear ? `<h3 class="section-title">Équipement</h3>${gear}` : ''}</div></div>`;
   }
 
   private changeClogPage(d: number): void { const n = this.lastJournal?.catalog?.zones.length ?? 0; this.clogPage = Math.max(0, Math.min(Math.max(0, n - 1), this.clogPage + d)); if (this.modalMode === 'journal') this.renderModal(true); }
+
   private collectionHtml(v: JournalView): string {
-    const log = v.clog, cat = v.catalog;
-    if (!log || !cat) return '<div class="empty">Collection indisponible : reconnecte-toi pour charger le journal.</div>';
-    const zones = cat.zones, zi = Math.max(0, Math.min(zones.length - 1, this.clogPage)), zone = zones[zi];
-    if (!zone) return '<div class="empty">Aucune zone.</div>';
-    const tabs = `<div class="tabs clog-tabs" role="tablist" aria-label="Sections de la collection">${([['bestiary', 'Bestiaire'], ['collection', 'Collection'], ['exploration', 'Exploration']] as const).map(([k, l]) => `<button type="button" role="tab" data-clog-tab="${k}" aria-selected="${this.clogTab === k}" aria-pressed="${this.clogTab === k}">${l}</button>`).join('')}</div>`;
-    const mobs = zone.mobs.map((zm) => {
-      const b = log.bestiary[zm.type], m = cat.mobs.find((x) => x.type === zm.type), seen = b?.seen === true;
-      const rare = m?.elite ? 'élite' : zm.level >= zone.levelMin + 2 ? 'rare' : 'commun', ico = m?.elite ? '★' : rare === 'rare' ? '◆' : '●';
-      const loots = b?.loots ?? [], detail = seen ? `Niv. ${zm.level} · ${rare}${m ? ` · PV ${m.maxHp}` : ''}${loots.length ? ` · Butins : ${loots.map((id) => escapeText(cat.items.find((i) => i.id === id)?.name ?? id)).join(', ')}` : ' · Aucun butin découvert'}` : `Niv. ${zm.level} · ${rare} · À découvrir`;
-      const label = seen ? `${zm.name}, ${rare}, vaincu ${b.kills} fois${loots.length ? `, butins : ${loots.join(', ')}` : ''}` : `${zm.name}, ${rare}, non découvert`;
-      return `<li class="inv-item clog-entry" aria-label="${escapeText(label)}"><span class="ico" aria-hidden="true">${ico}</span><div class="txt"><b>${escapeText(seen ? zm.name : '???')}${seen ? ` ×${b.kills}` : ''}</b><small>${escapeText(detail)}</small></div></li>`;
-    }).join('');
-    const seenCount = zone.mobs.filter((zm) => log.bestiary[zm.type]?.seen).length;
-    const zItems = log.zoneItems[zone.id] ?? [], foundItems = zItems.filter((id) => log.collection.includes(id)).length;
-    const items = zItems.map((id) => {
-      const it = cat.items.find((x) => x.id === id), has = log.collection.includes(id), gear = /^(arme|armure)-/.test(id);
-      const name = it?.name ?? (gear ? `${id.startsWith('arme') ? 'Arme' : 'Armure'} palier ${id.slice(-1)}` : id), icon = it?.icon ?? (id.startsWith('arme') ? '⚔️' : '🛡️');
-      return `<li class="inv-item clog-entry" aria-label="${escapeText(`${name}, ${has ? 'trouvé' : 'non trouvé'}`)}"><span class="ico" aria-hidden="true">${icon}</span><div class="txt"><b>${escapeText(has ? name : '???')}</b><small>${has ? 'Objet unique découvert' : 'À découvrir'}</small></div><span class="clog-count">${has ? '✓' : '—'}</span></li>`;
-    }).join('');
-    const pct = Math.round(log.exploration[zone.id] ?? 0), zNpcs = cat.npcs.filter((n) => n.zone === zone.id || (zone.id === 'lisiere' && !n.zone));
-    const metNpcs = zNpcs.filter((n) => log.npcs.includes(n.id)).length;
-    const npcs = zNpcs.map((n) => {
-      const met = log.npcs.includes(n.id);
-      return `<li class="inv-item clog-entry" aria-label="${escapeText(`${n.name}, ${met ? 'rencontré' : 'non rencontré'}`)}"><span class="ico" aria-hidden="true">${met ? '👤' : '?'}</span><div class="txt"><b>${escapeText(met ? n.name : '???')}</b><small>${escapeText(met ? n.role : 'PNJ à rencontrer')}</small></div></li>`;
-    }).join('');
-    const zname = escapeText(zone.name.split(' ')[0]);
-    const tiers = [25, 50, 75, 100].map((t) => `<span class="clog-tier" data-done="${log.rewards.includes(`${zone.id}:${t}`)}">${t} %</span>`).join('');
-    const body = this.clogTab === 'bestiary'
-      ? `<section role="group" aria-label="${bestiaryAria(zone.name, seenCount, zone.mobs.length)}"><h3 class="section-title">Bestiaire · ${escapeText(zone.name)} (${seenCount}/${zone.mobs.length})</h3><ul class="clog-list">${mobs || '<li class="empty">Aucun monstre.</li>'}</ul></section>`
-      : this.clogTab === 'collection'
-        ? `<section role="group" aria-label="Collection ${zname}, ${foundItems} sur ${zItems.length} objets uniques trouvés"><h3 class="section-title">Objets uniques · ${escapeText(zone.name)} (${foundItems}/${zItems.length})</h3><ul class="clog-list">${items || '<li class="empty">Aucun objet référencé.</li>'}</ul></section>`
-        : `<section role="group" aria-label="Exploration ${zname}, ${pct} % découverte, ${metNpcs} sur ${zNpcs.length} PNJ rencontrés"><h3 class="section-title">Exploration · ${escapeText(zone.name)}</h3><p class="reward">${pct} % de la zone découverte · ${metNpcs}/${zNpcs.length} PNJ rencontrés</p><ul class="clog-list">${npcs}</ul></section>`;
-    const herb = v.herbarium ? `<section class="qcard" aria-label="Herbier ${v.herbarium.found} sur 6 fleurs"><h3 class="section-title">Herbier · ${v.herbarium.found}/6${v.herbarium.found === 6 ? ' 🏅' : ''}</h3><ul class="clog-list">${v.herbarium.entries.map((e) => `<li class="inv-item clog-entry"><span class="ico" aria-hidden="true">${e.found ? e.icon : '?'}</span><div class="txt"><b>${escapeText(e.found ? e.name : '???')}</b><small>${e.found ? 'Fleur de l’Herbier' : 'À récolter au jardin'}</small></div><span class="clog-count">${e.found ? '✓' : '—'}</span></li>`).join('')}</ul></section>` : '';
-    return `${tabs}${herb}<div class="clog-head"><b>${escapeText(zone.name)}</b> <span class="sub">${escapeText(zone.description)}</span></div><p class="clog-pager"><button type="button" class="btn" data-clog-page="-1" aria-label="Zone précédente"${zi === 0 ? ' aria-disabled="true"' : ''}>←</button> Zone ${zi + 1} / ${zones.length} <button type="button" class="btn" data-clog-page="1" aria-label="Zone suivante"${zi === zones.length - 1 ? ' aria-disabled="true"' : ''}>→</button></p><p class="clog-rewards">Complétion ${tiers}</p>${body}${log.medallion ? '<p class="reward">🏅 Médaillon du naturaliste — 6 zones complètes à 100 %.</p>' : ''}${log.titles.length ? `<p class="section-note">Titre : ${escapeText(log.titles.at(-1)!)}</p>` : ''}`;
-  }
-  private gardenHtml(g: GardenNpcView): string {
-    const rows = g.seeds.map((s) => {
-      const detail = s.unlocked ? `Graines en sac : ${s.have}${s.planted ? ` · ${s.ready ? 'prête à récolter' : 'pousse encore'}` : ''}` : s.basket.map((b) => `${b.name} ${b.have}/${b.need}`).join(' · ');
-      const act = s.unlocked
-        ? `<button type="button" class="btn buy" data-buy="${s.seed}" aria-disabled="${!s.canBuy}" aria-label="Acheter ${escapeText(s.name)} pour ${s.price} or">Acheter · ${s.price} or</button><button type="button" class="btn primary" data-plant="${s.id}" aria-disabled="${!s.canPlant}" aria-label="Planter ${escapeText(s.name)}">Planter</button>`
-        : `<button type="button" class="btn" data-unlock="${s.id}" aria-disabled="${!s.canUnlock}" aria-label="Débloquer ${escapeText(s.name)} avec le panier">Échanger le panier</button>`;
-      return `<div class="inv-item"><span class="ico" aria-hidden="true">${s.icon}</span><div class="txt"><b>${escapeText(s.name)}${s.planted ? ` · ${s.ready ? 'prête à récolter' : 'pousse encore'}` : ''}</b><small>${escapeText(detail)}</small></div><div class="act">${act}</div></div>`;
-    }).join('');
-    return `<h3 class="section-title">Jardin · Herbier ${g.herbarium}/6${g.herbarium === 6 ? ' 🏅' : ''}</h3><p class="section-note">Parcelle : <b>${escapeText(g.plot)}</b>${g.resetIn ? ` · prochain minuit UTC dans ${escapeText(g.resetIn)}` : ''}</p>${g.seeds.some((x) => x.planted) ? `<div class="actions"><button type="button" class="btn primary" data-harvest aria-disabled="${!g.ready}" aria-label="Récolter la parcelle">${g.ready ? 'Récolter' : 'Pas encore prête'}</button></div>` : ''}${rows}`;
-  }
-  /** Feuille Foyer : pièces puis meubles, coût possédé / requis et raison de refus explicite. */
-  private homeHtml(v: HomeSheetView): string {
-    const card = (e: HomeEntryView): string => {
-      const mats = e.mats.map((m) => `<div class="obj" data-done="${m.have >= m.count}"><span>${escapeText(m.name)}</span><span>${m.have}/${m.count}</span></div>`).join('');
-      const action = e.owned
-        ? '<span class="reward">✓ Construit</span>'
-        : `<button type="button" class="btn primary" data-build="${escapeText(e.id)}" aria-disabled="${e.why !== ''}" aria-label="Construire ${escapeText(e.name)}${e.why ? ` — ${escapeText(e.why)}` : ''}">Construire</button>${e.why ? `<small class="why">${escapeText(e.why)}</small>` : ''}`;
-      return `
-        <article class="qcard" data-owned="${e.owned}">
-          <h3>${escapeText(e.icon)} ${escapeText(e.name)}${e.owned ? ' ✓' : ''}</h3>
-          <p>${escapeText(e.description)}</p>
-          <div class="obj" data-done="${e.owned || v.gold >= e.gold}"><span>Or</span><span>${v.gold}/${e.gold}</span></div>
-          ${mats}
-          ${e.collection !== undefined ? `<div class="obj" data-done="${v.discovered >= e.collection}"><span>Découvertes de collection</span><span>${v.discovered}/${e.collection}</span></div>` : ''}
-          <div class="actions">${action}</div>
-        </article>`;
-    };
+    const log = v.clog, cat = v.catalog, zone = cat?.zones[Math.min(this.clogPage, cat.zones.length - 1)];
+    if (!log || !cat || !zone) return '<p class="empty">Collection indisponible. Reconnecte-toi pour la charger.</p>';
+    const row = (glyph: string, name: string, detail: string, aria: string, extra = ''): string =>
+      `<li class="ware" aria-label="${escapeText(aria)}"><span class="cell" aria-hidden="true">${glyph}</span><span class="txt"><b>${escapeText(name)}</b><small>${escapeText(detail)}</small></span>${extra}</li>`;
+    const itemName = (id: string): string => cat.items.find((i) => i.id === id)?.name ?? id;
+    const section = (aria: string, rows: string[], none: string): string => `<ul class="grid" role="list" aria-label="${escapeText(aria)}">${rows.join('') || `<li class="empty">${none}</li>`}</ul>`;
+    let body: string;
+    if (this.clogTab === 'bestiary') {
+      const seen = zone.mobs.filter((m) => log.bestiary[m.type]?.seen).length;
+      body = section(bestiaryAria(zone.name, seen, zone.mobs.length), zone.mobs.map((zm) => {
+        const b = log.bestiary[zm.type], m = cat.mobs.find((x) => x.type === zm.type), kind = m?.elite ? 'élite' : 'commun';
+        const loots = (b?.loots ?? []).map(itemName).join(', ');
+        return b?.seen
+          ? row(icon(m?.elite ? 'skull' : 'claws'), zm.name, `Niveau ${zm.level}, ${kind}, ${m?.maxHp ?? '?'} PV. ${loots ? `Butin : ${loots}` : 'Aucun butin connu'}`, `${zm.name}, ${kind}, vaincu ${b.kills} fois${loots ? `, butin : ${loots}` : ''}`, `<b>×${b.kills}</b>`)
+          : row('?', 'Monstre inconnu', `Niveau ${zm.level}, ${kind}. À rencontrer`, `Monstre inconnu, niveau ${zm.level}, ${kind}`);
+      }), 'Aucun monstre.');
+    } else if (this.clogTab === 'collection') {
+      const ids = log.zoneItems[zone.id] ?? [], found = ids.filter((id) => log.collection.includes(id)).length;
+      body = section(`Collection ${zone.name}, ${found} sur ${ids.length} objets trouvés`, ids.map((id) => {
+        const it = cat.items.find((x) => x.id === id), has = log.collection.includes(id), gear = /^(arme|armure)-(\d+)$/.exec(id);
+        const name = it?.name ?? (gear ? `${gear[1] === 'arme' ? 'Arme' : 'Armure'} de palier ${gear[2]}` : id);
+        return row(has ? escapeText(it?.icon ?? '') || icon(gear?.[1] === 'armure' ? 'shield' : 'sword') : '?', has ? name : 'Objet inconnu', has ? 'Trouvé' : gear ? 'S’obtient à la forge de Bruni' : 'À trouver dans cette zone', `${name}, ${has ? 'trouvé' : 'à trouver'}`, has ? icon('check') : '');
+      }), 'Aucun objet à collectionner ici.');
+    } else {
+      const npcs = cat.npcs.filter((n) => n.zone === zone.id || (zone.id === cat.zones[0].id && !n.zone)), met = npcs.filter((n) => log.npcs.includes(n.id)).length;
+      body = section(`Exploration ${zone.name}, ${met} sur ${npcs.length} habitants rencontrés`, npcs.map((n) => (log.npcs.includes(n.id)
+        ? row(escapeText(initial(n.name)), n.name, n.role, `${n.name}, rencontré`, icon('check')) : row('?', 'Habitant inconnu', 'À rencontrer', 'Habitant inconnu'))), 'Personne ne vit ici.');
+    }
+    const pct = Math.round(log.exploration[zone.id] ?? 0), i = cat.zones.indexOf(zone);
+    const page = (d: number, label: string, glyph: string, off: boolean): string => `<button type="button" class="ui-btn" data-clog-page="${d}" aria-label="${label}"${off ? ' aria-disabled="true"' : ''}>${glyph}</button>`;
     return `
-      <div class="sheet home-sheet" role="dialog" aria-modal="true" aria-label="Foyer personnel">
-        <header><h2>Foyer <span class="sub">${v.gold} or · niveau ${v.level}</span></h2><button type="button" class="close" aria-label="Fermer">✕</button></header>
-        <div class="body">
-          <p class="section-note">Aménage ton foyer à Clairière-du-Vent avec ton or et le butin des zones. Purement décoratif : aucun bonus de combat. Trophées : ${v.counts.elites} élite(s) vaincue(s) · ${v.counts.quests} quête(s) rendue(s) · ${v.counts.zones} zone(s) explorée(s) · ${v.discovered} découverte(s) de collection.</p>
-          <section aria-label="Pièces du foyer"><h3 class="section-title">Pièces (${v.rooms.filter((r) => r.owned).length}/${v.rooms.length})</h3>${v.rooms.map(card).join('')}</section>
-          <section aria-label="Meubles et trophées"><h3 class="section-title">Meubles et trophées (${v.furniture.filter((f) => f.owned).length}/${v.furniture.length})</h3>${v.furniture.map(card).join('')}</section>
-        </div>
-      </div>`;
+      <div class="pager">${page(-1, 'Zone précédente', '‹', i === 0)}<h3>${escapeText(zone.name)}<small>Zone ${i + 1} sur ${cat.zones.length}, explorée à ${pct} %</small></h3>${page(1, 'Zone suivante', '›', i === cat.zones.length - 1)}</div>
+      <p class="tiers">Paliers ${[25, 50, 75, 100].map((t) => { const done = log.rewards.includes(`${zone.id}:${t}`); return `<span data-done="${done}">${done ? icon('check') : ''} ${t} %</span>`; }).join('')}</p>
+      <div class="ui-tabs">${([['bestiary', 'Bestiaire'], ['collection', 'Objets'], ['exploration', 'Habitants']] as const).map(([k, l]) => `<button type="button" data-clog-tab="${k}" aria-pressed="${this.clogTab === k}">${l}</button>`).join('')}</div>
+      ${body}
+      ${v.herbarium ? `<h3 class="section-title">Herbier : ${v.herbarium.filter((f) => f.found).length} sur ${v.herbarium.length}</h3><p class="tiers">${v.herbarium.map((f) => `<span data-done="${f.found}">${f.found ? icon('check') : ''} ${escapeText(`${f.icon} ${f.name}`)}</span>`).join('')}</p>` : ''}
+      ${log.medallion ? `<p class="section-note">${icon('star')} Médaillon du naturaliste : les ${cat.zones.length} zones complètes à 100 %.</p>` : ''}
+      ${log.titles.length ? `<p class="section-note">Titre : ${escapeText(log.titles.at(-1)!)}</p>` : ''}`;
   }
 
   private npcHtml(v: NpcDialogView): string {
-    const turnIns = v.turnIns.map((q) => this.questCardHtml(q, 'turnin')).join('');
-    const offers = v.offers.map((q) => this.questCardHtml(q, 'accept')).join('');
-    const ongoing = v.inProgress.map((q) => this.questCardHtml(q, null)).join('');
-    const shop = v.shop.length > 0
-      ? `<h3 class="section-title">Boutique</h3>` + v.shop.map((s) => {
-        // Trop cher : le bouton reste atteignable au clavier (aria-disabled) et dit pourquoi, en clair.
-        const why = s.canAfford ? '' : `Il te manque ${Math.max(1, s.price - this.gold)} or`;
-        return `
-        <div class="inv-item">
-          <span class="ico" aria-hidden="true">${escapeText(s.icon ?? '🧪')}</span>
-          <div class="txt"><b>${escapeText(s.name)}</b><small>${escapeText(s.description)}</small></div>
-          <div class="act">
-            <button type="button" class="btn buy" data-buy="${escapeText(s.item)}" aria-disabled="${!s.canAfford}" aria-label="Acheter ${escapeText(s.name)} pour ${s.price} or${why ? ` — ${why.toLowerCase()}` : ''}">Acheter · ${s.price} or</button>
-            ${why ? `<small class="why">${why}</small>` : ''}
-          </div>
-        </div>`;
-      }).join('')
-      : '';
-    const resale = v.shop.length > 0
-      ? `<h3 class="section-title">Revente</h3>` + (v.sell.map((s) => `
-        <div class="inv-item">
-          <span class="ico" aria-hidden="true">${escapeText(s.icon)}</span>
-          <div class="txt"><b>${escapeText(s.name)} ×${s.count}</b><small>Rachat : ${s.price} or pièce</small></div>
-          <div class="act">
-            <button type="button" class="btn" data-sell="${escapeText(s.item)}" data-count="1" aria-label="Vendre 1 ${escapeText(s.name)} pour ${s.price} or">Vendre 1</button>
-            ${s.count > 1 ? `<button type="button" class="btn" data-sell="${escapeText(s.item)}" data-count="${s.count}" data-confirm="Confirmer" aria-label="Tout vendre : ${s.count} × ${escapeText(s.name)} pour ${s.count * s.price} or">Tout vendre (${s.count})</button>` : ''}
-          </div>
-        </div>`).join('') || '<div class="empty">Rien à revendre : le butin des monstres se revend ici.</div>')
-      : '';
-    const forge = v.forge ? `<h3 class="section-title">Forge</h3>` + v.forge.map((f) => this.forgeHtml(f)).join('') : '';
+    const cards = (list: QuestFullView[], action: 'accept' | 'turnin' | null, label?: string): string => (list.length ? `<ul class="grid">${list.map((q) => `<li>${this.questCardHtml(q, action, label)}</li>`).join('')}</ul>` : '');
+    const titled = (title: string, html: string): string => (html ? `<h3 class="section-title">${title}</h3>${html}` : '');
+    const shop = v.shop.map((s) => {
+      // Trop cher : le bouton reste atteignable au clavier (aria-disabled) et dit pourquoi, en clair.
+      const why = s.canAfford ? '' : `Il te manque ${Math.max(1, s.price - this.gold)} or`;
+      return ware(s.icon ?? '🧪', s.name, s.description, `<button type="button" class="ui-btn" data-buy="${escapeText(s.item)}" aria-disabled="${!s.canAfford}" aria-label="Acheter ${escapeText(s.name)} pour ${s.price} or${why ? `. ${why}` : ''}">Acheter ${s.price} or</button><span class="why">${why}</span>`);
+    }).join('');
+    const sell = v.sell.map((s) => ware(s.icon, `${s.name} ×${s.count}`, `${s.price} or pièce`, `
+      <button type="button" class="ui-btn" data-sell="${escapeText(s.item)}" data-count="1" aria-label="Vendre 1 ${escapeText(s.name)} pour ${s.price} or">Vendre 1</button>
+      ${s.count > 1 ? `<button type="button" class="ui-btn" data-sell="${escapeText(s.item)}" data-count="${s.count}" data-confirm="Confirmer" aria-label="Tout vendre : ${s.count} × ${escapeText(s.name)} pour ${s.count * s.price} or">Tout vendre, ${s.count * s.price} or</button>` : ''}`)).join('');
     // shortcut: délai figé à l'ouverture (re-rendu à chaque `progress`) ; un minuteur s'il doit défiler feuille ouverte.
-    const contracts = v.contracts
-      ? `<h3 class="section-title">Contrats du jour</h3><p class="section-note">Nouveaux contrats dans ${v.contracts.resetIn}.</p>`
-        + (v.contracts.offers.map((q) => this.questCardHtml(q, 'accept', 'Accepter le contrat')).join('') || '<div class="empty">Aucun contrat à prendre aujourd\'hui.</div>')
-      : '';
-    const bounty = v.bounty ? `<h3 class="section-title">Prime de chasse</h3>${this.bountyHtml(v.bounty, true)}` : '';
-    const garden = v.garden ? this.gardenHtml(v.garden) : '';
-    const all = turnIns + offers + bounty + contracts + garden + ongoing + shop + resale + forge;
+    const contracts = v.contracts ? `<p class="section-note">De nouveaux contrats arrivent dans ${escapeText(v.contracts.resetIn)}.</p>${cards(v.contracts.offers, 'accept', 'Accepter le contrat') || '<p class="empty">Aucun contrat à prendre aujourd’hui.</p>'}` : '';
+    const all = titled('À rendre', cards(v.turnIns, 'turnin')) + titled('Quêtes proposées', cards(v.offers, 'accept')) + titled('Prime de chasse', cards(v.bounty ? [v.bounty] : [], 'accept', 'Accepter la prime'))
+      + titled('Contrats du jour', contracts) + titled('En cours', cards(v.inProgress, null)) + (v.garden ? gardenHtml(v.garden, this.gold) : '')
+      + (v.shop.length ? titled('Boutique', `<ul class="grid">${shop}</ul>`) + titled('Revente', sell ? `<ul class="grid">${sell}</ul>` : '<p class="empty">Rien à revendre : rapporte ici le butin des monstres.</p>') : '')
+      + (v.forge ? titled('Forge', `<ul class="grid">${v.forge.map((f) => `<li>${this.forgeHtml(f)}</li>`).join('')}</ul>`) : '');
     return `
-      <div class="sheet" role="dialog" aria-modal="true" aria-label="Dialogue avec ${escapeText(v.npc.name)}">
-        <header><h2>${escapeText(v.npc.name)} <span class="sub">${escapeText(v.npc.role)} · ${this.gold} or</span></h2><button type="button" class="close" aria-label="Fermer">✕</button></header>
+      <div class="sheet ui-frame" role="dialog" aria-modal="true" aria-label="Dialogue avec ${escapeText(v.npc.name)}">
+        ${this.head(v.npc.name, v.npc.role, `<span class="seal" aria-hidden="true">${escapeText(initial(v.npc.name))}</span>`)}
         <div class="body">
-          <p>« ${escapeText(v.greeting)} »</p>
-          ${all || '<div class="empty">Rien à faire ici pour le moment.</div>'}
+          <p class="speech ui-parch">${escapeText(v.greeting)}</p>
+          ${all}
         </div>
       </div>`;
   }
 
-  /** Carte d'un emplacement chez la forgeronne : palier actuel, suivant, coût possédé / requis, « Améliorer ». */
+  /** Un emplacement chez la forgeronne : palier porté, suivant, coût possédé et requis, « Améliorer ». */
   private forgeHtml(f: ForgeSlotView): string {
-    const tier = (t: GearTierView): string => `${escapeText(t.name)} · ${gearBonus(f.slot, t.bonus)}`;
-    const body = !f.next
-      ? `<p>Palier maximal${f.current ? ` : ${tier(f.current)}` : ''}</p>`
-      : `<p>Actuelle : ${f.current ? tier(f.current) : 'aucune'}</p>
-        <p>Suivante : ${tier(f.next)}</p>
-        ${f.cost.map((c) => `<div class="obj" data-done="${c.have >= c.need}"><span>${escapeText(c.label)}</span><span>${c.have}/${c.need}</span></div>`).join('')}
-        <div class="actions">
-          <button type="button" class="btn primary" data-upgrade="${f.slot}" aria-disabled="${f.why !== ''}" aria-label="Améliorer ${f.slot === 'weapon' ? 'l\'arme' : 'l\'armure'} : ${escapeText(f.next.name)}${f.why ? ` — ${escapeText(f.why)}` : ''}">Améliorer</button>
-          ${f.why ? `<small class="why">${escapeText(f.why)}</small>` : ''}
-        </div>`;
+    const name = f.slot === 'weapon' ? 'l’arme' : 'l’armure';
+    const side = (label: string, t: GearTierView | null): string => `<div>${label}<b>${t ? escapeText(t.name) : 'Équipement de départ'}</b>${t ? gearBonus(f.slot, t.bonus) : 'Aucun bonus'}</div>`;
     return `
-      <article class="qcard">
-        <h3>${f.slot === 'weapon' ? 'Arme' : 'Armure'} · palier ${f.tier} sur ${f.max}</h3>
-        ${body}
+      <article class="qcard ui-parch">
+        <h3>${f.slot === 'weapon' ? 'Arme' : 'Armure'}</h3>
+        ${tierHtml(f)}
+        ${f.next ? `<div class="step">${side('Portée', f.current)}${icon('arrow')}${side('Suivante', f.next)}</div>
+        ${objsHtml(f.cost)}
+        <div class="actions"><span class="why">${escapeText(f.why)}</span><button type="button" class="ui-btn primary" data-upgrade="${f.slot}" aria-disabled="${f.why !== ''}" aria-label="Améliorer ${name} : ${escapeText(f.next.name)}${f.why ? `. ${escapeText(f.why)}` : ''}">Améliorer ${name}</button></div>`
+    : `<div class="step">${side('Portée', f.current)}</div><p>Bruni ne peut pas faire mieux.</p>`}
       </article>`;
+  }
+
+  /** Le foyer : les pièces construites et leurs meubles, puis celles qui restent à bâtir. */
+  private homeHtml(v: HomeSheetView): string {
+    const card = (e: HomeEntryView, note = ''): string => `
+      <li><article class="qcard ui-parch">
+        <h3>${escapeText(`${e.icon} ${e.name}`)}</h3>
+        <p>${escapeText(e.description)}</p>
+        ${e.owned ? `<p class="hint">${icon('check')} Construit</p>` : `${objsHtml(e.cost)}
+        <div class="actions"><span class="hint">${escapeText(e.why || note)}</span><button type="button" class="ui-btn primary" data-build="${e.id}" aria-disabled="${e.why !== ''}" aria-label="${escapeText(`Construire : ${e.name}${e.why && `. ${e.why}`}`)}">Construire</button></div>`}
+      </article></li>`;
+    const todo = v.rooms.filter((r) => !r.owned), inside = (r: HomeEntryView): HomeEntryView[] => v.furniture.filter((f) => f.room === r.id);
+    return `
+      <div class="sheet tall ui-frame" role="dialog" aria-modal="true" aria-label="Ton foyer">
+        ${this.head('Ton foyer', 'La chaumière du village')}
+        <div class="body">
+          <p class="section-note">Chaque pièce se paie en or et en butin, puis se meuble. Rien ici ne rend plus fort : c’est chez toi, voilà tout.</p>
+          ${v.rooms.filter((r) => r.owned).map((r) => `<h3 class="section-title">${escapeText(`${r.icon} ${r.name}`)} : ${inside(r).filter((f) => f.owned).length} sur ${inside(r).length}</h3>
+          ${r.id === 'salle-des-trophees' ? `<p class="tiers">${v.trophies.map((t) => `<span>${escapeText(t)}</span>`).join('')}</p>` : ''}<ul class="grid">${inside(r).map((f) => card(f)).join('')}</ul>`).join('')}
+          ${todo.length ? `<h3 class="section-title">À construire</h3><ul class="grid">${todo.map((r) => card(r, `${inside(r).length} meubles y trouveront leur place.`)).join('')}</ul>` : ''}
+        </div>
+      </div>`;
   }
 
   /** Clics d'une feuille, délégués : fond et ✕ ferment, les boutons data-* agissent. */
   private onModalClick(e: MouseEvent): void {
     const t = e.target as HTMLElement;
     if (t === this.modalEl || t.closest('.close')) { this.closeModal(); return; }
-    // Waypoint (icône dorée de la carte ou bouton « Se téléporter ») : téléport puis fermeture de la carte.
-    const wp = t.closest<HTMLElement>('[data-waypoint]');
-    if (wp?.dataset.waypoint) { this.opts.onWaypoint?.(wp.dataset.waypoint); this.closeModal(); return; }
     const b = t.closest<HTMLButtonElement>('button');
     if (!b || b.getAttribute('aria-disabled') === 'true') return;
     const d = b.dataset;
@@ -1291,65 +1113,42 @@ export class Hud {
       return;
     }
     if (d.jtab) { this.journalTab = d.jtab === 'collection' ? 'collection' : d.jtab === 'bag' ? 'bag' : 'quests'; try { localStorage.setItem('mmo-journal-tab', this.journalTab); } catch { /* noop */ } this.renderModal(); }
+    else if (d.item) { this.bagItem = d.item; this.renderModal(true); }
     else if (d.clogTab === 'bestiary' || d.clogTab === 'collection' || d.clogTab === 'exploration') { this.clogTab = d.clogTab; this.renderModal(true); }
     else if (d.clogPage) this.changeClogPage(Number(d.clogPage) || 0);
+    else if (d.waypoint) { this.opts.onWaypoint?.(d.waypoint); this.closeModal(); }
     else if (d.abandon) this.journalHandlers?.onAbandon(d.abandon);
     else if (d.use) this.journalHandlers?.onUse(d.use);
-    else if (d.bounty === 'accept' || d.bounty === 'turnin' || d.bounty === 'abandon') this.npcHandlers?.onBounty(d.bounty);
     else if (d.accept) this.npcHandlers?.onAccept(d.accept);
     else if (d.turnin) this.npcHandlers?.onTurnIn(d.turnin);
     else if (d.buy) this.npcHandlers?.onBuy(d.buy);
     else if (d.sell) this.npcHandlers?.onSell(d.sell, Number(d.count) || 1);
     else if (d.upgrade === 'weapon' || d.upgrade === 'armor') this.npcHandlers?.onUpgrade(d.upgrade);
-    else if (d.plant) this.npcHandlers?.onPlant(d.plant);
-    else if (d.harvest !== undefined) this.npcHandlers?.onHarvest();
-    else if (d.unlock) this.npcHandlers?.onUnlock(d.unlock);
-    else if (d.build) this.homeHandlers?.onBuild(d.build);
+    else if (d.garden) this.npcHandlers?.onGarden(d.garden as GardenAction, d.seed);
+    else if (d.build) this.onBuild?.(d.build);
   }
 
   dispose(): void {
     this.npcLabelEls.clear();
+    this.places = [];
     this.closeModal();
+    this.map.dispose();
     document.getElementById('hud-boss')?.remove();
     this.mount.innerHTML = '';
   }
 
-  /** Affichage de la durée windup du boss dans le HUD.
-   * Affiche un compte à rebours "Attaque dans X ms" quand windupIn > 0.
-   * Le serveur envoie windupIn (ms restantes, insensible au décalage d'horloge) ;
-   * le compteur diminue au rythme des ticks serveur (~20 Hz / 50 ms).
-   * L'indicateur disparaît quand le windup se termine (windupIn absent ou 0).
+  /**
+   * Boss (désactivé côté serveur, `BOSS_ENABLED`) : nom, PV, compte à rebours de sa frappe tant que `windupIn` > 0
+   * (ms restantes données par le serveur, sans dépendre de l'horloge du client). L'urgence est écrite, pas que colorée.
    */
   setBoss(b: { name: string; hp: number; maxHp: number; level: number; tier: number; marker: string; windupIn?: number; windup?: boolean } | null): void {
     let el = document.getElementById('hud-boss');
     if (!b) { el?.remove(); return; }
     if (!el) { el = document.createElement('div'); el.id = 'hud-boss'; el.setAttribute('role', 'status'); el.setAttribute('aria-live', 'polite'); document.body.appendChild(el); }
-    const pct = Math.max(0, Math.min(100, Math.round((b.hp / b.maxHp) * 100)));
-    const windupIn = b.windupIn !== undefined && b.windupIn > 0 ? Math.max(0, Math.round(b.windupIn)) : 0;
-    // Couleur d'urgence (info non portée uniquement par la couleur : le texte reste explicite).
-    const windupColor = windupIn > 1500 ? '#2f9e44' : windupIn > 500 ? '#f08c00' : '#e8590c';
-    const windupBg = windupIn > 1500 ? '#163b22' : windupIn > 500 ? '#3a2a08' : '#5a1a06';
-    el.innerHTML =
-      `<div class="boss-name">${b.marker} <strong>${escapeText(b.name)}</strong> · Niv. ${b.level} · Tier ${b.tier}</div>` +
-      `<div class="boss-bar" role="progressbar" aria-label="PV boss" aria-valuenow="${b.hp}" aria-valuemin="0" aria-valuemax="${b.maxHp}">` +
-      `<div class="boss-fill" style="width:${pct}%"></div></div><div class="boss-num">${b.hp}/${b.maxHp}</div>` +
-      // Pas d'information uniquement par la couleur : le télégraphe est aussi ANNONCÉ en texte.
-      (windupIn > 0
-        ? `<div class="boss-windup" style="color:#fff;background:${windupBg};border:1px solid ${windupColor}">⚠ Attaque dans ${windupIn} ms — esquive (F) ou sors de la zone</div>`
-        : b.windup ? '<div class="boss-windup">⚠ Attaque imminente — esquive (F) ou sors de la zone</div>' : '');
-    el.style.cssText = 'position:fixed;top:56px;left:50%;transform:translateX(-50%);z-index:20;min-width:240px;max-width:92vw;background:rgba(8,12,24,.85);border:2px solid #e74c3c;border-radius:10px;padding:6px 12px;color:#fff;font-family:system-ui,sans-serif;text-align:center';
-    const styleId = 'hud-boss-style';
-    if (!document.getElementById(styleId)) {
-      const st = document.createElement('style');
-      st.id = styleId;
-      st.textContent = '#hud-boss .boss-bar{height:12px;background:#333;border-radius:6px;overflow:hidden;margin:4px 0}'
-        + '#hud-boss .boss-fill{height:100%;background:#e74c3c;transition:width .15s}'
-        + '#hud-boss .boss-num{font-size:12px;opacity:.85}'
-        + '#hud-boss .boss-windup{margin-top:4px;font-size:12px;font-weight:700;color:#ffd9c2;background:#e8590c;border-radius:6px;padding:2px 6px}'
-        + '@media (prefers-reduced-motion:no-preference){#hud-boss .boss-windup{animation:windupPulse .35s ease-in-out infinite alternate}}'
-        + '@keyframes windupPulse{from{opacity:.75}to{opacity:1}}';
-      document.head.appendChild(st);
-    }
+    const left = Math.max(0, Math.round(b.windupIn ?? 0));
+    el.innerHTML = `<b>${escapeText(b.marker)} ${escapeText(b.name)}, niveau ${b.level}, palier ${b.tier}</b>
+      <div class="bar" role="progressbar" aria-label="PV du boss" aria-valuenow="${b.hp}" aria-valuemin="0" aria-valuemax="${b.maxHp}"><i style="transform:scaleX(${Math.max(0, Math.min(1, b.hp / b.maxHp)).toFixed(3)})"></i><span>${b.hp} / ${b.maxHp}</span></div>
+      ${left > 0 || b.windup ? `<p>${icon('warn')} ${left > 0 ? `Il frappe dans ${left} ms` : 'Il frappe'} : esquive (F) ou sors de la zone</p>` : ''}`;
   }
 
   private wireJoystick(pad: HTMLElement, stick: HTMLElement, input: InputManager): void {
@@ -1406,4 +1205,31 @@ export class Hud {
 }
 
 export function bestiaryAria(name: string, seen: number, total: number): string { return `Bestiaire ${name.split(' ')[0]}, ${seen} sur ${total} monstres découverts`; }
-function escapeText(s: string): string { return s.replace(/[&<>]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;" }[c] ?? c)); }
+/** Initiale enluminée d'un habitant : celle de son dernier nom propre (« Maire Aldric » → A). */
+const initial = (name: string): string => /\p{Lu}(?=[^\s]*$)/u.exec(name)?.[0] ?? name[0];
+/** Objectifs ou coût : coche ou losange, libellé, possédé / requis. */
+const objsHtml = (list: ReadonlyArray<{ label: string; have: number; need: number }>): string =>
+  `<ul class="objs">${list.map((o) => { const done = o.have >= o.need; return `<li data-done="${done}">${icon(done ? 'check' : 'goal')}<span>${escapeText(o.label)}</span><b>${num(o.have)}/${num(o.need)}</b></li>`; }).join('')}</ul>`;
+/** Marchandise : icône, nom, détail, boutons. */
+const ware = (glyph: string, name: string, text: string, act: string): string =>
+  `<li class="ware"><span class="cell" aria-hidden="true">${escapeText(glyph)}</span><span class="txt"><b>${escapeText(name)}</b><small>${escapeText(text)}</small></span><span class="act">${act}</span></li>`;
+/** Jardin de Sylvie : la parcelle du joueur, puis les graines à planter, acheter ou débloquer. */
+export function gardenHtml(g: GardenView, gold: number): string {
+  const ripe = g.planted !== '' && g.ripeIn === '';
+  const btn = (action: GardenAction, seed: string, label: string, aria: string, off = ''): string =>
+    `<button type="button" class="ui-btn${action === 'plant' ? ' primary' : ''}" data-garden="${action}" data-seed="${seed}" aria-disabled="${off !== ''}" aria-label="${escapeText(off ? `${aria}. ${off}` : aria)}">${label}</button>`;
+  const seeds = g.seeds.map((s) => {
+    const lack = s.basket.find((b) => b.have < b.need), short = s.price > gold ? `Il te manque ${s.price - gold} or` : '';
+    return s.unlocked
+      ? ware(s.icon, s.name, `${s.have || 'Aucune'} en sac`, `${s.have > 0 && g.planted === '' ? btn('plant', s.id, 'Planter', `Planter : ${s.name}`) : ''}${btn('seed', s.id, `Acheter ${s.price} or`, `Acheter ${s.name} pour ${s.price} or`, short)}<span class="why">${short}</span>`)
+      : ware(s.icon, s.name, `Contre ${s.basket.map((b) => `${b.name} ${b.have}/${b.need}`).join(', ')}`, btn('unlock-seed', s.id, 'Échanger', `Échanger un panier contre : ${s.name}`, lack ? `Il te manque ${lack.need - lack.have} × ${lack.name}` : ''));
+  });
+  return `<h3 class="section-title">Ta parcelle</h3>
+    <article class="qcard ui-parch" data-ready="${ripe}">
+      <p>${g.planted === '' ? 'Vide. Plante une graine : la fleur se cueille le lendemain.' : escapeText(ripe ? `${g.planted}, éclose.` : `${g.planted}. Elle pousse encore : à cueillir dans ${g.ripeIn}.`)}</p>
+      ${ripe ? '<div class="actions"><button type="button" class="ui-btn primary" data-garden="harvest">Cueillir</button></div>' : ''}
+    </article>
+    <h3 class="section-title">Graines</h3><ul class="grid">${seeds.join('')}</ul>`;
+}
+const tierHtml = (g: { tier: number; max: number }): string =>
+  `<span class="tier" role="img" aria-label="Palier ${g.tier} sur ${g.max}">${Array.from({ length: g.max }, (_, i) => `<i data-on="${i < g.tier}"></i>`).join('')}</span>`;

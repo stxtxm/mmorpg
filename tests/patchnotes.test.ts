@@ -23,6 +23,10 @@ describe('notes de patch : rendu sûr', () => {
     expect(html).toContain('&lt;script&gt;alert(1)&lt;/script&gt; &amp; &quot;guillemets&quot;');
   });
 
+  it('met le `code` en valeur, sans jamais laisser passer de balise dedans', () => {
+    expect(renderPatchNotes('- Le message `use` et `<b>`.')).toBe('<ul><li>Le message <code>use</code> et <code>&lt;b&gt;</code>.</li></ul>');
+  });
+
   it('le PATCH_NOTES.md du repo est rendu sans ligne résiduelle', () => {
     const md = readFileSync(resolve(import.meta.dirname, '..', 'PATCH_NOTES.md'), 'utf8');
     const html = renderPatchNotes(md);

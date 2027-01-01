@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { Hud, type GardenNpcView } from '../client/src/hud';
-import { buyGardenSeed, emptyGarden, harvestGarden, hasGarden, plantSeed, sanitizeGarden, unlockSeed, GARDEN_SEEDS } from '../server/src/gameplay.js';
+import { gardenHtml, type GardenView } from '../client/src/hud';
+import { buyGardenSeed, emptyGarden, harvestGarden, hasGarden, plantSeed, sanitizeGarden, unlockSeed, GARDEN_SEEDS, ZONES } from '../server/src/gameplay.js';
 
 const DAY = 86_400_000;
 
@@ -24,15 +24,15 @@ describe('jardin', () => {
     expect(planted.ok).toBe(true);
     expect(planted.items['graine-prairie']).toBeUndefined();
     expect(planted.garden.plot).toEqual({ seed: 'prairie', day: 10 });
-    expect(plantSeed(planted.garden, { 'graine-prairie': 1 }, 'prairie', DAY * 10 + 2000).reason).toBe("Déjà planté aujourd'hui");
-    expect(plantSeed(g, {}, 'prairie', DAY * 10).reason).toBe('Pas de graine');
+    expect(plantSeed(planted.garden, { 'graine-prairie': 1 }, 'prairie', DAY * 10 + 2000).reason).toBe('Ta parcelle est déjà plantée.');
+    expect(plantSeed(g, {}, 'prairie', DAY * 10).reason).toBe('Tu n’as pas cette graine.');
   });
 
   it('récolte refusée avant le jour UTC suivant, puis donne la fleur une fois', () => {
     const planted = plantSeed(emptyGarden(), { 'graine-prairie': 1 }, 'prairie', DAY * 10 + 500).garden;
     const early = harvestGarden(planted, {}, DAY * 10 + 999);
     expect(early.ok).toBe(false);
-    expect(early.reason).toContain('minuit UTC');
+    expect(early.reason).toBe('La fleur pousse encore : reviens demain.');
     const ok = harvestGarden(planted, {}, DAY * 11 + 1);
     expect(ok.ok).toBe(true);
     expect(ok.items['fleur-prairie']).toBe(1);
@@ -40,7 +40,7 @@ describe('jardin', () => {
     expect(ok.garden.plot).toBeNull();
     const again = harvestGarden(ok.garden, ok.items, DAY * 11 + 2);
     expect(again.ok).toBe(false);
-    expect(again.reason).toBe("Récolte déjà faite aujourd'hui");
+    expect(again.reason).toBe('Ta parcelle est vide.');
   });
 
   it('déblocage consomme le panier exact et refuse si incomplet', () => {
@@ -55,32 +55,33 @@ describe('jardin', () => {
     expect(ok.garden.unlocked).toContain('bois');
   });
 
-  it('les 6 graines sont définies avec paniers de zone', () => {
-    expect(GARDEN_SEEDS).toHaveLength(6);
-    expect(GARDEN_SEEDS[0].id).toBe('prairie');
-    expect(GARDEN_SEEDS.filter((s) => s.basket.length > 0)).toHaveLength(5);
+  it('une graine par région, chacune contre un panier sauf la première', () => {
+    expect(GARDEN_SEEDS.map((s) => s.zone).sort()).toEqual(ZONES.map((z) => z.id).sort());
+    expect(GARDEN_SEEDS.filter((s) => s.basket.length === 0).map((s) => s.id)).toEqual(['prairie']);
     expect(hasGarden(emptyGarden())).toBe(false);
     expect(hasGarden(plantSeed(emptyGarden(), { 'graine-prairie': 1 }, 'prairie', 0).garden)).toBe(true);
   });
 
-  it('la fiche Sylvie annonce le statut par écrit et des boutons accessibles', () => {
-    const view: GardenNpcView = {
-      plot: 'Prairie · pousse encore', ready: false, herbarium: 2, resetIn: '3 h 12',
-      seeds: GARDEN_SEEDS.map((s) => ({
-        id: s.id, name: s.name, seed: s.seed, icon: s.icon, price: s.price,
-        unlocked: s.id === 'prairie', planted: s.id === 'prairie', ready: false, have: 1,
-        canBuy: false, canPlant: false, canUnlock: true,
-        basket: s.basket.map((b) => ({ name: b.id, have: 0, need: b.count })),
-      })),
+  it('la fiche de Sylvie dit l’état de la parcelle et pourquoi un bouton refuse', () => {
+    const view: GardenView = {
+      planted: 'Fleur de prairie', ripeIn: '3 h 12',
+      seeds: [
+        { id: 'prairie', name: 'Graine de prairie', icon: '🌼', price: 25, have: 2, unlocked: true, basket: [] },
+        { id: 'bois', name: 'Graine des bois', icon: '🌸', price: 35, have: 0, unlocked: false, basket: [{ name: 'Croc de loup', have: 3, need: 5 }] },
+      ],
     };
-    const html = (Hud.prototype as unknown as { gardenHtml(g: GardenNpcView): string }).gardenHtml(view);
-    expect(html).toContain('Herbier 2/6');
-    expect(html).toContain('pousse encore');
-    expect(html).toContain('prochain minuit UTC dans 3 h 12');
-    expect(html).toContain('data-harvest aria-disabled="true"');
-    const vide = (Hud.prototype as unknown as { gardenHtml(g: GardenNpcView): string }).gardenHtml({ ...view, plot: 'vide', seeds: view.seeds.map((x) => ({ ...x, planted: false })) });
-    expect(vide).not.toContain('data-harvest');
-    expect(html).toContain('aria-label="Débloquer Bois avec le panier"');
-    expect(html).not.toContain('data-plant="prairie" aria-disabled="false"');
+    const growing = gardenHtml(view, 10);
+    expect(growing).toContain('à cueillir dans 3 h 12');
+    expect(growing).not.toContain('data-garden="harvest"');
+    expect(growing).not.toContain('data-garden="plant"'); // parcelle occupée
+    expect(growing).toContain('aria-label="Acheter Graine de prairie pour 25 or. Il te manque 15 or"');
+    expect(growing).toContain('aria-label="Échanger un panier contre : Graine des bois. Il te manque 2 × Croc de loup"');
+    expect(growing.match(/aria-disabled="true"/g)).toHaveLength(2);
+
+    expect(gardenHtml({ ...view, ripeIn: '' }, 10)).toContain('data-garden="harvest"');
+    const empty = gardenHtml({ ...view, planted: '', ripeIn: '' }, 100);
+    expect(empty).not.toContain('data-garden="harvest"');
+    expect(empty).toContain('data-garden="plant" data-seed="prairie" aria-disabled="false"');
+    expect(empty).toContain('aria-label="Acheter Graine de prairie pour 25 or"');
   });
 });

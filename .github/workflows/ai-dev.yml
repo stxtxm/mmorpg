@@ -8,9 +8,12 @@ run-name: "AI dev ${{ inputs.dry_run && '(dry-run) ' || '' }}${{ inputs.pr && fo
 # - publish (GITHUB_TOKEN) : rejoue le patch comme une donnée, pousse la branche, ouvre ou met à jour la PR
 #   (en brouillon tant que l'agent n'a pas fini), lance la CI et ai-review.
 # Deux modes :
-# - Issue (`ai:dev` ou dispatch `-f issue=N`) : branche ai/issue-N, reconstruite en « master + un commit ».
+# - Issue (`ai:dev`, `bug` ouvert par le propriétaire ou un collaborateur, ou dispatch `-f issue=N`) :
+#   branche ai/issue-N, reconstruite en « master + un commit ».
 # - Correction PR (dispatch `-f pr=P` depuis ai-review après REQUEST_CHANGES, CI en échec ou conflit) :
 #   les retours de review et de CI sont dans le contexte, le travail repart de la branche de la PR.
+# Une `extension` (fiche longue) a plus de temps et une passe de relecture, et avance sur un plan à cocher
+# (`.git/ai-plan.md`) : une case vide garde la PR en brouillon, le run suivant reprend le plan.
 # `dry_run` : publish affiche ce qu'il ferait, sans rien écrire.
 on:
   issues:
@@ -37,16 +40,20 @@ permissions:
   contents: read
 
 # Une file par issue (à défaut, par PR), sur tout le workflow : les trois jobs d'un run ne s'entrelacent
-# pas avec ceux d'un autre run sur la même branche. Un label autre que `ai:dev` reçoit un groupe à lui :
-# ce run, que le `if` de prepare saute, n'évince ainsi aucun run en attente.
+# pas avec ceux d'un autre run sur la même branche. Un label sans effet reçoit un groupe à lui : ce run, que
+# le `if` de prepare saute, n'évince ainsi aucun run en attente.
 concurrency:
-  group: ai-dev-${{ (github.event_name == 'issues' && github.event.label.name != 'ai:dev') && github.run_id || inputs.issue || github.event.issue.number || inputs.pr || github.run_id }}
+  group: ai-dev-${{ (github.event_name == 'issues' && github.event.label.name != 'ai:dev' && github.event.label.name != 'bug') && github.run_id || inputs.issue || github.event.issue.number || inputs.pr || github.run_id }}
   cancel-in-progress: false
 
 jobs:
   prepare:
     name: préparer le contexte (lecture seule)
-    if: github.event.label.name == 'ai:dev' || github.event_name == 'workflow_dispatch'
+    if: >-
+      github.event_name == 'workflow_dispatch' || github.event.label.name == 'ai:dev' ||
+      (github.event.label.name == 'bug' && github.event.issue.state == 'open' &&
+      !contains(github.event.issue.labels.*.name, 'ai:dev') &&
+      contains(fromJSON('["OWNER", "MEMBER", "COLLABORATOR"]'), github.event.issue.author_association))
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
@@ -62,6 +69,7 @@ jobs:
       branch_sha: ${{ steps.prep.outputs.branch_sha }}
       base: ${{ steps.prep.outputs.base }}
       draft: ${{ steps.prep.outputs.draft }}
+      kind: ${{ steps.prep.outputs.kind }}
     env:
       ISSUE_NUMBER: ${{ inputs.issue || github.event.issue.number || '' }}
       PR_NUMBER: ${{ inputs.pr || '' }}
@@ -127,9 +135,12 @@ jobs:
             fi
             # Tout autre code = porte indisponible (API) : on ne conclut rien.
             if [ "$RC" -ne 0 ]; then echo "::error::porte d'entrée d'ai-dev indisponible pour l'issue #$ISSUE_NUMBER (code $RC)"; exit 1; fi
+            # Issue de contenu : la bible du monde et les recettes sont jointes au prompt.
+            out "kind=$(gh issue view "$ISSUE_NUMBER" --json labels -q '[.labels[].name | select(. == "extension" or . == "contenu")] | .[0] // ""')"
           fi
 
           mkdir -p "$RUNNER_TEMP/ai"
+          if [ "$DRAFT" = "true" ]; then node scripts/ai/trust.mjs plan "$TARGET_PR" > "$RUNNER_TEMP/ai/ai-plan.md"; fi
           {
             if [ -n "$TARGET_PR" ]; then
               echo "# MODE CORRECTION PR #$TARGET_PR (retour review / CI)"
@@ -146,7 +157,7 @@ jobs:
               if [ -n "$ISSUE_NUMBER" ]; then
                 echo ""
                 echo "## Issue d'origine #$ISSUE_NUMBER"
-                node scripts/ai/trust.mjs issue "$ISSUE_NUMBER" 2>/dev/null | head -n 120 || true
+                node scripts/ai/trust.mjs issue "$ISSUE_NUMBER" 2>/dev/null | head -c 60000 || true
               fi
               echo ""
               echo "## Diff actuel de la PR"
@@ -174,7 +185,7 @@ jobs:
         if: steps.prep.outputs.skip == 'false'
         with:
           name: dev-context
-          path: ${{ runner.temp }}/ai/ai-issue-context.md
+          path: ${{ runner.temp }}/ai/
           retention-days: 3
 
   llm:
@@ -182,9 +193,9 @@ jobs:
     needs: prepare
     if: needs.prepare.outputs.skip == 'false'
     runs-on: ubuntu-latest
-    # Doit rester > budget de la chaîne (40 min) + passe de rattrapage (20 min) + marge : un job tué par
-    # son timeout ne publie pas son patch.
-    timeout-minutes: 75
+    # Doit rester > budget de la chaîne (40 min, 90 pour une extension) + seconde passe (20 min, 40 pour une
+    # extension) + marge : un job tué par son timeout ne publie pas son patch.
+    timeout-minutes: ${{ needs.prepare.outputs.kind == 'extension' && 150 || 75 }}
     permissions:
       contents: read
     outputs:
@@ -196,10 +207,13 @@ jobs:
       # Configuration d'opencode figée depuis master, rien de la branche de travail (cf. ai-review.yml).
       OPENCODE_CONFIG: /tmp/opencode.json
       OPENCODE_DISABLE_PROJECT_CONFIG: '1'
-      OPENCODE_TIMEOUT_MIN: '12'
-      OPENCODE_IDLE_S: '120'
+      OPENCODE_TIMEOUT_MIN: ${{ needs.prepare.outputs.kind == 'extension' && '25' || '12' }}
+      # Une longue série de données s'écrit d'un trait : plusieurs minutes sans une ligne de journal, sans être figé.
+      OPENCODE_IDLE_S: ${{ needs.prepare.outputs.kind == 'extension' && '300' || '120' }}
       # Plafond global de la chaîne (sinon 7 modèles × 12 min ≫ timeout du job).
-      OPENCODE_BUDGET_S: '2400'
+      OPENCODE_BUDGET_S: ${{ needs.prepare.outputs.kind == 'extension' && '5400' || '2400' }}
+      KIND: ${{ needs.prepare.outputs.kind }}
+      DRAFT: ${{ needs.prepare.outputs.draft }}
       ISSUE_NUMBER: ${{ needs.prepare.outputs.issue }}
       PR_NUMBER: ${{ needs.prepare.outputs.pr }}
       CONTEXT_FILE: '.git/ai-issue-context.md'
@@ -232,7 +246,9 @@ jobs:
           cp opencode.json /tmp/opencode.json
           cp scripts/ai/run-opencode.sh scripts/ai/dev-patch.sh /tmp/
           chmod +x /tmp/run-opencode.sh /tmp/dev-patch.sh
-          { cat scripts/ai/dev.md; printf '\n\n---\n# AGENTS.md (règles du projet, version de master)\n\n'; cat AGENTS.md; } > /tmp/dev.md
+          PROMPT=(scripts/ai/dev.md AGENTS.md)
+          if [ -n "$KIND" ]; then PROMPT+=(docs/CONTENU.md docs/UNIVERS.md); fi
+          awk 'FNR == 1 && NR > 1 { print "\n---\n" } { print }' "${PROMPT[@]}" > /tmp/dev.md
           git config user.name 'github-actions[bot]'
           git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
 
@@ -240,6 +256,8 @@ jobs:
           /tmp/dev-patch.sh start >> "$RUNNER_TEMP/ai/ai-issue-context.md" || { echo "::error::arbre de départ impossible à poser"; exit 1; }
           cp "$RUNNER_TEMP/ai/ai-issue-context.md" "$CONTEXT_FILE"
           rm -f .git/ai-summary.md
+          # Plan laissé par une passe inachevée.
+          if [ -s "$RUNNER_TEMP/ai/ai-plan.md" ]; then cp "$RUNNER_TEMP/ai/ai-plan.md" .git/ai-plan.md; fi
           START=$(git rev-parse HEAD)
 
           FINISHED=false
@@ -251,11 +269,18 @@ jobs:
             if git diff --cached --quiet "$START"; then
               echo "Aucune modification après la première passe : nouvelle tentative (DEV_RETRY=1)"
               DEV_RETRY=1 OPENCODE_TIMEOUT_MIN=10 OPENCODE_BUDGET_S=1200 /tmp/run-opencode.sh /tmp/dev.md || FINISHED=false
+            elif [ "$KIND" = "extension" ] && { [ -z "$PR_NUMBER" ] || [ "$DRAFT" = "true" ]; }; then
+              echo "Extension : relecture du travail contre la fiche (DEV_RETRY=2)"
+              DEV_RETRY=2 OPENCODE_BUDGET_S=2400 /tmp/run-opencode.sh /tmp/dev.md || FINISHED=false
             fi
           fi
-          # « Fini » = la chaîne de modèles est sortie proprement. Sinon le travail n'est qu'un état
-          # intermédiaire : publish le pousse quand même, et la PR reste en brouillon. Entre deux modèles,
-          # l'arbre reste en place : le modèle suivant reprend le travail de celui qui a été abandonné.
+          # « Fini » = la chaîne de modèles est sortie proprement et le plan n'a plus de case vide. Sinon le travail
+          # n'est qu'un état intermédiaire : publish le pousse quand même, et la PR reste en brouillon. Entre deux
+          # modèles, l'arbre reste en place : le modèle suivant reprend le travail de celui qui a été abandonné.
+          if grep -qE '^ *- \[ \] ' .git/ai-plan.md 2>/dev/null; then
+            echo "::notice::plan inachevé : $(grep -cE '^ *- \[ \] ' .git/ai-plan.md) étape(s) à faire."
+            FINISHED=false
+          fi
           echo "finished=$FINISHED" >> "$GITHUB_OUTPUT"
       # always() : un modèle tué par timeout ou quota ne perd pas ses modifications.
       - name: figer le travail en patch
@@ -263,7 +288,7 @@ jobs:
         run: |
           mkdir -p "$RUNNER_TEMP/out"
           /tmp/dev-patch.sh make "$RUNNER_TEMP/out/ai.patch" || echo "::warning::patch non produit"
-          cp .git/ai-summary.md "$RUNNER_TEMP/out/" 2>/dev/null || true
+          cp .git/ai-summary.md .git/ai-plan.md "$RUNNER_TEMP/out/" 2>/dev/null || true
           if [ -f /tmp/opencode-meta.json ]; then
             jq -r '"- **Modèle** : `\(.model)` en `\(.elapsedSec)s` (tentative \(.attempt)/\(.totalModels))"' /tmp/opencode-meta.json >> "$GITHUB_STEP_SUMMARY" || true
           fi
@@ -308,6 +333,10 @@ jobs:
         run: |
           scripts/ai/act.sh gh issue edit "$ISSUE_NUMBER" --remove-label ai:dev || true
           scripts/ai/act.sh gh issue comment "$ISSUE_NUMBER" --body "Développement automatique refusé : ${REASON}." || true
+      # Un `bug` pris en charge sans `ai:dev` : le label posé ici le confie aussi au watchdog.
+      - name: suivre le bug
+        if: github.event.label.name == 'bug' && needs.prepare.outputs.skip == 'false'
+        run: scripts/ai/act.sh gh issue edit "$ISSUE_NUMBER" --add-label ai:dev || true
       # Absent si le job llm a planté avant de publier sa sortie : rien n'est alors poussé.
       - uses: actions/download-artifact@v4
         if: needs.prepare.outputs.skip == 'false'
@@ -329,16 +358,22 @@ jobs:
           PUSHED: ${{ steps.push.outputs.pushed }}
           FINISHED: ${{ needs.llm.outputs.finished || 'false' }}
           DRAFT: ${{ needs.prepare.outputs.draft }}
+          # Passes inachevées admises sur une même PR : une extension avance étape par étape.
+          PASSES: ${{ needs.prepare.outputs.kind == 'extension' && '6' || '3' }}
         run: |
           set -euo pipefail
           # Un travail absent ou refusé (marqueurs de conflit, patch illisible) ne compte jamais comme fini :
           # sinon le travail inachevé déjà poussé partirait en review.
           if [ "$PUSHED" = "false" ]; then FINISHED=false; fi
-          # Borne : à la 3e passe inachevée sur la même PR, `ai:blocked` (le watchdog retente après 12 h, 3 fois au plus).
+          # Borne : à la dernière passe admise, `ai:blocked` (le watchdog retente après 12 h, 3 fois au plus).
           mark_unfinished () {
-            scripts/ai/act.sh gh pr comment "$PR" --body "<!-- ai-unfinished --> Agent non terminé (run $RUN_URL) : travail intermédiaire poussé, PR en brouillon (passe $((UNFINISHED + 1))/3)." || true
-            if [ "$UNFINISHED" -ge 2 ]; then
-              echo "::warning::PR #$PR : 3 passes inachevées → ai:blocked"
+            NOTE="<!-- ai-unfinished --> Agent non terminé (run $RUN_URL) : travail intermédiaire poussé, PR en brouillon (passe $((UNFINISHED + 1))/$PASSES)."
+            # Plan de l'agent, relu par `prepare` au run suivant : une donnée, nettoyée comme le résumé.
+            PLAN=$(node scripts/ai/trust.mjs clean "$RUNNER_TEMP/dev/ai-plan.md")
+            if [ -n "$PLAN" ]; then NOTE+=$'\n\n'"$PLAN"; fi
+            scripts/ai/act.sh gh pr comment "$PR" --body "$NOTE" || true
+            if [ "$((UNFINISHED + 1))" -ge "$PASSES" ]; then
+              echo "::warning::PR #$PR : $PASSES passes inachevées → ai:blocked"
               scripts/ai/act.sh gh label create ai:blocked --color B60205 --description "Dev AI bloque : intervention humaine" --force || true
               scripts/ai/act.sh gh pr edit "$PR" --add-label ai:blocked || true
               if [ -n "$ISSUE_NUMBER" ]; then scripts/ai/act.sh gh issue edit "$ISSUE_NUMBER" --remove-label ai:dev --add-label ai:blocked || true; fi
@@ -413,7 +448,11 @@ jobs:
             scripts/ai/act.sh gh pr edit "$TARGET_PR" --add-label ai:blocked || true
             scripts/ai/act.sh gh pr comment "$TARGET_PR" --body "L'agent AI n'a rien ajouté à cette PR (run $RUN_URL). Label \`ai:blocked\` posé." || true
           else
-            scripts/ai/act.sh gh issue comment "$ISSUE_NUMBER" --body "L'agent AI n'a produit aucun travail publiable (run $RUN_URL). Label \`ai:blocked\` posé — le watchdog retentera automatiquement après cooldown si le blocage est transitoire (quota)." || true
+            NOTE="L'agent AI n'a produit aucun travail publiable (run $RUN_URL). Label \`ai:blocked\` posé — le watchdog retentera automatiquement après cooldown si le blocage est transitoire (quota)."
+            # Son résumé dit souvent pourquoi : un bug signalé qui ne se reproduit pas, par exemple.
+            SUMMARY=$(node scripts/ai/trust.mjs clean "$RUNNER_TEMP/dev/ai-summary.md")
+            if [ -n "$SUMMARY" ]; then NOTE+=$'\n\n'"$SUMMARY"; fi
+            scripts/ai/act.sh gh issue comment "$ISSUE_NUMBER" --body "$NOTE" || true
           fi
           if [ -n "$ISSUE_NUMBER" ]; then scripts/ai/act.sh gh issue edit "$ISSUE_NUMBER" --remove-label ai:dev --add-label ai:blocked || true; fi
       - name: résumé

@@ -3,6 +3,7 @@
 // IMPORTANT : server/cloudflare/src/gameplay.ts doit rester IDENTIQUE (test de parité).
 
 import { ARMOR_HP, WEAPON_BONUS, awardXp, xpToNext } from './combat.js';
+import { CAMPS, OUTPOSTS, ZONE_POLYS, type ZoneId } from './geography.js';
 import { UNLOCK_RATIO } from './zones.js';
 import type { GardenState } from './protocol.js';
 
@@ -33,9 +34,9 @@ export const MAX_ACTIVE_QUESTS = 6;
 
 // --- Zones ----------------------------------------------------------------
 /**
- * Zones de chasse : contours polygonaux autour du village (chaîne d'exploration `from`). Chaque zone a une fourchette
+ * Zones de chasse : contours et camps dans geography.ts (chaîne d'exploration `from`). Chaque zone a une fourchette
  * de niveaux ; elle n'héberge QUE des mobs dont le niveau est dans cette fourchette, et
- * ses quêtes de chasse ne ciblent que ses mobs. `spawns` = harde initiale de la zone.
+ * ses quêtes de chasse ne ciblent que ses mobs. `spawns` = harde initiale, somme de ses camps.
  */
 export interface ZoneSpawn { type: string; count: number; }
 
@@ -46,54 +47,53 @@ export interface ZoneDef {
   levelMin: number;
   levelMax: number;
   /** Contour fermé (x, z) : zone non circulaire. */
-  poly: Array<[number, number]>;
+  poly: ReadonlyArray<readonly [number, number]>;
   /** Zone à explorer avant celle-ci (absent = ouverte d'emblée). */
   from?: string;
   spawns: ZoneSpawn[];
 }
 
+/** Contour et harde d'une zone, tels que la géographie les place. */
+function placed(id: ZoneId): Pick<ZoneDef, 'id' | 'poly' | 'spawns'> {
+  const count = new Map<string, number>();
+  for (const c of CAMPS) if (c.zone === id) for (const s of c.spawns) count.set(s.type, (count.get(s.type) ?? 0) + s.count);
+  return { id, poly: ZONE_POLYS[id], spawns: [...count].map(([type, n]) => ({ type, count: n })) };
+}
+
 export const ZONES: ZoneDef[] = [
   {
-    id: 'lisiere', name: 'Lisière de Clairière', description: 'Prairies et sous-bois proches du village. Sangliers paisibles.',
+    ...placed('lisiere'), name: 'Lisière de Clairière', description: 'Prairies et sous-bois proches du village. Sangliers paisibles.',
     levelMin: 1, levelMax: 3,
-    poly: [[12.9, -27.7], [18, -23], [21.9, -17.8], [25.2, -12.3], [28, -6.5], [30, 0], [30.5, 7], [28.7, 14], [24.7, 20], [19, 24.3], [12.5, 26.7], [8, 17.2], [11.7, 15], [14.8, 12], [17.1, 8.3], [18.5, 4.3], [19, 0], [18.5, -4.3], [17.1, -8.3], [14.8, -12], [11.7, -15], [8, -17.2]],
-    spawns: [{ type: 'sanglier', count: 18 }, { type: 'vieux-solitaire', count: 1 }],
   },
   {
-    id: 'bois-sombres', name: 'Bois des Ombres', description: 'Forêt dense et froide. Loups en meute et ours solitaires.',
+    ...placed('bois-sombres'), name: 'Bois des Ombres', description: 'Forêt dense et froide. Loups en meute et ours solitaires.',
     levelMin: 4, levelMax: 7,
-    poly: [[-25.3, -50], [-28.1, -40.1], [-35.3, -33.3], [-43, -28.3], [-52, -28.2], [-60.8, -28.9], [-71.4, -30.6], [-76.2, -40], [-73.3, -50], [-72.4, -58.5], [-69.2, -67.2], [-61.4, -72.7], [-52, -76.2], [-42.4, -73.2], [-37.5, -64.5], [-31.8, -58.4]],
     from: 'lisiere',
-    spawns: [{ type: 'loup-gris', count: 12 }, { type: 'ours-brun', count: 8 }, { type: 'croc-noir', count: 1 }],
   },
   {
-    id: 'landes', name: 'Landes de Brume', description: 'Bruyères ouvertes et brouillard bas. Des loups de brume y rôdent, plus grands et plus rapides que ceux du bois.',
+    ...placed('landes'), name: 'Landes de Brume', description: 'Bruyères ouvertes et brouillard bas. Des loups de brume y rôdent, plus grands et plus rapides que ceux du bois.',
     levelMin: 6, levelMax: 9,
-    poly: [[-42.8, -2], [-46.4, 9.4], [-55.5, 16.2], [-65.1, 19.5], [-75.1, 20.4], [-84.9, 16.7], [-91.5, 8.4], [-94.2, -2], [-93, -13.1], [-86.2, -22.4], [-75.3, -25.3], [-65.3, -22.6], [-56.8, -18.6], [-47.9, -12.6]],
     from: 'bois-sombres',
-    spawns: [{ type: 'loup-de-brume', count: 10 }, { type: 'ours-brun', count: 6 }, { type: 'oeil-pale', count: 1 }],
   },
   {
-    id: 'falaises', name: 'Falaises du Sud', description: 'Roches battues par le vent, survolées par les harfangs : qui en frappe un voit fondre les autres. Les vieux ours y ont leur repaire.',
+    ...placed('falaises'), name: 'Falaises du Sud', description: 'Roches battues par le vent, survolées par les harfangs : qui en frappe un voit fondre les autres. Les vieux ours y ont leur repaire.',
     levelMin: 8, levelMax: 10,
-    poly: [[-29, 44], [-30.9, 53.9], [-39.9, 58], [-48, 61], [-57.4, 60.3], [-62.9, 52.6], [-67, 44], [-65.1, 34.1], [-56.1, 30], [-48, 27], [-38.6, 27.7], [-33.1, 35.4]],
     from: 'landes',
-    spawns: [{ type: 'harfang', count: 8 }, { type: 'ours-des-falaises', count: 8 }, { type: 'patriarche', count: 1 }],
   },
-  // Points cardinaux : +X est à l'OUEST et +Z au SUD (carte et vue 3D, cf. client/src/input.ts).
   {
-    id: 'marais', name: 'Marais du Couchant', description: 'Tourbières noyées et roseaux hauts, au sud-ouest. Les vipères y chassent à vue ; les tortues des vases ne bougent que pour mordre.',
+    ...placed('marais'), name: 'Marais du Couchant', description: 'Tourbières noyées et roseaux hauts, au sud-ouest. Les vipères y chassent à vue ; les tortues des vases ne bougent que pour mordre.',
     levelMin: 10, levelMax: 13,
-    poly: [[34, 34], [44, 30], [56, 31], [68, 35], [78, 42], [80, 50], [74, 58], [68, 66], [58, 73], [47, 79], [36, 82], [26, 80], [19, 72], [17, 62], [20, 52], [25, 42]],
     from: 'falaises',
-    spawns: [{ type: 'vipere-des-roseaux', count: 14 }, { type: 'tortue-des-vases', count: 10 }, { type: 'vieille-ecaille', count: 1 }],
   },
   {
-    id: 'cretes', name: 'Crêtes de Givre', description: 'Hauts plateaux du nord-ouest battus par un vent glacé. Les lynx des neiges y guettent, les grands cerfs y règnent.',
+    ...placed('cretes'), name: 'Crêtes de Givre', description: 'Hauts plateaux du nord-ouest battus par un vent glacé. Les lynx des neiges y guettent, les grands cerfs y règnent.',
     levelMin: 13, levelMax: 16,
-    poly: [[30, -38], [40, -33], [52, -32], [64, -35], [75, -41], [82, -48], [76, -57], [70, -64], [60, -72], [49, -79], [38, -83], [27, -82], [18, -76], [14, -66], [15, -55], [21, -45]],
     from: 'marais',
-    spawns: [{ type: 'lynx-des-neiges', count: 14 }, { type: 'cerf-de-givre', count: 10 }, { type: 'griffe-blanche', count: 1 }],
+  },
+  {
+    ...placed('ruines'), name: 'Ruines de Valombre', description: 'La cité morte du nord, sous une brume qui ne se lève pas. Ses habitants n’ont jamais quitté leur poste ; leur roi non plus.',
+    levelMin: 15, levelMax: 17,
+    from: 'cretes',
   },
 ];
 
@@ -150,7 +150,7 @@ export const ITEMS: Record<string, ItemDef> = {
   },
   'pierre-rappel': {
     id: 'pierre-rappel', name: 'Pierre de rappel', icon: '🪨',
-    description: `S'achète chez Mira ou Maëlle (30 or). Retour au village après ${RECALL_CHANNEL_MS / 1000} s de canalisation, annulé par un dégât ou un déplacement.`,
+    description: `S’achète chez tout marchand (30 or). Retour au village après ${RECALL_CHANNEL_MS / 1000} s de canalisation, annulé par un dégât ou un déplacement.`,
   },
   'lame-du-village': {
     id: 'lame-du-village', name: 'Lame du village', icon: '🗡️',
@@ -248,6 +248,34 @@ export const ITEMS: Record<string, ItemDef> = {
     id: 'rapport-de-maelle', name: 'Rapport de Maëlle', icon: '🧾',
     description: 'Le rapport de Maëlle sur le Marais du Couchant, à remettre au maire Aldric.',
   },
+  'sac-de-sel': {
+    id: 'sac-de-sel', name: 'Sac de sel', icon: '🧂',
+    description: 'Du sel gris mis de côté par Mira, pour Odon l’aubergiste, au Hameau du Gué.',
+  },
+  'sac-de-farine': {
+    id: 'sac-de-farine', name: 'Sac de farine', icon: '🌾',
+    description: 'La mouture de Jehanne, encore tiède de la meule. À remettre à Mira la marchande.',
+  },
+  'tonnelet-de-cidre': {
+    id: 'tonnelet-de-cidre', name: 'Tonnelet de cidre', icon: '🛢️',
+    description: 'Première presse du Vieux Verger, envoyée par Odon à Maëlle la passeuse.',
+  },
+  'pli-d-halvard': {
+    id: 'pli-d-halvard', name: 'Pli d’Halvard', icon: '✉️',
+    description: 'Le veilleur y a noté, nuit après nuit, les lumières qu’il voit dans Valombre. Pour Isaure la chroniqueuse.',
+  },
+  'chronique-de-valombre': {
+    id: 'chronique-de-valombre', name: 'Chronique de Valombre', icon: '📖',
+    description: 'Tous les noms de la cité morte, recopiés par Isaure. À remettre au maire Aldric.',
+  },
+  'os-grave': {
+    id: 'os-grave', name: 'Ossement gravé', icon: '🦴',
+    description: 'Un os de revenant couvert de lettres serrées : un serment de garde, répété mille fois.',
+  },
+  'voile-spectral': {
+    id: 'voile-spectral', name: 'Voile spectral', icon: '👻',
+    description: 'Un pan d’étoffe qui ne pèse rien et ne se mouille pas, laissé par un spectre de Valombre.',
+  },
 };
 
 export function itemById(id: string): ItemDef | undefined { return ITEMS[id]; }
@@ -258,6 +286,8 @@ export interface NpcDialogueLine {
   minReputation: number;
   text: string;
 }
+/** Réplique qui remplace l'accueil une fois la quête `after` terminée (la dernière débloquée l'emporte). */
+export interface NpcStoryLine { after: string; text: string; }
 
 export interface NpcDef {
   id: string;
@@ -268,15 +298,31 @@ export interface NpcDef {
   greeting: string;
   /** Lignes ajoutées à l'accueil selon la réputation d'Edda du joueur. */
   dialogues?: readonly NpcDialogueLine[];
-  /** Avant-poste : PNJ hors du village, dans l'anneau de la zone indiquée. */
+  /** Le PNJ se souvient de ce que le joueur a fait pour lui (ordre chronologique). */
+  story?: readonly NpcStoryLine[];
+  /** Avant-poste : PNJ hors du village, dans la zone indiquée. */
   zone?: string;
 }
 
-// Les PNJ du village sont dans l'enceinte sûre ; les avant-postes sont dans leur zone.
+/** Identité et place d'un PNJ d'avant-poste (geography.ts). */
+function posted(id: string): Pick<NpcDef, 'id' | 'x' | 'z' | 'zone'> {
+  const { x, z, zone } = OUTPOSTS.find((o) => o.npc === id)!;
+  return { id, x, z, zone };
+}
+
+// Les PNJ du village et du hameau sont hors de toute zone ; les avant-postes sont dans la leur.
 export const NPCS: NpcDef[] = [
   {
     id: 'npc-maire', name: 'Maire Aldric', role: 'Bourgmestre', x: 0, z: -4.5,
     greeting: 'Bienvenue à Clairière-du-Vent, voyageur. Le village a besoin de bras solides.',
+    dialogues: [
+      { minReputation: 100, text: 'Edda ne dit que du bien de toi, ce qui ne lui ressemble pas. Le village ajoutera cinq pièces pour cent à tes primes.' },
+    ],
+    story: [
+      { after: 'q-lame', text: 'Te revoilà. La lame est au mur, et mes plis ont enfin trouvé des jambes. Reste un peu : il y a encore du travail.' },
+      { after: 'q-rapport-cael', text: 'Tes rapports remplissent une étagère. Le bois, la lande, les falaises : trois routes que nos marchands osent reprendre.' },
+      { after: 'q-noms', text: 'J’ai lu les noms de Valombre sur la place, jusqu’au dernier. Personne n’a bougé. Nous avions vu le feu ; nous le savons, maintenant.' },
+    ],
   },
   {
     id: 'npc-marchande', name: 'Mira la marchande', role: 'Marchande', x: -1.8, z: 4.2,
@@ -284,12 +330,21 @@ export const NPCS: NpcDef[] = [
     dialogues: [
       { minReputation: 25, text: 'Avec 25 points de réputation, vos potions coûtent 10 % moins cher chez moi.' },
     ],
+    story: [
+      { after: 'q-farine', text: 'Du pain, du vrai ! Tout le village a fait la queue. J’ai raconté que tu l’avais porté seul ; j’ai peut-être ajouté un loup.' },
+      { after: 'q-grigris-mira', text: 'Mes gri-gris partent comme des petits pains. Je jure à tout le monde que tu as arraché chaque croc à mains nues. Ne me démens pas.' },
+    ],
   },
   {
     id: 'npc-chasseur', name: 'Rowan le chasseur', role: 'Chasseur', x: 6, z: 4.5,
-    greeting: 'Les sangliers pullulent autour du village. Ils ne mordent que si on les provoque… mais ils mordent bien.',
+    greeting: 'Les sangliers pullulent à l’ouest, passé le Vif. Ils ne mordent que si on les provoque… mais ils mordent bien.',
     dialogues: [
       { minReputation: 25, text: 'Avec 25 points de réputation, on te sait chasseur fiable : les bêtes de la lisière te craignent désormais.' },
+    ],
+    story: [
+      { after: 'q-sangliers', text: 'Six, je les ai comptés. La harde respire mieux, et nous aussi. Je ne les déteste pas, tu sais : un sanglier, ça se respecte.' },
+      { after: 'q-compte-rowan', text: 'Alors, tu as lu mon compte ? Bien. Tu peux graver le tien en dessous. Laisse de la place, je n’ai pas fini.' },
+      { after: 'q-solitaire', text: 'Le Vieux Solitaire… Trois hivers de suite, je l’ai manqué. Je n’ai rien gravé pour lui : cette encoche-là te revient.' },
     ],
   },
   {
@@ -298,45 +353,125 @@ export const NPCS: NpcDef[] = [
     dialogues: [
       { minReputation: 25, text: 'Avec 25 points de réputation, ton butin ne dormira plus au fond du sac : apporte-le, je saurai le mettre à profit.' },
     ],
+    story: [
+      { after: 'q-lame', text: 'Tes défenses ont fait une bonne lame : dure au cœur, souple au bord. Je n’en dirais pas autant de tout le monde ici.' },
+      { after: 'q-lampes-soufflees', text: 'Alors ce n’est pas le vent. J’irai voir moi-même, avec une masse et sans lampe. En attendant, je forge ce que tu rapportes.' },
+      { after: 'q-bois-forge', text: 'Écaille, givre, ramure : tu m’as tout apporté, sauf de l’os. S’il en traîne au nord, garde-le-moi. J’ai une idée, et elle ne me plaît pas.' },
+      { after: 'q-serment', text: 'Cet os ne casse pas, ne brûle pas, et il murmure quand je le frappe. Apporte-m’en trente et j’en ferai une lame. Une seule.' },
+    ],
   },
   {
     id: 'npc-crieuse', name: 'Edda la crieuse', role: 'Crieuse publique', x: 5.5, z: -6,
     greeting: 'Oyez ! Trois contrats par jour, payés rubis sur l’ongle. Reviens demain : il y en aura d’autres.',
     dialogues: [
-      { minReputation: 25, text: 'Avec 25 points de réputation, je confie mes contrats aux habitués fiables du village.' },
-      { minReputation: 50, text: 'Avec 50 points de réputation, le Défi du jour t’est réservé : seuls les réguliers y ont droit.' },
+      { minReputation: 25, text: 'Mira, Odon, Maëlle, Halvard : je leur ai crié ton nom. Dix pour cent de moins sur leurs potions, et c’est à moi qu’on dit merci.' },
+      { minReputation: 50, text: 'Et pour toi, un quatrième, que je n’affiche pas : demande-moi le défi du jour.' },
+      { minReputation: 200, text: 'Compagnon d’Edda, cela ouvre des portes. Surtout les miennes.' },
+    ],
+    story: [
+      { after: 'q-avis-perrin', text: 'Oyez ! Voici les jambes les plus rapides du village ! Jamais mes avis n’ont été lus si loin. Trois contrats t’attendent, comme chaque jour.' },
+      { after: 'q-neuf-pierres', text: 'Dix pierres, dont une couchée ! J’avais raison, et lui aussi. Je l’ai crié deux fois sur la place, une fois dans chaque sens.' },
     ],
   },
-  { id: 'npc-jardiniere', name: 'Sylvie la jardinière', role: 'Jardinière', x: 2.5, z: 8.5, greeting: 'Les cultures poussent avec le jour, pas avec l’impatience. Achète une graine, plante-la et reviens demain.' },
   {
-    id: 'npc-eclaireur', name: 'Perrin l’éclaireur', role: 'Éclaireur', x: 19, z: 0,
-    zone: 'lisiere',
+    id: 'npc-jardiniere', name: 'Sylvie la jardinière', role: 'Jardinière', x: 2.9, z: 7.4,
+    greeting: 'Les cultures poussent avec le jour, pas avec l’impatience. Achète une graine, plante-la et reviens demain.',
+    story: [
+      { after: 'q-verger', text: 'Odon a ses pommes, et moi, des greffons du Vieux Verger. Les sangliers t’en veulent ; mes salades, beaucoup moins.' },
+      { after: 'q-fleurs', text: 'Les fleurs du ponton venaient de ce carré. Jehanne les prend toujours blanches. Je ne lui ai jamais demandé pourquoi.' },
+      { after: 'q-roi-dechu', text: 'Rien ne poussait à Valombre. On m’a rapporté un brin vert, trouvé entre deux dalles. Un seul. Ça commence toujours comme ça.' },
+    ],
+  },
+  {
+    ...posted('npc-eclaireur'), name: 'Perrin l’éclaireur', role: 'Éclaireur',
     greeting: 'Tu tiens la lisière, maintenant. Les sangliers sont nerveux ; reste au vent et frappe avant qu’ils ne chargent.',
+    story: [
+      { after: 'q-solitaire', text: 'Deux nuits sans entendre gratter la palissade. J’avais oublié le bruit du vent tout seul. Reste au large de sa bauge : une autre bête la prendra.' },
+      { after: 'q-route-ouest', text: 'Une flamme sans gardien, des cabanes sans pêcheurs. L’ouest est plus vide que je ne croyais. Je garde un œil dessus, d’ici.' },
+    ],
   },
   {
-    id: 'npc-garde', name: 'Garde Tomas', role: 'Éclaireur', x: -50, z: -48,
-    zone: 'bois-sombres',
+    ...posted('npc-garde'), name: 'Garde Tomas', role: 'Éclaireur',
     greeting: 'Tu as passé la lisière ? Bien. Ici, les loups chassent en meute. Reste groupé et ne les laisse pas t’encercler.',
+    story: [
+      { after: 'q-lanternes', text: 'Toutes allumées. Il en reste une sans nom, au bout de la branche. Tant que je ne sais pas à qui elle est, elle brûle aussi.' },
+      { after: 'q-alpha', text: 'Croc-Noir est tombé. La meute se cherche un chef et ne regarde plus les sentiers. Bon travail. Tu peux souffler, moi pas.' },
+    ],
   },
   {
-    id: 'npc-ermite', name: 'Ysolde l’ermite', role: 'Ermite', x: -68, z: -2,
-    zone: 'landes',
+    ...posted('npc-ermite'), name: 'Ysolde l’ermite', role: 'Ermite',
     greeting: 'La brume ne te lâchera pas, ici. Les loups qui la respirent sont devenus autre chose. Méfie-toi de leurs yeux pâles.',
+    story: [
+      { after: 'q-essence', text: 'Tes flacons sont sur l’étagère. La nuit, ils bougent. Toujours vers le nord. Je me demandais si je devais te le dire.' },
+      { after: 'q-oeil-pale', text: 'Tu entends ? Rien. J’avais oublié que la lande savait se taire. Elle ne le fera pas longtemps ; assieds-toi, profite.' },
+      { after: 'q-galet', text: 'Le tas a grandi d’un galet. Je dors. Mal, mais je dors. Si les runes s’éclairent encore, là-haut, ne les regarde pas trop longtemps.' },
+    ],
   },
   {
-    id: 'npc-guetteur', name: 'Cael la guetteuse', role: 'Guetteuse', x: -48, z: 44,
-    zone: 'falaises',
-    greeting: 'Le vent porte des plumes et des cris, par ici. Les harfangs attaquent en piqué ; garde une arme prête et le dos au rocher.',
+    ...posted('npc-guetteur'), name: 'Cael la guetteuse', role: 'Guetteuse',
+    greeting: 'Le vent porte des plumes et des cris, par ici. Les harfangs ripostent en piqué ; garde une arme prête et le dos au rocher.',
+    story: [
+      { after: 'q-patriarche', text: 'Le col est libre. J’ai compté les plumes, les os et les jours : tu es en avance sur l’hiver. N’y prends pas goût.' },
+      { after: 'q-crete', text: 'Un dragon mort et une île sans nom. Et moi qui guettais les oiseaux. J’ai tourné ma chaise vers le sud, au cas où.' },
+    ],
   },
   {
-    id: 'npc-passeuse', name: 'Maëlle la passeuse', role: 'Passeuse', x: 31, z: 45,
-    zone: 'marais',
+    ...posted('npc-passeuse'), name: 'Maëlle la passeuse', role: 'Passeuse',
     greeting: 'Ici, la terre ferme ne l’est jamais longtemps. Suis mes piquets, et ne tends pas la main vers ce qui siffle.',
+    dialogues: [
+      { minReputation: 25, text: 'Edda t’a à la bonne ? Alors tes potions sont à dix pour cent de moins, ici aussi.' },
+    ],
+    story: [
+      { after: 'q-ecailles', text: 'Dix brasses de corde, et pas une fibre de pourrie. Les vipères servent enfin à quelque chose. Toi aussi, note bien.' },
+      { after: 'q-tonnelet', text: 'Le tonnelet d’Odon n’a pas passé la nuit. S’il demande, dis-lui qu’il a servi à calfater le bac.' },
+      { after: 'q-vieille-ecaille', text: 'La Vieille Écaille dort pour de bon. J’ai planté un piquet à sa place : c’est le seul du marais qui ne bouge pas.' },
+    ],
   },
   {
-    id: 'npc-veilleur', name: 'Halvard le veilleur', role: 'Veilleur', x: 26, z: -50,
-    zone: 'cretes',
+    ...posted('npc-veilleur'), name: 'Halvard le veilleur', role: 'Veilleur',
     greeting: 'Le givre ne pardonne pas les pas pressés. Les lynx te verront bien avant que tu ne les voies ; garde de quoi te soigner.',
+    dialogues: [
+      { minReputation: 25, text: 'Même ici, on entend Edda crier ton nom. Tes potions sont à dix pour cent de moins ; ne me fais pas répéter, il fait froid.' },
+    ],
+    story: [
+      { after: 'q-fourrures', text: 'La garnison a chaud. Du coup, elle ronfle. Je ne dors toujours pas, mais ce n’est plus à cause du froid.' },
+      { after: 'q-griffe-blanche', text: 'Griffe-Blanche ne viendra plus. J’ai regardé la crête toute la nuit, par habitude. Rien. C’est long, une nuit où il n’y a rien.' },
+      { after: 'q-medaille-cretes', text: 'Une médaille… Je l’ai clouée à la porte du poste. Quand le vent tourne, elle tinte. C’est mon meilleur guetteur, et elle ne dort pas non plus.' },
+      { after: 'q-roi-dechu', text: 'Les lumières de Valombre se sont éteintes l’une après l’autre. Comme des gens qui vont se coucher. J’ai presque bâillé.' },
+    ],
+  },
+  {
+    ...posted('npc-chroniqueuse'), name: 'Isaure la chroniqueuse', role: 'Chroniqueuse',
+    greeting: 'Doucement. Ici, même les pas ont des oreilles. Je recopie les noms des morts de Valombre ; certains reviennent les corriger.',
+    story: [
+      { after: 'q-garde-morte', text: 'Je peux traverser le faubourg sans saluer personne. Cela me manque un peu. Ils étaient très ponctuels.' },
+      { after: 'q-serment', text: '« Jusqu’à ce que le roi nous relève. » Mille fois la même ligne, et pas une faute. Je connais des vivants moins appliqués.' },
+      { after: 'q-roi-dechu', text: 'Ils se sont couchés dans l’ordre des rondes. J’ai vérifié. Il ne reste qu’à porter leurs noms à ceux qui les ont laissés seuls.' },
+      { after: 'q-noms', text: 'Les noms sont au village. La brume, elle, n’est pas partie avec le roi : elle vient donc de plus loin. J’ai ouvert un cahier neuf.' },
+    ],
+  },
+  // --- Hameau du Gué
+  {
+    id: 'npc-aubergiste', name: 'Odon l’aubergiste', role: 'Aubergiste', x: 5, z: 116,
+    greeting: 'Entre donc, la route est longue et ma soupe est épaisse. On sert les gens de Clairière, ici, et ceux qui en reviennent.',
+    dialogues: [
+      { minReputation: 25, text: 'La route m’a parlé de toi, et Edda plus fort que la route : dix pour cent de moins sur les potions, c’est la maison.' },
+    ],
+    story: [
+      { after: 'q-sel-odon', text: 'La soupe est salée ! Assieds-toi, la première écuelle est pour toi. La route parle, ici : écoute-la, et ressers-toi.' },
+      { after: 'q-verger', text: 'Le cidre travaille. Dans un mois, il chantera. Les sangliers t’ont laissé de quoi remplir trois tonneaux, c’est une bonne année.' },
+      { after: 'q-marie-grise', text: 'Illisibles… Ma sœur écrivait mal, de toute façon. Je garde sa chaise au coin du feu. On ne sait jamais ce que la mer rend.' },
+    ],
+  },
+  {
+    id: 'npc-meuniere', name: 'Jehanne la meunière', role: 'Meunière', x: -24, z: 100,
+    greeting: 'Attention aux ailes ! Le moulin ne s’arrête pas pour les curieux. Moi non plus, mais je peux parler en travaillant.',
+    story: [
+      { after: 'q-farine', text: 'Le village a son pain, la charrette a sa roue. Parle, je t’écoute ; mais parle fort, la meule n’a pas d’oreille.' },
+      { after: 'q-ormeaux', text: 'La table mise, la porte ouverte… Quand on part, on ferme. On ne laisse ouvert que quand on court.' },
+      { after: 'q-traces', text: 'La meute est remontée sur sa lande. J’ai mis une lampe à la fenêtre des Ormeaux. S’ils reviennent, ils verront qu’on les attendait.' },
+      { after: 'q-fleurs', text: 'Tu les as posées face au large ? Bien. Il aimait voir venir le temps. Le bac reviendra quand il voudra ; le grain, lui, n’attend pas.' },
+    ],
   },
 ];
 
@@ -348,10 +483,9 @@ export function npcDialogues(npc: NpcDef, reputation = 0): string[] {
   return (npc.dialogues ?? []).filter((d) => rep >= d.minReputation).map((d) => d.text);
 }
 
-/** Accueil d'un PNJ, complété des lignes débloquées par la réputation d'Edda. */
-export function npcGreeting(npc: NpcDef, reputation = 0): string {
-  const lines = npcDialogues(npc, reputation);
-  return lines.length === 0 ? npc.greeting : [npc.greeting, ...lines].join(' ');
+/** Accueil d'un PNJ (ou `text`, une réplique de `story`), complété des lignes débloquées par la réputation d'Edda. */
+export function npcGreeting(npc: NpcDef, reputation = 0, text = npc.greeting): string {
+  return [text, ...npcDialogues(npc, reputation)].join(' ');
 }
 
 // --- Rencontres itinérantes -------------------------------------------------
@@ -387,11 +521,11 @@ export function encounterOffer(zoneId: string | null, potions: Readonly<Record<s
 }
 
 // --- Quêtes ---------------------------------------------------------------
-export type ObjectiveKind = 'kill' | 'collect' | 'deliver';
+export type ObjectiveKind = 'kill' | 'collect' | 'deliver' | 'visit';
 
 export interface QuestObjective {
   kind: ObjectiveKind;
-  /** Type de mob (kill) ou id d'objet (collect/deliver). */
+  /** Type de mob (kill), id d'objet (collect/deliver) ou lieu-dit de geography.ts (visit). */
   target: string;
   count: number;
   label: string;
@@ -445,6 +579,7 @@ export const DAILY_QUESTS: QuestDef[] = [
   { zone: 'falaises', min: 8, max: 11, lvl: 9, mob: 'harfang', mobs: 'harfangs', drop: 'plume-de-harfang', drops: 'plumes de harfang', npc: 'npc-guetteur', who: 'Cael' },
   { zone: 'marais', min: 10, max: 13, lvl: 11, mob: 'vipere-des-roseaux', mobs: 'vipères des roseaux', drop: 'plaque-de-carapace', drops: 'plaques de carapace', npc: 'npc-passeuse', who: 'Maëlle' },
   { zone: 'cretes', min: 13, max: 16, lvl: 14, mob: 'lynx-des-neiges', mobs: 'lynx des neiges', drop: 'bois-de-cerf', drops: 'bois de cerf givré', npc: 'npc-veilleur', who: 'Halvard' },
+  { zone: 'ruines', min: 15, max: 16, lvl: 15, mob: 'revenant', mobs: 'revenants', drop: 'voile-spectral', drops: 'voiles spectraux', npc: 'npc-chroniqueuse', who: 'Isaure' },
 ].flatMap((z): QuestDef[] => {
   const xp = r5(0.08 * xpToNext(z.lvl));
   const gold = 10 + 6 * z.lvl;
@@ -549,6 +684,7 @@ const BOUNTY_ROWS: Array<[string, number, number, number, string, string, number
   ['falaises', 8, 11, 9, 'harfang', 'harfangs', 6],
   ['marais', 10, 13, 11, 'vipere-des-roseaux', 'vipères des roseaux', 6],
   ['cretes', 13, 16, 14, 'lynx-des-neiges', 'lynx des neiges', 8],
+  ['ruines', 15, 16, 15, 'revenant', 'revenants de Valombre', 8],
 ];
 /** Primes de chasse : une par zone (6 % de `xpToNext(niveau de la zone)` et 8 + 4 × niveau en or). */
 export const BOUNTIES: BountyTemplate[] = BOUNTY_ROWS.map(([zone, minLevel, maxLevel, lvl, mob, mobs, count]) => ({
@@ -615,7 +751,7 @@ export const QUESTS: QuestDef[] = [
     objectives: [
       { kind: 'deliver', target: 'avis-d-edda', count: 1, label: "Remettre l'avis à Perrin" },
     ],
-    // Livraison : 10 % de xpToNext(2) = 40 XP, même barème que « Un colis pour l’éclaireur ».
+    // Livraison : 10 × niveau² = 40 XP, même barème que « Un colis pour l’éclaireur ».
     rewards: { xp: 40, gold: 10 },
   },
   {
@@ -630,13 +766,13 @@ export const QUESTS: QuestDef[] = [
     objectives: [
       { kind: 'deliver', target: 'colis-de-mira', count: 1, label: 'Remettre le colis à Perrin' },
     ],
-    // Livraison : 10 % de xpToNext(2) = 40 XP, plus une petite somme d'or du village.
+    // Livraison : 10 × niveau² = 40 XP, plus une petite somme d'or du village.
     rewards: { xp: 40, gold: 10 },
   },
   {
     id: 'q-sangliers',
     title: 'Sangliers en pagaille',
-    summary: 'Rowan le chasseur veut que tu éclaircisses la harde qui entoure le village.',
+    summary: 'Rowan veut que tu éclaircisses la harde de la Lisière : passe le Pont des Saules, à l’ouest du village, et choisis bien tes coups.',
     giver: 'npc-chasseur',
     turnIn: 'npc-chasseur',
     zone: 'lisiere',
@@ -740,7 +876,7 @@ export const QUESTS: QuestDef[] = [
     objectives: [
       { kind: 'kill', target: 'loup-gris', count: 6, label: 'Vaincre des loups gris' },
     ],
-    rewards: { xp: 15, gold: 20 },
+    rewards: { xp: 290, gold: 20 },
   },
   {
     id: 'q-renfort',
@@ -837,7 +973,7 @@ export const QUESTS: QuestDef[] = [
     objectives: [
       { kind: 'deliver', target: 'sachet-d-herbes', count: 1, label: 'Remettre le sachet d’herbes à Mira' },
     ],
-    // Livraison : 10 % de xpToNext(7) = 490 XP, plus une petite somme d'or du palier.
+    // Livraison : 10 × niveau² = 490 XP, plus une petite somme d'or du palier.
     rewards: { xp: 490, gold: 30 },
   },
   {
@@ -984,7 +1120,7 @@ export const QUESTS: QuestDef[] = [
     objectives: [
       { kind: 'deliver', target: 'commande-de-cael', count: 1, label: 'Remettre la commande à Bruni' },
     ],
-    // Livraison : 10 % de xpToNext(8) = 640 XP, même barème que « Le baume d’Ysolde ».
+    // Livraison : 10 × niveau² = 640 XP, même barème que « Le baume d’Ysolde ».
     rewards: { xp: 640, gold: 30, items: [{ id: 'potion-soin', count: 1 }] },
   },
   {
@@ -994,7 +1130,7 @@ export const QUESTS: QuestDef[] = [
     rewards: { xp: 1300, gold: 55, items: [{ id: 'potion-soin', count: 1 }] },
   },
   {
-    id: 'q-patriarche', title: 'Le Patriarche', summary: 'Le plus vieux des ours des falaises tient le col. Cael veut le passage libre vers l’ouest avant l’hiver.',
+    id: 'q-patriarche', title: 'Le Patriarche', summary: 'Le plus vieux des ours des falaises tient le col. Cael veut le passage libre vers l’est avant l’hiver.',
     giver: 'npc-guetteur', turnIn: 'npc-guetteur', zone: 'falaises', minLevel: 9, requires: ['q-falaises'],
     objectives: [{ kind: 'kill', target: 'patriarche', count: 1, label: 'Vaincre le Patriarche des falaises' }],
     rewards: { xp: 1756, gold: 100, items: [{ id: 'potion-majeure', count: 2 }] },
@@ -1102,6 +1238,176 @@ export const QUESTS: QuestDef[] = [
     startItems: [{ id: 'medaille-des-cretes', count: 1 }],
     objectives: [{ kind: 'deliver', target: 'medaille-des-cretes', count: 1, label: 'Remettre la médaille à Halvard' }],
     rewards: { xp: 2250, gold: 150 },
+  },
+  // --- Ruines de Valombre (15-17) : chaîne d'Isaure. Moitié du barème d'XP, le niveau maximal est tout près : l'or prend le relais.
+  {
+    id: 'q-pli-isaure', title: 'Des lumières dans les ruines', summary: 'Depuis que Griffe-Blanche est tombée, Halvard voit des lumières dans Valombre. Il les a notées, nuit après nuit, pour Isaure la chroniqueuse.',
+    giver: 'npc-veilleur', turnIn: 'npc-chroniqueuse', minLevel: 15, requires: ['q-griffe-blanche'],
+    startItems: [{ id: 'pli-d-halvard', count: 1 }],
+    objectives: [{ kind: 'deliver', target: 'pli-d-halvard', count: 1, label: 'Remettre le pli à Isaure' }],
+    rewards: { xp: 1125, gold: 70 },
+  },
+  {
+    id: 'q-garde-morte', title: 'La garde qui ne dort pas', summary: 'Les revenants font toujours leur ronde, et leurs pas effacent les noms gravés au sol. Isaure te demande d’en coucher huit, sans haine : ils sont fatigués.',
+    giver: 'npc-chroniqueuse', turnIn: 'npc-chroniqueuse', zone: 'ruines', minLevel: 15, requires: ['q-pli-isaure'],
+    objectives: [{ kind: 'kill', target: 'revenant', count: 8, label: 'Coucher des revenants' }],
+    rewards: { xp: 2250, gold: 130, items: [{ id: 'potion-majeure', count: 1 }] },
+  },
+  {
+    id: 'q-serment', title: 'Le serment gravé', summary: 'Chaque os de garde porte la même phrase, gravée mille fois. Isaure veut la lire en entier : il lui faut six ossements, et une main qui ne tremble pas.',
+    giver: 'npc-chroniqueuse', turnIn: 'npc-chroniqueuse', zone: 'ruines', minLevel: 15, requires: ['q-garde-morte'],
+    objectives: [{ kind: 'collect', target: 'os-grave', count: 6, label: 'Récupérer des os gravés' }],
+    rewards: { xp: 2250, gold: 130 },
+  },
+  {
+    id: 'q-tombes', title: 'Ouvertes de l’intérieur', summary: 'Au cimetière, les dalles ont été repoussées par en dessous. Isaure n’ose plus y aller seule : compte les tombes vides, et reviens avant la nuit.',
+    giver: 'npc-chroniqueuse', turnIn: 'npc-chroniqueuse', minLevel: 15, requires: ['q-garde-morte'],
+    objectives: [{ kind: 'visit', target: 'cimetiere-de-valombre', count: 1, label: 'Entrer au cimetière de Valombre' }],
+    rewards: { xp: 1125, gold: 70 },
+  },
+  {
+    id: 'q-dernier-feu', title: 'Le dernier feu', summary: 'Valombre allumait un feu quand elle était en danger. Clairière pouvait-elle le voir ? Monte à la tour effondrée, et regarde vers le village.',
+    giver: 'npc-chroniqueuse', turnIn: 'npc-chroniqueuse', minLevel: 16, requires: ['q-serment', 'q-tombes'],
+    objectives: [{ kind: 'visit', target: 'tour-effondree', count: 1, label: 'Atteindre la tour effondrée' }],
+    rewards: { xp: 1280, gold: 120 },
+  },
+  {
+    id: 'q-cloitre', title: 'Ceux qui n’ont plus de nom', summary: 'Les spectres du cloître ont oublié leur nom ; ils rôdent autour de ceux des autres. Isaure doit passer pour atteindre la cathédrale : disperse-en huit.',
+    giver: 'npc-chroniqueuse', turnIn: 'npc-chroniqueuse', zone: 'ruines', minLevel: 16, requires: ['q-tombes'],
+    objectives: [{ kind: 'kill', target: 'spectre', count: 8, label: 'Disperser des spectres' }],
+    rewards: { xp: 2560, gold: 180, items: [{ id: 'potion-majeure', count: 1 }] },
+  },
+  {
+    id: 'q-voiles', title: 'L’encre et le voile', summary: 'Un voile de spectre boit l’encre et ne la rend jamais. Isaure en veut six : cette copie des noms sera la dernière, personne ne reviendra la corriger.',
+    giver: 'npc-chroniqueuse', turnIn: 'npc-chroniqueuse', zone: 'ruines', minLevel: 16, requires: ['q-cloitre'],
+    objectives: [{ kind: 'collect', target: 'voile-spectral', count: 6, label: 'Récupérer des voiles spectraux' }],
+    rewards: { xp: 2560, gold: 180 },
+  },
+  {
+    id: 'q-couronne', title: 'La première cérémonie', summary: 'Le roi fut couronné dans la cathédrale, puis enterré sous la même dalle. Va voir si la dalle est encore en place. Isaure parie que non.',
+    giver: 'npc-chroniqueuse', turnIn: 'npc-chroniqueuse', minLevel: 16, requires: ['q-cloitre'],
+    objectives: [{ kind: 'visit', target: 'cathedrale-sans-toit', count: 1, label: 'Entrer dans la cathédrale' }],
+    rewards: { xp: 1280, gold: 120 },
+  },
+  {
+    id: 'q-roi-dechu', title: 'Relever la garde', summary: 'Les gardes ont juré de tenir jusqu’à ce que leur roi les relève. Il ne l’a jamais fait. Va le lui demander l’arme à la main : ils ont assez veillé.',
+    giver: 'npc-chroniqueuse', turnIn: 'npc-chroniqueuse', zone: 'ruines', minLevel: 16, requires: ['q-serment', 'q-couronne'],
+    objectives: [{ kind: 'kill', target: 'roi-dechu', count: 1, label: 'Vaincre le Roi déchu' }],
+    rewards: { xp: 3840, gold: 300, items: [{ id: 'potion-majeure', count: 3 }] },
+  },
+  {
+    id: 'q-noms', title: 'Les noms de Valombre', summary: 'Clairière a vu le feu de la tour, et personne n’est venu. Isaure n’accuse pas : elle te confie sa chronique, pour que le maire lise les noms à voix haute.',
+    giver: 'npc-chroniqueuse', turnIn: 'npc-maire', minLevel: 16, requires: ['q-roi-dechu', 'q-voiles', 'q-dernier-feu'],
+    startItems: [{ id: 'chronique-de-valombre', count: 1 }],
+    objectives: [{ kind: 'deliver', target: 'chronique-de-valombre', count: 1, label: 'Remettre la chronique au maire' }],
+    rewards: { xp: 1280, gold: 200 },
+  },
+  // --- Hameau du Gué (2-11) : Odon et Jehanne
+  {
+    id: 'q-sel-odon', title: 'Du sel pour l’auberge', summary: 'Odon ne sale plus sa soupe depuis que la Marie-Grise s’est échouée. Mira lui garde un sac de sel : suis la route du sud jusqu’au Hameau du Gué.',
+    giver: 'npc-marchande', turnIn: 'npc-aubergiste', minLevel: 2, requires: ['q-bienvenue'],
+    startItems: [{ id: 'sac-de-sel', count: 1 }],
+    objectives: [{ kind: 'deliver', target: 'sac-de-sel', count: 1, label: 'Remettre le sel à Odon' }],
+    rewards: { xp: 40, gold: 10 },
+  },
+  {
+    id: 'q-moulin', title: 'Les ailes du moulin', summary: 'Jehanne la meunière n’a rien livré depuis trois jours. Odon te demande de pousser jusqu’au moulin, voir si les ailes tournent encore.',
+    giver: 'npc-aubergiste', turnIn: 'npc-meuniere', minLevel: 2, requires: ['q-sel-odon'],
+    objectives: [{ kind: 'visit', target: 'moulin-du-gue', count: 1, label: 'Aller au Moulin du Gué' }],
+    rewards: { xp: 40, gold: 10 },
+  },
+  {
+    id: 'q-farine', title: 'Le pain du village', summary: 'La charrette de Jehanne a perdu une roue, et le village attend son pain. Porte un sac de farine à Mira : c’est elle qui paiera le charron.',
+    giver: 'npc-meuniere', turnIn: 'npc-marchande', minLevel: 3, requires: ['q-moulin'],
+    startItems: [{ id: 'sac-de-farine', count: 1 }],
+    objectives: [{ kind: 'deliver', target: 'sac-de-farine', count: 1, label: 'Remettre la farine à Mira' }],
+    rewards: { xp: 90, gold: 15 },
+  },
+  {
+    id: 'q-verger', title: 'Le Vieux Verger', summary: 'Les sangliers retournent le Vieux Verger et mangent les pommes avant Odon. Il voudrait refaire du cidre cette année : huit bêtes de moins, et c’est possible.',
+    giver: 'npc-aubergiste', turnIn: 'npc-aubergiste', zone: 'lisiere', minLevel: 3, requires: ['q-sel-odon'],
+    objectives: [{ kind: 'kill', target: 'sanglier', count: 8, label: 'Vaincre des sangliers' }],
+    rewards: { xp: 160, gold: 20, items: [{ id: 'potion-soin', count: 1 }] },
+  },
+  {
+    id: 'q-ormeaux', title: 'La table des Ormeaux', summary: 'Les Ormeaux apportaient leur grain chaque mois. Plus rien depuis l’automne. Va voir la ferme, au nord-est du moulin : Jehanne veut savoir, même si elle s’en doute.',
+    giver: 'npc-meuniere', turnIn: 'npc-meuniere', minLevel: 5, requires: ['q-farine'],
+    objectives: [{ kind: 'visit', target: 'ferme-des-ormeaux', count: 1, label: 'Aller à la ferme des Ormeaux' }],
+    rewards: { xp: 250, gold: 25 },
+  },
+  {
+    id: 'q-traces', title: 'Des traces qui fument', summary: 'Un loup de brume est descendu jusqu’aux Ormeaux ; ses traces fument encore dans la cour. Renvoie la meute sur sa lande, avant qu’elle ne trouve le moulin.',
+    giver: 'npc-meuniere', turnIn: 'npc-meuniere', zone: 'landes', minLevel: 7, requires: ['q-ormeaux', 'q-brume'],
+    objectives: [{ kind: 'kill', target: 'loup-de-brume', count: 6, label: 'Vaincre des loups de brume' }],
+    rewards: { xp: 880, gold: 40, items: [{ id: 'potion-soin', count: 1 }] },
+  },
+  {
+    id: 'q-marie-grise', title: 'Du sel et des lettres', summary: 'La sœur d’Odon devait rentrer par la Marie-Grise. Va jusqu’à l’épave, sur la côte ouest, et vois si la mer a laissé quelque chose à lire.',
+    giver: 'npc-aubergiste', turnIn: 'npc-aubergiste', minLevel: 7, requires: ['q-verger'],
+    objectives: [{ kind: 'visit', target: 'epave-marie-grise', count: 1, label: 'Fouiller l’épave' }],
+    rewards: { xp: 490, gold: 30 },
+  },
+  {
+    id: 'q-fleurs', title: 'Des fleurs pour le ponton', summary: 'Le dernier bac a emmené le mari de Jehanne. Elle n’a plus la jambe pour descendre jusqu’au Ponton des Adieux : porte ses fleurs à sa place.',
+    giver: 'npc-meuniere', turnIn: 'npc-meuniere', minLevel: 8, requires: ['q-traces'],
+    objectives: [{ kind: 'visit', target: 'ponton-des-adieux', count: 1, label: 'Fleurir le ponton des Adieux' }],
+    rewards: { xp: 640, gold: 30 },
+  },
+  {
+    id: 'q-tonnelet', title: 'Un tonnelet pour Maëlle', summary: 'Maëlle a passé l’automne dans l’eau jusqu’aux genoux. Odon lui envoie un tonnelet du Vieux Verger ; il dit qu’elle comprendra.',
+    giver: 'npc-aubergiste', turnIn: 'npc-passeuse', minLevel: 11, requires: ['q-verger', 'q-ecailles'],
+    startItems: [{ id: 'tonnelet-de-cidre', count: 1 }],
+    objectives: [{ kind: 'deliver', target: 'tonnelet-de-cidre', count: 1, label: 'Remettre le tonnelet à Maëlle' }],
+    rewards: { xp: 1210, gold: 45 },
+  },
+  // --- Lieux-dits : une raison de parcourir l'île
+  {
+    id: 'q-piece-au-vif', title: 'Une pièce pour le Vif', summary: 'Les anciens jetaient une pièce au Vif avant la chasse. Rowan n’y croit pas, mais il ne l’oublie jamais. Passe le Pont des Saules, puis va voir Perrin.',
+    giver: 'npc-chasseur', turnIn: 'npc-eclaireur', minLevel: 1, requires: ['q-bienvenue'],
+    objectives: [{ kind: 'visit', target: 'pont-des-saules', count: 1, label: 'Passer le Pont des Saules' }],
+    rewards: { xp: 15, gold: 8 },
+  },
+  {
+    id: 'q-compte-rowan', title: 'Le compte de Rowan', summary: 'Rowan tient le compte de ses sangliers au bivouac des chasseurs, passé la Lisière. Il prétend l’avoir oublié. Il veut surtout que tu le voies.',
+    giver: 'npc-chasseur', turnIn: 'npc-chasseur', minLevel: 3, requires: ['q-sangliers'],
+    objectives: [{ kind: 'visit', target: 'bivouac-des-chasseurs', count: 1, label: 'Trouver le bivouac des chasseurs' }],
+    rewards: { xp: 90, gold: 15 },
+  },
+  {
+    id: 'q-neuf-pierres', title: 'Neuf pierres debout', summary: 'Edda a crié que le Cercle des Anciens compte dix pierres ; un colporteur jure qu’il y en a neuf. Pars du Chêne Père, et va les compter toi-même.',
+    giver: 'npc-crieuse', turnIn: 'npc-crieuse', minLevel: 4, requires: ['q-proclamation-edda'],
+    objectives: [{ kind: 'visit', target: 'chene-pere', count: 1, label: 'Passer au Chêne Père' }, { kind: 'visit', target: 'cercle-des-anciens', count: 1, label: 'Compter les pierres du Cercle' }],
+    rewards: { xp: 160, gold: 20 },
+  },
+  {
+    id: 'q-route-ouest', title: 'La route de l’ouest', summary: 'Perrin voit une flamme à l’ouest chaque nuit, et personne n’en descend jamais. Passe par les cabanes, pousse jusqu’au phare, et dis-lui qui veille.',
+    giver: 'npc-eclaireur', turnIn: 'npc-eclaireur', minLevel: 5, requires: ['q-solitaire'],
+    objectives: [{ kind: 'visit', target: 'cabanes-du-couchant', count: 1, label: 'Passer aux Cabanes du Couchant' }, { kind: 'visit', target: 'phare-du-ponant', count: 1, label: 'Atteindre le Phare du Ponant' }],
+    rewards: { xp: 250, gold: 25 },
+  },
+  {
+    id: 'q-lanternes', title: 'Une flamme par bûcheron', summary: 'Tomas rallume chaque soir une lanterne par bûcheron perdu. Ce soir, il tient le poste : va à l’Arbre aux Lanternes, et n’en laisse aucune éteinte.',
+    giver: 'npc-garde', turnIn: 'npc-garde', minLevel: 5, requires: ['q-loups'],
+    objectives: [{ kind: 'visit', target: 'arbre-aux-lanternes', count: 1, label: 'Rallumer les lanternes' }],
+    rewards: { xp: 250, gold: 25 },
+  },
+  {
+    id: 'q-lampes-soufflees', title: 'Les lampes soufflées', summary: 'Bruni ne tire plus rien de Fer-Noir : la nuit, les lampes s’éteignent seules. Elle veut savoir jusqu’où.',
+    giver: 'npc-forgeron', turnIn: 'npc-forgeron', minLevel: 8, requires: ['q-crocs-forge'],
+    objectives: [{ kind: 'visit', target: 'mine-de-fer-noir', count: 1, label: 'Atteindre la mine de Fer-Noir' }],
+    rewards: { xp: 640, gold: 30 },
+  },
+  {
+    id: 'q-galet', title: 'Un galet pour le silence', summary: 'Une nuit sans hurlement vaut un galet sur l’Autel de Brume. Dépose celui-ci, puis va voir l’obélisque : Ysolde veut savoir si ses runes dorment aussi.',
+    giver: 'npc-ermite', turnIn: 'npc-ermite', minLevel: 9, requires: ['q-oeil-pale'],
+    objectives: [{ kind: 'visit', target: 'autel-de-brume', count: 1, label: 'Déposer le galet sur l’autel' }, { kind: 'visit', target: 'obelisque-des-vents', count: 1, label: 'Observer l’obélisque' }],
+    rewards: { xp: 810, gold: 35 },
+  },
+  {
+    id: 'q-crete', title: 'Ce qu’on voit du col', summary: 'Depuis que le col est libre, Cael voit deux choses qu’elle ne s’explique pas : des os trop grands, à l’est, et une terre au sud, par temps clair. Va voir de près.',
+    giver: 'npc-guetteur', turnIn: 'npc-guetteur', minLevel: 10, requires: ['q-patriarche'],
+    objectives: [{ kind: 'visit', target: 'ossements-du-dragon', count: 1, label: 'Approcher les Ossements' }, { kind: 'visit', target: 'vigie-du-sud', count: 1, label: 'Monter à la Vigie du Sud' }],
+    rewards: { xp: 1000, gold: 40 },
   },
   ...ALL_DAILY_QUESTS,
   {
@@ -1216,14 +1522,14 @@ export function removeItem(items: Readonly<Record<string, number>>, id: string, 
   return next;
 }
 
-/** Progression affichée par objectif : kill = état de quête, collect/deliver = inventaire. */
+/** Progression affichée par objectif : kill et visit = état de quête, collect/deliver = inventaire. */
 export function objectiveProgress(
   def: QuestDef,
   state: QuestState,
   items: Readonly<Record<string, number>>,
 ): number[] {
   return def.objectives.map((o, i) => {
-    if (o.kind === 'kill') return Math.min(o.count, Math.max(0, state.progress[i] ?? 0));
+    if (o.kind === 'kill' || o.kind === 'visit') return Math.min(o.count, Math.max(0, state.progress[i] ?? 0));
     return Math.min(o.count, countItem(items, o.target));
   });
 }
@@ -1320,8 +1626,8 @@ export function acceptQuest(
   return { quests: [...quests.filter((q) => q.id !== def.id || isQuestCompleted(q)), state], items: nextItems };
 }
 
-/** Incrémente les objectifs « kill » des quêtes actives pour un type de mob vaincu, et la réputation d'Edda. */
-export function recordKill(quests: readonly QuestState[], mobType: string, reputation = 0): { quests: QuestState[]; touched: string[]; reputation: number } {
+/** Avance d'un cran les objectifs `kind` visant `target` dans les quêtes actives. `touched` = quêtes modifiées. */
+function advance(quests: readonly QuestState[], kind: ObjectiveKind, target: string): { quests: QuestState[]; touched: string[] } {
   const touched: string[] = [];
   const next = quests.map((state) => {
     if (isQuestCompleted(state)) return state;
@@ -1330,7 +1636,7 @@ export function recordKill(quests: readonly QuestState[], mobType: string, reput
     let changed = false;
     const progress = state.progress.map((v, i) => {
       const o = def.objectives[i];
-      if (!o || o.kind !== 'kill' || o.target !== mobType) return v;
+      if (!o || o.kind !== kind || o.target !== target) return v;
       if (v >= o.count) return v;
       changed = true;
       return v + 1;
@@ -1339,8 +1645,16 @@ export function recordKill(quests: readonly QuestState[], mobType: string, reput
     touched.push(state.id);
     return { ...state, progress };
   });
-  return { quests: next, touched, reputation: repPoints(reputation) + REPUTATION_EDDA.kill };
+  return { quests: next, touched };
 }
+
+/** Monstre vaincu : objectifs « kill » des quêtes actives et réputation d'Edda. */
+export function recordKill(quests: readonly QuestState[], mobType: string, reputation = 0): { quests: QuestState[]; touched: string[]; reputation: number } {
+  return { ...advance(quests, 'kill', mobType), reputation: repPoints(reputation) + REPUTATION_EDDA.kill };
+}
+
+/** Lieu-dit atteint : objectifs « visit » des quêtes actives. */
+export function recordVisit(quests: readonly QuestState[], poi: string): { quests: QuestState[]; touched: string[] } { return advance(quests, 'visit', poi); }
 
 /** Valide une quête : consomme les objets des objectifs collect/deliver, la marque terminée et crédite la réputation. */
 export function turnInQuest(
@@ -1424,6 +1738,11 @@ export const SHOPS: Record<string, ShopEntry[]> = {
     { item: 'potion-majeure', price: 40 },
     { item: RECALL_ITEM, price: 30 },
   ],
+  'npc-aubergiste': [
+    { item: 'potion-soin', price: 12 },
+    { item: 'potion-majeure', price: 40 },
+    { item: RECALL_ITEM, price: 30 },
+  ],
 };
 
 export function shopFor(npcId: string): ShopEntry[] { return Object.hasOwn(SHOPS, npcId) ? SHOPS[npcId] : []; }
@@ -1457,7 +1776,7 @@ export function buyItem(
 
 export const SELL: Record<string, number> = {
   'defense-sanglier': 1, 'croc-de-loup': 1, 'essence-de-brume': 2, 'plume-de-harfang': 2, 'griffe-d-ours': 2,
-  'ecaille-de-vipere': 3, 'plaque-de-carapace': 3, 'fourrure-de-givre': 4, 'bois-de-cerf': 4,
+  'ecaille-de-vipere': 3, 'plaque-de-carapace': 3, 'fourrure-de-givre': 4, 'bois-de-cerf': 4, 'os-grave': 5, 'voile-spectral': 5,
   'potion-soin': 4, 'potion-majeure': 13, 'pierre-rappel': 10,
 };
 
@@ -1483,14 +1802,15 @@ export function sellItem(
 export const GARDEN_NPC = 'npc-jardiniere';
 export interface GardenSeedDef { id: string; zone: string; name: string; seed: string; flower: string; icon: string; price: number; basket: Array<{ id: string; count: number }>; }
 export const GARDEN_SEEDS: GardenSeedDef[] = [
-  { id: 'prairie', zone: 'lisiere', name: 'Prairie', seed: 'graine-prairie', flower: 'fleur-prairie', icon: '🌼', price: 25, basket: [] },
-  { id: 'bois', zone: 'bois-sombres', name: 'Bois', seed: 'graine-bois', flower: 'fleur-bois', icon: '🍄', price: 35, basket: [{ id: 'croc-de-loup', count: 5 }] },
-  { id: 'landes', zone: 'landes', name: 'Landes', seed: 'graine-landes', flower: 'fleur-landes', icon: '🪻', price: 45, basket: [{ id: 'essence-de-brume', count: 5 }] },
-  { id: 'falaises', zone: 'falaises', name: 'Falaises', seed: 'graine-falaises', flower: 'fleur-falaises', icon: '🌷', price: 60, basket: [{ id: 'plume-de-harfang', count: 5 }, { id: 'griffe-d-ours', count: 5 }] },
-  { id: 'marais', zone: 'marais', name: 'Marais', seed: 'graine-marais', flower: 'fleur-marais', icon: '🪷', price: 80, basket: [{ id: 'ecaille-de-vipere', count: 5 }, { id: 'plaque-de-carapace', count: 5 }] },
-  { id: 'cretes', zone: 'cretes', name: 'Crêtes', seed: 'graine-cretes', flower: 'fleur-cretes', icon: '❄️', price: 100, basket: [{ id: 'fourrure-de-givre', count: 5 }, { id: 'bois-de-cerf', count: 5 }] },
+  { id: 'prairie', zone: 'lisiere', name: 'de prairie', seed: 'graine-prairie', flower: 'fleur-prairie', icon: '🌼', price: 25, basket: [] },
+  { id: 'bois', zone: 'bois-sombres', name: 'des bois', seed: 'graine-bois', flower: 'fleur-bois', icon: '🍄', price: 35, basket: [{ id: 'croc-de-loup', count: 5 }] },
+  { id: 'landes', zone: 'landes', name: 'des landes', seed: 'graine-landes', flower: 'fleur-landes', icon: '🪻', price: 45, basket: [{ id: 'essence-de-brume', count: 5 }] },
+  { id: 'falaises', zone: 'falaises', name: 'des falaises', seed: 'graine-falaises', flower: 'fleur-falaises', icon: '🌷', price: 60, basket: [{ id: 'plume-de-harfang', count: 5 }, { id: 'griffe-d-ours', count: 5 }] },
+  { id: 'marais', zone: 'marais', name: 'du marais', seed: 'graine-marais', flower: 'fleur-marais', icon: '🪷', price: 80, basket: [{ id: 'ecaille-de-vipere', count: 5 }, { id: 'plaque-de-carapace', count: 5 }] },
+  { id: 'cretes', zone: 'cretes', name: 'des crêtes', seed: 'graine-cretes', flower: 'fleur-cretes', icon: '❄️', price: 100, basket: [{ id: 'fourrure-de-givre', count: 5 }, { id: 'bois-de-cerf', count: 5 }] },
+  { id: 'ruines', zone: 'ruines', name: 'de cendres', seed: 'graine-cendres', flower: 'fleur-cendres', icon: '🥀', price: 120, basket: [{ id: 'os-grave', count: 5 }, { id: 'voile-spectral', count: 5 }] },
 ];
-for (const s of GARDEN_SEEDS) { ITEMS[s.seed] = { id: s.seed, name: `Graine de ${s.name.toLowerCase()}`, icon: '🌱', description: 'À planter sur la parcelle de Sylvie la jardinière ; la fleur se récolte le lendemain UTC.' }; ITEMS[s.flower] = { id: s.flower, name: `Fleur de ${s.name.toLowerCase()}`, icon: s.icon, description: 'Fleur d’Herbier : invendable, sans soin ni bonus de combat.' }; }
+for (const s of GARDEN_SEEDS) { ITEMS[s.seed] = { id: s.seed, name: `Graine ${s.name}`, icon: '🌱', description: 'À planter chez Sylvie la jardinière ; la fleur se cueille le lendemain.' }; ITEMS[s.flower] = { id: s.flower, name: `Fleur ${s.name}`, icon: s.icon, description: 'Une page de ton herbier. Elle ne soigne rien et ne se vend pas.' }; }
 export const emptyGarden = (): GardenState => ({ plot: null, unlocked: ['prairie'], herbarium: [], lastHarvestDay: null });
 /** Un jardin intact n'occupe ni le profil ni la progression (anciens joueurs, clients légers). */
 export const hasGarden = (g: GardenState): boolean => g.plot !== null || g.unlocked.length > 1 || g.herbarium.length > 0 || g.lastHarvestDay !== null;
@@ -1512,17 +1832,17 @@ export function buyGardenSeed(garden: GardenState, id: unknown, gold: number): {
 }
 export function plantSeed(garden: GardenState, items: Readonly<Record<string, number>>, id: unknown, now: number): { ok: boolean; garden: GardenState; items: Record<string, number>; reason?: string } {
   const seed = gardenSeedById(id), fail = (reason: string) => ({ ok: false, garden, items: { ...items }, reason });
-  if (garden.plot) return fail("Déjà planté aujourd'hui");
+  if (garden.plot) return fail('Ta parcelle est déjà plantée.');
   if (!seed || !garden.unlocked.includes(seed.id)) return fail('Variété verrouillée.');
-  if ((items[seed.seed] ?? 0) < 1) return fail('Pas de graine');
+  if ((items[seed.seed] ?? 0) < 1) return fail('Tu n’as pas cette graine.');
   return { ok: true, garden: { ...garden, plot: { seed: seed.id, day: dayIndex(now) } }, items: removeItem(items, seed.seed, 1) };
 }
 export function harvestGarden(garden: GardenState, items: Readonly<Record<string, number>>, now: number): { ok: boolean; garden: GardenState; items: Record<string, number>; flower?: string; reason?: string } {
   const day = dayIndex(now), fail = (reason: string) => ({ ok: false, garden, items: { ...items }, reason });
-  if (!garden.plot) return fail(garden.lastHarvestDay === day ? "Récolte déjà faite aujourd'hui" : 'Rien à récolter.');
+  if (!garden.plot) return fail('Ta parcelle est vide.');
   const seed = gardenSeedById(garden.plot.seed);
   if (!seed) return fail('Rien à récolter.');
-  if (garden.plot.day >= day) return fail('Pas encore prête — récolte demain à minuit UTC');
+  if (garden.plot.day >= day) return fail('La fleur pousse encore : reviens demain.');
   const herbarium = garden.herbarium.includes(seed.id) ? garden.herbarium : [...garden.herbarium, seed.id];
   return { ok: true, garden: { ...garden, plot: null, herbarium, lastHarvestDay: day }, items: addItem(items, seed.flower, 1), flower: seed.flower };
 }
@@ -1561,6 +1881,7 @@ export const GEAR: Record<GearSlot, GearTier[]> = {
     { tier: 3, name: 'Lame de brume', minLevel: 8, gold: 600, mats: [{ id: 'essence-de-brume', count: 15 }, { id: 'griffe-d-ours', count: 8 }] },
     { tier: 4, name: 'Dard des tourbières', minLevel: 11, gold: 1500, mats: [{ id: 'ecaille-de-vipere', count: 30 }, { id: 'plaque-de-carapace', count: 12 }] },
     { tier: 5, name: 'Ramure de givre', minLevel: 14, gold: 2600, mats: [{ id: 'bois-de-cerf', count: 30 }, { id: 'fourrure-de-givre', count: 15 }] },
+    { tier: 6, name: 'Serment de Valombre', minLevel: 16, gold: 3600, mats: [{ id: 'os-grave', count: 30 }, { id: 'voile-spectral', count: 15 }] },
   ].map((g) => ({ ...g, bonus: WEAPON_BONUS[g.tier] })),
   armor: [
     { tier: 1, name: 'Gilet de cuir de sanglier', minLevel: 2, gold: 40, mats: [{ id: 'defense-sanglier', count: 6 }] },
@@ -1568,6 +1889,7 @@ export const GEAR: Record<GearSlot, GearTier[]> = {
     { tier: 3, name: 'Manteau de plumes', minLevel: 8, gold: 600, mats: [{ id: 'plume-de-harfang', count: 15 }, { id: 'griffe-d-ours', count: 8 }] },
     { tier: 4, name: 'Cuirasse d’écailles', minLevel: 11, gold: 1500, mats: [{ id: 'plaque-de-carapace', count: 30 }, { id: 'ecaille-de-vipere', count: 12 }] },
     { tier: 5, name: 'Pelisse de givre', minLevel: 14, gold: 2600, mats: [{ id: 'fourrure-de-givre', count: 30 }, { id: 'bois-de-cerf', count: 15 }] },
+    { tier: 6, name: 'Linceul de Valombre', minLevel: 16, gold: 3600, mats: [{ id: 'voile-spectral', count: 30 }, { id: 'os-grave', count: 15 }] },
   ].map((g) => ({ ...g, bonus: ARMOR_HP[g.tier] })),
 };
 
@@ -1662,10 +1984,10 @@ export type CollectionEvent = { k: 'seen'; mob: string } | { k: 'kill'; mob: str
 export interface CollectionReward { zone: string; tier: number; gold: number; item?: string; title?: string; }
 export interface CollectionChange { log: CollectionLog; fresh: boolean; rewards: CollectionReward[]; medallion: boolean; }
 export const COLLECTION_TIERS = [25, 50, 75, 100] as const;
-export const ZONE_ITEMS: Record<string, string[]> = { lisiere: ['defense-sanglier', 'potion-soin', 'arme-1', 'armure-1', 'lettre-du-maire', 'lame-du-village'], 'bois-sombres': ['croc-de-loup', 'arme-2', 'armure-2', 'pli-scelle'], landes: ['essence-de-brume', 'arme-3', 'armure-3'], falaises: ['plume-de-harfang', 'griffe-d-ours', 'potion-majeure', 'arme-4', 'armure-4'], marais: ['ecaille-de-vipere', 'plaque-de-carapace', 'arme-5', 'armure-5'], cretes: ['fourrure-de-givre', 'bois-de-cerf', 'rapport-du-veilleur'] };
-export const ZONE_TITLES: Record<string, string> = { lisiere: 'Naturaliste de la Lisière', 'bois-sombres': 'Sentinelle des Ombres', landes: 'Veilleur des Landes', falaises: 'Guetteur des Falaises', marais: 'Passeur du Marais', cretes: 'Veilleur des Crêtes' };
+export const ZONE_ITEMS: Record<string, string[]> = { lisiere: ['defense-sanglier', 'potion-soin', 'arme-1', 'armure-1', 'lettre-du-maire', 'lame-du-village'], 'bois-sombres': ['croc-de-loup', 'arme-2', 'armure-2', 'pli-scelle'], landes: ['essence-de-brume', 'arme-3', 'armure-3'], falaises: ['plume-de-harfang', 'griffe-d-ours', 'potion-majeure', 'arme-4', 'armure-4'], marais: ['ecaille-de-vipere', 'plaque-de-carapace', 'arme-5', 'armure-5'], cretes: ['fourrure-de-givre', 'bois-de-cerf', 'rapport-du-veilleur'], ruines: ['os-grave', 'voile-spectral', 'arme-6', 'armure-6'] };
+export const ZONE_TITLES: Record<string, string> = { lisiere: 'Naturaliste de la Lisière', 'bois-sombres': 'Sentinelle des Ombres', landes: 'Veilleur des Landes', falaises: 'Guetteur des Falaises', marais: 'Passeur du Marais', cretes: 'Veilleur des Crêtes', ruines: 'Mémoire de Valombre' };
 const KNOWN_MOBS = new Set(ZONES.flatMap((z) => z.spawns.map((s) => s.type)));
-const isCollectible = (id: string): boolean => Object.hasOwn(ITEMS, id) || /^(arme|armure)-[1-5]$/.test(id);
+const isCollectible = (id: string): boolean => Object.hasOwn(ITEMS, id) || /^(arme|armure)-[1-6]$/.test(id);
 export function emptyCollectionLog(): CollectionLog { return { bestiary: Object.create(null), collection: Object.create(null), exploration: Object.create(null), npcs: Object.create(null), rewards: [] }; }
 export function zoneCollection(zoneId: string): { mobs: string[]; items: string[]; total: number } { const mobs = zoneById(zoneId)?.spawns.map((s) => s.type) ?? [], items = ZONE_ITEMS[zoneId] ?? []; return { mobs, items, total: mobs.length + items.length + 1 }; }
 export function collectionEntries(): number { return ZONES.reduce((n, z) => n + zoneCollection(z.id).total, 0); }

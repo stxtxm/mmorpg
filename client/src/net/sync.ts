@@ -2,10 +2,12 @@
 // Utilisé par le client (prédiction + réconciliation + interpolation distante).
 // La logique de mouvement est IDENTIQUE au serveur (Node + Cloudflare) pour que la réconciliation converge.
 
+import { pushOut, WORLD_RADIUS } from '../geography';
+
 export type Vec2 = { x: number; z: number };
 
 export const SPEED = 6; // unités/sec (miroir serveur)
-export const WORLD_RADIUS = 100; // (miroir serveur)
+export { WORLD_RADIUS };
 export const TICK_HZ = 20; // (miroir serveur)
 export const INTERP_DELAY_MS = 100; // retard d'interpolation distante (~2 ticks)
 export const SNAPSHOT_BUFFER = 32;
@@ -33,8 +35,10 @@ export function applyMove(
   const mag = Math.min(len, 1);
   const nx = dx / len;
   const nz = dz / len;
-  const x = clampWorld(pos.x + nx * mag * speed * dt, radius);
-  const z = clampWorld(pos.z + nz * mag * speed * dt, radius);
+  let { x, z } = pushOut(pos.x + nx * mag * speed * dt, pos.z + nz * mag * speed * dt);
+  // Le monde est une île ronde : on longe la côte au lieu d'entrer dans la mer.
+  const r = Math.hypot(x, z);
+  if (r > radius) { x *= radius / r; z *= radius / r; }
   if (!blocked || !blocked(x, z)) return { x, z };
   // Cible verrouillée : glissement le long de la frontière, axe X seul, puis axe Z seul, sinon sur place.
   if (!blocked(x, pos.z)) return { x, z: pos.z };
@@ -123,35 +127,34 @@ export function lerpAngle(a: number, b: number, t: number): number {
 /**
  * Échantillonne une entité distante à `renderTime`, en interpolant entre deux snapshots encadrant le temps.
  * Robuste : extrapole légèrement (borné) ou clamp aux extrêmes si pas assez d'historique.
+ * `out` : objet réécrit et rendu, pour ne rien allouer par entité et par image.
  */
-export function sampleSnapshot(buf: Snapshot[], renderTime: number, maxExtrapolateMs = 150): Snapshot | null {
+export function sampleSnapshot(buf: Snapshot[], renderTime: number, maxExtrapolateMs = 150, out: Snapshot = { time: 0, x: 0, z: 0, rot: 0 }): Snapshot | null {
   if (buf.length === 0) return null;
-  if (buf.length === 1) return { ...buf[0] };
+  const put = (time: number, x: number, z: number, rot: number): Snapshot => { out.time = time; out.x = x; out.z = z; out.rot = rot; return out; };
+  const first = buf[0], last = buf[buf.length - 1];
+  if (buf.length === 1 || renderTime <= first.time) return put(first.time, first.x, first.z, first.rot);
 
-  // clamp au premier
-  if (renderTime <= buf[0].time) return { ...buf[0] };
-
-  // entre deux snapshots
-  for (let i = 0; i < buf.length - 1; i++) {
+  // entre deux snapshots, en partant du plus récent (le cas courant)
+  for (let i = buf.length - 2; i >= 0 && renderTime <= last.time; i--) {
     const a = buf[i];
     const b = buf[i + 1];
-    if (renderTime >= a.time && renderTime <= b.time) {
-      const span = b.time - a.time || 1;
-      const t = (renderTime - a.time) / span;
-      return { time: renderTime, x: lerp(a.x, b.x, t), z: lerp(a.z, b.z, t), rot: lerpAngle(a.rot, b.rot, t) };
+    if (renderTime >= a.time) {
+      const t = (renderTime - a.time) / (b.time - a.time || 1);
+      return put(renderTime, lerp(a.x, b.x, t), lerp(a.z, b.z, t), lerpAngle(a.rot, b.rot, t));
     }
   }
 
   // après le dernier : extrapolation bornée (ou clamp)
-  const last = buf[buf.length - 1];
   const prev = buf[buf.length - 2];
   const span = last.time - prev.time || 1;
   const over = Math.min(renderTime - last.time, maxExtrapolateMs);
-  if (over <= 0) return { ...last };
-  const vx = (last.x - prev.x) / span;
-  const vz = (last.z - prev.z) / span;
-  return { ...last, time: renderTime, x: last.x + vx * over, z: last.z + vz * over };
+  if (over <= 0) return put(last.time, last.x, last.z, last.rot);
+  return put(renderTime, last.x + ((last.x - prev.x) / span) * over, last.z + ((last.z - prev.z) / span) * over, last.rot);
 }
+
+/** Part du chemin à parcourir en `dt` secondes au rythme `rate` : même lissage à 30, 60 ou 144 images par seconde. */
+export function damp(rate: number, dt: number): number { return 1 - Math.exp(-rate * dt); }
 
 /** renderTime recommandé pour l'interpolation distante. */
 export function interpRenderTime(nowMs: number, delayMs = INTERP_DELAY_MS): number {
@@ -256,6 +259,20 @@ export function clockOffset(samples: ClockSample[], now: number, ts: number, win
   samples.push({ at: now, d });
   while (samples[0].at < now - windowMs) samples.shift();
   return samples[0].d;
+}
+
+/** Retard d'affichage des entités distantes, réglé sur la gigue du réseau : `peak` = pire retard récent d'un snapshot. */
+export interface RenderDelay { peak: number; delay: number }
+/** À chaque snapshot : `lateMs` = son retard sur le trajet le plus rapide. Un pic s'oublie de moitié en 2 s environ. */
+export function noteLate(d: RenderDelay, lateMs: number): void { d.peak = Math.max(lateMs, d.peak * 0.97); }
+/**
+ * À chaque image : un intervalle plus la gigue, entre 120 et 400 ms. Le retard glisse au lieu de sauter — les autres
+ * joueurs ralentissent de 20 % au plus le temps de l'absorber — et revient plus lentement encore.
+ */
+export function glideDelay(d: RenderDelay, dt: number): number {
+  const want = clamp(SNAPSHOT_INTERVAL_MS + 20 + d.peak, 120, 400);
+  d.delay += clamp(want - d.delay, -60 * dt, 200 * dt);
+  return d.delay;
 }
 
 /**

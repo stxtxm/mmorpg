@@ -1,6 +1,6 @@
 # Reprise du développement
 
-État au **2026-12-13**, pour l'agent ou la personne qui reprend le travail sur une autre machine (NAS ou PC). Les règles permanentes du dépôt sont dans [`AGENTS.md`](../AGENTS.md) ; ce fichier donne l'état du moment : PR ouvertes, ordre de fusion, travaux restants. Il vieillit : vérifier l'état réel avec les commandes de la section 2.
+État au **2027-01-01**, pour l'agent ou la personne qui reprend le travail sur une autre machine (NAS ou PC). Les règles permanentes du dépôt sont dans [`AGENTS.md`](../AGENTS.md) ; ce fichier donne l'état du moment : PR ouvertes, ordre de fusion, travaux restants. Il vieillit : vérifier l'état réel avec les commandes de la section 2.
 
 ## 1. Préparer la machine
 
@@ -25,34 +25,16 @@ gh pr list -R stxtxm/mmorpg                       # état réel
 gh pr checks <N> -R stxtxm/mmorpg                 # checks requis : « typecheck + build + tests », « typecheck Cloudflare worker »
 ```
 
-| PR | Branche | Contenu | Dépend de |
+| PR | Branche | Contenu | État |
 |---|---|---|---|
-| #158 | `fix/rechargement-chunks` | Recharge la page une fois si un morceau du build précédent a disparu (scène 3D vide après un déploiement Pages) | — |
-| #161 | `feat/modeles-monde` | Modèles des personnages et PNJ, monde | — |
-| #164 | `fix/pipeline-modeles` | La review ne perd plus un verdict affiché ; modèle gratuit mort remplacé (ferme #156) | — |
-| #160 | `feat/gameplay-refonte` | Refonte du gameplay : XP, 2 zones, élites, 16 quêtes, contrats, forge, simulation d'équilibrage (ferme #106, #137) | — |
-| #159 | `feat/interface-responsive` | HUD et mise en page mobile | — |
-| #165 (brouillon) | `feat/interface-gameplay` | HUD de la revente, de la forge, des contrats, potion rapide, niveau max (ferme #95, #97 à #100, #148) | #159 et #160 |
-| #166 (brouillon) | `feat/pipeline-equilibrage` | Boucle d'équilibrage quotidienne : simulation, issues calculées, revue A/B | #160 |
-| #163 | `ai/issue-162` | PR ouverte par le pipeline (télémétrie des esquives et potions) | — |
+| #375 | `ai/issue-374` | Quête : un sachet de graines à porter à Sylvie | écrite avant #371 : à rebaser et à relire |
+| #376, #377 | `ai/issue-372`, `ai/issue-373` | Équilibrage des Landes et des Falaises de l'ancien monde | **ne pas fusionner**, à fermer : #371 refait tous ces réglages |
+
+Fusionnées le 2027-01-01, dans l'ordre : #364 (médaille des Crêtes), #368 (Edda), #359 (primes de Rowan), #361 (jardin), #358 (foyer), #371 (le grand monde, qui les reprend toutes). Fermées sans fusion : #369 et #370, qui n'amélioraient pas assez l'indicateur visé (règle 7 de la revue).
 
 **Qui fusionne** : le propriétaire, ou un agent à qui il le demande explicitement. Jamais sans les checks requis verts. Fusion en **squash** (convention du dépôt et du pipeline). Après chaque fusion, les PR suivantes peuvent être en retard ou en conflit : `git merge origin/master` dans leur branche, résoudre, `npm run ci`, pousser, attendre les checks.
 
-Ordre conseillé :
-
-1. **#158, #161, #164** : indépendantes, dans n'importe quel ordre.
-2. **#160 puis #159** (ou l'inverse). La seconde a un conflit de deux lignes dans `client/src/main.ts`, fonction `tryAbility`. La résolution de référence est déjà faite dans le commit `b169681` (branche `feat/interface-gameplay`) ; reprendre exactement :
-   ```ts
-   if (!target && !bossReach) {
-     hud?.toast('info', `Trop loin pour ${id === 'skill' ? 'la compétence' : 'frapper'} — approche-toi d'un ennemi.`);
-   ```
-3. **#165** (après #159 et #160) : `git merge origin/master` ; les changements identiques des deux côtés se fusionnent seuls. Ses fichiers propres (`git diff --name-only b169681 origin/feat/interface-gameplay`) : en cas de conflit, garder ses ajouts par-dessus la version de master ; pour les autres, prendre la version de master. CI, smokes en bureau, `MOBILE=1` et `MOBILE=landscape`, puis `gh pr ready 165`.
-4. **#166** (après #160) : `git merge origin/master`. Pour les fichiers que la branche ne modifie pas elle-même, prendre la version de master (`git checkout --theirs <fichier>` pendant la fusion). Ses fichiers propres, à résoudre à la main : `.github/workflows/ai-review.yml`, `.github/workflows/bots.yml`, `AGENTS.md`, `docs/AI_PIPELINE.md`, `docs/TESTING.md`, `scripts/ai/merge-guard.mjs`, `scripts/ai/triage-publish.mjs`, `scripts/ai/triage.md`, `scripts/bots/triage-helper.mjs`, `tests/balance.test.ts`, `tests/pipeline-scripts.test.ts`, `tests/pipeline.test.ts`. Conflit attendu avec #164 dans un commentaire de `scripts/ai/merge-guard.mjs` : garder le bloc `judgeBalance` de la branche, puis le commentaire de `reviewVerdict` venu de #164. CI, `gh pr ready 166`, puis éprouver la revue A/B sur GitHub :
-   ```bash
-   gh workflow run ai-review.yml -R stxtxm/mmorpg --ref feat/pipeline-equilibrage \
-     -f pr=166 -f dry_run=true -f balance_target=duel-lisiere:mobs.sanglier.ttks   # cible en minuscules
-   ```
-5. **#163** est gérée par le pipeline (review relancée par le watchdog, fusion automatique si tout est vert). Si elle passe avant #160, #160 aura un conflit dans `scripts/bots/run.mjs` : garder la version de #160 et y réappliquer les deux lignes de couverture, de préférence avec `||` comme la ligne `shopBought` voisine (`bots.some(...) || Boolean(inGame?.coverage?.dodgeUsed)`), le `??` de #163 ignorant les bots clients dès que le serveur répond.
+Pages et le Worker se déploient à quelques minutes d'écart : après une fusion qui change la carte, un onglet déjà ouvert garde l'ancienne et le joueur y est ramené en arrière jusqu'au rechargement.
 
 ## 3. Après les fusions : vérifier la production
 
@@ -63,10 +45,11 @@ Ordre conseillé :
 
 ## 4. Travaux restants
 
-- Test de parité Node/Cloudflare générique : tous les modules partagés identiques octet pour octet, sauf `index.ts` (aligner d'abord l'en-tête de `bots.ts` et la mise en forme de `movement.ts`). Après #160.
+- **Après le niveau 16** (cinq heures de jeu environ) : une huitième région au-delà de Valombre, d'où vient la brume (`docs/UNIVERS.md`, « Fils ouverts »), et un niveau maximal relevé.
+- **Foyer** : une feuille à remplir ; il reste à bâtir l'intérieur que l'on visiterait.
 - Code client mort : `client/src/combat.ts` (en partie), `client/src/content/levels.ts`, générateur d'assets inutilisé. Garder le code du boss.
-- Règle 7 de la revue A/B (#166) sans tolérance : en foule, `xpPerHour` est à 0,4 % de son maximum (37 729 pour 37 800). Élargir la fourchette dans `scripts/bots/balance-targets.json` si des PR d'équilibrage sont refusées pour ça.
-- Limites connues de #165 : fenêtre de bureau de moins de 590 px avec souris (4 boutons près des vitaux) ; le remappage ne détecte pas les doublons de touches.
+- **Marges d'équilibrage étroites**, à surveiller dans les rapports du pipeline : durée du niveau 5, duels contre la tortue des vases et le cerf de givre, potions achetées, part des quêtes dans l'XP, morts en foule aux Falaises.
+- Le remappage des touches ne signale pas les doublons.
 - Essais sur un vrai téléphone (listés dans #159 et #161) et avec un vrai lecteur d'écran.
 - Hébergement des centaines de joueurs (VM Oracle ou NAS + tunnel) : pas encore mis en place, voir [`docs/HEBERGEMENT.md`](HEBERGEMENT.md).
 
@@ -80,6 +63,6 @@ Ordre conseillé :
 
 - **Tout reste gratuit** : modèles d'IA du pipeline, hébergement, CI. Ne jamais proposer de solution payante, même bon marché.
 - **Des centaines de joueurs et de bots simultanés sans frais**, quitte à changer de fournisseur : serveur Node en Docker sur une machine gratuite ([`docs/HEBERGEMENT.md`](HEBERGEMENT.md)), Cloudflare gratuit restant le repli.
-- **Pipeline** : des issues proposées chaque jour. Contenu ou innovation **majeurs** : développés seulement après le label humain `ai:dev`. **Mineurs**, corrections de bugs et ajustements d'équilibrage (économie, stats) tirés des retours des bots : développés, relus et fusionnés automatiquement.
+- **Pipeline** : des issues proposées chaque jour, y compris du contenu conséquent (zone, hameau, chaîne de quêtes, élite, boss de zone, système de jeu), développées, relues et fusionnées automatiquement comme les corrections de bugs et les ajustements d'équilibrage. Seules les innovations qui touchent au protocole, aux sauvegardes ou à l'architecture attendent le label humain `ai:dev`.
 - Les bots jouent le plus possible et remontent le plus de statistiques utiles possible, gratuitement, tous les jours.
-- Le boss reste désactivé (`BOSS_ENABLED=false`) : ne pas le réactiver, ne pas le reproposer, ne pas supprimer son code.
+- Le boss **mondial** (Titan) reste désactivé (`BOSS_ENABLED=false`) : ne pas le réactiver, ne pas le reproposer, ne pas supprimer son code. Les boss de zone et les élites sont bienvenus.

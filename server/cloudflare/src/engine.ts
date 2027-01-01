@@ -11,6 +11,7 @@ import {
   type BossReward, type BountyView, type ClientToServer, type DamageEvent, type GameCatalog, type GardenState, type LeaderboardEntry, type MobView, type PlayerProgress,
   type QuestView, type ServerBoss, type ServerPlayer, type ServerToClient, type ToastKind,
 } from './protocol.js';
+import { POIS, type Poi } from './geography.js';
 import { applyMove, clamp, clampWorld, facingRot, finite, SPEED, TICK_HZ, WORLD_RADIUS } from './movement.js';
 import { applyBuildHome, collectionView, homeCatalog, homeView, retroCollectionLog, sanitizeCollectionLog, sanitizeHome, updateCollectionLog, HOME_BUILD_ACTION, HOME_PREFIX, type CollectionEvent, type CollectionLog, type HomeState } from './gameplay.js';
 import { zoneProgress } from './zones.js';
@@ -26,7 +27,7 @@ import {
   ENCOUNTER_TTL_MS, GARDEN_NPC, GARDEN_SEEDS, GEAR, GEAR_NPC, ITEMS, NPCS, NPC_TALK_RANGE, POTIONS, POTION_COOLDOWN_MS, QUESTS,
   RECALL_CHANNEL_MS, RECALL_ITEM, REPUTATION_THRESHOLDS, SELL, SHOPS, VILLAGE_CENTER, VILLAGE_SAFE_RADIUS, WAYPOINT_COOLDOWN_MS, WAYPOINT_PREFIX, ZONES,
   acceptQuest, addItem, applyQuestRewards, applyReputationDecay, bountyOffer, bountyTemplate, buyGardenSeed, buyItem, canAcceptQuest, countItem, dailyOffers, dayIndex, encounterOffer,
-  gardenSeedById, harvestGarden, hasGarden, isQuestCompleted, npcGreeting, plantSeed, purgeDailies, questById, questReady, recallRefusal, recordBountyKill, recordKill, removeItem, reputationLevel, sanitizeGarden, sellItem, shopFor,
+  gardenSeedById, harvestGarden, hasGarden, isQuestCompleted, npcGreeting, plantSeed, purgeDailies, questById, questReady, recallRefusal, recordBountyKill, recordKill, recordVisit, removeItem, reputationLevel, sanitizeGarden, sellItem, shopFor,
   turnInQuest, unlockSeed, upgradeGear, usePotion, waypointRefusal, zoneCenter,
   type BountyState, type Gear, type QuestDef, type QuestState,
 } from './gameplay.js';
@@ -40,7 +41,7 @@ import {
   type BalanceInput, type BotBalance, type BotMemory, type BotQuestView,
 } from './bots.js';
 import {
-  decodeBits, discoverAt, encodeBits, exploreBitsSize, lockedAtFrom, makeExploreGrid, unlockedZones, zoneIdAt,
+  cellIndexAt, decodeBits, discoverAt, encodeBits, exploreBitsSize, lockedAtFrom, makeExploreGrid, unlockedZones, zoneIdAt,
 } from './zones.js';
 
 // ---------------------------------------------------------------------------
@@ -161,6 +162,8 @@ export function botDecisionEverySubSteps(subDt: number): number {
  * au village et repart de là. Les humains ne sont jamais téléportés.
  */
 export const STUCK_TELEPORT_MS = 15_000;
+/** Avant d'en arriver là, il renonce à la ligne droite et repasse par le village à pied. */
+export const STUCK_DETOUR_MS = 4_000;
 
 /** Compteur de blocage : accumule `dtMs` si mouvement intenté sans déplacement, sinon 0. */
 export function nextStuckMs(prevMs: number, intended: boolean, moved: boolean, dtMs: number): number {
@@ -182,14 +185,13 @@ const BOT_DECIDE_TICKS = 4;
 /**
  * Zone d'intérêt d'une session v2 : disque centré AOI_AHEAD unités DEVANT le joueur (vers −Z, là
  * où regarde la caméra fixe du client), entrée à AOI_ENTER, sortie à AOI_LEAVE (hystérésis).
- * Vérifié dans le client (caméra à 20 u, écran 16:9, brouillard négligeable à ces distances) :
- * l'écran montre le sol de 8 u derrière le joueur à 40 u devant, sur 39 u de chaque côté au
- * fond ; ce disque couvre tout l'écran (cf. docs/PERF_SYNC.md pour les autres réglages).
- * shortcut: suppose la caméra fixe tournée vers −Z ; si elle devient orientable, remettre AOI_AHEAD à 0 et porter le rayon à ~56.
+ * L'horizon est à l'écran : c'est ce disque qui borne ce qu'on voit vivre. Au réglage par défaut il couvre toute la
+ * largeur d'un écran 16:9 jusqu'à 49 u devant le joueur, et son axe jusqu'à 88 u (cf. docs/PERF_SYNC.md).
+ * shortcut: suppose la caméra fixe tournée vers −Z ; si elle devient orientable, remettre AOI_AHEAD à 0.
  */
-const AOI_AHEAD = 16;
-const AOI_ENTER2 = 45 * 45;
-const AOI_LEAVE2 = 52 * 52;
+const AOI_AHEAD = 28;
+const AOI_ENTER2 = 60 * 60;
+const AOI_LEAVE2 = 68 * 68;
 /** Grille spatiale (cellules de 32 u), reconstruite à chaque snapshot. */
 const CELL = 32;
 const CELLS = Math.ceil((2 * WORLD_RADIUS) / CELL);
@@ -215,6 +217,10 @@ const TOKEN_RE = /^[A-Za-z0-9_-]{16,64}$/;
 /** Grille d'exploration partagée (une cellule = EXPLORE_CELL u). Le bitset est par joueur. */
 const GRID = makeExploreGrid(ZONES, WORLD_RADIUS);
 const GRID_BYTES = exploreBitsSize(GRID);
+/** Lieu-dit de chaque cellule qui en contient un. */
+const POI_AT = new Map(POIS.map((p) => [cellIndexAt(GRID, p.x, p.z), p]));
+/** Découvrir un lieu-dit rapporte cette part de l'XP du niveau en cours. */
+const POI_XP = 0.05;
 const SHOP_LIST = Object.entries(SHOPS).map(([npc, items]) => ({ npc, items }));
 /** PNJ avec leur zone (statique) : filtre d'atteignabilité des bots. */
 const NPC_SPOTS = NPCS.map((n) => ({ id: n.id, x: n.x, z: n.z, zone: zoneIdAt(ZONES, n.x, n.z) }));
@@ -226,13 +232,18 @@ const questView = (q: QuestDef): QuestView => ({
   requires: q.requires, minLevel: q.minLevel, zone: q.zone, maxLevel: q.maxLevel,
 });
 
+/** PNJ tels que les voit un joueur de cette réputation d'Edda (fonction hissée : le catalogue s'en sert). */
+function npcViews(reputation: number): GameCatalog['npcs'] {
+  return NPCS.map((n) => ({ id: n.id, name: n.name, role: n.role, x: n.x, z: n.z, greeting: npcGreeting(n, reputation), zone: n.zone, lines: n.story?.map((l) => ({ after: l.after, text: npcGreeting(n, reputation, l.text) })) }));
+}
+
 const CATALOG: GameCatalog = {
   // Les contrats du jour sont à part : un client qui ne les connaît pas ne les propose pas.
   quests: QUESTS.filter((q) => !q.daily).map(questView),
   dailies: ALL_DAILY_QUESTS.map(questView),
   items: Object.values(ITEMS).map((i) => ({ id: i.id, name: i.name, icon: i.icon, description: i.description, heal: POTIONS[i.id], recall: i.id === RECALL_ITEM ? true : undefined, sell: SELL[i.id] })),
-  npcs: NPCS.map((n) => ({ id: n.id, name: n.name, role: n.role, x: n.x, z: n.z, greeting: npcGreeting(n, 0), zone: n.zone })),
-  mobs: Object.values(MOB_TYPES).map((m) => ({ type: m.type, name: m.name, level: m.level, maxHp: m.maxHp, elite: m.elite })),
+  npcs: npcViews(0),
+  mobs: Object.values(MOB_TYPES).map((m) => ({ type: m.type, name: m.name, level: m.level, maxHp: m.maxHp, elite: m.elite, slam: m.slam })),
   zones: ZONES.map((z) => ({
     id: z.id, name: z.name, description: z.description, levelMin: z.levelMin, levelMax: z.levelMax, poly: z.poly, from: z.from,
     mobs: z.spawns.map((s) => ({ type: s.type, name: mobType(s.type).name, level: mobType(s.type).level })),
@@ -248,7 +259,7 @@ const CATALOG: GameCatalog = {
 
 /** Catalogue du joueur : même contenu que CATALOG, PNJ accordés à sa réputation d'Edda. */
 function catalogFor(reputation: number): GameCatalog {
-  const npcs = NPCS.map((n) => ({ id: n.id, name: n.name, role: n.role, x: n.x, z: n.z, greeting: npcGreeting(n, reputation), zone: n.zone }));
+  const npcs = npcViews(reputation);
   return npcs.every((n, i) => n.greeting === CATALOG.npcs[i].greeting) ? CATALOG : { ...CATALOG, npcs };
 }
 
@@ -334,7 +345,8 @@ interface Player {
   day: number;
   /** Réputation d'Edda (points et dernier jour UTC appliqué) : état en mémoire, hors profil. */
   reputation: number; reputationDay: number;
-  explored: Uint8Array; unlocked: string[];
+  /** Exploration ; `cell` = cellule occupée au dernier passage de `discover`. */
+  explored: Uint8Array; unlocked: string[]; cell: number;
   lastChatAt: number; lastWarnAt: number;
   /** Clé de sauvegarde (dérivée du jeton par l'adaptateur). Absente : client hérité ou bot. */
   key?: string;
@@ -448,6 +460,9 @@ export class GameEngine {
   private readonly playerCells: Rep[][] = Array.from({ length: CELLS * CELLS }, () => []);
   private readonly mobCells: Rep[][] = Array.from({ length: CELLS * CELLS }, () => []);
   private snap = 0;
+  /** Cellules de la grille proches d'un joueur (cf. `wake`), recalculées deux fois par seconde. */
+  private readonly awake = new Uint8Array(CELLS * CELLS);
+  private wokeAt = -Infinity;
   private lastBotChatAt = 0;
   private readonly bots: Player[] = [];
   private mobs: Mob[];
@@ -583,7 +598,7 @@ export class GameEngine {
     const welcome = {
       t: 'welcome' as const, id, worldRadius: WORLD_RADIUS, speed: SPEED, serverTime: now,
       boss: this.opts.bossEnabled ? this.bossView(now) : null, catalog: catalogFor(p.reputation), me: this.progressOf(p),
-      clog: collectionView(p.collectionLog),
+      clog: collectionView(p.collectionLog), explored: encodeBits(p.explored),
     };
     if ((hello.v ?? 0) >= 2) {
       // Session v2 : le monde arrive par les snapshots `s` de sa zone d'intérêt.
@@ -722,6 +737,7 @@ export class GameEngine {
       // epsilon le long d'une frontière ne remet pas le compteur à zéro.
       const moved = Math.hypot(p.x - p.fromX, p.z - p.fromZ) > SPEED * dt * 0.25;
       p.stuckMs = nextStuckMs(p.stuckMs, intended, moved, dt * 1000);
+      if (p.stuckMs >= STUCK_DETOUR_MS) p.brain.memory.detour = true;
       if (p.stuckMs < STUCK_TELEPORT_MS) continue;
       this.host.log?.('warn', `[bots] ${p.id} bloqué ${Math.round(p.stuckMs / 1000)} s sans bouger — téléporté au village.`);
       p.x = VILLAGE_CENTER.x;
@@ -767,19 +783,40 @@ export class GameEngine {
    */
   private stepMobs(now: number, dt: number): void {
     this.mobZones = null; // les mobs bougent : zones à recalculer à la prochaine décision de bot
+    this.wake(now);
     const hits: DamageEvent[] = [];
     for (let i = 0; i < this.mobs.length; i += 1) {
       const mob = this.mobs[i];
+      if (mob.state === 'idle' && !mob.targetId && this.awake[cellOf(mob.z) * CELLS + cellOf(mob.x)] === 0) continue;
       // stepMob ne lit que la cible du mob : inutile de lui passer tous les joueurs.
       const t = mob.targetId ? this.players.get(mob.targetId) : undefined;
       const r = stepMob(mob, t && t.deadUntil <= 0 ? [{ id: t.id, x: t.x, z: t.z, dead: false }] : [], now, dt, this.opts.rng);
       this.mobs[i] = r.mob;
       if (t && r.mob.targetId) t.lastThreatAt = now; // encore poursuivi : pas de régénération
-      const target = r.attack ? this.players.get(r.attack.targetId) : undefined;
-      const ev = r.attack && target ? this.damagePlayer(target, r.attack.damage, mob.id, r.mob.x, r.mob.z, 'mob', now) : null;
-      if (ev) hits.push(ev);
+      if (!r.attack) continue;
+      const { targetId, damage, radius } = r.attack;
+      for (const p of radius ? this.players.values() : [this.players.get(targetId)]) {
+        if (!p || (radius && dist(p.x, p.z, r.mob.x, r.mob.z) > radius)) continue;
+        const ev = this.damagePlayer(p, damage, mob.id, r.mob.x, r.mob.z, 'mob', now);
+        if (ev) hits.push(ev);
+      }
     }
     if (hits.length > 0) this.damage(hits);
+  }
+
+  /**
+   * Un monstre au repos loin de tout joueur dort : personne ne le voit errer, et le monde est trop grand pour
+   * les animer tous à chaque pas. Cellules éveillées : à deux cellules (64 u au moins) d'un vivant ; plus loin, une bête n'est qu'une silhouette.
+   */
+  private wake(now: number): void {
+    if (now - this.wokeAt < 500) return;
+    this.wokeAt = now;
+    this.awake.fill(0);
+    for (const p of this.players.values()) {
+      if (p.deadUntil > 0) continue;
+      const ci = cellOf(p.x), cj = cellOf(p.z);
+      for (let j = Math.max(0, cj - 2); j <= Math.min(CELLS - 1, cj + 2); j += 1) this.awake.fill(1, j * CELLS + Math.max(0, ci - 2), j * CELLS + Math.min(CELLS - 1, ci + 2) + 1);
+    }
   }
 
   /** Durée mesurée d'un pas par l'adaptateur (le moteur n'a pas d'horloge) : télémétrie du rapport. */
@@ -878,9 +915,15 @@ export class GameEngine {
     this.progress(p);
   }
 
-  /** Exploration : marque la cellule sous le joueur, déverrouille la suite si la chaîne est explorée. */
+  /** Exploration : à chaque changement de cellule, lieu-dit atteint, cellule marquée, suite déverrouillée si la chaîne est explorée. */
   private discover(p: Player): void {
-    if (discoverAt(GRID, p.explored, p.x, p.z) < 0) return;
+    const cell = cellIndexAt(GRID, p.x, p.z);
+    if (cell === p.cell) return;
+    p.cell = cell;
+    const first = discoverAt(GRID, p.explored, p.x, p.z) >= 0;
+    const poi = POI_AT.get(cell);
+    if (poi) this.visit(p, poi, first);
+    if (!first) return;
     p.dirty = true;
     const zn = zoneIdAt(ZONES, p.x, p.z);
     if (zn) this.logEvent(p, { k: 'explore', zone: zn, pct: zoneProgress(GRID, p.explored, zn) * 100 });
@@ -892,6 +935,20 @@ export class GameEngine {
       const z = ZONES.find((zone) => zone.id === id);
       if (z) this.toast(p, 'quest', `Nouvelle zone : ${z.name} (niveaux ${z.levelMin} à ${z.levelMax}).`);
     }
+    this.progress(p);
+  }
+
+  /** Lieu-dit atteint : XP à la première visite, objectifs « visit » à chaque visite. */
+  private visit(p: Player, poi: Poi, first: boolean): void {
+    const seen = recordVisit(p.quests, poi.id);
+    if (!first && seen.touched.length === 0) return;
+    if (first) {
+      const xp = p.level >= MAX_LEVEL ? 0 : Math.round(POI_XP * xpToNext(p.level));
+      this.toast(p, 'quest', `Lieu découvert : ${poi.name}${xp > 0 ? ` · +${xp} XP` : ''}.`);
+      this.gainXp(p, xp);
+    }
+    p.quests = seen.quests;
+    for (const id of seen.touched) this.toast(p, 'quest', `Quête « ${questById(id)?.title ?? id} » : ${poi.name} atteint.`);
     this.progress(p);
   }
 
@@ -1255,7 +1312,8 @@ export class GameEngine {
     p.dirty = true;
     if (next.level > before) {
       p.maxHp = maxHpForLevel(p.level, p.gear.armor);
-      p.hp = p.maxHp;
+      // Un contributeur mort est récompensé lui aussi : il reste à 0 PV et se relèvera au village.
+      if (p.deadUntil <= 0) p.hp = p.maxHp;
       this.toast(p, 'level', `Niveau ${p.level} atteint ! PV maximum ${p.maxHp}.`);
     }
   }
@@ -1297,18 +1355,12 @@ export class GameEngine {
       const rewards = applyQuestRewards(def, p.level, p.xp, p.gold, turned.items, p.reputation);
       const gainedGold = rewards.gold - p.gold;
       p.quests = turned.quests;
-      p.level = rewards.level;
-      p.xp = rewards.xp;
       p.gold = rewards.gold;
       p.items = rewards.items;
       for (const it of def.rewards.items ?? []) this.logEvent(p, { k: 'item', id: it.id });
       this.toast(p, 'quest', `Quête terminée : « ${def.title} » · +${def.rewards.xp} XP · +${gainedGold} or.`);
       this.setReputation(p, turned.reputation);
-      if (rewards.leveledUp) {
-        p.maxHp = maxHpForLevel(p.level, p.gear.armor);
-        p.hp = p.maxHp;
-        this.toast(p, 'level', `Niveau ${p.level} atteint ! PV maximum ${p.maxHp}.`);
-      }
+      this.gainXp(p, def.rewards.xp);
       this.progress(p);
       return;
     }
@@ -1321,10 +1373,10 @@ export class GameEngine {
     this.progress(p);
   }
 
-  /** Prime de chasse de Rowan : accepter (une seule active), rendre (récompense unique) ou abandonner. */
+  /** Prime de chasse de Rowan : accepter (une seule active) et rendre (récompense unique) près de lui, abandonner n'importe où, comme une quête. */
   private bounty(p: Player, action: string, now: number): void {
     if (action !== 'accept' && action !== 'turnin' && action !== 'abandon') return;
-    if (!this.nearNpc(p, BOUNTY_NPC)) { this.toast(p, 'danger', 'Approche-toi de Rowan le chasseur.'); return; }
+    if (action !== 'abandon' && !this.nearNpc(p, BOUNTY_NPC)) { this.toast(p, 'danger', 'Approche-toi de Rowan le chasseur.'); return; }
     if (action === 'accept') {
       if (p.bounty) { this.toast(p, 'danger', 'Tu as déjà une prime en cours.'); return; }
       if (now < p.bountyReadyAt) { this.toast(p, 'danger', `Nouvelle prime disponible dans ${Math.ceil((p.bountyReadyAt - now) / 1000)} s.`); return; }
@@ -1453,7 +1505,7 @@ export class GameEngine {
     if (p.deadUntil > 0) return;
     const action = m.action ?? 'buy'; // client d'avant la revente : pas d'`action`
     if (action === 'plant' || action === 'harvest' || action === 'unlock-seed' || action === 'seed' || (action === 'buy' && m.npc === GARDEN_NPC)) {
-      if (!this.nearNpc(p, GARDEN_NPC)) { this.toast(p, 'danger', 'Approche-toi de Sylvie'); return; }
+      if (!this.nearNpc(p, GARDEN_NPC)) { this.toast(p, 'danger', 'Approche-toi de Sylvie la jardinière.'); return; }
       const id = m.seed ?? m.item;
       if (action === 'seed' || action === 'buy') {
         const res = buyGardenSeed(p.garden, id, p.gold);
@@ -1466,13 +1518,13 @@ export class GameEngine {
         const res = plantSeed(p.garden, p.items, id, now);
         if (!res.ok) { this.toast(p, 'danger', res.reason ?? 'Impossible.'); return; }
         p.garden = res.garden; p.items = res.items;
-        this.toast(p, 'info', 'Graine plantée : reviens demain à minuit UTC pour la récolte.');
+        this.toast(p, 'info', 'Graine plantée : reviens demain la cueillir.');
       } else if (action === 'harvest') {
         const res = harvestGarden(p.garden, p.items, now);
         if (!res.ok) { this.toast(p, 'danger', res.reason ?? 'Impossible.'); return; }
         p.garden = res.garden; p.items = res.items;
         if (res.flower) this.logEvent(p, { k: 'item', id: res.flower });
-        this.toast(p, 'loot', `Récolte : ${ITEMS[res.flower ?? '']?.name ?? 'fleur'} (Herbier ${p.garden.herbarium.length}/6).`);
+        this.toast(p, 'loot', `Récolte : ${ITEMS[res.flower ?? '']?.name ?? 'fleur'} (herbier ${p.garden.herbarium.length}/${GARDEN_SEEDS.length}).`);
       } else {
         const res = unlockSeed(p.garden, p.items, id);
         if (!res.ok) { this.toast(p, 'danger', res.reason ?? 'Impossible.'); return; }
@@ -1743,14 +1795,11 @@ export class GameEngine {
       if (p.encounterSince === 0) { p.encounterSince = now; continue; }
       if (combat || now - p.encounterSince < ENCOUNTER_SPAWN_MS || now < p.encounterReadyAt) continue;
       const angle = this.opts.rng() * Math.PI * 2;
-      let x = p.x + Math.cos(angle) * ENCOUNTER_SPAWN_DISTANCE;
-      let z = p.z + Math.sin(angle) * ENCOUNTER_SPAWN_DISTANCE;
-      if (Math.hypot(x - VILLAGE_CENTER.x, z - VILLAGE_CENTER.z) <= VILLAGE_SAFE_RADIUS) {
-        const d = Math.hypot(p.x - VILLAGE_CENTER.x, p.z - VILLAGE_CENTER.z) || 1;
-        x = p.x + ((p.x - VILLAGE_CENTER.x) / d) * ENCOUNTER_SPAWN_DISTANCE;
-        z = p.z + ((p.z - VILLAGE_CENTER.z) / d) * ENCOUNTER_SPAWN_DISTANCE;
-      }
-      p.encounter = { id: ENCOUNTER_NPC.id, x: clampWorld(x), z: clampWorld(z), expiresAt: now + ENCOUNTER_TTL_MS };
+      // Posé comme un marcheur (`applyMove`) : ni dans un obstacle, ni dans la mer, ni derrière une frontière fermée.
+      const at = (dx: number, dz: number): { x: number; z: number } => applyMove(p, dx, dz, ENCOUNTER_SPAWN_DISTANCE / SPEED, SPEED, WORLD_RADIUS, lockedAtFrom(ZONES, p.unlocked, p.x, p.z));
+      let spot = at(Math.cos(angle), Math.sin(angle));
+      if (Math.hypot(spot.x - VILLAGE_CENTER.x, spot.z - VILLAGE_CENTER.z) <= VILLAGE_SAFE_RADIUS) spot = at(p.x - VILLAGE_CENTER.x, p.z - VILLAGE_CENTER.z);
+      p.encounter = { id: ENCOUNTER_NPC.id, ...spot, expiresAt: now + ENCOUNTER_TTL_MS };
       p.encounterSince = 0;
       this.toast(p, 'info', 'Un colporteur égaré s’approche : parle-lui avant qu’il ne reparte.');
       this.progress(p);
@@ -1798,7 +1847,7 @@ export class GameEngine {
       encounterReadyAt: 0, encounterSince: 0,
       gold: profile?.gold ?? 0, items, quests, gear, day, reputation: 0, reputationDay: day,
       bounty: profile?.bounty ?? null, bountySeq: profile?.bountySeq ?? 0, bountyReadyAt: Math.min(profile?.bountyReadyAt ?? 0, now + BOUNTY_ABANDON_COOLDOWN_MS),
-      explored, unlocked: unlockedZones(GRID, explored), lastChatAt: 0, lastWarnAt: 0, collectionLog,
+      explored, unlocked: unlockedZones(GRID, explored), cell: -1, lastChatAt: 0, lastWarnAt: 0, collectionLog,
       garden: sanitizeGarden(profile?.garden),
       home: sanitizeHome(profile?.home),
       dirty: false, fromX: x, fromZ: z, stuckMs: 0,
@@ -1872,7 +1921,7 @@ export class GameEngine {
     if (res.log === p.collectionLog && !res.fresh) return;
     p.collectionLog = res.log; p.dirty = true;
     for (const r of res.rewards) { p.gold += r.gold; if (r.item) p.items = addItem(p.items, r.item, 1); this.toast(p, 'quest', `Collection ${ZONES.find((z) => z.id === r.zone)?.name ?? r.zone} ${r.tier} % : +${r.gold} or${r.item ? `, ${ITEMS[r.item]?.name ?? r.item}` : ''}${r.title ? `, titre « ${r.title} »` : ''}.`); }
-    if (res.medallion) this.toast(p, 'quest', 'Médaillon du naturaliste obtenu : les 6 zones sont complètes à 100 %.');
+    if (res.medallion) this.toast(p, 'quest', 'Médaillon du naturaliste obtenu : toutes les zones sont complètes à 100 %.');
     if (res.rewards.length > 0 || res.medallion) this.progress(p);
     if (p.view) p.view.clog = true;
   }
@@ -1992,8 +2041,9 @@ export class GameEngine {
 
   /**
    * Zone d'intérêt d'un client pour une famille d'entités : sorties (hors zone, disparues),
-   * mises à jour (version différente de celle envoyée), puis entrées par la grille, les plus
-   * proches d'abord, sans dépasser `cap`. Remplit `this.out` (JSON prêts à joindre).
+   * mises à jour (version différente de celle envoyée), puis entrées par la grille, sans dépasser `cap`,
+   * les plus proches du JOUEUR d'abord (pas du centre du disque : en foule, ses voisins passent avant).
+   * Remplit `this.out` (JSON prêts à joindre).
    */
   private track(known: Tracked, cells: Rep[][], cx: number, cz: number, cap: number, reselect: boolean, self?: Rep): void {
     const { fast, slow, gone, cand } = this.out;
@@ -2003,8 +2053,8 @@ export class GameEngine {
       const r = reps[i];
       const dx = r.x - cx;
       const dz = r.z - cz;
-      r.d2 = dx * dx + dz * dz;
-      if (r.gone || r.d2 > AOI_LEAVE2) {
+      r.d2 = dx * dx + (dz - AOI_AHEAD) ** 2;
+      if (r.gone || dx * dx + dz * dz > AOI_LEAVE2) {
         // Monstre mort : son dernier état (PV à 0) part avant le retrait, le client sait qu'il est mort.
         if (r.gone && sent[i] !== r.ver) fast.push(r.fast);
         gone.push(r.idJson);
@@ -2034,9 +2084,8 @@ export class GameEngine {
         for (const r of cells[j * CELLS + i]) {
           const dx = r.x - cx;
           const dz = r.z - cz;
-          const d2 = dx * dx + dz * dz;
-          if (d2 > AOI_ENTER2 || r === self || r.tracked) continue;
-          r.d2 = d2;
+          if (dx * dx + dz * dz > AOI_ENTER2 || r === self || r.tracked) continue;
+          r.d2 = dx * dx + (dz - AOI_AHEAD) ** 2;
           cand.push(r);
         }
       }
@@ -2114,6 +2163,7 @@ export class GameEngine {
   private mobsView(): MobView[] {
     return this.mobs
       .filter((m) => m.state !== 'dead')
-      .map((m) => ({ id: m.id, type: m.type, x: round2(m.x), z: round2(m.z), hp: Math.round(m.hp), maxHp: m.maxHp, level: m.level, state: m.state }));
+      // Une session v1 ne connaît pas l'élan d'un élite : elle le voit poursuivre.
+      .map((m) => ({ id: m.id, type: m.type, x: round2(m.x), z: round2(m.z), hp: Math.round(m.hp), maxHp: m.maxHp, level: m.level, state: m.state === 'windup' ? 'chase' : m.state }));
   }
 }

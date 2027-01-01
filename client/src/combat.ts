@@ -104,27 +104,6 @@ export function makeBoss(tier = 1, worldRadius = 50, spawnAngle = Math.PI * 0.25
   };
 }
 
-// --- progression joueur (miroir serveur) -----------------------------------
-export const XP_PER_TIER = 100;
-
-export function xpReward(tier: number): number {
-  return Math.round(XP_PER_TIER * Math.max(1, Math.floor(tier)));
-}
-
-export function xpToNext(level: number): number {
-  return Math.round(100 * Math.max(1, Math.floor(level)));
-}
-
-export function awardXp(level: number, xp: number, gain: number): { level: number; xp: number } {
-  let nextLevel = Math.max(1, Math.floor(level));
-  let nextXp = Math.max(0, Math.floor(xp)) + Math.max(0, Math.floor(gain));
-  while (nextXp >= xpToNext(nextLevel)) {
-    nextXp -= xpToNext(nextLevel);
-    nextLevel += 1;
-  }
-  return { level: nextLevel, xp: nextXp };
-}
-
 /** Dégâts au boss + suivi contribution (tous les joueurs connectés). */
 export function damageBoss(boss: Boss, amount: number, sourceId: string): Boss {
   if (boss.state === 'dead' || amount <= 0) return boss;

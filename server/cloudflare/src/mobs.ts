@@ -6,7 +6,9 @@
 // la vipère des roseaux (Marais du Couchant) et le lynx des neiges (Crêtes de Givre).
 // La meute (`assistRange`) ne répond qu'à une attaque du joueur.
 
-import { NPCS, VILLAGE_SAFE_RADIUS, ZONES, type ZoneDef } from './gameplay.js';
+import { VILLAGE_SAFE_RADIUS, ZONES } from './gameplay.js';
+import { CAMPS, WORLD_RADIUS, type Camp } from './geography.js';
+import { SLAM_WINDUP_MS } from './protocol.js';
 import { pointInPolygon } from './zones.js';
 
 export interface MobDrop { item: string; chance: number; count: number; }
@@ -30,6 +32,8 @@ export interface MobTypeDef {
   wanderRadius: number;
   /** Monstre rare, un par zone : au moins deux fois les PV du plus gros monstre ordinaire de sa zone, butin garanti, réapparition longue. */
   elite?: true;
+  /** Élite : rayon (u) de sa frappe lourde. Annoncée, elle s'évite en s'écartant ou en esquivant. */
+  slam?: number;
   drops: MobDrop[];
 }
 
@@ -38,86 +42,102 @@ export interface MobTypeDef {
 // en repos ou en or. Dans l'ordre des zones.
 export const MOB_TYPES: Record<string, MobTypeDef> = {
   sanglier: {
-    type: 'sanglier', name: 'Sanglier des bois', level: 2, maxHp: 120, damage: 1, speed: 3.1, aggroRange: 0,
-    attackRange: 1.9, attackCooldownMs: 1300, leashRange: 14, xp: 20, goldMin: 1, goldMax: 3, respawnMs: 12000, wanderRadius: 5,
+    type: 'sanglier', name: 'Sanglier des bois', level: 2, maxHp: 120, damage: 2, speed: 3.1, aggroRange: 0,
+    attackRange: 1.9, attackCooldownMs: 1300, leashRange: 14, xp: 26, goldMin: 1, goldMax: 3, respawnMs: 12000, wanderRadius: 5,
     drops: [{ item: 'defense-sanglier', chance: 0.65, count: 1 }],
   },
   'vieux-solitaire': {
-    type: 'vieux-solitaire', name: 'Vieux Solitaire', level: 3, maxHp: 330, damage: 11, speed: 3.0, aggroRange: 0,
-    attackRange: 2.1, attackCooldownMs: 1500, leashRange: 12, xp: 70, goldMin: 8, goldMax: 14, respawnMs: 90000, wanderRadius: 3, elite: true,
+    type: 'vieux-solitaire', name: 'Vieux Solitaire', level: 3, maxHp: 380, damage: 12, speed: 3.0, aggroRange: 0,
+    attackRange: 2.1, attackCooldownMs: 1500, leashRange: 12, xp: 90, goldMin: 8, goldMax: 14, respawnMs: 90000, wanderRadius: 3, elite: true, slam: 4.5,
     drops: [{ item: 'defense-sanglier', chance: 1, count: 3 }, { item: 'potion-soin', chance: 1, count: 1 }],
   },
   'loup-gris': {
-    type: 'loup-gris', name: 'Loup gris', level: 4, maxHp: 187, damage: 8, speed: 4.2, aggroRange: 0, assistRange: 0,
-    attackRange: 2.0, attackCooldownMs: 1200, leashRange: 12, xp: 34, goldMin: 2, goldMax: 5, respawnMs: 14000, wanderRadius: 4,
+    type: 'loup-gris', name: 'Loup gris', level: 4, maxHp: 187, damage: 11, speed: 4.2, aggroRange: 0, assistRange: 0,
+    attackRange: 2.0, attackCooldownMs: 1200, leashRange: 12, xp: 56, goldMin: 2, goldMax: 5, respawnMs: 14000, wanderRadius: 4,
     drops: [{ item: 'croc-de-loup', chance: 0.81, count: 1 }],
   },
   'ours-brun': {
-    type: 'ours-brun', name: 'Ours brun', level: 6, maxHp: 260, damage: 13, speed: 2.9, aggroRange: 0,
-    attackRange: 2.3, attackCooldownMs: 1600, leashRange: 10, xp: 58, goldMin: 4, goldMax: 8, respawnMs: 22000, wanderRadius: 3,
+    type: 'ours-brun', name: 'Ours brun', level: 6, maxHp: 260, damage: 16, speed: 2.9, aggroRange: 0,
+    attackRange: 2.3, attackCooldownMs: 1600, leashRange: 10, xp: 86, goldMin: 4, goldMax: 8, respawnMs: 22000, wanderRadius: 3,
     drops: [{ item: 'croc-de-loup', chance: 0.3, count: 1 }],
   },
   'croc-noir': {
     type: 'croc-noir', name: 'Croc-Noir, alpha de la meute', level: 7, maxHp: 520, damage: 13, speed: 4.4, aggroRange: 0, assistRange: 5,
-    attackRange: 2.1, attackCooldownMs: 1300, leashRange: 13, xp: 140, goldMin: 16, goldMax: 26, respawnMs: 120000, wanderRadius: 4, elite: true,
+    attackRange: 2.1, attackCooldownMs: 1300, leashRange: 13, xp: 190, goldMin: 16, goldMax: 26, respawnMs: 120000, wanderRadius: 4, elite: true, slam: 4.5,
     drops: [{ item: 'croc-de-loup', chance: 1, count: 4 }, { item: 'potion-soin', chance: 1, count: 2 }],
   },
   'loup-de-brume': {
-    type: 'loup-de-brume', name: 'Loup de brume', level: 7, maxHp: 230, damage: 11, speed: 6.2, aggroRange: 0, assistRange: 2,
-    attackRange: 2.0, attackCooldownMs: 1150, leashRange: 12, xp: 46, goldMin: 3, goldMax: 6, respawnMs: 15000, wanderRadius: 5,
+    type: 'loup-de-brume', name: 'Loup de brume', level: 7, maxHp: 230, damage: 13, speed: 6.2, aggroRange: 0, assistRange: 8,
+    attackRange: 2.0, attackCooldownMs: 1150, leashRange: 12, xp: 66, goldMin: 3, goldMax: 6, respawnMs: 15000, wanderRadius: 5,
     drops: [{ item: 'essence-de-brume', chance: 0.55, count: 1 }, { item: 'croc-de-loup', chance: 0.25, count: 1 }],
   },
   'oeil-pale': {
     type: 'oeil-pale', name: 'Œil-Pâle', level: 9, maxHp: 700, damage: 17, speed: 6.2, aggroRange: 0,
-    attackRange: 2.1, attackCooldownMs: 1200, leashRange: 12, xp: 170, goldMin: 20, goldMax: 32, respawnMs: 150000, wanderRadius: 5, elite: true,
+    attackRange: 2.1, attackCooldownMs: 1200, leashRange: 12, xp: 230, goldMin: 20, goldMax: 32, respawnMs: 150000, wanderRadius: 5, elite: true, slam: 5,
     drops: [{ item: 'essence-de-brume', chance: 1, count: 4 }, { item: 'potion-majeure', chance: 1, count: 1 }],
   },
   harfang: {
-    type: 'harfang', name: 'Harfang des falaises', level: 8, maxHp: 250, damage: 7, speed: 6.2, aggroRange: 0, assistRange: 4,
-    attackRange: 2.1, attackCooldownMs: 1100, leashRange: 13, xp: 54, goldMin: 3, goldMax: 7, respawnMs: 16000, wanderRadius: 6,
+    type: 'harfang', name: 'Harfang des falaises', level: 8, maxHp: 250, damage: 12, speed: 6.2, aggroRange: 0, assistRange: 9,
+    attackRange: 2.1, attackCooldownMs: 1100, leashRange: 13, xp: 76, goldMin: 3, goldMax: 7, respawnMs: 16000, wanderRadius: 6,
     drops: [{ item: 'plume-de-harfang', chance: 0.7, count: 1 }],
   },
   'ours-des-falaises': {
-    type: 'ours-des-falaises', name: 'Ours des falaises', level: 9, maxHp: 350, damage: 13, speed: 3.0, aggroRange: 0,
-    attackRange: 2.4, attackCooldownMs: 1700, leashRange: 11, xp: 76, goldMin: 5, goldMax: 9, respawnMs: 24000, wanderRadius: 3,
+    type: 'ours-des-falaises', name: 'Ours des falaises', level: 9, maxHp: 350, damage: 16, speed: 3.0, aggroRange: 0,
+    attackRange: 2.4, attackCooldownMs: 1700, leashRange: 11, xp: 104, goldMin: 5, goldMax: 9, respawnMs: 24000, wanderRadius: 3,
     drops: [{ item: 'griffe-d-ours', chance: 0.6, count: 1 }],
   },
   patriarche: {
     type: 'patriarche', name: 'Patriarche des falaises', level: 10, maxHp: 900, damage: 14, speed: 3.1, aggroRange: 0,
-    attackRange: 2.5, attackCooldownMs: 1700, leashRange: 12, xp: 230, goldMin: 26, goldMax: 40, respawnMs: 150000, wanderRadius: 3, elite: true,
+    attackRange: 2.5, attackCooldownMs: 1700, leashRange: 12, xp: 300, goldMin: 26, goldMax: 40, respawnMs: 150000, wanderRadius: 3, elite: true, slam: 5,
     drops: [{ item: 'griffe-d-ours', chance: 1, count: 4 }, { item: 'potion-majeure', chance: 1, count: 1 }],
   },
   // --- Marais du Couchant (10-13)
   'vipere-des-roseaux': {
-    type: 'vipere-des-roseaux', name: 'Vipère des roseaux', level: 11, maxHp: 330, damage: 13, speed: 6.2, aggroRange: 4.5,
-    attackRange: 2.0, attackCooldownMs: 1000, leashRange: 12, xp: 68, goldMin: 6, goldMax: 10, respawnMs: 16000, wanderRadius: 4,
+    type: 'vipere-des-roseaux', name: 'Vipère des roseaux', level: 11, maxHp: 330, damage: 16, speed: 6.2, aggroRange: 6,
+    attackRange: 2.0, attackCooldownMs: 1000, leashRange: 12, xp: 100, goldMin: 6, goldMax: 10, respawnMs: 16000, wanderRadius: 4,
     drops: [{ item: 'ecaille-de-vipere', chance: 0.65, count: 1 }],
   },
   'tortue-des-vases': {
-    type: 'tortue-des-vases', name: 'Tortue des vases', level: 12, maxHp: 480, damage: 20, speed: 2.4, aggroRange: 0,
-    attackRange: 2.3, attackCooldownMs: 1800, leashRange: 9, xp: 96, goldMin: 8, goldMax: 13, respawnMs: 24000, wanderRadius: 2,
+    type: 'tortue-des-vases', name: 'Tortue des vases', level: 12, maxHp: 480, damage: 22, speed: 2.4, aggroRange: 0,
+    attackRange: 2.3, attackCooldownMs: 1800, leashRange: 9, xp: 140, goldMin: 8, goldMax: 13, respawnMs: 24000, wanderRadius: 2,
     drops: [{ item: 'plaque-de-carapace', chance: 0.6, count: 1 }],
   },
   'vieille-ecaille': {
     type: 'vieille-ecaille', name: 'La Vieille Écaille', level: 13, maxHp: 1200, damage: 25, speed: 2.6, aggroRange: 0,
-    attackRange: 2.5, attackCooldownMs: 1800, leashRange: 11, xp: 290, goldMin: 36, goldMax: 54, respawnMs: 180000, wanderRadius: 2, elite: true,
+    attackRange: 2.5, attackCooldownMs: 1800, leashRange: 11, xp: 380, goldMin: 36, goldMax: 54, respawnMs: 180000, wanderRadius: 2, elite: true, slam: 5.5,
     drops: [{ item: 'plaque-de-carapace', chance: 1, count: 4 }, { item: 'ecaille-de-vipere', chance: 1, count: 2 }, { item: 'potion-majeure', chance: 1, count: 2 }],
   },
   // --- Crêtes de Givre (13-16)
   'lynx-des-neiges': {
-    type: 'lynx-des-neiges', name: 'Lynx des neiges', level: 14, maxHp: 420, damage: 13, speed: 6.4, aggroRange: 4.5, assistRange: 1,
-    attackRange: 2.0, attackCooldownMs: 1100, leashRange: 12, xp: 84, goldMin: 8, goldMax: 13, respawnMs: 16000, wanderRadius: 6,
+    type: 'lynx-des-neiges', name: 'Lynx des neiges', level: 14, maxHp: 420, damage: 18, speed: 6.4, aggroRange: 7, assistRange: 10,
+    attackRange: 2.0, attackCooldownMs: 1100, leashRange: 12, xp: 120, goldMin: 8, goldMax: 13, respawnMs: 16000, wanderRadius: 6,
     drops: [{ item: 'fourrure-de-givre', chance: 0.65, count: 1 }],
   },
   'cerf-de-givre': {
-    type: 'cerf-de-givre', name: 'Cerf de givre', level: 15, maxHp: 540, damage: 18, speed: 5.0, aggroRange: 0,
-    attackRange: 2.4, attackCooldownMs: 1700, leashRange: 11, xp: 112, goldMin: 10, goldMax: 16, respawnMs: 24000, wanderRadius: 4,
+    type: 'cerf-de-givre', name: 'Cerf de givre', level: 15, maxHp: 525, damage: 24, speed: 5.0, aggroRange: 0,
+    attackRange: 2.4, attackCooldownMs: 1700, leashRange: 11, xp: 152, goldMin: 10, goldMax: 16, respawnMs: 24000, wanderRadius: 4,
     drops: [{ item: 'bois-de-cerf', chance: 0.6, count: 1 }],
   },
   'griffe-blanche': {
-    type: 'griffe-blanche', name: 'Griffe-Blanche', level: 16, maxHp: 1300, damage: 26, speed: 6.4, aggroRange: 0,
-    attackRange: 2.2, attackCooldownMs: 1300, leashRange: 12, xp: 340, goldMin: 44, goldMax: 66, respawnMs: 180000, wanderRadius: 5, elite: true,
+    type: 'griffe-blanche', name: 'Griffe-Blanche', level: 16, maxHp: 1300, damage: 24, speed: 6.4, aggroRange: 0,
+    attackRange: 2.2, attackCooldownMs: 1300, leashRange: 12, xp: 440, goldMin: 44, goldMax: 66, respawnMs: 180000, wanderRadius: 5, elite: true, slam: 5,
     drops: [{ item: 'fourrure-de-givre', chance: 1, count: 4 }, { item: 'bois-de-cerf', chance: 1, count: 2 }, { item: 'potion-majeure', chance: 1, count: 2 }],
+  },
+  // --- Ruines de Valombre (15-17)
+  revenant: {
+    type: 'revenant', name: 'Revenant de Valombre', level: 15, maxHp: 520, damage: 28, speed: 3.4, aggroRange: 0,
+    attackRange: 2.2, attackCooldownMs: 1500, leashRange: 11, xp: 146, goldMin: 11, goldMax: 17, respawnMs: 20000, wanderRadius: 4,
+    drops: [{ item: 'os-grave', chance: 0.62, count: 1 }],
+  },
+  spectre: {
+    type: 'spectre', name: 'Spectre de Valombre', level: 16, maxHp: 460, damage: 20, speed: 6.4, aggroRange: 0, assistRange: 7,
+    attackRange: 2.1, attackCooldownMs: 1150, leashRange: 12, xp: 138, goldMin: 11, goldMax: 17, respawnMs: 18000, wanderRadius: 6,
+    drops: [{ item: 'voile-spectral', chance: 0.62, count: 1 }],
+  },
+  'roi-dechu': {
+    type: 'roi-dechu', name: 'Le Roi déchu', level: 17, maxHp: 1500, damage: 27, speed: 4.6, aggroRange: 0,
+    attackRange: 2.6, attackCooldownMs: 1500, leashRange: 12, xp: 540, goldMin: 60, goldMax: 90, respawnMs: 240000, wanderRadius: 3, elite: true, slam: 6,
+    drops: [{ item: 'os-grave', chance: 1, count: 4 }, { item: 'voile-spectral', chance: 1, count: 3 }, { item: 'potion-majeure', chance: 1, count: 3 }],
   },
 };
 
@@ -125,12 +145,17 @@ export function mobType(type: string): MobTypeDef {
   return MOB_TYPES[type] ?? MOB_TYPES.sanglier;
 }
 
-/** Les mobs restent dans le disque jouable (le monde est de rayon 100 ; marge pour les poursuites). */
-export const MOB_WORLD_RADIUS = 97;
+/** Les mobs restent dans le disque jouable (marge pour les poursuites). */
+export const MOB_WORLD_RADIUS = WORLD_RADIUS - 6;
 /** Marge de portée quand un joueur frappe un mob (rayon du corps). */
 export const MOB_HIT_RADIUS = 0.9;
 
-export type MobState = 'idle' | 'chase' | 'return' | 'dead';
+/** Frappe lourde : une toutes les 9 s (la première à mi-temps), SLAM_POWER fois un coup normal, à tous les joueurs du rayon. */
+export const SLAM_EVERY_MS = 9000;
+export const SLAM_POWER = 1.8;
+
+/** `windup` : l'élite, immobile, prépare sa frappe lourde. */
+export type MobState = 'idle' | 'chase' | 'return' | 'dead' | 'windup';
 
 export interface Mob {
   id: string;
@@ -145,6 +170,8 @@ export interface Mob {
   state: MobState;
   targetId: string | null;
   lastAttack: number;
+  /** Impact de la frappe lourde en préparation, sinon de la dernière. */
+  slamAt: number;
   deadUntil: number;
   wanderX: number;
   wanderZ: number;
@@ -161,70 +188,41 @@ export function makeMob(id: string, type: string, x: number, z: number): Mob {
   return {
     id, type, x, z, homeX: x, homeZ: z,
     hp: def.maxHp, maxHp: def.maxHp, level: def.level,
-    state: 'idle', targetId: null, lastAttack: 0, deadUntil: 0,
+    state: 'idle', targetId: null, lastAttack: 0, slamAt: 0, deadUntil: 0,
     wanderX: x, wanderZ: z, wanderAt: 0, contributors: {},
   };
 }
 
 /**
- * Points d'apparition dans un contour polygonal (rejet dans la boîte englobante, rng injecté).
- * `avoid` = disques où l'on ne fait pas apparaître de mob (avant-postes), essais bornés.
+ * Points d'apparition d'un camp : tirés dans son disque, chacun au plus loin des autres (`taken` compris) parmi
+ * six essais, pour une harde étalée et non en tas.
  */
-export function spawnPositions(
-  count: number,
-  rng: () => number,
-  poly: ReadonlyArray<readonly [number, number]>,
-  avoid: ReadonlyArray<{ x: number; z: number; r: number }> = [],
-): Array<{ x: number; z: number }> {
-  const n = Math.max(0, Math.floor(count));
-  const xs = poly.map((p) => p[0]);
-  const zs = poly.map((p) => p[1]);
-  const [x0, x1, z0, z1] = [Math.min(...xs), Math.max(...xs), Math.min(...zs), Math.max(...zs)];
-  const cx = xs.reduce((a, b) => a + b, 0) / Math.max(1, xs.length);
-  const cz = zs.reduce((a, b) => a + b, 0) / Math.max(1, zs.length);
+export function campPositions(camp: Pick<Camp, 'x' | 'z' | 'r'>, count: number, rng: () => number, taken: ReadonlyArray<{ x: number; z: number }> = []): Array<{ x: number; z: number }> {
   const out: Array<{ x: number; z: number }> = [];
-  for (let i = 0; i < n; i += 1) {
-    // Rejet dans la boîte englobante ; repli sur le centroïde si le polygone est trop fin.
-    let pos = { x: cx, z: cz };
-    for (let attempt = 0; attempt < 40; attempt += 1) {
-      const c = { x: x0 + rng() * (x1 - x0), z: z0 + rng() * (z1 - z0) };
-      if (!pointInPolygon(c.x, c.z, poly)) continue;
-      pos = c;
-      if (!avoid.some((a) => Math.hypot(pos.x - a.x, pos.z - a.z) < a.r)) break;
+  for (let i = 0; i < count; i += 1) {
+    let best = { x: camp.x, z: camp.z };
+    let bestD = -1;
+    for (let attempt = 0; attempt < 6; attempt += 1) {
+      const a = rng() * Math.PI * 2;
+      const r = Math.sqrt(rng()) * camp.r;
+      const c = { x: camp.x + Math.cos(a) * r, z: camp.z + Math.sin(a) * r };
+      let d = Infinity;
+      for (const t of [...taken, ...out]) d = Math.min(d, Math.hypot(t.x - c.x, t.z - c.z));
+      if (d > bestD) { bestD = d; best = c; }
     }
-    out.push(pos);
-  }
-  return out;
-}
-
-/** Répartit les types d'une zone en alternance (sangliers / loups / ours mélangés, pas par paquets). */
-function interleaveSpawns(spawns: ZoneDef['spawns']): string[] {
-  const left = spawns.map((s) => ({ type: s.type, n: Math.max(0, Math.floor(s.count)) }));
-  const out: string[] = [];
-  let more = true;
-  while (more) {
-    more = false;
-    for (const s of left) {
-      if (s.n > 0) { out.push(s.type); s.n -= 1; more = true; }
-    }
+    out.push(best);
   }
   return out;
 }
 
 /**
- * Harde initiale du monde : chaque zone apparaît dans son contour, avec ses mobs
- * (niveau dans la fourchette de la zone), en évitant les avant-postes.
- * Ids `m1…mN` stables (même ordre Node / Cloudflare).
+ * Harde initiale du monde : chaque camp reçoit ses monstres. Ids `m1…mN` stables (même ordre Node / Cloudflare).
  */
 export function spawnWorldMobs(rng: () => number): Mob[] {
   const mobs: Mob[] = [];
-  for (const zone of ZONES) {
-    const types = interleaveSpawns(zone.spawns);
-    const avoid = NPCS.filter((n) => n.zone === zone.id).map((n) => ({ x: n.x, z: n.z, r: 7 }));
-    const pos = spawnPositions(types.length, rng, zone.poly, avoid);
-    types.forEach((type, i) => {
-      mobs.push(makeMob(`m${mobs.length + 1}`, type, pos[i].x, pos[i].z));
-    });
+  for (const camp of CAMPS) {
+    const types = camp.spawns.flatMap((s) => Array<string>(s.count).fill(s.type));
+    campPositions(camp, types.length, rng).forEach((pos, i) => mobs.push(makeMob(`m${mobs.length + 1}`, types[i], pos.x, pos.z)));
   }
   return mobs;
 }
@@ -232,21 +230,15 @@ export function spawnWorldMobs(rng: () => number): Mob[] {
 // --- Densité selon la population ---------------------------------------------
 // Une harde fixe nourrit 10 à 15 chasseurs par zone. La harde suit donc le nombre de joueurs
 // présents : 2,5 monstres par chasseur, jamais moins que la harde de base, jamais plus d'un
-// monstre pour 25 u² ; au plafond, la réapparition accélère jusqu'à 3 fois.
+// monstre pour 25 u² de camp ; au plafond, la réapparition accélère jusqu'à 3 fois.
 /** Monstres ordinaires visés par chasseur présent dans la zone. */
 export const MOBS_PER_HUNTER = 2.5;
-/** Surface minimale par monstre (u²) : plafond de densité d'une zone. */
+/** Surface minimale par monstre (u²) : plafond de densité des camps d'une zone. */
 export const MIN_AREA_PER_MOB = 25;
 
-export function polygonArea(poly: ReadonlyArray<readonly [number, number]>): number {
-  let s = 0;
-  for (let i = 0; i < poly.length; i += 1) {
-    const [a, b] = poly[i];
-    const [c, d] = poly[(i + 1) % poly.length];
-    s += a * d - c * b;
-  }
-  return Math.abs(s) / 2;
-}
+/** Camps ordinaires d'une zone (sans les repaires d'élite), et leur surface totale. */
+export function herdCamps(zoneId: string): Camp[] { return CAMPS.filter((c) => c.zone === zoneId && !mobType(c.spawns[0].type).elite); }
+export function campArea(zoneId: string): number { return herdCamps(zoneId).reduce((n, c) => n + Math.PI * c.r * c.r, 0); }
 
 /** Effectif visé d'une zone : `base` = harde de base (monstres ordinaires), `hunters` = joueurs vivants présents. */
 export function zoneMobTarget(base: number, area: number, hunters: number): number {
@@ -261,7 +253,7 @@ export function respawnFactor(slots: number, hunters: number): number {
 
 /**
  * Passe de densité (le moteur l'appelle toutes les 10 s). Par zone : ajoute au plus 6 monstres
- * ordinaires (le type le plus en déficit par rapport à la harde de base, hors avant-poste), ou
+ * ordinaires (dans le camp le plus en déficit par rapport à sa harde de base), ou
  * retire au plus 4 monstres AJOUTÉS, au repos, à pleine vie, sans joueur à moins de 15 u. Jamais
  * d'élite ajouté ni de monstre de base retiré. Un monstre appartient à la zone de son point
  * d'attache. `hunters` = joueurs vivants. Rend aussi, par zone, le facteur de réapparition et le
@@ -278,21 +270,26 @@ export function rebalanceMobs(
   const respawn: Record<string, number> = {};
   const census: Record<string, { hunters: number; slots: number; alive: number }> = {};
   for (const zone of ZONES) {
-    const types = zone.spawns.filter((s) => !mobType(s.type).elite);
-    const base = types.reduce((n, s) => n + s.count, 0);
+    const camps = herdCamps(zone.id);
+    const base = camps.reduce((n, c) => n + c.spawns.reduce((k, s) => k + s.count, 0), 0);
     const present = hunters.filter((h) => pointInPolygon(h.x, h.z, zone.poly)).length;
     const herd = mobs.filter((m) => !mobType(m.type).elite && pointInPolygon(m.homeX, m.homeZ, zone.poly));
-    const want = zoneMobTarget(base, polygonArea(zone.poly), present);
+    const want = zoneMobTarget(base, campArea(zone.id), present);
     respawn[zone.id] = respawnFactor(herd.length, present);
     census[zone.id] = { hunters: present, slots: herd.length, alive: herd.filter((m) => m.state !== 'dead').length };
     if (herd.length < want) {
-      const avoid = NPCS.filter((n) => n.zone === zone.id).map((n) => ({ x: n.x, z: n.z, r: 7 }));
-      const count = new Map(types.map((s) => [s.type, herd.filter((m) => m.type === s.type).length]));
-      for (const pos of spawnPositions(Math.min(want - herd.length, 6), rng, zone.poly, avoid)) {
-        const ratio = (s: { type: string; count: number }): number => (count.get(s.type)! + 1) / s.count;
-        const s = types.reduce((best, t) => (ratio(t) < ratio(best) ? t : best));
-        count.set(s.type, count.get(s.type)! + 1);
-        added.push({ ...makeMob(`m${nextId}`, s.type, pos.x, pos.z), added: true });
+      const homes = herd.map((m) => ({ type: m.type, x: m.homeX, z: m.homeZ }));
+      // Remplissage d'un type dans un camp, rapporté à sa harde de base.
+      const slots = camps.flatMap((camp) => camp.spawns.map((s) => ({
+        camp, type: s.type, base: s.count,
+        n: homes.filter((h) => h.type === s.type && Math.hypot(h.x - camp.x, h.z - camp.z) <= camp.r + 0.01).length,
+      })));
+      for (let k = Math.min(want - herd.length, 6); k > 0; k -= 1) {
+        const slot = slots.reduce((best, t) => ((t.n + 1) / t.base < (best.n + 1) / best.base ? t : best));
+        const [pos] = campPositions(slot.camp, 1, rng, homes);
+        slot.n += 1;
+        homes.push({ type: slot.type, ...pos });
+        added.push({ ...makeMob(`m${nextId}`, slot.type, pos.x, pos.z), added: true });
         nextId += 1;
       }
     } else {
@@ -329,7 +326,8 @@ export function damageMob(
     contributors,
     // Un mob attaqué riposte (les prédateurs attaquent aussi à vue : aggroTarget).
     targetId: killed ? null : attackerId,
-    state: killed ? 'dead' : 'chase',
+    state: killed ? 'dead' : mob.state === 'windup' ? 'windup' : 'chase',
+    slamAt: mob.targetId === null ? now - SLAM_EVERY_MS / 2 : mob.slamAt,
     deadUntil: killed ? now + mobType(mob.type).respawnMs * respawnScale : mob.deadUntil,
   };
   return { mob: next, killed };
@@ -422,6 +420,9 @@ export function respawnMob(mob: Mob): Mob {
   };
 }
 
+/** Résultat d'un pas : `radius` présent = frappe lourde, qui touche tout joueur à cette distance du monstre. */
+export interface MobStep { mob: Mob; attack: { targetId: string; damage: number; radius?: number } | null }
+
 /**
  * Un pas d'IA. `targets` = joueurs vivants (réels + bots).
  * Règles : au repos il ne choisit pas de cible ici (riposte : damageMob ; meute : packAssist ;
@@ -436,7 +437,7 @@ export function stepMob(
   dt: number,
   rng: () => number,
   safeRadius = VILLAGE_SAFE_RADIUS,
-): { mob: Mob; attack: { targetId: string; damage: number } | null } {
+): MobStep {
   const res = stepMobAi(mob, targets, now, dt, rng, safeRadius);
   const r = Math.hypot(res.mob.x, res.mob.z);
   if (r <= MOB_WORLD_RADIUS) return res;
@@ -451,10 +452,15 @@ function stepMobAi(
   dt: number,
   rng: () => number,
   safeRadius: number,
-): { mob: Mob; attack: { targetId: string; damage: number } | null } {
+): MobStep {
   const def = mobType(mob.type);
   if (mob.state === 'dead') {
     return now >= mob.deadUntil ? { mob: respawnMob(mob), attack: null } : { mob, attack: null };
+  }
+  // Une frappe annoncée tombe, même si la cible est morte ou partie : d'autres peuvent être dans le cercle.
+  if (mob.state === 'windup' && mob.targetId) {
+    if (now < mob.slamAt) return { mob, attack: null };
+    return { mob: { ...mob, state: 'chase', lastAttack: now }, attack: { targetId: mob.targetId, damage: Math.round(def.damage * SLAM_POWER), radius: def.slam } };
   }
 
   const target = mob.targetId ? targets.find((t) => t.id === mob.targetId && !t.dead) : undefined;
@@ -473,6 +479,7 @@ function stepMobAi(
     const dz = target.z - mob.z;
     const d = Math.hypot(dx, dz) || 1;
     if (d <= def.attackRange) {
+      if (def.slam && now >= mob.slamAt + SLAM_EVERY_MS) return { mob: { ...mob, state: 'windup', slamAt: now + SLAM_WINDUP_MS }, attack: null };
       if (now >= mob.lastAttack + def.attackCooldownMs) {
         return { mob: { ...mob, state: 'chase', lastAttack: now }, attack: { targetId: target.id, damage: def.damage } };
       }
@@ -494,7 +501,7 @@ function stepMobAi(
   const homeDx = mob.homeX - mob.x;
   const homeDz = mob.homeZ - mob.z;
   const homeDist = Math.hypot(homeDx, homeDz);
-  if (mob.state === 'return' || homeDist > 0.5) {
+  if (mob.state === 'return' || homeDist > def.wanderRadius + 0.5) {
     if (homeDist < 0.4) {
       return { mob: { ...mob, x: mob.homeX, z: mob.homeZ, hp: mob.maxHp, state: 'idle', targetId: null }, attack: null };
     }

@@ -221,11 +221,11 @@ describe('bots habitants : bot de référence', () => {
   it('contenu épuisé : demande à renaître (niveau maximal, quêtes finies hors contrats du jour, équipement complet)', () => {
     const quest = { giver: 'npc-a', turnIn: 'npc-a', title: 'Q', accepted: false, ready: false, available: false };
     const quests = [{ ...quest, id: 'q-sangliers', completed: true }, { ...quest, id: 'daily-chasse-lisiere', completed: false }];
-    const done = baseView({ self: self({ level: 16, gear: { weapon: 5, armor: 5 } }), quests, mobs: [mob('m1', 5, { level: 15 })] });
+    const done = baseView({ self: self({ level: 16, gear: { weapon: 6, armor: 6 } }), quests, mobs: [mob('m1', 5, { level: 15 })] });
     expect(node.botTick(done, mem(), NOW, seeded(1)).action.rebirth).toBe(true);
     const not = (over: Partial<node.BotWorldView>) => node.botTick({ ...done, ...over }, mem(), NOW, seeded(1)).action.rebirth;
-    expect(not({ self: self({ level: 15, gear: { weapon: 5, armor: 5 } }) })).toBeUndefined();
-    expect(not({ self: self({ level: 16, gear: { weapon: 5, armor: 4 } }) })).toBeUndefined();
+    expect(not({ self: self({ level: 15, gear: { weapon: 6, armor: 6 } }) })).toBeUndefined();
+    expect(not({ self: self({ level: 16, gear: { weapon: 6, armor: 5 } }) })).toBeUndefined();
     expect(not({ quests: [{ ...quest, id: 'q-sangliers', completed: false }] })).toBeUndefined();
   });
 
@@ -418,8 +418,8 @@ describe('audit du monde (QA des bots)', () => {
     });
     const b = balance({ ms: { life: HOUR, total: HOUR, fight: 0, rest: 0 }, levelAt: [0, 0, 900_000] });
     const worlds = [
-      { bots: [{ kills: 500, deaths: 3, potions: 6, shopBuys: 9, balance: a }], zones: { lisiere: { hunters: 10, slots: 200, alive: 150, samples: 10 } } },
-      { bots: [{ kills: 100, deaths: 1, potions: 2, shopBuys: 3, balance: b }], zones: { lisiere: { hunters: 30, slots: 200, alive: 130, samples: 10 } } },
+      { bots: [{ kills: 500, deaths: 3, potions: 6, shopBuys: 9, balance: a }], zones: { lisiere: { hunters: 10, slots: 250, alive: 200, samples: 10 } } },
+      { bots: [{ kills: 100, deaths: 1, potions: 2, shopBuys: 3, balance: b }], zones: { lisiere: { hunters: 30, slots: 250, alive: 160, samples: 10 } } },
     ];
     const r = node.buildBalance(worlds);
     expect(cf.buildBalance(worlds)).toEqual(r);
@@ -432,7 +432,7 @@ describe('audit du monde (QA des bots)', () => {
       gear: { weapon1: 0.21 },
       mobs: { sanglier: { level: 2, elite: false, kills: 500, deaths: 3, duels: 400, ttkS: 4.5, hpLost: 0.2 } },
     });
-    expect(r.zones.lisiere).toEqual({ hours: 2, deaths: 3, deathsPerHour: 1.5, hunters: 2, slots: 20, alive: 14, added: 2, aliveRatio: 0.7 });
+    expect(r.zones.lisiere).toEqual({ hours: 2, deaths: 3, deathsPerHour: 1.5, hunters: 2, slots: 25, alive: 18, added: 2, aliveRatio: 0.72 });
     expect(r.zones.cretes).toMatchObject({ hours: 0, deaths: 0, deathsPerHour: 0, aliveRatio: 0 });
     expect(node.buildBalance([])).toMatchObject({ bots: 0, hours: 0, killsPerHour: 0, doneH: null, levels: {}, mobs: {} });
   });

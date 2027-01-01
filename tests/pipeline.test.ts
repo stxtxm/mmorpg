@@ -19,7 +19,7 @@ import {
 } from '../scripts/bots/triage-helper.mjs';
 
 // Workflows AI découpés en trois jobs (prepare en lecture seule → llm sans jeton → publish par code).
-const TOKENLESS = ['ai-review.yml', 'ai-triage.yml', 'ai-dev.yml'];
+const TOKENLESS = ['ai-review.yml', 'ai-triage.yml', 'ai-dev.yml', 'ai-research.yml'];
 
 describe('triage-helper bots & télémétrie', () => {
   it('regroupe les anomalies variables sous une même empreinte (fingerprint)', () => {
@@ -349,6 +349,20 @@ describe('intégrité pipeline & scripts AI', () => {
     }
   });
 
+  it('le job du modèle dure plus longtemps que ses budgets, seconde passe comprise : tué, il ne publierait rien', () => {
+    for (const f of TOKENLESS) {
+      const llm = job(readFileSync(resolve(root, '.github/workflows', f), 'utf8'), 'llm');
+      // Valeur simple, ou `… == 'extension' && A || B` : [extension, ordinaire].
+      const pair = (key: string) => {
+        const n = new RegExp(`^ +${key}: (.*)$`, 'm').exec(llm)?.[1].match(/\d+/g)?.map(Number) ?? [];
+        return [n[0], n[n.length - 1]];
+      };
+      const second = [2, 1].map((pass) => Number(new RegExp(`DEV_RETRY=${pass} .*?OPENCODE_BUDGET_S=(\\d+)`).exec(llm)?.[1] ?? 0));
+      const [minutes, budget] = [pair('timeout-minutes'), pair('OPENCODE_BUDGET_S')];
+      for (const i of [0, 1]) expect(minutes[i] * 60, `${f} ${i}`).toBeGreaterThanOrEqual(budget[i] + second[i] + 300);
+    }
+  });
+
   // Job de simulation : ni jeton ni secret, et la commande du scénario lue dans balance-targets.json (même graine partout).
   const expectSimJob = (sim: string, f: string) => {
     expect(sim, f).toMatch(/\n {4}permissions:\n {6}contents: read\n {4}[a-z]/);
@@ -369,7 +383,7 @@ describe('intégrité pipeline & scripts AI', () => {
     expect(job(bots, 'report')).toContain('triage-helper.mjs attach-balance "$REPORT_DIR"');
   });
 
-  it('ai-review.yml : PR d’équilibrage seulement, base et tête simulées en parallèle du modèle', () => {
+  it('ai-review.yml : PR d’équilibrage ou gros contenu, base et tête simulées en parallèle du modèle', () => {
     const review = readFileSync(resolve(root, '.github/workflows/ai-review.yml'), 'utf8');
     const sim = job(review, 'sim');
     expectSimJob(sim, 'ai-review.yml');
@@ -380,6 +394,11 @@ describe('intégrité pipeline & scripts AI', () => {
     expect(sim).not.toContain('cache:');
     expect(job(review, 'publish')).toContain('needs: [prepare, llm, sim]');
     expect(job(review, 'publish')).toContain('if [ "$BALANCE" = "true" ]; then export BALANCE_AB="$RUNNER_TEMP/ab"; fi');
+    // Gros contenu : décidé par le garde-fou de master, avant que le code de la PR ne soit dans l'arbre.
+    const prepare = job(review, 'prepare');
+    expect(prepare).toContain('node scripts/ai/merge-guard.mjs content "$PR_NUMBER"');
+    expect(prepare.indexOf('merge-guard.mjs content')).toBeLessThan(prepare.indexOf('git checkout -q --detach origin/pr-head'));
+    expect(prepare).toContain('TARGET=regression');
   });
 
   it('conserve exactement les noms de checks requis par master dans ci.yml', () => {
@@ -433,7 +452,7 @@ describe('intégrité pipeline & scripts AI', () => {
     }
     expect(readFileSync(resolve(root, 'opencode.json'), 'utf8')).not.toContain('{env:');
     // Sans ces deux variables, une PR remplace le prompt système ou fait exécuter son code (.opencode/).
-    for (const f of ['ai-triage.yml', 'ai-dev.yml', 'ai-review.yml']) {
+    for (const f of TOKENLESS) {
       const yml = readFileSync(join(dir, f), 'utf8');
       expect(yml, f).toContain('OPENCODE_CONFIG: /tmp/opencode.json');
       expect(yml, f).toContain("OPENCODE_DISABLE_PROJECT_CONFIG: '1'");
@@ -502,6 +521,69 @@ describe('intégrité pipeline & scripts AI', () => {
     expect(devYml).toContain('<!-- ai-unfinished -->');
   });
 
+  it('PR prête mais retenue par GitHub (runs `pull_request` à approuver) : un clic demandé une fois, puis le merge suit', () => {
+    const read = (f: string) => readFileSync(resolve(root, '.github/workflows', f), 'utf8');
+    const publish = job(read('ai-review.yml'), 'publish');
+    expect(publish).toContain('status=action_required&head_sha=$EXPECTED');
+    expect(publish).toContain('MARK="<!-- ai-approve:$EXPECTED -->"');
+    expect(publish).toContain('result=needs_approval');
+    // Le clic fait, la CI réveille le watchdog : il n'attend pas le cooldown ordinaire d'une review.
+    expect(read('ai-watchdog.yml')).toContain('<!-- ai-approve:$HEAD_SHA -->');
+  });
+
+  it('extension : temps et passes en plus, plan repris d\'un run à l\'autre, bible et recettes jointes au prompt', () => {
+    const devYml = readFileSync(resolve(root, '.github/workflows/ai-dev.yml'), 'utf8');
+    const [prepare, llm, publish] = ['prepare', 'llm', 'publish'].map((name) => job(devYml, name));
+    expect(prepare).toContain('trust.mjs plan "$TARGET_PR"');
+    expect(llm).toContain('DEV_RETRY=2');
+    // Une case vide = travail inachevé : la PR reste en brouillon, et le plan part avec elle.
+    expect(llm).toMatch(/if grep -qE '\^ \*- \\\[ \\\] ' \.git\/ai-plan\.md [^\n]*then\n[^\n]*\n\s+FINISHED=false/);
+    expect(publish).toContain('trust.mjs clean "$RUNNER_TEMP/dev/ai-plan.md"');
+    for (const f of ['ai-dev.yml', 'ai-review.yml', 'ai-research.yml']) {
+      expect(job(readFileSync(resolve(root, '.github/workflows', f), 'utf8'), 'llm'), f).toMatch(/docs\/CONTENU\.md docs\/UNIVERS\.md|docs\/UNIVERS\.md docs\/CONTENU\.md/);
+    }
+    // Un argument de ligne de commande ne dépasse pas 128 Kio sous Linux : le prompt le plus long doit y tenir.
+    const size = (...files: string[]) => files.reduce((n, f) => n + readFileSync(resolve(root, f)).length, 0);
+    for (const prompt of ['dev', 'review', 'research']) expect(size(`scripts/ai/${prompt}.md`, 'AGENTS.md', 'docs/CONTENU.md', 'docs/UNIVERS.md'), prompt).toBeLessThan(120 * 1024);
+  });
+
+  it('un `bug` ouvert par le propriétaire ou un collaborateur part sans `ai:dev` à poser ; celui d\'un inconnu, non', () => {
+    const devYml = readFileSync(resolve(root, '.github/workflows/ai-dev.yml'), 'utf8');
+    const prepare = job(devYml, 'prepare');
+    expect(prepare).toContain("github.event.label.name == 'bug' && github.event.issue.state == 'open'");
+    expect(prepare).toContain(`contains(fromJSON('["OWNER", "MEMBER", "COLLABORATOR"]'), github.event.issue.author_association)`);
+    // La porte d'entrée par code reste la même pour toutes les demandes.
+    expect(prepare).toContain('trust.mjs dev-gate "$ISSUE_NUMBER"');
+    expect(job(devYml, 'publish')).toContain('gh issue edit "$ISSUE_NUMBER" --add-label ai:dev');
+  });
+
+  it('atelier quotidien : conception et audit dans deux jobs, relancé par le watchdog quand le cron est abandonné', () => {
+    const research = readFileSync(resolve(root, '.github/workflows/ai-research.yml'), 'utf8');
+    const [prepare, llm, publish] = ['prepare', 'llm', 'publish'].map((name) => job(research, name));
+    expect(prepare).toContain('scripts/ai/directive.mjs conception');
+    expect(prepare).toContain('scripts/ai/directive.mjs audit');
+    // Rotation et commits récents : tout l'historique, pas le clone d'un seul commit.
+    expect(prepare).toContain('fetch-depth: 0');
+    expect(llm).toContain('subject: ${{ fromJSON(needs.prepare.outputs.subjects) }}');
+    expect(llm).toContain('fail-fast: false');
+    expect(publish).toContain('triage-publish.mjs publish');
+    expect(publish).toContain('gh label create extension ');
+    // Les modules TypeScript du jeu sont lus tels quels : Node 22 au moins, partout où directive.mjs est chargé.
+    const triage = readFileSync(resolve(root, '.github/workflows/ai-triage.yml'), 'utf8');
+    for (const block of [prepare, llm, publish, job(triage, 'prepare'), job(triage, 'publish')]) expect(block).toMatch(/setup-node@v4\n {8}with:\n {10}node-version: '22'/);
+    expect(readFileSync(resolve(root, '.github/workflows/ai-watchdog.yml'), 'utf8')).toContain('gh workflow run ai-research.yml');
+  });
+
+  it('watchdog : bugs d\'abord, et une PR en conflit repart chez ai-dev même confiée à un humain', () => {
+    const watchdog = readFileSync(resolve(root, '.github/workflows/ai-watchdog.yml'), 'utf8');
+    expect(watchdog).toContain(`sort_by([.labels[].name] | index("bug") == null)`);
+    const conflict = watchdog.slice(watchdog.indexOf('# ---------- 2b)'), watchdog.indexOf('# ---------- 3)'));
+    expect(conflict).toContain('select(.mergeStateStatus == "DIRTY")');
+    expect(conflict).toContain('index("ai:blocked")');
+    expect(conflict).not.toContain('index("ai:revue-humaine")');
+    expect(conflict).toContain('gh workflow run ai-dev.yml -f pr="$PR"');
+  });
+
   it('triage en deux temps : le modèle propose dans un fichier, le programme publie', () => {
     const triageYml = readFileSync(resolve(root, '.github/workflows/ai-triage.yml'), 'utf8');
     const prompt = readFileSync(resolve(root, 'scripts/ai/triage.md'), 'utf8');
@@ -513,7 +595,7 @@ describe('intégrité pipeline & scripts AI', () => {
     expect(triageYml).toContain('triage-publish.mjs publish');
     expect(triageYml).not.toMatch(/gh issue (create|edit)/);
     // Labels de la taxonomie créés par le workflow lui-même.
-    for (const label of ['ai:candidate', 'ai:dev', 'ai:amelioration', 'equilibrage', 'contenu', 'bug']) {
+    for (const label of ['ai:candidate', 'ai:dev', 'ai:amelioration', 'equilibrage', 'contenu', 'extension', 'bug']) {
       expect(triageYml, label).toContain(`gh label create ${label} `);
     }
     // Une issue majeure n'est développée qu'après un `ai:dev` humain : vérifié par code à l'entrée d'ai-dev.
@@ -582,7 +664,7 @@ describe('intégrité pipeline & scripts AI', () => {
     expect(reviewYml).toContain('/tmp/run-opencode.sh /tmp/review.md || echo');
     // Sous pipefail, `| head` non gardé tue le producteur par SIGPIPE (exit 141)
     // dès que le diff dépasse la troncature — la review de la PR #129 est morte là-dessus.
-    expect(reviewYml).toContain('| head -c 28000 || true');
+    expect(reviewYml).toContain('| head -c 60000 || true');
     expect(readFileSync(resolve(root, 'scripts/ai/parity-check.sh'), 'utf8')).toContain('echo "$DIFF_LINES" | head -n 40 || true');
     // Watchdog : retry différé des ai:blocked (quota transitoire) borné à 3 tentatives.
     expect(watchdog).toContain('<!-- ai-retry -->');
@@ -714,15 +796,16 @@ describe('run-opencode.sh avec un faux opencode (stub PATH)', () => {
   it('recherche : valide les propositions et conserve une sortie exploitable malgré un arrêt du modèle', () => {
     const s = makeStub();
     const out = join(s.dir, 'research-output.json');
-    const proposal = JSON.stringify({ issues: [{ kind: 'contenu', title: 'Une quête de livraison', body: "## Critères d'acceptation\n- La quête peut être terminée." }] });
+    const proposal = ['# La farine du Gué', 'Identifiants : aucun', ...['Intention', 'Histoire', 'Déroulé', 'Données', 'Textes', 'Étapes', "Critères d'acceptation"].map((t) => `## ${t}\n${'x'.repeat(500)}`)].join('\n');
     const stub = join(s.dir, 'opencode');
     writeFileSync(stub, [
       '#!/usr/bin/env bash',
+      'mkdir -p propositions',
       'case "$*" in',
-      '  *invalid-json*) echo \'{"issues": [\' > "$STUB_OUT" ;;',
-      '  *invalid-issues*) echo \'{"issues":[{"kind":"innovation"}]}\' > "$STUB_OUT" ;;',
-      '  *valid-output*) printf "%s\\n" "$STUB_PROPOSAL" > "$STUB_OUT"; echo "Error: Cancelled a request for input this run cannot answer: Web Search"; exit 1 ;;',
-      '  *empty-output*) echo \'{"issues":[]}\' > "$STUB_OUT" ;;',
+      '  *forged*) echo \'{"issues":[{"kind":"innovation"}]}\' > "$STUB_OUT" ;;',
+      '  *draft*) echo "# Une ébauche de fiche" > propositions/extension.md ;;',
+      '  *valid-output*) printf "%s\\n" "$STUB_PROPOSAL" > propositions/extension.md; echo "Error: Cancelled a request for input this run cannot answer: Web Search"; exit 1 ;;',
+      '  *empty-output*) rm -f propositions/*; echo "cherché, rien trouvé" > propositions/rien.md ;;',
       'esac',
     ].join('\n'));
     const run = (models: string) => execFileSync('bash', [resolve(root, 'scripts/ai/run-opencode.sh'), s.prompt], {
@@ -732,10 +815,12 @@ describe('run-opencode.sh avec un faux opencode (stub PATH)', () => {
       stdio: 'pipe',
     });
     const meta = () => JSON.parse(readFileSync(join(s.dir, 'opencode-meta.json'), 'utf8'));
-    expect(run('a/invalid-json a/invalid-issues b/valid-output a/plain')).toContain('sortie conservée');
+    expect(run('a/forged a/draft b/valid-output a/plain')).toContain('sortie conservée');
     expect(meta()).toMatchObject({ model: 'b/valid-output', attempt: 3 });
-    expect(readFileSync(out, 'utf8').trim()).toBe(proposal);
-    expect(() => run('a/plain')).toThrow(); // Ne pas réutiliser le fichier produit plus tôt.
+    expect(JSON.parse(readFileSync(out, 'utf8')).issues).toMatchObject([{ kind: 'extension', title: 'La farine du Gué' }]);
+    // La sortie vient toujours des fichiers relus par le programme : sans eux, rien, même si le JSON d'avant est encore là.
+    rmSync(join(s.dir, 'propositions'), { recursive: true });
+    expect(() => run('a/plain')).toThrow();
     run('a/empty-output'); // Le repli explicite « aucune proposition » reste autorisé.
     expect(meta().model).toBe('a/empty-output');
   }, 60_000);

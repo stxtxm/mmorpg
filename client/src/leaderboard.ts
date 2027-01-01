@@ -11,7 +11,7 @@ export interface LeaderboardView {
 const esc = (s: string): string =>
   s.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c] ?? c));
 
-/** Contenu du panneau « Tableau d'honneur » (nom, niveau, quêtes rendues, marque « vous »). */
+/** Contenu du panneau « Tableau d'honneur » (nom, niveau, quêtes rendues, marque « toi »). */
 export function leaderboardHtml(board: LeaderboardView | null): string {
   if (!board) {
     return `<div id="menu-honor" role="region" aria-label="Tableau d'honneur, classement en cours de chargement">
@@ -25,7 +25,7 @@ export function leaderboardHtml(board: LeaderboardView | null): string {
     const questLabel = `${quests} quête${quests > 1 ? 's' : ''} rendue${quests > 1 ? 's' : ''}`;
     return `<li class="board-row${e.me ? ' me' : ''}"${e.me ? ' aria-current="true"' : ''}>
       <span class="board-rank" aria-hidden="true">${i + 1}</span>
-      <span class="board-who"><b>${esc(e.name)}</b>${e.me ? ' <span class="board-you">vous</span>' : ''}<small>Niveau ${e.level} · ${questLabel}</small></span>
+      <span class="board-who"><b>${esc(e.name)}</b>${e.me ? ' <span class="board-you">toi</span>' : ''}<small>Niveau ${e.level} · ${questLabel}</small></span>
       <span class="board-xp">${e.xp} XP</span>
     </li>`;
   }).join('');

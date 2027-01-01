@@ -5,12 +5,12 @@ run-name: "AI triage (${{ inputs.report || 'latest' }})${{ inputs.dry_run && ' [
 # - prepare (lecture seule) : choisit le rapport, calcule les constats (session plantée, anomalies
 #   critiques nouvelles) et assemble le bundle donné au modèle ;
 # - llm (aucun jeton, aucun secret) : opencode PROPOSE dans `triage-output.json` (bugs analysés, un
-#   contenu mineur, une innovation majeure sourcée) ;
+#   contenu mineur, une innovation majeure sourcée ; les extensions viennent d'ai-research) ;
 # - publish (GITHUB_TOKEN) : scripts/ai/triage-publish.mjs valide, dédoublonne, plafonne, pose les
 #   labels de classe et lance ai-dev sur les issues mineures. Les constats calculés deviennent des
 #   issues même quand tous les modèles sont à sec.
-# Court-circuit du modèle si le rapport est sain et qu'une innovation a été proposée depuis moins de
-# 12 h ; sinon il tourne : le pipeline doit proposer une issue chaque jour.
+# Court-circuit du modèle si le rapport est sain et qu'une innovation ou une extension a été proposée
+# depuis moins de 12 h ; sinon il tourne : le pipeline doit proposer une issue chaque jour.
 # `dry_run` : publish affiche ce qu'il ferait, sans rien écrire.
 on:
   workflow_dispatch:
@@ -56,6 +56,10 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
+      # directive.mjs lit les modules TypeScript du jeu tels quels : Node 22 au moins.
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
       - name: récupérer les rapports de bots
         id: reports
         run: |
@@ -100,11 +104,13 @@ jobs:
           DIGEST="bot-reports/$REPORT_NAME/triage-digest.md"
           EVENTS="bot-reports/$REPORT_NAME/events.jsonl"
 
-          # Innovations en attente de décision, et celles proposées depuis moins de 12 h.
-          AMELIO=$(gh issue list --state open --label ai:amelioration --limit 100 --json createdAt \
-            -q '[length, ([.[] | select(now - (.createdAt | fromdateiso8601) < 43200)] | length)] | @tsv')
-          read -r OPEN_AMELIO RECENT_AMELIO <<< "$AMELIO"
-          SKIP_LLM=$(node scripts/ai/triage-publish.mjs skip-model "$SUMMARY" "$FORCE_TRIAGE" "$RECENT_AMELIO")
+          # Innovations en attente de décision ; innovations, puis extensions, proposées depuis moins de 12 h.
+          IDEAS=$(gh issue list --state all --limit 100 --json createdAt,state,labels -q '
+            def recent: map(select(now - (.createdAt | fromdateiso8601) < 43200)) | length;
+            def named(name): map(select(any(.labels[]; .name == name)));
+            [(named("ai:amelioration") | map(select(.state == "OPEN")) | length), (named("ai:amelioration") | recent), (named("extension") | recent)] | @tsv')
+          read -r OPEN_AMELIO RECENT_AMELIO RECENT_EXTENSION <<< "$IDEAS"
+          SKIP_LLM=$(node scripts/ai/triage-publish.mjs skip-model "$SUMMARY" "$FORCE_TRIAGE" "$((RECENT_AMELIO + RECENT_EXTENSION))")
 
           {
             echo "# Bundle de triage pré-calculé"
@@ -126,20 +132,22 @@ jobs:
             echo "## Constats calculés (déjà transformés en issues par le programme : ne pas les reproposer)"
             node scripts/ai/triage-publish.mjs findings "$SUMMARY" "$REPORT_NAME"
             echo ""
+            # Ce que le jeu contient et ce qui y manque : un contenu mineur comble un de ces trous.
+            node scripts/ai/directive.mjs | sed '/^## Identifiants pris/,$d' || echo "(inventaire du jeu indisponible)"
             echo "## Issues actuellement ouvertes (à dédoublonner strictement)"
             # Le titre d'une issue ouverte par un compte externe est masqué : « #N (externe) ».
             node scripts/ai/trust.mjs open-issues
           } > bot-reports/triage-bundle.md
           # Artefact des deux jobs suivants : le bundle et le rapport trié, pas toute la branche bot-reports.
           mkdir -p "$RUNNER_TEMP/bundle"
-          cp -r bot-reports/triage-bundle.md "bot-reports/$REPORT_NAME" "$RUNNER_TEMP/bundle/"
+          cp -R bot-reports/triage-bundle.md "bot-reports/$REPORT_NAME" "$RUNNER_TEMP/bundle/"
 
           echo "skip_llm=$SKIP_LLM" >> "$GITHUB_OUTPUT"
           {
             echo "### Triage \`$REPORT_NAME\`"
             if [ -f "$DIGEST" ]; then cat "$DIGEST"; fi
             if [ "$SKIP_LLM" = "true" ]; then
-              echo "- **Court-circuit rapide** : rapport sain, aucune anomalie et une proposition déjà faite il y a moins de 12 h (LLM économisé)."
+              echo "- **Court-circuit rapide** : rapport sain, aucune anomalie, et une innovation ou une extension déjà proposée il y a moins de 12 h (LLM économisé)."
             fi
           } >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@v4
@@ -229,6 +237,9 @@ jobs:
         with:
           name: triage-bundle
           path: bot-reports
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
       # Absent si le modèle a été court-circuité ou n'a rien écrit : seuls les constats calculés sont publiés.
       - uses: actions/download-artifact@v4
         if: needs.llm.result != 'skipped'
@@ -246,6 +257,7 @@ jobs:
           scripts/ai/act.sh gh label create ai --color 7057ff --description "Issue/PR produite par l'agent AI" --force
           scripts/ai/act.sh gh label create equilibrage --color 1D76DB --description 'Changement borne d une constante, prouve par la simulation' --force
           scripts/ai/act.sh gh label create contenu --color C2E0C6 --description 'Ajout mineur avec les mecaniques existantes' --force
+          scripts/ai/act.sh gh label create extension --color 0052CC --description 'Contenu ou fonctionnalite consequente, developpee automatiquement' --force
           # `bug` existe déjà sur le dépôt : sans --force, on garde le sien.
           scripts/ai/act.sh gh label create bug --color d73a4a --description 'Defaut prouve par un rapport' 2>/dev/null || true
           # La sortie du modèle est une donnée : validée par le programme, jamais exécutée.

@@ -1,71 +1,21 @@
-// Biomes, relief et couleur du sol côté rendu (PUR, testé : tests/biomes.test.ts). Le terrain se construit avant
-// l'arrivée du catalogue : contours des zones et positions des avant-postes sont donc COPIÉS de
-// server/src/gameplay.ts (parité testée : une zone ou un PNJ d'avant-poste ajouté au serveur sans copie ici fait
-// échouer le test). +X est à l'ouest, +Z au sud (cf. client/src/input.ts).
+// Biomes, relief et couleur du sol côté rendu (PUR, testé : tests/biomes.test.ts). La géographie (contours, routes,
+// eau, lieux) vient de geography.ts ; ici, seulement ce qu'elle devient à l'œil. +X est à l'ouest, +Z au sud.
 
-import { fbm, hash2, smoothstep } from './textures';
+import { CAMPS, DECKS, HAMLETS, OUTPOSTS, PATHS, POIS, POOLS, STREAM, WATER_LEVEL, ZONE_POLYS, type ZoneId } from './geography';
+import { fbm, hypot, smoothNoise, smoothstep } from './textures';
 import { pointInPolygon, type Pt } from './zones';
 
-export type ZoneBiome = 'lisiere' | 'bois-sombres' | 'landes' | 'falaises' | 'marais' | 'cretes';
-export type BiomeId = 'prairie' | ZoneBiome;
+export type BiomeId = 'prairie' | ZoneId;
 export type Rgb = [number, number, number];
 export type BiomeMix = Record<BiomeId, number>;
 
-export const BIOME_IDS: readonly BiomeId[] = ['prairie', 'lisiere', 'bois-sombres', 'landes', 'falaises', 'marais', 'cretes'];
-
-export const ZONE_POLYS: Record<ZoneBiome, ReadonlyArray<Pt>> = {
-  lisiere: [[12.9, -27.7], [18, -23], [21.9, -17.8], [25.2, -12.3], [28, -6.5], [30, 0], [30.5, 7], [28.7, 14], [24.7, 20], [19, 24.3], [12.5, 26.7], [8, 17.2], [11.7, 15], [14.8, 12], [17.1, 8.3], [18.5, 4.3], [19, 0], [18.5, -4.3], [17.1, -8.3], [14.8, -12], [11.7, -15], [8, -17.2]],
-  'bois-sombres': [[-25.3, -50], [-28.1, -40.1], [-35.3, -33.3], [-43, -28.3], [-52, -28.2], [-60.8, -28.9], [-71.4, -30.6], [-76.2, -40], [-73.3, -50], [-72.4, -58.5], [-69.2, -67.2], [-61.4, -72.7], [-52, -76.2], [-42.4, -73.2], [-37.5, -64.5], [-31.8, -58.4]],
-  landes: [[-42.8, -2], [-46.4, 9.4], [-55.5, 16.2], [-65.1, 19.5], [-75.1, 20.4], [-84.9, 16.7], [-91.5, 8.4], [-94.2, -2], [-93, -13.1], [-86.2, -22.4], [-75.3, -25.3], [-65.3, -22.6], [-56.8, -18.6], [-47.9, -12.6]],
-  falaises: [[-29, 44], [-30.9, 53.9], [-39.9, 58], [-48, 61], [-57.4, 60.3], [-62.9, 52.6], [-67, 44], [-65.1, 34.1], [-56.1, 30], [-48, 27], [-38.6, 27.7], [-33.1, 35.4]],
-  marais: [[34, 34], [44, 30], [56, 31], [68, 35], [78, 42], [80, 50], [74, 58], [68, 66], [58, 73], [47, 79], [36, 82], [26, 80], [19, 72], [17, 62], [20, 52], [25, 42]],
-  cretes: [[30, -38], [40, -33], [52, -32], [64, -35], [75, -41], [82, -48], [76, -57], [70, -64], [60, -72], [49, -79], [38, -83], [27, -82], [18, -76], [14, -66], [15, -55], [21, -45]],
-};
-
-/** PNJ d'avant-poste (hors village) : un petit décor fusionné les entoure, un sentier y mène. */
-export const OUTPOSTS: ReadonlyArray<{ npc: string; x: number; z: number; biome: ZoneBiome }> = [
-  { npc: 'npc-eclaireur', x: 19, z: 0, biome: 'lisiere' },
-  { npc: 'npc-garde', x: -50, z: -48, biome: 'bois-sombres' },
-  { npc: 'npc-ermite', x: -68, z: -2, biome: 'landes' },
-  { npc: 'npc-guetteur', x: -48, z: 44, biome: 'falaises' },
-  { npc: 'npc-passeuse', x: 31, z: 45, biome: 'marais' },
-  { npc: 'npc-veilleur', x: 26, z: -50, biome: 'cretes' },
-];
-
-/** Sentiers de terre : avenues du village, puis des portes vers les six avant-postes (fini le « + » rectiligne). */
-export const PATHS: ReadonlyArray<ReadonlyArray<Pt>> = [
-  [[-14.6, 0], [14.6, 0]],
-  [[0, -14.6], [0, 14.6]],
-  [[14.6, 0], [19, 0], [22, 6], [25, 16], [27, 28], [29, 38], [31, 45]],
-  [[19, 0], [22, -7], [24, -18], [24, -32], [25, -42], [26, -50]],
-  [[-14.6, 0], [-24, -1], [-34, -2], [-46, -3], [-58, -3], [-68, -2]],
-  [[-30, -2], [-36, -14], [-42, -28], [-47, -38], [-50, -48]],
-  [[-28, -2], [-31, 12], [-37, 26], [-43, 36], [-48, 44]],
-  [[0, 14.6], [3, 20], [12, 21], [25, 16]],
-  [[0, -14.6], [4, -21], [14, -24], [24, -26]],
-];
-
-export const WATER_LEVEL = -0.35;
-/** Mares creusées sous le niveau de l'eau : au sud du village, et celle du ponton de la passeuse. */
-export const POOLS: ReadonlyArray<{ x: number; z: number; r: number }> = [
-  { x: 6, z: 31, r: 4.6 },
-  { x: 35.5, z: 49.5, r: 4.4 },
-];
-/** Ruisseau de la mare vers le marais. */
-export const STREAM: ReadonlyArray<Pt> = [[8, 31], [14, 31.5], [20, 28.5], [26.5, 24.5], [32, 26], [38, 32]];
-
-export interface Deck { x: number; z: number; rot: number; len: number; width: number; top: number; rise: number }
-/** Planchers où l'on marche au-dessus de l'eau : pont en dos d'âne du sentier du marais, ponton de la passeuse. */
-export const DECKS: readonly Deck[] = [
-  { x: 26.4, z: 24.6, rot: Math.atan2(2, 12), len: 8.4, width: 2.2, top: 0.3, rise: 0.25 },
-  { x: 32.8, z: 46.8, rot: Math.PI / 4, len: 3.4, width: 1.3, top: 0.12, rise: 0 },
-];
+export const BIOME_IDS: readonly BiomeId[] = ['prairie', 'lisiere', 'bois-sombres', 'landes', 'falaises', 'marais', 'cretes', 'ruines'];
 
 export function segDistance(px: number, pz: number, ax: number, az: number, bx: number, bz: number): number {
   const vx = bx - ax, vz = bz - az;
   const len2 = vx * vx + vz * vz;
   const t = len2 > 0 ? Math.max(0, Math.min(1, ((px - ax) * vx + (pz - az) * vz) / len2)) : 0;
-  return Math.hypot(px - (ax + t * vx), pz - (az + t * vz));
+  return hypot(px - (ax + t * vx), pz - (az + t * vz));
 }
 
 export function polylineDistance(x: number, z: number, line: ReadonlyArray<Pt>): number {
@@ -77,46 +27,62 @@ export function polylineDistance(x: number, z: number, line: ReadonlyArray<Pt>):
 const bbox = (line: ReadonlyArray<Pt>): number[] => [
   Math.min(...line.map((q) => q[0])), Math.max(...line.map((q) => q[0])), Math.min(...line.map((q) => q[1])), Math.max(...line.map((q) => q[1])),
 ];
+const far = (b: number[], x: number, z: number, d: number): boolean => x < b[0] - d || x > b[1] + d || z < b[2] - d || z > b[3] + d;
 const PATH_BOXES = PATHS.map(bbox);
 const STREAM_BOX = bbox(STREAM);
-const far = (b: number[], x: number, z: number, d: number): boolean => x < b[0] - d || x > b[1] + d || z < b[2] - d || z > b[3] + d;
 
-/** Distance au sentier le plus proche ; au-delà de `maxD`, renvoie seulement une valeur ≥ maxD (calcul évité). */
+/** Distance à la route la plus proche ; au-delà de `maxD`, renvoie seulement une valeur ≥ maxD (calcul évité). */
 export function pathDistance(x: number, z: number, maxD = Infinity): number {
   let d = Infinity;
-  PATHS.forEach((p, i) => { if (!far(PATH_BOXES[i], x, z, maxD)) d = Math.min(d, polylineDistance(x, z, p)); });
+  for (let i = 0; i < PATHS.length; i++) if (!far(PATH_BOXES[i], x, z, maxD)) d = Math.min(d, polylineDistance(x, z, PATHS[i]));
   return d;
 }
 
-function streamDistance(x: number, z: number, maxD: number): number {
-  return far(STREAM_BOX, x, z, maxD) ? Infinity : polylineDistance(x, z, STREAM);
+/** Distance au lit du Vif, qui serpente et s'élargit au gré du bruit, sauf sous les ponts et pontons. */
+export function streamDistance(x: number, z: number, maxD: number): number {
+  if (far(STREAM_BOX, x, z, maxD + 5)) return Infinity;
+  let free = 1;
+  for (const d of DECKS) free = Math.min(free, smoothstep(7, 26, hypot(x - d.x, z - d.z)));
+  const bend = (salt: number): number => (fbm(x * 0.045 + salt, z * 0.045 + salt, 17, 2) - 0.5) * 17 * free;
+  return polylineDistance(x + bend(3), z + bend(50), STREAM) * (1 + (smoothNoise(x * 0.05 + 8, z * 0.05 + 8, 23) - 0.62) * 0.9 * free);
 }
 
-const BLEND = 4; // demi-largeur du fondu aux frontières (~8 unités en tout)
-const ZONES = Object.entries(ZONE_POLYS) as Array<[ZoneBiome, ReadonlyArray<Pt>]>;
-const BOXES = ZONES.map(([, p]) => [
-  Math.min(...p.map((q) => q[0])) - BLEND, Math.max(...p.map((q) => q[0])) + BLEND,
-  Math.min(...p.map((q) => q[1])) - BLEND, Math.max(...p.map((q) => q[1])) + BLEND,
-]);
+/** Distance signée au bord de l'étang le plus proche (négative dedans), aux rives irrégulières. */
+function poolDistance(x: number, z: number): number {
+  let d = Infinity;
+  for (const p of POOLS) {
+    const r = hypot(x - p.x, z - p.z);
+    if (r < p.r + 14) d = Math.min(d, r - p.r * (0.82 + 0.36 * smoothNoise(x * 0.12 + 31, z * 0.12 + 31, 29)));
+  }
+  return d;
+}
 
-/** Poids de chaque biome en (x, z) : 1 au cœur d'une zone, fondu sur ~8 unités ; « prairie » complète à 1. */
-export function biomeMix(x: number, z: number): BiomeMix {
-  const out: BiomeMix = { prairie: 0, lisiere: 0, 'bois-sombres': 0, landes: 0, falaises: 0, marais: 0, cretes: 0 };
+const BLEND = 12; // demi-largeur du fondu aux frontières
+const WOBBLE = 15; // les frontières ondulent : une lisière n'est pas un polygone
+const ZONES = Object.entries(ZONE_POLYS) as Array<[ZoneId, ReadonlyArray<Pt>]>;
+const BOXES = ZONES.map(([, p]) => bbox(p));
+
+let lastMix: Readonly<BiomeMix> | null = null, lastX = 0, lastZ = 0;
+/** Poids de chaque biome en (x, z) : 1 au cœur d'une zone, fondu à sa frontière ; « prairie » complète à 1. */
+export function biomeMix(x: number, z: number): Readonly<BiomeMix> {
+  if (lastMix && x === lastX && z === lastZ) return lastMix; // hauteur puis couleur du même point : un seul calcul
+  const out: BiomeMix = { prairie: 0, lisiere: 0, 'bois-sombres': 0, landes: 0, falaises: 0, marais: 0, cretes: 0, ruines: 0 };
+  const wx = x + (smoothNoise(x * 0.055 + 7, z * 0.055 + 7, 5) - 0.5) * WOBBLE;
+  const wz = z + (smoothNoise(x * 0.055 + 90, z * 0.055 + 90, 6) - 0.5) * WOBBLE;
   let sum = 0;
-  ZONES.forEach(([id, poly], k) => {
-    const b = BOXES[k];
-    if (x < b[0] || x > b[1] || z < b[2] || z > b[3]) return;
+  for (let k = 0; k < ZONES.length; k++) {
+    if (far(BOXES[k], wx, wz, BLEND)) continue;
+    const [id, poly] = ZONES[k];
     let d = Infinity;
-    for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) d = Math.min(d, segDistance(x, z, poly[j][0], poly[j][1], poly[i][0], poly[i][1]));
-    const inside = pointInPolygon(x, z, poly);
-    if (!inside && d > BLEND) return;
-    const w = smoothstep(-BLEND, BLEND, inside ? d : -d);
+    for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) d = Math.min(d, segDistance(wx, wz, poly[j][0], poly[j][1], poly[i][0], poly[i][1]));
+    const w = smoothstep(-BLEND, BLEND, pointInPolygon(wx, wz, poly) ? d : -d);
     out[id] = w;
     sum += w;
-  });
+  }
   if (sum > 1) for (const k of BIOME_IDS) out[k] /= sum;
   else out.prairie = 1 - sum;
-  return out;
+  lastX = x; lastZ = z;
+  return lastMix = out;
 }
 
 /** Tirage pondéré d'un biome (roll dans [0, 1[) : la végétation suit le mélange des frontières. */
@@ -126,77 +92,126 @@ export function pickBiome(mix: BiomeMix, roll: number): BiomeId {
   return 'prairie';
 }
 
-/** Collines de base (bruit), sans aplanissement ni biome. */
-function hills(x: number, z: number, seed: number): number {
-  return (fbm(x * 0.022 + 100, z * 0.022 + 100, seed) - 0.46) * 8.4 + (fbm(x * 0.055 + 40, z * 0.055 + 40, seed + 7, 3) - 0.48) * 2.1;
+const STEP = 2.7; // hauteur d'une terrasse des Falaises
+
+/** Lignes de crête : 1 sur la crête, ~0,4 entre deux. */
+function ridge(x: number, z: number, seed: number): number {
+  return 1 - Math.abs(2 * fbm(x * 0.021 + 3, z * 0.021 + 3, seed + 19, 3) - 1);
 }
 
-const STEP = 1.6; // hauteur d'une terrasse des Falaises
-
-/** Lignes de crête (1 sur la crête, ~0,4 entre deux) : relief et affleurements d'ardoise des Crêtes. */
-function ridge(x: number, z: number, seed: number): number {
-  return 1 - Math.abs(2 * fbm(x * 0.05 + 3, z * 0.05 + 3, seed + 19, 3) - 1);
+/** Niveau de terrasse (continu) des Falaises : la partie entière est le replat, la fraction la contremarche. */
+function terrace(x: number, z: number, seed: number): number {
+  return Math.max(0, (fbm(x * 0.017 + 21, z * 0.017 + 21, seed + 23, 3) - 0.24) * 7.5);
 }
 
 /**
- * Relief propre aux biomes, en deux parts : `base` (plateau des Crêtes, terrasses des Falaises) que les sentiers
- * suivent, et `detail` (collines, mares du marais) qu'ils adoucissent.
+ * Relief propre aux biomes, en deux parts : `base`, que les routes suivent, et `detail` (collines, crêtes, chaos),
+ * qu'elles adoucissent. `road` = distance à la route la plus proche.
  */
-function biomeRelief(x: number, z: number, seed: number, mix: BiomeMix): { base: number; detail: number } {
-  const h = hills(x, z, seed);
-  let base = 0;
-  let detail = h * (mix.prairie + mix.lisiere + mix['bois-sombres']) + h * 0.55 * mix.landes;
+function biomeRelief(x: number, z: number, seed: number, mix: BiomeMix, road: number): { base: number; detail: number } {
+  // Grandes ondulations (~130 u), bosses (~45 u), rides (~14 u) ; les creux sont aplatis pour rester hors d'eau.
+  const h = (fbm(x * 0.0078 + 50, z * 0.0078 + 50, seed, 2) - 0.5) * 13 + (fbm(x * 0.022 + 100, z * 0.022 + 100, seed + 3, 3) - 0.5) * 6.5
+    + (smoothNoise(x * 0.07 + 40, z * 0.07 + 40, seed + 7) - 0.5) * 1.1;
+  const land = h > 0 ? h : h * 0.3;
+  const wild = smoothstep(7, 36, road);
+  const grass = mix.prairie + mix.lisiere;
+  let base = grass * 0.9;
+  let detail = grass * land;
+  if (mix.prairie > 0) detail += mix.prairie * wild * smoothstep(0.56, 0.82, fbm(x * 0.0165 + 12, z * 0.0165 + 12, seed + 11, 3)) * 13; // mamelons sauvages, loin des routes
+  if (mix['bois-sombres'] > 0) { base += mix['bois-sombres'] * 1.8; detail += mix['bois-sombres'] * land * 1.25; }
+  if (mix.landes > 0) { base += mix.landes * 2.3; detail += mix.landes * h * 0.5; }
   if (mix.falaises > 0) {
-    // Terrasses : replats séparés par des contremarches raides (30 % de la largeur d'un gradin)
-    const k = Math.max(0, (fbm(x * 0.045 + 21, z * 0.045 + 21, seed + 23, 3) - 0.3) * 14) / STEP;
-    const frac = k - Math.floor(k);
-    base += (Math.floor(k) + smoothstep(0.7, 1, frac)) * STEP * mix.falaises;
+    // Replats séparés par des contremarches raides ; une route les prend en rampe
+    const k = terrace(x, z, seed);
+    const stepped = Math.floor(k) + smoothstep(0.66, 1, k - Math.floor(k));
+    base += (1.2 + (stepped + (k - stepped) * (1 - smoothstep(2, 9, road))) * STEP) * mix.falaises;
   }
   if (mix.cretes > 0) {
     const r = ridge(x, z, seed);
-    base += (2.2 + 2.2 * smoothstep(-0.5, 2.5, h) + 3.2 * r * r * r) * mix.cretes;
+    base += (5.2 + Math.max(0, h) * 0.6) * mix.cretes;
+    detail += r * r * r * r * 10 * (0.35 + 0.65 * wild) * mix.cretes;
   }
+  if (mix.ruines > 0) { base += 3.4 * mix.ruines; detail += land * 0.35 * mix.ruines; }
   if (mix.marais > 0) {
-    const pools = smoothstep(0.55, 0.66, fbm(x * 0.085 + 9, z * 0.085 + 9, seed + 31, 3));
-    base += 0.1 * mix.marais;
-    detail += (Math.max(0, h) * 0.12 - pools * 0.78) * mix.marais;
+    const pools = smoothstep(0.53, 0.64, fbm(x * 0.045 + 9, z * 0.045 + 9, seed + 31, 3));
+    base += 0.12 * mix.marais;
+    detail += (Math.max(0, h) * 0.1 - pools * 1.5) * mix.marais;
   }
   return { base, detail };
 }
 
-const outpostCache = new Map<number, number[]>();
-function outpostHeights(seed: number): number[] {
-  let hs = outpostCache.get(seed);
+/** Terrains aplanis : hameaux (niveau 0, comme le village), avant-postes, lieux-dits, repaires d'élites ; les camps à moitié seulement. */
+const SITES: ReadonlyArray<{ x: number; z: number; r0: number; r1: number; k: number; level?: number }> = [
+  ...HAMLETS.map((h) => ({ x: h.x, z: h.z, r0: h.r, r1: h.r + 16, k: 1, level: 0 })),
+  ...OUTPOSTS.map((o) => ({ x: o.x, z: o.z, r0: 6, r1: 15, k: 1 })),
+  ...POIS.filter((p) => p.kind !== 'pont' && p.kind !== 'ponton' && p.kind !== 'statue').map((p) => ({ x: p.x, z: p.z, r0: p.kind === 'cathedrale' ? 11 : 6, r1: p.kind === 'cathedrale' ? 20 : 14, k: 1 })),
+  ...CAMPS.map((c) => ({ x: c.x, z: c.z, r0: c.r < 6 ? 7 : c.r * 0.8, r1: c.r + 9, k: c.r < 6 ? 1 : 0.6 })),
+];
+const siteCache = new Map<number, number[]>();
+function siteLevels(seed: number): number[] {
+  let hs = siteCache.get(seed);
   if (!hs) {
-    hs = OUTPOSTS.map((o) => { const r = biomeRelief(o.x, o.z, seed, biomeMix(o.x, o.z)); return Math.max(-0.2, r.base + r.detail * 0.28); });
-    outpostCache.set(seed, hs);
+    hs = SITES.map((s) => {
+      if (s.level !== undefined) return s.level;
+      const r = biomeRelief(s.x, s.z, seed, biomeMix(s.x, s.z), pathDistance(s.x, s.z, 36));
+      return Math.max(0.1, r.base + r.detail * 0.35);
+    });
+    siteCache.set(seed, hs);
   }
   return hs;
 }
 
+/** Ce qui se tient près du rivage repousse la mer : ni camp, ni avant-poste, ni lieu-dit (hors pontons) dans l'eau. */
+const CAPES = [...CAMPS, ...OUTPOSTS, ...POIS.filter((p) => p.kind !== 'ponton')].filter((s) => hypot(s.x, s.z) > 215);
+
+/** Distance signée au trait de côte (u) : négative à terre, positive en mer. Baies et caps, jamais au-delà du monde. */
+function seaDistance(x: number, z: number, seed: number): number {
+  const r = hypot(x, z);
+  const bay = (fbm(x * 0.0105 + 9, z * 0.0105 + 9, seed + 41, 2) - 0.5) * 78 + (fbm(x * 0.04 + 9, z * 0.04 + 9, seed + 44, 2) - 0.5) * 14;
+  let sea = Math.max(r - 283 - bay, (r - 301) * 1.5);
+  for (const c of CAPES) {
+    const d = hypot(x - c.x, z - c.z);
+    if (d < 56) sea = Math.min(sea, Math.max(d - 24, r - 296)); // plus loin, le fond est déjà au plus bas : pas de marche
+  }
+  return sea;
+}
+
 /**
- * Hauteur du terrain : plane au cœur du village (r ≤ 14,5), relief des biomes au-delà, sentiers adoucis, replat
- * autour des avant-postes, mares, ruisseau et tourbières du marais sous le niveau de l'eau ; ailleurs de légers
- * creux (≥ −0,25, au-dessus de l'eau) au lieu d'un sol raboté à zéro.
+ * Hauteur du terrain : plane au cœur du village (r ≤ 14,5), relief des biomes au-delà, routes adoucies, replats des
+ * hameaux et des lieux, vallée du Vif, étangs et tourbières sous le niveau de l'eau, puis plages ou falaises et la mer.
  */
-export function reliefHeight(x: number, z: number, seed: number, radius: number): number {
-  const dist = Math.hypot(x, z);
-  const villageBlend = smoothstep(14.5, 28, dist);
-  if (villageBlend <= 0.0001) return 0;
+export function reliefHeight(x: number, z: number, seed: number): number {
+  const dist = hypot(x, z);
+  const inland = smoothstep(14.5, 34, dist);
+  if (inland <= 0.0001) return 0;
   const mix = biomeMix(x, z);
-  const { base, detail } = biomeRelief(x, z, seed, mix);
-  const flat = dist < radius * 0.98 ? 1 - smoothstep(1.4, 4.2, pathDistance(x, z, 4.2)) : 0;
-  let h = base + detail * (1 - 0.72 * flat);
-  if (h < 0 && mix.marais < 0.5) h = Math.max(-0.25, h * 0.35);
-  const ohs = outpostHeights(seed);
-  OUTPOSTS.forEach((o, i) => {
-    const f = 1 - smoothstep(4.5, 9.5, Math.hypot(x - o.x, z - o.z));
-    if (f > 0) h += (ohs[i] - h) * f;
-  });
-  let dip = 1 - smoothstep(0.9, 2.6, streamDistance(x, z, 2.6)); // ruisseau : ~3 u d'eau
-  for (const p of POOLS) dip = Math.max(dip, 1 - smoothstep(p.r - 1.2, p.r + 2.6, Math.hypot(x - p.x, z - p.z)));
-  if (dip > 0) h += (-0.62 - h) * dip;
-  return h * villageBlend;
+  const road = pathDistance(x, z, 36);
+  const { base, detail } = biomeRelief(x, z, seed, mix, road);
+  let h = (base + detail * (1 - 0.72 * (1 - smoothstep(1.8, 8, road)))) * inland;
+
+  const levels = siteLevels(seed);
+  for (let i = 0; i < SITES.length; i++) {
+    const s = SITES[i];
+    const dx = x - s.x, dz = z - s.z;
+    if (dx > s.r1 || dx < -s.r1 || dz > s.r1 || dz < -s.r1) continue;
+    h += (levels[i] - h) * (1 - smoothstep(s.r0, s.r1, hypot(dx, dz))) * s.k;
+  }
+
+  // Le Vif : une vallée douce, puis son lit ; les étangs et leurs berges
+  const stream = streamDistance(x, z, 30);
+  if (h > 0.2) h = 0.2 + (h - 0.2) * (1 - 0.92 * (1 - smoothstep(4, 30, stream)));
+  let dip = 1 - smoothstep(1.4, 4.6, stream);
+  dip = Math.max(dip, 1 - smoothstep(-3, 2.2, poolDistance(x, z)));
+  h += (-1.2 - h) * dip;
+
+  // Côte : longues plages, coupées de falaises où le plateau tombe d'un coup dans la mer
+  if (dist > 225) {
+    const sea = seaDistance(x, z, seed);
+    const cliff = smoothstep(0.5, 0.62, smoothNoise(x * 0.011 + 4, z * 0.011 + 4, seed + 43));
+    h += (0.3 - h) * smoothstep(-26 + 21 * cliff, -2, sea) * (h > 0.3 ? 1 : 0);
+    h -= smoothstep(-3, 32, sea) * 7;
+  }
+  return h;
 }
 
 /** Hauteur du plancher (pont, ponton) en (x, z), ou −Infinity hors plancher. */
@@ -206,7 +221,7 @@ export function deckHeight(x: number, z: number): number {
     const dx = x - d.x, dz = z - d.z;
     const s = Math.sin(d.rot), c = Math.cos(d.rot);
     const along = Math.abs(dx * s + dz * c) / (d.len / 2);
-    if (along <= 1 && Math.abs(dx * c - dz * s) <= d.width / 2) top = Math.max(top, d.top - d.rise * along);
+    if (along <= 1 && Math.abs(dx * c - dz * s) <= d.width / 2) top = Math.max(top, d.top - d.rise * along * along);
   }
   return top;
 }
@@ -215,64 +230,95 @@ const mixRgb = (a: Rgb, b: Rgb, t: number): Rgb => {
   const k = t < 0 ? 0 : t > 1 ? 1 : t;
   return [a[0] + (b[0] - a[0]) * k, a[1] + (b[1] - a[1]) * k, a[2] + (b[2] - a[2]) * k];
 };
-const c01 = (v: number): number => (v < 0 ? 0 : v > 1 ? 1 : v);
 
-// Palette (couleurs de sommet du sol) : la prairie et la Lisière gardent les verts d'origine.
-const GRASS_SUN: Rgb = [0.38, 0.64, 0.25];
-const GRASS_RICH: Rgb = [0.24, 0.48, 0.2];
-const MOSS: Rgb = [0.18, 0.37, 0.16];
-const CLOVER: Rgb = [0.46, 0.63, 0.24];
-const ROCK: Rgb = [0.42, 0.43, 0.46];
-const SNOW: Rgb = [0.92, 0.94, 0.97];
-const DIRT: Rgb = [0.46, 0.37, 0.25];
-const SAND: Rgb = [0.68, 0.58, 0.39];
-const MOSS_DARK: Rgb = [0.2, 0.33, 0.15];
-const EARTH: Rgb = [0.36, 0.27, 0.17];
-const HEATHER: Rgb = [0.44, 0.37, 0.46];
-const DRY_GRASS: Rgb = [0.47, 0.46, 0.33];
-const OCHRE: Rgb = [0.66, 0.5, 0.3];
-const CLIFF: Rgb = [0.55, 0.5, 0.45];
-const MARSH: Rgb = [0.33, 0.38, 0.19];
-const MUD: Rgb = [0.37, 0.32, 0.2];
-const MUD_WET: Rgb = [0.24, 0.22, 0.14];
-const SNOW_BLUE: Rgb = [0.84, 0.89, 0.97];
-const SLATE: Rgb = [0.36, 0.39, 0.46];
+const GRASS_SUN: Rgb = [0.52, 0.57, 0.25];
+const GRASS_RICH: Rgb = [0.31, 0.44, 0.19];
+const GRASS_DEEP: Rgb = [0.22, 0.35, 0.18];
+const GRASS_DRY: Rgb = [0.62, 0.57, 0.32];
+const FOREST: Rgb = [0.21, 0.3, 0.14];
+const LITTER: Rgb = [0.35, 0.27, 0.16];
+const HEATHER: Rgb = [0.46, 0.34, 0.44];
+const MOOR: Rgb = [0.45, 0.43, 0.27];
+const OCHRE: Rgb = [0.62, 0.52, 0.31];
+const CLIFF: Rgb = [0.6, 0.52, 0.43];
+const MARSH: Rgb = [0.33, 0.37, 0.19];
+const MUD: Rgb = [0.3, 0.26, 0.17];
+const SNOW: Rgb = [0.8, 0.86, 0.96];
+const SLATE: Rgb = [0.4, 0.44, 0.52];
+const ASH_GRASS: Rgb = [0.35, 0.39, 0.34];
+const ASH: Rgb = [0.38, 0.36, 0.37];
+const ROCK: Rgb = [0.5, 0.49, 0.47];
+const SAND: Rgb = [0.76, 0.66, 0.47];
+const WRECK = POIS.find((p) => p.kind === 'epave')!; // échouée sur sa langue de sable
 
-/** Couleur du sol en (x, z) pour une hauteur h : teinte de chaque biome fondue aux frontières, sentiers, berges. */
-export function groundColor(x: number, z: number, h: number, seed: number, radius: number): Rgb {
+/** Aspect du sol en un point : teinte, et part de terre, de roche et de grain fin (sable, neige) des textures. */
+export interface GroundLook { rgb: Rgb; dirt: number; rock: number; fine: number }
+
+export function groundLook(x: number, z: number, h: number, seed: number): GroundLook {
   const mix = biomeMix(x, z);
-  const macro = fbm(x * 0.05 + 17, z * 0.05 + 17, seed + 2, 3);
-  const tints: Array<[number, () => Rgb]> = [
-    [mix.prairie + mix.lisiere, () => {
-      let m = mixRgb(GRASS_RICH, GRASS_SUN, 0.35 + 0.55 * smoothstep(0.1, 2.4, h));
-      m = mixRgb(m, CLOVER, smoothstep(0.55, 0.85, macro) * 0.55);
-      m = mixRgb(m, MOSS, smoothstep(0.45, 0.15, macro) * 0.42);
-      return mixRgb(mixRgb(m, ROCK, smoothstep(2.9, 4.6, h)), SNOW, smoothstep(5.0, 6.4, h));
-    }],
-    [mix['bois-sombres'], () => mixRgb(MOSS_DARK, EARTH, smoothstep(0.42, 0.7, macro) * 0.7)],
-    [mix.landes, () => mixRgb(HEATHER, DRY_GRASS, smoothstep(0.35, 0.7, macro) * 0.5)],
-    [mix.falaises, () => {
-      const f = (((h / STEP) % 1) + 1) % 1; // contremarches des terrasses en roche, replats en ocre
-      return mixRgb(OCHRE, CLIFF, Math.max(smoothstep(0.06, 0.25, f) * (1 - smoothstep(0.8, 0.97, f)), smoothstep(0.6, 0.8, macro)));
-    }],
-    [mix.marais, () => mixRgb(mixRgb(MARSH, MUD, smoothstep(0.4, 0.65, macro)), MUD_WET, 1 - smoothstep(-0.45, 0, h))],
-    // Neige, ardoise affleurant sur les lignes de crête
-    [mix.cretes, () => mixRgb(SNOW_BLUE, SLATE, smoothstep(0.86, 0.96, ridge(x, z, seed)) * 0.85)],
-  ];
-  let c: Rgb = [0, 0, 0];
-  for (const [w, tint] of tints) {
-    if (w <= 0) continue;
-    const col = tint();
-    c = [c[0] + col[0] * w, c[1] + col[1] * w, c[2] + col[2] * w];
+  const macro = fbm(x * 0.028 + 17, z * 0.028 + 17, seed + 2, 3);
+  const patch = smoothNoise(x * 0.11 + 60, z * 0.11 + 60, seed + 5);
+  let r = 0, g = 0, b = 0, dirt = 0, rock = 0, fine = 0;
+  const add = (w: number, c: Rgb): void => { r += c[0] * w; g += c[1] * w; b += c[2] * w; };
+  const grass = mix.prairie + mix.lisiere;
+  if (grass > 0) {
+    let c = mixRgb(GRASS_RICH, GRASS_SUN, 0.2 + 0.6 * smoothstep(0.3, 5, h) + (patch - 0.5) * 0.5);
+    c = mixRgb(c, GRASS_DEEP, smoothstep(0.46, 0.26, macro) * 0.8);
+    c = mixRgb(c, GRASS_DRY, smoothstep(0.56, 0.74, macro) * 0.65 + mix.lisiere * 0.12);
+    const top = smoothstep(6, 9.5, h);
+    add(grass, mixRgb(c, ROCK, top * 0.7));
+    rock += grass * top * 0.8;
+    dirt += grass * smoothstep(0.7, 0.86, patch) * 0.35;
   }
-  const dist = Math.hypot(x, z);
-  if (dist < 13.5) c = mixRgb(c, GRASS_SUN, 0.3);
-  c = mixRgb(c, DIRT, (1 - smoothstep(0.9, 2.1, pathDistance(x, z, 2.1))) * 0.72);
-  // Berges : sable près de la mare et du ruisseau, vase dans le marais
-  let wet = 1 - smoothstep(1.8, 4.2, streamDistance(x, z, 4.2));
-  for (const p of POOLS) wet = Math.max(wet, 1 - smoothstep(p.r, p.r + 3.6, Math.hypot(x - p.x, z - p.z)));
-  c = mixRgb(c, mix.marais > 0.5 ? MUD_WET : SAND, wet * 0.75);
-  if (dist > radius) c = mixRgb(c, SAND, (1 - smoothstep(0.05, 0.55, h)) * 0.82); // grève au bord de la mer
-  const v = (hash2(Math.floor(x * 1.5), Math.floor(z * 1.5), seed) - 0.5) * 0.04;
-  return [c01(c[0] + v), c01(c[1] + v), c01(c[2] + v)];
+  if (mix['bois-sombres'] > 0) {
+    const litter = smoothstep(0.46, 0.68, macro) * 0.7;
+    add(mix['bois-sombres'], mixRgb(FOREST, LITTER, litter));
+    dirt += mix['bois-sombres'] * litter;
+  }
+  if (mix.landes > 0) add(mix.landes, mixRgb(mixRgb(MOOR, HEATHER, smoothstep(0.4, 0.58, macro)), GRASS_DRY, smoothstep(0.6, 0.9, patch) * 0.4));
+  if (mix.falaises > 0) {
+    const k = terrace(x, z, seed);
+    const f = k - Math.floor(k); // contremarches en roche, replats d'herbe sèche
+    const bare = Math.max(smoothstep(0.58, 0.72, f), smoothstep(0.58, 0.72, macro) * 0.7);
+    add(mix.falaises, mixRgb(mixRgb(OCHRE, GRASS_DRY, patch), CLIFF, bare));
+    rock += mix.falaises * bare;
+  }
+  if (mix.marais > 0) {
+    const mud = Math.max(smoothstep(0.42, 0.64, macro) * 0.7, 1 - smoothstep(-0.5, 0.05, h));
+    add(mix.marais, mixRgb(MARSH, MUD, mud));
+    dirt += mix.marais * mud * 0.8;
+  }
+  if (mix.cretes > 0) {
+    const bare = smoothstep(0.86, 0.96, ridge(x, z, seed)) * 0.85;
+    add(mix.cretes, mixRgb(SNOW, SLATE, bare));
+    rock += mix.cretes * bare;
+    fine += mix.cretes * (1 - bare);
+  }
+  if (mix.ruines > 0) {
+    const ash = smoothstep(0.4, 0.62, macro);
+    add(mix.ruines, mixRgb(ASH_GRASS, ASH, ash));
+    dirt += mix.ruines * ash * 0.8;
+  }
+  let rgb: Rgb = [r, g, b];
+  // Berges : herbe grasse, puis vase ou gravier au ras de l'eau
+  let wet = 1 - smoothstep(3.4, 9, streamDistance(x, z, 9));
+  wet = Math.max(wet, 1 - smoothstep(0, 6, poolDistance(x, z)));
+  if (wet > 0) {
+    rgb = mixRgb(rgb, mix.cretes > 0.5 ? SNOW : GRASS_RICH, wet * 0.5);
+    const edge = 1 - smoothstep(-0.5, 0.05, h);
+    rgb = mixRgb(rgb, mix.marais > 0.5 ? MUD : [0.5, 0.45, 0.34], edge * wet);
+    dirt = Math.max(dirt, edge * wet);
+  }
+  if (hypot(x, z) > 225) {
+    const shore = Math.max(smoothstep(-22, -9, seaDistance(x, z, seed)) * (1 - smoothstep(1, 2.4, h)), 1 - smoothstep(9, 17, hypot(x - WRECK.x, z - WRECK.z)));
+    rgb = mixRgb(rgb, SAND, shore);
+    dirt *= 1 - shore; rock *= 1 - shore; fine = Math.max(fine, shore);
+  }
+  return { rgb, dirt: Math.min(1, dirt), rock: Math.min(1, rock), fine: Math.min(1, fine) };
 }
+
+/** Couleur du sol en (x, z) pour une hauteur h (sommets du terrain, herbe, carte). */
+export function groundColor(x: number, z: number, h: number, seed: number): Rgb { return groundLook(x, z, h, seed).rgb; }
+
+/** Sol sous l'eau (mer, rivière, étangs, tourbières) : rien n'y pousse, sauf les roseaux au bord. */
+export const underwater = (h: number): boolean => h < WATER_LEVEL;

@@ -7,11 +7,11 @@ export interface ShortcutDef { id: string; name: string; mark: ShortcutMark; a: 
 export const SHORTCUT_RANGE = 4, SHORTCUT_CHANNEL_MS = 1_500, SHORTCUT_COMBAT_MS = 5_000, SHORTCUT_PREFIX = 'shortcut:';
 const end = (zone: string, zoneName: string, x: number, z: number): ShortcutEnd => ({ zone, zoneName, x, z });
 export const SHORTCUTS: readonly ShortcutDef[] = [
-  { id: 'sentier-lisiere-bois', name: 'Sentier des sous-bois', mark: 'poteaux', a: end('lisiere', 'Lisière de Clairière', 11.7, -18.5), b: end('bois-sombres', 'Bois des Ombres', -31.8, -41.6) },
-  { id: 'sentier-bois-landes', name: 'Corde des landes', mark: 'corde', a: end('bois-sombres', 'Bois des Ombres', -68.6, -33.4), b: end('landes', 'Landes de Brume', -72.3, -20.7) },
-  { id: 'sentier-landes-falaises', name: 'Cairn des falaises', mark: 'cairn', a: end('landes', 'Landes de Brume', -58, 13.1), b: end('falaises', 'Falaises du Sud', -50.2, 32) },
-  { id: 'sentier-falaises-marais', name: 'Passerelle du marais', mark: 'poteaux', a: end('falaises', 'Falaises du Sud', -34.3, 51.1), b: end('marais', 'Marais du Couchant', 20.9, 61.1) },
-  { id: 'sentier-marais-cretes', name: 'Corde des crêtes', mark: 'corde', a: end('marais', 'Marais du Couchant', 44.4, 34), b: end('cretes', 'Crêtes de Givre', 48.5, -36.2) },
+  { id: 'sentier-lisiere-bois', name: 'Sentier des sous-bois', mark: 'poteaux', a: end('lisiere', 'Lisière de Clairière', 34, -56), b: end('bois-sombres', 'Bois des Ombres', -119, -101) },
+  { id: 'sentier-bois-landes', name: 'Corde des landes', mark: 'corde', a: end('bois-sombres', 'Bois des Ombres', -152, -92), b: end('landes', 'Landes de Brume', -170, -47) },
+  { id: 'sentier-landes-falaises', name: 'Cairn des falaises', mark: 'cairn', a: end('landes', 'Landes de Brume', -185, 40), b: end('falaises', 'Falaises du Sud', -152, 118) },
+  { id: 'sentier-falaises-marais', name: 'Passerelle du marais', mark: 'poteaux', a: end('falaises', 'Falaises du Sud', -98, 127), b: end('marais', 'Marais du Couchant', 73, 148) },
+  { id: 'sentier-marais-cretes', name: 'Corde des crêtes', mark: 'corde', a: end('marais', 'Marais du Couchant', 106, 109), b: end('cretes', 'Crêtes de Givre', 109, -113) },
 ];
 export const shortcutById = (id: string): ShortcutDef | null => SHORTCUTS.find((s) => s.id === id) ?? null;
 export const shortcutOther = (s: ShortcutDef, at: 0 | 1): ShortcutEnd => (at === 0 ? s.b : s.a);

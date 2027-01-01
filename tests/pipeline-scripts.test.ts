@@ -3,10 +3,11 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import { execFileSync } from 'node:child_process';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
-import { cleanSummary, devGate, isTrusted, issueContext, issueLine, prFeedback } from '../scripts/ai/trust.mjs';
+import { cleanSummary, devGate, isTrusted, issueContext, issueLine, lastPlan, prFeedback } from '../scripts/ai/trust.mjs';
 import { candidates, deadModels } from '../scripts/ai/probe-catalog.mjs';
-import { MAX_LINES, MAX_UNTESTED_LINES, decideMerge, isProtectedPath, judgeBalance, reviewVerdict, smokeState, touchesReferenceBot } from '../scripts/ai/merge-guard.mjs';
-import { CAPS, computeFindings, fingerprintOf, planIssues, similarTitles, skipModel } from '../scripts/ai/triage-publish.mjs';
+import { MAX_CONTENT_LINES, MAX_LINES, MAX_UNTESTED_LINES, REGRESSION, decideMerge, isProtectedPath, judgeBalance, needsContentRun, reviewVerdict, smokeState, touchesReferenceBot } from '../scripts/ai/merge-guard.mjs';
+import { CAPS, MAX_OPEN_EXTENSIONS, computeFindings, extensionHold, fingerprintOf, parseProposal, planIssues, similarTitles, skipModel, themeOf } from '../scripts/ai/triage-publish.mjs';
+import { THEMES, loadGame, pickAudit, pickTheme, stockReport, takeStock, takenIds } from '../scripts/ai/directive.mjs';
 
 const root = resolve(import.meta.dirname, '..');
 
@@ -53,6 +54,16 @@ describe('texte de confiance pour les agents (scripts/ai/trust.mjs)', () => {
     expect(md).toContain('Ajoute un test');
     expect(md).toContain('checks en échec');
     expect(md).not.toContain('externe');
+  });
+
+  it('plan d\'une extension : les cases de la dernière passe inachevée, et d\'elle seule', () => {
+    const note = (author: object, body: string) => ({ ...author, body });
+    const first = note(bot, '<!-- ai-unfinished --> passe 1/6\n\n- [x] données\n- [ ] textes');
+    const second = note(bot, '<!-- ai-unfinished --> passe 2/6\n\nPlan :\n- [x] données\n  - [X] copies\n- [ ] tests');
+    expect(lastPlan([first, second, note(owner, '- [ ] pas un plan'), note(stranger, '<!-- ai-unfinished -->\n- [ ] piégé')])).toBe('- [x] données\n  - [X] copies\n- [ ] tests');
+    // Une passe plus récente sans plan ne ressort pas l'ancien.
+    expect(lastPlan([first, note(bot, '<!-- ai-unfinished --> passe 2/6')])).toBe('');
+    expect(lastPlan([])).toBe('');
   });
 
   it('bundle de triage : le titre d\'une issue externe est masqué', () => {
@@ -247,6 +258,41 @@ describe('garde-fous d\'auto-merge (scripts/ai/merge-guard.mjs)', () => {
     expect(pr([file('server/src/protocol.ts', 101), file('client/src/protocol.ts', 100), file('tests/sync.test.ts', 20)])).toMatchObject({ action: 'human', rule: 3 });
   });
 
+  it('règle 3, contenu : une PR faite de modules de contenu monte à 1 500 lignes, si la simulation a tourné pour elle', () => {
+    const pack = (n: number) => [
+      file('server/src/gameplay.ts', n - 60), file('server/cloudflare/src/gameplay.ts', n - 60),
+      // Trois copies de la géographie : une seule est comptée.
+      file('server/src/geography.ts', 40), file('server/cloudflare/src/geography.ts', 40), file('client/src/geography.ts', 40),
+      file('client/src/npc-models.ts', 20), file('tests/gameplay.test.ts', 90), file('docs/UNIVERS.md', 60), file('PATCH_NOTES.md', 6),
+    ];
+    const played = { balance: { confirmed: true, regression: true } };
+    expect(needsContentRun(pack(MAX_LINES))).toBe(false);
+    expect(needsContentRun(pack(MAX_LINES + 1))).toBe(true);
+    expect(pr(pack(MAX_CONTENT_LINES), played).action).toBe('merge');
+    expect(pr(pack(MAX_CONTENT_LINES + 1), played)).toMatchObject({ action: 'human', rule: 3 });
+    // Sans simulation, ou avec celle d'une PR d'équilibrage : plafond ordinaire.
+    expect(pr(pack(300))).toMatchObject({ action: 'human', rule: 3 });
+    expect(pr(pack(300), { balance: { confirmed: true } })).toMatchObject({ action: 'human', rule: 3 });
+    // Une ligne de moteur, d'interface, ou un module de contenu renommé : plafond ordinaire.
+    for (const extra of [file('server/src/engine.ts'), file('client/src/hud.ts'), file('client/src/biomes.ts', 1, 0, 'client/src/world.ts')]) {
+      expect(needsContentRun([...pack(300), extra]), extra.filename).toBe(false);
+      expect(pr([...pack(300), extra], played), extra.filename).toMatchObject({ action: 'human', rule: 3 });
+    }
+    // Les autres règles s'appliquent : tests exigés, simulation qui décroche, review.
+    expect(pr(pack(300).filter((f) => !f.filename.startsWith('tests/')), played)).toMatchObject({ action: 'dev', rule: 5 });
+    expect(pr(pack(300), { balance: { confirmed: false, regression: true, detail: 'deathsPerHour sort de sa fourchette' } })).toMatchObject({ action: 'dev', rule: 7 });
+    expect(pr(pack(300), { ...played, verdict: 'request_changes' })).toMatchObject({ action: 'dev', rule: 8 });
+  });
+
+  it('règle 5 : une PR qui corrige un bug a son test, dès la première ligne', () => {
+    const fix = [file('server/src/engine.ts', 1, 1), file('server/cloudflare/src/engine.ts', 1, 1)];
+    expect(pr(fix).action).toBe('merge');
+    expect(pr(fix, { bug: true })).toMatchObject({ action: 'dev', rule: 5, reason: expect.stringContaining('non-régression') });
+    expect(pr([...fix, file('tests/engine.test.ts', 9)], { bug: true }).action).toBe('merge');
+    // Un bug qui ne se reproduit pas, ou une coquille de documentation : pas de code, pas de test.
+    expect(pr([file('docs/GAMEPLAY.md', 2, 2)], { bug: true }).action).toBe('merge');
+  });
+
   it('règle 5 : plus de 10 lignes de code sans test → renvoi à ai-dev', () => {
     const code = (n: number) => [file('client/src/hud.ts', n)];
     expect(pr(code(MAX_UNTESTED_LINES)).action).toBe('merge');
@@ -330,6 +376,19 @@ describe('garde-fous d\'auto-merge (scripts/ai/merge-guard.mjs)', () => {
       expect(judgeBalance(run(null), run(5.1), target)).toMatchObject({ confirmed: false, detail: 'mobs.sanglier.ttkS ? → 5.1, écart ? → 0.1 (la moitié au moins attendue)' });
     });
 
+    it('PR de contenu : aucun indicateur visé, et seul un vrai décrochage la retient (plus de 20 % au-delà de la borne)', () => {
+      const deaths = (value: number) => [{ id: 'morts', path: 'deathsPerHour', value, min: 0.5, max: 3, ok: value >= 0.5 && value <= 3 }];
+      const ok = { confirmed: true, detail: 'aucun indicateur ne sort de sa fourchette' };
+      expect(judgeBalance(deaths(1.5), deaths(2.9), REGRESSION)).toEqual(ok);
+      // Le bruit d'une seule graine fait sortir un indicateur de quelques pour cent.
+      expect(judgeBalance(deaths(2.9), deaths(3.5), REGRESSION)).toEqual(ok);
+      expect(judgeBalance(deaths(0.55), deaths(0.41), REGRESSION)).toEqual(ok);
+      expect(judgeBalance(deaths(2.9), deaths(3.7), REGRESSION)).toEqual({ confirmed: false, detail: 'deathsPerHour sort de sa fourchette (2.9 → 3.7)' });
+      expect(judgeBalance(deaths(0.55), deaths(0.39), REGRESSION).confirmed).toBe(false);
+      // Déjà hors fourchette à la base : l'affaire d'une issue d'équilibrage, pas de cette PR.
+      expect(judgeBalance(deaths(3.4), deaths(9), REGRESSION)).toEqual(ok);
+    });
+
     it('decide : les deux balance.json de la simulation A/B passent par la règle 7', () => {
       const dir = mkdtempSync(join(tmpdir(), 'ab-'));
       // Faux `gh` : la PR (un pas sur les PV du sanglier, copie Cloudflare, test) telle que l'API la rend.
@@ -363,6 +422,31 @@ describe('garde-fous d\'auto-merge (scripts/ai/merge-guard.mjs)', () => {
       expect(decide({ BALANCE_AB: join(dir, 'ab'), BALANCE_TARGET: target }).slice(0, 3)).toEqual([
         'action=dev', 'rule=7', 'reason=la simulation A/B ne confirme pas l\'effet attendu (simulation A/B sans résultat : tête)',
       ]);
+    });
+
+    it('content : ai-review demande si la PR est un gros contenu à simuler, puis decide lui ouvre le plafond', () => {
+      const dir = mkdtempSync(join(tmpdir(), 'contenu-'));
+      const files = (names: string[], additions: number) => JSON.stringify([...names, 'tests/gameplay.test.ts'].map((filename) => ({ filename, additions, deletions: 0 })));
+      const gh = (list: string) => writeFileSync(join(dir, 'gh'), `#!/usr/bin/env bash\ncase "$2" in\n  */files*) echo '${list}' ;;\n  */check-runs*) echo '{"check_runs":[]}' ;;\n  *) echo '{"changed_files":3,"head":{"repo":{"full_name":"o/r"}},"base":{"repo":{"full_name":"o/r"}}}' ;;\nesac\n`, { mode: 0o755 });
+      const guard = (args: string[], env: Record<string, string> = {}) => execFileSync(process.execPath, [resolve(root, 'scripts/ai/merge-guard.mjs'), ...args], {
+        encoding: 'utf8', env: { ...process.env, PATH: `${dir}:${process.env.PATH ?? ''}`, GITHUB_REPOSITORY: 'o/r', ...env }, stdio: ['ignore', 'pipe', 'pipe'],
+      }).trim().split('\n');
+      const judge = (env: Record<string, string>) => guard(['decide', '12', 'approve', 'success', 'a'.repeat(40)], env).slice(0, 2);
+      gh(files(['server/src/gameplay.ts', 'server/cloudflare/src/gameplay.ts'], 600));
+      expect(guard(['content', '12'])).toEqual(['true']);
+      for (const side of ['base', 'head']) {
+        mkdirSync(join(dir, 'ab', `balance-${side}`), { recursive: true });
+        writeFileSync(join(dir, 'ab', `balance-${side}`, 'balance.json'), JSON.stringify({ checks: run(4.8) }));
+      }
+      expect(judge({ BALANCE_AB: join(dir, 'ab'), BALANCE_TARGET: REGRESSION })).toEqual(['action=merge', 'rule=8']);
+      expect(judge({})).toEqual(['action=human', 'rule=3']);
+      gh(files(['server/src/gameplay.ts', 'server/src/engine.ts'], 600));
+      expect(guard(['content', '12'])).toEqual(['false']);
+      // Issue `bug` : aucun code sans test.
+      gh(JSON.stringify([{ filename: 'server/src/engine.ts', additions: 1, deletions: 1 }, { filename: 'a.md', additions: 1, deletions: 0 }, { filename: 'b.md', additions: 1, deletions: 0 }]));
+      expect(judge({ BUG: 'true' })).toEqual(['action=dev', 'rule=5']);
+      expect(judge({ BUG: 'false' })).toEqual(['action=merge', 'rule=8']);
+      expect(() => guard(['content', 'x'])).toThrow();
     });
   });
 
@@ -510,7 +594,7 @@ describe('triage en deux temps (scripts/ai/triage-publish.mjs)', () => {
     });
   });
 
-  it('court-circuit du modèle : seulement sur une collecte saine avec une innovation de moins de 12 h', () => {
+  it('court-circuit du modèle : seulement sur une collecte saine avec une innovation ou une extension de moins de 12 h', () => {
     const healthy = { mode: 'collect', status: 'collected', anomalyCount: 0, needsAiTriage: false };
     expect(skipModel(healthy, { recentInnovations: 1 })).toBe(true);
     // Le pipeline doit proposer chaque jour : sans innovation récente, le modèle tourne, quel que soit le nombre en attente.
@@ -613,13 +697,16 @@ describe('triage en deux temps (scripts/ai/triage-publish.mjs)', () => {
       expect(twice.rejected[0].reason).toBe('doublon dans cette exécution');
     });
 
-    it('décisions du propriétaire : le boss n\'est plus reproposé', () => {
-      const refused = plan([
-        proposal('innovation', 'Amélioration : activer le boss mondial', { sources: [wiki] }),
-        proposal('bug', 'Le Titan de la clairière n\'est jamais attaqué'),
-      ]);
-      expect(refused.create).toEqual([]);
-      expect(refused.rejected.map((r) => r.reason)).toEqual(Array(2).fill('sujet écarté par une décision du propriétaire'));
+    it('décisions du propriétaire : le boss mondial n\'est plus reproposé ; boss de zone et élites le sont', () => {
+      const refused = ['Amélioration : activer le boss mondial', 'Le Titan de la clairière n\'est jamais attaqué', 'Réactiver le boss de la clairière', 'World boss hebdomadaire', 'Un boss du monde pour les groupes'];
+      for (const title of refused) {
+        const { create, rejected } = plan([proposal('innovation', title, { sources: [wiki] })]);
+        expect(create, title).toEqual([]);
+        expect(rejected[0].reason, title).toBe('sujet écarté par une décision du propriétaire');
+      }
+      for (const title of ['Boss de zone : la Veuve des roseaux', 'Un boss de donjon sous Valombre', 'Élite des Crêtes : le harfang borgne']) {
+        expect(plan([proposal('innovation', title, { sources: [wiki] })]).create, title).toHaveLength(1);
+      }
     });
 
     it('innovation : au moins une source sur un hôte autorisé ; un contenu trop large est reclassé', () => {
@@ -634,6 +721,113 @@ describe('triage en deux temps (scripts/ai/triage-publish.mjs)', () => {
       expect(wide(['server/src/a.ts', 'server/src/b.ts', 'client/src/c.ts', 'client/src/d.ts']).create).toEqual([]);
       expect(wide(['server/src/protocol.ts'], [wiki]).create[0].labels).toEqual(['ai:candidate', 'ai:amelioration']);
       expect(wide(['server/src/gameplay.ts', 'server/cloudflare/src/gameplay.ts', 'tests/gameplay.test.ts', 'docs/GAMEPLAY.md']).create[0].labels).toContain('contenu');
+    });
+
+    describe('extension : une fiche complète, développée sans feu vert humain', () => {
+      const text = (ids = '`q-gue-farine`, `npc-berthe`', extra = '') => [
+        '# La farine du Gué', '', `Identifiants : ${ids}`, 'Fichiers : `server/src/gameplay.ts`, `client/src/npc-models.ts`', `Sources : ${wiki}`, '',
+        '## Intention', 'x'.repeat(3000), '## Histoire et ton', 'Berthe doute.', '## Déroulé joueur', '1. Parler.', '## Données', '- `q-gue-farine`, donnée par `npc-berthe`.',
+        '## Textes', '« Alors ? »', '## Étapes', '1. Les données.', "## Critères d'acceptation", '- La quête se termine.', extra,
+      ].join('\n');
+      const fiche = (...args: Parameters<typeof text>) => parseProposal(text(...args), 'extension');
+      const label = (state = 'open', hours = 30, extra: string[] = []) => ({ labels: ['extension', ...extra].map((name) => ({ name })), state, created_at: hoursAgo(hours) });
+
+      it('issue ouverte avec `ai:dev`, thème du jour noté par le programme', () => {
+        const { create, rejected } = plan([fiche()], { theme: 'chaine:lisiere' });
+        expect(rejected).toEqual([]);
+        expect(create[0]).toMatchObject({ kind: 'extension', dev: true, title: 'La farine du Gué', labels: ['ai:candidate', 'extension', 'ai:dev'] });
+        expect(themeOf(create[0].body)).toEqual({ theme: 'chaine', target: 'lisiere' });
+        expect(create[0].body).toContain(`## Sources\n- ${wiki}`);
+        // Une fiche ne se donne pas son thème : les commentaires HTML du modèle sont retirés.
+        expect(themeOf(plan([fiche(undefined, '<!-- theme:zone:1,2 -->')]).create[0].body)).toBeNull();
+      });
+
+      it('fiche incomplète : écartée avec son motif', () => {
+        const reason = (p: object, extra: object = {}) => plan([p], extra).rejected[0]?.reason;
+        expect(reason({ ...fiche(), body: 'court' + criteria })).toContain('3000 au moins');
+        expect(reason({ ...fiche(), body: text().replace('## Textes', '## Autre').replace('## Étapes', '## Suite') })).toBe('sections absentes de la fiche : Textes, Étapes');
+        expect(reason(fiche(undefined, 'Récompense : à définir.'))).toBe('fiche inachevée : « à définir »');
+        expect(reason({ ...fiche(), ids: undefined })).toContain('ligne « Identifiants : » absente');
+        expect(reason(fiche('`Q Farine`, `npc-berthe`'))).toContain('hors format');
+        expect(reason(fiche('`q-gue-farine`, `npc-oubli`'))).toBe('identifiants annoncés mais jamais décrits : npc-oubli');
+        expect(reason(fiche(), { taken: new Set(['npc-berthe']) })).toBe('identifiants déjà pris dans le jeu : npc-berthe');
+        expect(reason({ ...fiche(), body: 'x'.repeat(40_001) })).toContain('40 000');
+        // Rien à créer : la ligne le dit.
+        expect(reason(fiche('aucun'))).toBeUndefined();
+        // Protocole ou chemin protégé : décision du propriétaire.
+        for (const path of ['server/src/protocol.ts', 'server/src/server.ts', 'package.json']) {
+          expect(plan([{ ...fiche(), files: [path] }]).create[0].labels, path).toEqual(['ai:candidate', 'ai:amelioration']);
+          expect(reason({ ...fiche(), files: [path], sources: [] }), path).toContain('extension reclassé en innovation');
+        }
+      });
+
+      it('cadence : une par jour, trois en cours au plus ; une extension bloquée n\'éteint pas les suivantes', () => {
+        const some = (n: number, ...args: Parameters<typeof label>) => Array.from({ length: n }, (_, i) => existing(50 + i, `Sujet ${'xyzuv'[i].repeat(6)}`, label(...args)));
+        expect(extensionHold([], now)).toBe('');
+        expect(extensionHold(some(1, 'closed', 19), now)).toBe('une extension a déjà été proposée il y a moins de 20 h (#50)');
+        expect(extensionHold(some(1, 'closed', 21), now)).toBe('');
+        expect(extensionHold(some(MAX_OPEN_EXTENSIONS), now)).toBe('3 extensions déjà en cours (#50, #51, #52)');
+        expect(extensionHold(some(MAX_OPEN_EXTENSIONS, 'open', 30, ['ai:blocked']), now)).toBe('');
+        expect(plan([fiche()], { existing: some(3) }).rejected[0].reason).toContain('déjà en cours');
+        // Les autres classes continuent.
+        expect(plan([proposal('bug', 'Les potions ne soignent pas'), proposal('contenu', 'Quête de livraison pour Mira')], { existing: some(3) }).create).toHaveLength(2);
+      });
+
+      it('check-research-output : les fiches valides du dossier `propositions/`, contrôlées sur les identifiants du vrai jeu', () => {
+        const dir = mkdtempSync(join(tmpdir(), 'propositions-'));
+        const check = (env: Record<string, string> = {}) => {
+          try {
+            return { ok: true, log: execFileSync(process.execPath, [resolve(root, 'scripts/ai/triage-publish.mjs'), 'check-research-output', 'sortie.json'], { cwd: dir, encoding: 'utf8', env: { ...process.env, ...env }, stdio: ['ignore', 'pipe', 'pipe'] }) };
+          } catch (e) { return { ok: false, log: String((e as { stdout: string }).stdout) }; }
+        };
+        const write = (name: string, body: string) => { mkdirSync(join(dir, 'propositions'), { recursive: true }); writeFileSync(join(dir, 'propositions', name), body); };
+        const issues = () => JSON.parse(readFileSync(join(dir, 'sortie.json'), 'utf8')).issues;
+        expect(check()).toEqual({ ok: false, log: '✗ aucun fichier dans propositions/\n' });
+        write('extension.md', text('`q-loups`'));
+        const taken = check();
+        expect(taken.ok).toBe(false);
+        expect(taken.log).toContain('✗ propositions/extension.md : identifiants déjà pris dans le jeu : q-loups');
+        write('extension.md', text());
+        expect(check()).toEqual({ ok: true, log: '✔ propositions/extension.md\n' });
+        expect(issues()).toMatchObject([{ kind: 'extension', title: 'La farine du Gué', ids: ['q-gue-farine', 'npc-berthe'] }]);
+        // Repli exceptionnel : `rien.md` seul.
+        rmSync(join(dir, 'propositions/extension.md'));
+        write('rien.md', 'cherché, rien trouvé');
+        expect(check().ok).toBe(true);
+        expect(issues()).toEqual([]);
+      });
+
+      it('audit : un bug n\'est gardé que si le programme voit son test échouer par une assertion', () => {
+        const dir = mkdtempSync(join(tmpdir(), 'audit-'));
+        mkdirSync(join(dir, 'propositions'));
+        mkdirSync(join(dir, 'tests'));
+        const bug = (extra = '') => ['# Une potion bue mort ressuscite', '', 'Fichiers : `server/src/engine.ts`', '', '## Constat', '`server/src/engine.ts:412` ne vérifie pas `dead`.', '',
+          '## Test qui échoue', '```ts', "import { expect, it } from 'vitest';", "it('x', () => expect(1).toBe(2));", '```', '', "## Critères d'acceptation", '- Le test passe.', extra].join('\n');
+        // Faux `npx vitest` : rend le rapport JSON demandé, comme le vrai.
+        writeFileSync(join(dir, 'npx'), '#!/usr/bin/env bash\n[ -f "$3" ] || exit 9\nfor a in "$@"; do case "$a" in --outputFile=*) printf "%s" "$REPORT" > "${a#*=}" ;; esac; done\nexit 1\n', { mode: 0o755 });
+        const check = (message: string | null) => {
+          const REPORT = message === null ? '' : JSON.stringify({ testResults: [{ assertionResults: [{ status: message ? 'failed' : 'passed', failureMessages: [message] }] }] });
+          try {
+            return execFileSync(process.execPath, [resolve(root, 'scripts/ai/triage-publish.mjs'), 'check-research-output', 'sortie.json'], {
+              cwd: dir, encoding: 'utf8', env: { ...process.env, PATH: `${dir}:${process.env.PATH ?? ''}`, PROPOSAL_KIND: 'bug', REPORT }, stdio: ['ignore', 'pipe', 'pipe'],
+            });
+          } catch (e) { return String((e as { stdout: string }).stdout); }
+        };
+        writeFileSync(join(dir, 'propositions/bug-potion.md'), bug());
+        expect(check('AssertionError: expected 1 to be 2\n    at x')).toBe('✔ propositions/bug-potion.md\n');
+        const [issue] = JSON.parse(readFileSync(join(dir, 'sortie.json'), 'utf8')).issues;
+        expect(issue).toMatchObject({ kind: 'bug', title: 'Une potion bue mort ressuscite', files: ['server/src/engine.ts'] });
+        expect(issue.body).toContain('ce test échoue bien : `AssertionError: expected 1 to be 2`');
+        expect(plan([issue]).create[0].labels).toEqual(['ai:candidate', 'bug', 'ai:dev']);
+        expect(existsSync(join(dir, 'tests/audit-preuve.test.ts'))).toBe(false);
+        // Il passe, il plante avant son assertion, ou il ne se lance pas : rien n'est prouvé.
+        for (const none of ['', "TypeError: Cannot read properties of undefined (reading 'x')"]) expect(check(none)).toContain('son test ne prouve rien');
+        expect(check(null)).toContain("son test ne s'exécute pas");
+        writeFileSync(join(dir, 'propositions/bug-potion.md'), bug().replace(':412', ''));
+        expect(check('AssertionError: x')).toContain('aucun emplacement');
+        writeFileSync(join(dir, 'propositions/bug-potion.md'), bug().replace("from 'vitest'", "from 'jest'"));
+        expect(check('AssertionError: x')).toContain('aucun test vitest complet');
+      });
     });
 
     it('constats calculés : publiés sans modèle, complétés par son analyse, classe équilibrage comprise', () => {
@@ -723,6 +917,64 @@ describe('triage en deux temps (scripts/ai/triage-publish.mjs)', () => {
       expect(fingerprintOf(create[0].body)).toBe('x -- -- fp:autre');
       expect(`${create[0].title}${create[0].body}`).not.toMatch(/@stxtxm|ai-retry|ai-fix-cycle/);
     });
+  });
+});
+
+describe('directive du jour (scripts/ai/directive.mjs)', () => {
+  it('inventaire compté dans le vrai jeu : zones, identifiants pris, manques', async () => {
+    const game = await loadGame();
+    const stock = takeStock(game);
+    expect(stock.zones.map((z) => z.id)).toEqual(game.ZONES.map((z: { id: string }) => z.id));
+    // Rien ne manque à l'inventaire : ce qui n'est dans aucune zone est compté avec le village.
+    const total = (key: 'quests' | 'npcs' | 'pois' | 'camps') => [...stock.zones, stock.village].reduce((n, z) => n + z[key], 0);
+    expect(total('quests')).toBe(game.QUESTS.filter((q: { daily?: boolean }) => !q.daily).length);
+    expect([total('npcs'), total('pois'), total('camps')]).toEqual([game.NPCS.length, game.POIS.length, game.CAMPS.length]);
+    const visited = game.QUESTS.flatMap((q: { objectives: { kind: string; target: string }[] }) => q.objectives.filter((o) => o.kind === 'visit').map((o) => o.target));
+    expect(stock.pois.filter((p) => visited.includes(p.id))).toEqual([]);
+    expect(stock.levels).toHaveLength(game.MAX_LEVEL - 1);
+    expect(stock.levels[0].share).toBeLessThanOrEqual(stock.levels[1].share);
+    const ids = Object.values(takenIds(game)).flat().map(([id]) => id);
+    for (const id of ['lisiere', 'q-loups', 'sanglier']) expect(ids).toContain(id);
+    // Chaque thème a au moins une cible aujourd'hui, donnée en toutes lettres.
+    for (const theme of THEMES.filter((t) => t.id !== 'hameau')) expect(theme.targets(stock)[0]?.text, theme.id).toMatch(/\S{3}/);
+    for (const t of THEMES) for (const { id } of t.targets(stock)) expect(themeOf(`<!-- theme:${t.id}:${id} -->`), id).toEqual({ theme: t.id, target: id });
+    const md = stockReport(stock);
+    for (const z of stock.zones) expect(md).toContain(`\`${z.id}\``);
+    expect(md).not.toMatch(/undefined|NaN/);
+  });
+
+  const stock = {
+    zones: [{ id: 'a', name: 'A', levels: '1-3', quests: 9, visits: 2, npcs: 1, memory: 3, pois: 4, camps: 5, elites: 1 }, { id: 'b', name: 'B', levels: '3-6', quests: 4, visits: 0, npcs: 1, memory: 0, pois: 1, camps: 3, elites: 0 }],
+    npcs: [{ id: 'npc-x', name: 'X', lines: 4, quests: 2 }, { id: 'npc-y', name: 'Y', lines: 0, quests: 1 }],
+    village: { id: undefined, name: 'Village', levels: '—', quests: 0, visits: 0, npcs: 0, memory: 0, pois: 0, camps: 0, elites: 0 },
+    pois: [], levels: [], free: [],
+  };
+
+  it('rotation : quatre thèmes récents attendent, la cible la plus démunie d\'abord, jamais deux fois la même', () => {
+    // Sans terre libre, pas de hameau : le thème est sauté, pas proposé dans le vide.
+    const all = new Set(Array.from({ length: 30 }, (_, day) => pickTheme(stock, [], day).theme.id));
+    expect([...all].sort()).toEqual(THEMES.map((t) => t.id).filter((id) => id !== 'hameau').sort());
+    // Trente jours de suite : aucun thème ne revient dans les quatre suivants.
+    const used: { theme: string; target: string }[] = [];
+    for (let day = 0; day < 30; day++) {
+      const { theme, target } = pickTheme(stock, used, day);
+      expect(used.slice(0, 4).map((u) => u.theme)).not.toContain(theme.id);
+      used.unshift({ theme: theme.id, target: target.id });
+    }
+    const chain = used.filter((u) => u.theme === 'chaine').reverse().map((u) => u.target);
+    expect(chain.slice(0, 2)).toEqual(['b', 'a']);
+    // Le modèle était à sec hier : le jour suivant propose autre chose.
+    expect(pickTheme(stock, [], 1).theme.id).not.toBe(pickTheme(stock, [], 0).theme.id);
+  });
+
+  it('audit : un module par jour parmi les plus gros et les plus remués', () => {
+    const files = Array.from({ length: 30 }, (_, i) => ({ path: `m${String(i).padStart(2, '0')}.ts`, lines: 10 * i, churn: 0 }));
+    files[2].churn = 500;
+    const fortnight = Array.from({ length: 14 }, (_, day) => pickAudit(files, day).path);
+    expect(new Set(fortnight).size).toBe(14);
+    expect(fortnight).toContain('m02.ts');
+    expect(fortnight).not.toContain('m05.ts');
+    expect(pickAudit(files, 14).path).toBe(fortnight[0]);
   });
 });
 
@@ -851,6 +1103,20 @@ describe("travail de l'agent dev transporté en patch (scripts/ai/dev-patch.sh)"
     const solved = w.pass('ai/issue-7', (cwd) => w.write(cwd, 'a.txt', 'un\ndeux (master et agent)\ntrois\n'));
     expect(solved.out).toContain('pushed=true');
     expect(w.show(w.remote('ai/issue-7'), 'a.txt')).toBe('un\ndeux (master et agent)\ntrois');
+  });
+
+  it('notes de patch : l\'entrée de l\'agent et celles de master sont gardées, sans conflit', () => {
+    const w = world();
+    const entry = (n: number) => `## 2026-12-${n} · Sujet ${n} (#${n})\n- Un changement ${n}.\n- Un autre ${n}.\n`;
+    w.master('PATCH_NOTES.md', `# Notes de patch\n${entry(10)}`);
+    w.branch('ai/issue-7', 'PATCH_NOTES.md', `# Notes de patch\n${entry(12)}\n${entry(10)}`);
+    w.master('PATCH_NOTES.md', `# Notes de patch\n${entry(11)}\n${entry(10)}`);
+    const { note } = w.pass('ai/issue-7', (cwd) => {
+      const notes = readFileSync(join(cwd, 'PATCH_NOTES.md'), 'utf8');
+      for (const n of [10, 11, 12]) expect(notes).toContain(entry(n));
+      expect(notes).not.toContain('<<<<');
+    });
+    expect(note).not.toContain('Conflit');
   });
 
   it('bail : une branche qui a bougé depuis `prepare` n\'est pas écrasée', () => {

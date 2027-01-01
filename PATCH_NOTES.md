@@ -1,4 +1,23 @@
 # Notes de patch
+
+## 2027-01-01 · Le grand monde (#371)
+
+- L'île passe de 200 à 600 m de large : la traverser à pied prend plus d'une minute et demie. Elle est ronde, avec ses plages, une rivière, des étangs, deux kilomètres de routes et un horizon de montagnes.
+- Une septième région, les Ruines de Valombre (niveaux 15 à 17) : revenants, spectres, le Roi déchu, une chaîne de dix quêtes et le sixième palier d'arme et d'armure à la forge.
+- Le Hameau du Gué, au sud du village : auberge, moulin, Odon, Jehanne et neuf quêtes.
+- 23 lieux-dits à découvrir (phare, épave, mine, cathédrale, cercle de pierres…) : la première visite rapporte de l'XP, et certaines quêtes y mènent.
+- Les monstres vivent dans 32 camps : entre deux camps, on voyage sans se battre. Les passages de traverse suivent la nouvelle carte.
+- Chaque élite prépare une frappe lourde : le sol s'allume pendant une seconde, écarte-toi ou esquive.
+- 27 nouvelles quêtes, et des habitants qui se souviennent de ce que tu as fait pour eux.
+- Le monde est entièrement redessiné : relief continu, forêts, bruyères, roseaux et neige propres à chaque région, eau animée, brume, lumière et ciel qui changent au fil d'une journée de 14 minutes, la même pour tout le monde.
+- Personnages, habitants et monstres remodelés et animés de la tête aux pieds : ils marchent, courent et frappent sans raideur.
+- Toute l'interface est refaite : mini-carte ronde, carte de l'île qui se colorie en explorant, cadres du personnage et de la cible, barre d'action à icônes avec recharge visible, suivi des quêtes avec distance et direction, sac en grille, boutique, forge, menu, tableau d'honneur, écran d'accueil et icône de l'application.
+- La caméra passe au-dessus des collines ; arbres, rochers et murs s'effacent devant ton personnage, qui reste toujours visible.
+- Jardin, primes et foyer prennent place dans ce monde : Sylvie a son carré de fleurs au village et une septième graine à débloquer, les primes de Rowan se suivent comme une quête, carte et direction comprises, et mènent jusqu'à Valombre, la porte de ta chaumière s'ouvre au sud du village.
+- Plus fluide : le monde se construit autour de toi à l'arrivée, la carte graphique reçoit environ deux à cinq fois moins d'ordres de dessin, et le serveur envoie jusqu'à deux fois moins de données par joueur, tout en montrant plus loin devant toi.
+- Monter de niveau demande plus d'XP qu'avant, mais monstres et quêtes en donnent plus. Niveaux, or, objets, quêtes et zones ouvertes de tes personnages sont conservés.
+- Pipeline d'auto-développement : chaque jour, un atelier conçoit une extension complète (zone, hameau, chaîne de quêtes, élite, fonctionnalité) et un audit cherche des bugs prouvés par un test.
+
 ## 2026-12-31 · Foyer personnel : aménager sa maison avec l'or et le butin (#256)
 - Nouveau foyer personnel à Clairière-du-Vent : 4 pièces (halte, atelier, salle des trophées, jardin) et 12 meubles/trophées payés en or et en matériaux excédentaires (butin des zones, potions), sans aucun bonus de combat.
 - Construction atomique côté serveur via `use{foyer:build:<id>}` : niveau, prérequis, or et quantités vérifiés avant tout débit ; refus explicites (« Niveau 14 requis », « Déjà construit », etc.).

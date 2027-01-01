@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { skyStateAt, DAY_CYCLE_SECONDS, type Rgb } from '../client/src/daynight';
+import { dayTimeAt, skyStateAt, DAY_CYCLE_SECONDS, type Rgb } from '../client/src/daynight';
 
 describe('cycle jour/nuit', () => {
   it('midi = plein jour, minuit = nuit', () => {
@@ -13,9 +13,9 @@ describe('cycle jour/nuit', () => {
     expect(midnight.moonLight).toBeGreaterThan(0.9);
     // Clair de lune plus faible que le plein soleil, mais franc : c'est lui (et non l'exposition,
     // fixe) qui garde la nuit lisible.
-    expect(midnight.sunIntensity).toBeCloseTo(0.85, 2);
-    expect(midnight.hemiIntensity).toBeCloseTo(0.76, 2);
-    expect(noon.hemiIntensity).toBeCloseTo(0.92, 2);
+    expect(midnight.sunIntensity).toBeCloseTo(0.88, 2);
+    expect(midnight.hemiIntensity).toBeCloseTo(1, 2);
+    expect(noon.hemiIntensity).toBeCloseTo(0.96, 2);
     expect(noon.sunIntensity).toBeGreaterThan(midnight.sunIntensity * 1.3);
     expect(midnight.stars).toBeGreaterThan(0.5);
   });
@@ -50,8 +50,19 @@ describe('cycle jour/nuit', () => {
     const midnight = skyStateAt(0);
     expect(midnight.moonLight).toBeGreaterThan(0.5);
     expect(midnight.sunDirection[1]).toBeLessThan(0); // lune au-dessus -> éclaire vers le bas
-    // cycle de constante exportée : cohérent avec le rendu
-    expect(DAY_CYCLE_SECONDS).toBeGreaterThan(30);
+  });
+
+  it('heure du monde tirée de l’horloge du serveur : continue, cyclique, et le jour dure plus que la nuit', () => {
+    let daylight = 0, last = dayTimeAt(0);
+    for (let s = 1; s <= DAY_CYCLE_SECONDS; s++) {
+      const t = dayTimeAt(s), step = (t - last + 1) % 1;
+      expect(step).toBeGreaterThan(0);
+      expect(step).toBeLessThan(0.003);
+      if (skyStateAt(t).elevation > 0) daylight++;
+      last = t;
+    }
+    expect(daylight / DAY_CYCLE_SECONDS).toBeGreaterThan(0.6);
+    expect(dayTimeAt(1e6 * DAY_CYCLE_SECONDS + 5)).toBeCloseTo(dayTimeAt(5), 6);
   });
 
   // B8 : la direction était interpolée du soleil vers son opposé ; elle passait par zéro puis
@@ -63,13 +74,13 @@ describe('cycle jour/nuit', () => {
       expect(Math.hypot(...s.sunDirection), `t=${i / 2000}`).toBeCloseTo(1, 6); // jamais nulle
       expect(s.sunIntensity).toBeGreaterThanOrEqual(0);
     }
-    // Lever (0,25) et coucher (0,75) : la direction bascule du soleil à la lune, à l'opposé,
-    // là où l'intensité est nulle — la bascule ne se voit donc pas.
+    // Lever (0,25) et coucher (0,75) : la direction bascule du soleil à la lune là où l'intensité est nulle —
+    // la bascule ne se voit donc pas. L'astre n'éclaire jamais en rase-mottes : le sol resterait noir.
     for (const t of [0.25, 0.75]) {
       const a = skyStateAt(t - 0.001);
       const b = skyStateAt(t + 0.001);
-      const dot = a.sunDirection[0] * b.sunDirection[0] + a.sunDirection[1] * b.sunDirection[1] + a.sunDirection[2] * b.sunDirection[2];
-      expect(dot).toBeLessThan(-0.99);
+      expect(a.sunDirection[2] * b.sunDirection[2]).toBeLessThan(0);
+      expect(Math.max(a.sunDirection[1], b.sunDirection[1])).toBeLessThan(-0.3);
       expect(Math.max(a.sunIntensity, b.sunIntensity)).toBeLessThan(0.01);
       expect(a.moonLight > 0).not.toBe(b.moonLight > 0);
     }

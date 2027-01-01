@@ -1,655 +1,667 @@
-// Feuille de style du HUD (injectée par hud.ts).
-// Un seul jeu de tokens (couleurs, rayons, ombres) ; la base décrit le bureau (vitaux bas-gauche,
-// compétences bas-droite, fil de chat, suivi), puis trois axes indépendants l'adaptent :
-// tactile (joystick, actions au pouce), étroit (feuilles basses, chat en panneau), bas (paysage).
-// Aucune information portée uniquement par la couleur.
-// Cibles >= 44 px, texte >= 11 px. scripts/smoke-browser.mjs échoue si deux blocs se recouvrent,
-// si une cible fait moins de 44 px ou si un texte de bouton est coupé.
+// Langage visuel commun (HUD, feuilles, menu Échap, écran de lancement), puis feuille de style du HUD.
+// Bois sombre pour les cadres, laiton pour ce qui se presse, parchemin pour ce qui se lit. Aucun fichier externe :
+// titres en police système à empattements, icônes et coins de cadre en SVG embarqué.
+// Aucune information portée par la couleur seule. Cibles >= 44 px, texte >= 11 px. Pas de `backdrop-filter` : par-dessus
+// un canvas animé, il se recalcule à chaque image. scripts/smoke-browser.mjs échoue si deux blocs se recouvrent, si une
+// cible fait moins de 44 px ou si un texte de bouton est coupé.
+
+/** Icônes 24 × 24, pleines (evenodd) : en SVG dans le DOM (`icon`), en Path2D sur la carte (worldmap.ts). */
+export const ICONS = {
+  sword: 'M21.2 2.8 20.2 6 12 14.1 9.9 12 18 3.8ZM8 10.1 13.9 16 12.7 17.2 6.8 11.3ZM9 13.6 10.4 15 6.9 18.5 5.5 17.1ZM5 17.1a1.9 1.9 0 1 0 .01 0Z',
+  burst: 'M11 3 13.3 10.7 21 13 13.3 15.3 11 23 8.7 15.3 1 13 8.7 10.7ZM19.2 1.5 20.3 4.7 23.5 5.8 20.3 6.9 19.2 10.1 18.1 6.9 14.9 5.8 18.1 4.7Z',
+  dash: 'M12.5 3.5 21 12 12.5 20.5V15.7L16.2 12 12.5 8.3ZM5 3.5 13.5 12 5 20.5V15.7L8.7 12 5 8.3Z',
+  potion: 'M8.5 2h7v2.2H14.3v4l4.5 8.2A3.8 3.8 0 0 1 15.5 22h-7a3.8 3.8 0 0 1-3.3-5.6L9.7 8.2v-4H8.5ZM11.3 4.2v4.4L8.9 13h6.2l-2.4-4.4V4.2Z',
+  map: 'M2.5 5.5 9 3l6 2.5L21.5 3v15.5L15 21l-6-2.5L2.5 21ZM8.4 5v12.2h1.2V5ZM14.4 6.8V19h1.2V6.8Z',
+  journal: 'M12 5.2C9.8 3.7 6.6 3 2.5 3v15.5c4 0 7.2.7 9.5 2.3 2.3-1.6 5.5-2.3 9.5-2.3V3c-4.1 0-7.3.7-9.5 2.2ZM11.4 7v11.3h1.2V7Z',
+  bag: 'M8 8V6.5a4 4 0 0 1 8 0V8h3.2l1.6 13H3.2L4.8 8ZM10 8h4V6.5a2 2 0 0 0-4 0Z',
+  chat: 'M5 3.5h14A2.5 2.5 0 0 1 21.5 6v8a2.5 2.5 0 0 1-2.5 2.5h-7L7 21v-4.5H5A2.5 2.5 0 0 1 2.5 14V6A2.5 2.5 0 0 1 5 3.5ZM7.3 8.8a1.3 1.3 0 1 0 .01 0ZM12 8.8a1.3 1.3 0 1 0 .01 0ZM16.7 8.8a1.3 1.3 0 1 0 .01 0Z',
+  menu: 'M3 4.8h18v2.7H3ZM3 10.6h18v2.7H3ZM3 16.4h18v2.7H3Z',
+  full: 'M3 3h7v2.6H5.6V10H3ZM14 3h7v7h-2.6V5.6H14ZM3 14h2.6v4.4H10V21H3ZM18.4 14H21v7h-7v-2.6h4.4Z',
+  coin: 'M12 2.5a9.5 9.5 0 1 0 .01 0ZM12 5a7 7 0 1 1-.01 0ZM12 7.3 16.2 12 12 16.7 7.8 12Z',
+  close: 'M5.6 3.8 12 10.2l6.4-6.4 1.8 1.8L13.8 12l6.4 6.4-1.8 1.8L12 13.8l-6.4 6.4-1.8-1.8L10.2 12 3.8 5.6Z',
+  lock: 'M6.8 10V7.6a5.2 5.2 0 0 1 10.4 0V10h1.6v11H5.2V10ZM9.3 10h5.4V7.6a2.7 2.7 0 0 0-5.4 0ZM12 13.4a1.7 1.7 0 0 0-.9 3.1v2h1.8v-2a1.7 1.7 0 0 0-.9-3.1Z',
+  star: 'M12 1.8 15 8.5 22.3 9.2 16.8 14.1 18.4 21.3 12 17.5 5.6 21.3 7.2 14.1 1.7 9.2 9 8.5Z',
+  claws: 'M3.5 3c3.3 5 3.6 11.5-.3 18C9.5 15.5 9.3 8 3.5 3ZM10 3c3.3 5 3.6 11.5-.3 18C16 15.5 15.8 8 10 3ZM16.5 3c3.3 5 3.6 11.5-.3 18C22.5 15.5 22.3 8 16.5 3Z',
+  skull: 'M12 2.2c-5.2 0-8.8 3.4-8.8 8.2 0 2.9 1.3 5.1 3.6 6.4v4h2.4v-2h1.6v2h2.4v-2h1.6v2h2.4v-4c2.3-1.3 3.6-3.5 3.6-6.4 0-4.8-3.6-8.2-8.8-8.2ZM8.5 9a2.1 2.1 0 1 0 .01 0ZM15.5 9a2.1 2.1 0 1 0 .01 0ZM12 13.2l1.3 2.5h-2.6Z',
+  arch: 'M3.5 21.5V10.5a8.5 8.5 0 0 1 17 0v11h-5V10.7a3.5 3.5 0 0 0-7 0v10.8Z',
+  flag: 'M4.5 2.5h2.2v1.3c3.8-1.7 7 1.5 12.8 0v9.4c-5.8 1.5-9-1.7-12.8 0v8.3H4.5Z',
+  house: 'M12 2.8 22.5 12h-3v9.2h-5.7v-6h-3.6v6H4.5V12h-3Z',
+  crystal: 'M12 1.5 17.8 12 12 22.5 6.2 12ZM12 6.2 14.8 12 12 17.8 9.2 12Z',
+  goal: 'M12 1.5 22.5 12 12 22.5 1.5 12ZM12 5.5 5.5 12 12 18.5 18.5 12ZM12 9 15 12 12 15 9 12Z',
+  locate: 'M10.9 1.8h2.2v3.3a7.1 7.1 0 0 1 5.8 5.8h3.3v2.2h-3.3a7.1 7.1 0 0 1-5.8 5.8v3.3h-2.2v-3.3a7.1 7.1 0 0 1-5.8-5.8H1.8v-2.2h3.3a7.1 7.1 0 0 1 5.8-5.8ZM12 7.2a4.8 4.8 0 1 0 .01 0ZM12 9.7a2.3 2.3 0 1 1-.01 0Z',
+  arrow: 'M12 2 19.5 21 12 16.8 4.5 21Z',
+  warn: 'M12 2.2 23 21.5H1ZM10.9 9h2.2l-.3 6.2h-1.6ZM12 16.5a1.3 1.3 0 1 0 .01 0Z',
+  info: 'M12 2a10 10 0 1 0 .01 0ZM10.9 10.3h2.2V17.5h-2.2ZM12 6.2a1.4 1.4 0 1 0 .01 0Z',
+  scroll: 'M6.5 2.5H20a2 2 0 0 1 2 2V8h-4.5v11a2.5 2.5 0 0 1-2.5 2.5H4.5A2.5 2.5 0 0 1 2 19v-1.5h2.5v-13a2 2 0 0 1 2-2ZM7.5 7v1.8h7V7ZM7.5 11v1.8h7V11Z',
+  check: 'M9.3 20.2 2.3 13l2.3-2.3 4.7 4.8L19.4 4.3l2.3 2.2Z',
+  bow: 'M6 2.2C15.5 3.5 20.5 8.5 21.8 18L19.6 18.3C18.3 9.9 14.1 5.7 5.7 4.4ZM5.4 4.6 6.6 3.4 20.6 17.4 19.4 18.6ZM3 19.6 15 7.6 16.4 9 4.4 21ZM14.2 5.2 19.6 4.4 18.8 9.8Z',
+  hammer: 'M9 6 14 1 23 10 18 15ZM12 10.5 13.5 12 4.5 21 3 19.5Z',
+  axe: 'M12.5 4.5C15 2 19 1.5 22 3 23 7 22 11 19.5 13.5 18.5 11.5 17.5 10.5 16.5 9.5L14.5 7.5C13.5 6.5 14 6 12.5 4.5ZM4 21.5 2.5 20 13.2 9.3 14.7 10.8Z',
+  shield: 'M12 1.8 20.5 4.5V11c0 5.2-3.4 9.2-8.5 11.2C6.9 20.2 3.5 16.2 3.5 11V4.5ZM12 4.6 6 6.5V11c0 3.9 2.3 6.9 6 8.6Z',
+} as const;
+export type IconId = keyof typeof ICONS;
+
+/** Titres, étiquettes de la carte : une police à empattements du système. */
+export const SERIF = '"Palatino Linotype",Palatino,"Book Antiqua","URW Palladio L",P052,"Noto Serif","DejaVu Serif",Georgia,serif';
+
+const ENTITIES: Record<string, string> = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' };
+/** Texte ou attribut sûr dans un `innerHTML`. */
+export const escapeText = (s: string): string => s.replace(/[&<>"]/g, (c) => ENTITIES[c]);
+
+/** Icône décorative (le nom accessible est sur le contrôle qui la porte). */
+export const icon = (id: IconId): string =>
+  `<svg class="ic" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path fill-rule="evenodd" d="${ICONS[id]}"/></svg>`;
+
+/** Pose une feuille de style une seule fois. */
+export function useStyle(id: string, css: string): void {
+  if (document.getElementById(id)) return;
+  const s = document.createElement('style');
+  s.id = id;
+  s.textContent = css;
+  document.head.appendChild(s);
+}
+
+const svgUrl = (svg: string): string => `url("data:image/svg+xml,${encodeURIComponent(svg)}")`;
+
+// Cadre de laiton à coins creusés, découpé en 9 (border-image) : il s'étire à toute taille de panneau.
+const FRAME = svgUrl(`<svg xmlns="http://www.w3.org/2000/svg" width="72" height="72"><defs><linearGradient id="b" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#f6dc9c"/><stop offset=".45" stop-color="#b98f45"/><stop offset="1" stop-color="#7a5826"/></linearGradient></defs>
+<path id="p" d="M17 6H55Q56 16 66 17V55Q56 56 55 66H17Q16 56 6 55V17Q16 16 17 6Z" fill="#20150d" stroke="#080503" stroke-width="6"/>
+<path d="M17 6H55Q56 16 66 17V55Q56 56 55 66H17Q16 56 6 55V17Q16 16 17 6Z" fill="none" stroke="url(#b)" stroke-width="2.6"/>
+<path d="M19.5 11.5H52.5Q54.5 17.5 60.5 19.5V52.5Q54.5 54.5 52.5 60.5H19.5Q17.5 54.5 11.5 52.5V19.5Q17.5 17.5 19.5 11.5Z" fill="none" stroke="#d9b56c" stroke-opacity=".38"/>
+<g fill="url(#b)" stroke="#080503" stroke-width="1.2"><circle cx="8" cy="8" r="4"/><circle cx="64" cy="8" r="4"/><circle cx="8" cy="64" r="4"/><circle cx="64" cy="64" r="4"/></g></svg>`);
+
+const RING = 'conic-gradient(from 210deg,#6a4c20,#f6dc9c 14%,#b98f45 30%,#6a4c20 48%,#e9c87c 66%,#8a6530 82%,#6a4c20)';
+
+export const THEME_CSS = `
+:root{
+  --wood:#20150d;--wood-hi:#3b291b;--wood-lo:#130c07;--edge:#080503;
+  --brass:#b98f45;--brass-hi:#f3d998;--brass-lo:#6a4c20;
+  --parch:#e8d6ac;--ink:#2a1b0f;--ink-dim:#5b4124;
+  --text:#f5ead4;--dim:#cbb896;--warn:#ffb070;
+  --plate:rgba(18,11,6,.76); /* sous tout texte posé sur le monde : --dim y tient 4,8:1 même sur la neige */
+  --serif:${SERIF};
+  --sans:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;
+  --ring:${RING};
+}
+.ic{width:1em;height:1em;fill:currentColor;flex:none;vertical-align:-.125em}
+.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+:where(#hud,#game-menu,#launch) :where(button,input,select){font:inherit;color:inherit;-webkit-tap-highlight-color:transparent}
+:where(#hud,#game-menu,#launch) :where(button,input,select,summary,[tabindex]):focus-visible{outline:3px solid #ffe39a;outline-offset:2px}
+:where(.ui-parch) :where(button,input,select,summary):focus-visible{outline-color:#7a2d12}
+
+.ui-frame{
+  border:18px solid transparent;border-image:${FRAME} 24;
+  background:
+    linear-gradient(180deg,rgba(255,226,170,.06),transparent 30%,rgba(0,0,0,.22)) padding-box,
+    repeating-linear-gradient(90deg,rgba(0,0,0,.2) 0 1px,rgba(255,226,170,.03) 1px 2px,transparent 2px 46px) padding-box,
+    var(--wood) padding-box;
+  box-shadow:0 18px 40px rgba(0,0,0,.6);
+}
+.ui-parch{
+  color:var(--ink);text-shadow:none;border:1px solid #8d6c39;border-radius:3px;
+  background:
+    radial-gradient(60% 40% at 12% 8%,rgba(255,246,218,.7),transparent),
+    radial-gradient(40% 50% at 92% 88%,rgba(120,80,30,.2),transparent),
+    radial-gradient(30% 30% at 74% 18%,rgba(120,80,30,.08),transparent),
+    var(--parch);
+  box-shadow:inset 0 0 22px rgba(96,60,20,.28),0 2px 6px rgba(0,0,0,.45);
+}
+.ui-btn{
+  display:inline-flex;align-items:center;justify-content:center;gap:8px;min-height:44px;padding:8px 18px;cursor:pointer;
+  border:1px solid var(--edge);border-radius:7px;font:600 15px/1.2 var(--serif);color:var(--text);text-align:center;text-shadow:0 1px 1px rgba(0,0,0,.6);
+  background:linear-gradient(180deg,#523b26,#2b1d12);
+  box-shadow:inset 0 0 0 1px rgba(243,217,152,.42),inset 0 1px 0 1px rgba(255,240,205,.16),0 2px 4px rgba(0,0,0,.45);
+}
+.ui-btn:hover{background:linear-gradient(180deg,#664a30,#382617)}
+.ui-btn:active{translate:0 1px}
+.ui-btn.primary{color:#23160a;font-weight:700;text-shadow:0 1px 0 rgba(255,240,205,.5);background:linear-gradient(180deg,#f0cf85,#c4973f 55%,#a87a2c);box-shadow:inset 0 0 0 1px rgba(255,244,214,.55),0 2px 5px rgba(0,0,0,.5)}
+.ui-btn.primary:hover{background:linear-gradient(180deg,#fbe0a0,#d4a94f 55%,#b98a36)}
+.ui-btn.danger{background:linear-gradient(180deg,#a5402d,#661f15)}
+.ui-btn.danger:hover{background:linear-gradient(180deg,#bb4d38,#7c281c)}
+.ui-btn[aria-disabled="true"],.ui-btn:disabled{cursor:not-allowed;color:#d8c9ac;text-shadow:none;background:#4a4036;box-shadow:inset 0 0 0 1px rgba(255,255,255,.12)}
+.ui-close{
+  flex:none;display:grid;place-items:center;width:44px;height:44px;padding:0;cursor:pointer;border-radius:50%;border:3px solid transparent;font-size:15px;color:var(--brass-hi);
+  background:radial-gradient(circle at 50% 35%,#6b2a1e,#35120b) padding-box,var(--ring) border-box;box-shadow:0 0 0 1px var(--edge),0 2px 6px rgba(0,0,0,.5);
+}
+.ui-close:hover{background:radial-gradient(circle at 50% 35%,#8d3a2a,#4a1a10) padding-box,var(--ring) border-box}
+/* Onglets : languettes de bois ; celui qui est ouvert est en laiton et souligné. */
+.ui-tabs{display:flex;gap:4px;overflow-x:auto;scrollbar-width:none}
+.ui-tabs button{
+  flex:none;display:inline-flex;align-items:center;gap:7px;min-height:44px;padding:8px 16px;cursor:pointer;border:1px solid var(--edge);border-radius:7px;
+  font:600 15px/1.2 var(--serif);color:var(--dim);background:rgba(0,0,0,.25);
+}
+.ui-tabs button:focus-visible{outline-offset:-3px} /* la rangée défile : elle rognerait un contour extérieur */
+.ui-tabs button:hover{color:var(--text);background:rgba(255,226,170,.08)}
+.ui-tabs :is([aria-pressed="true"],[aria-selected="true"]){color:var(--brass-hi);background:linear-gradient(180deg,#523b26,#2f2014);box-shadow:inset 0 0 0 1px rgba(243,217,152,.45),inset 0 -3px 0 var(--brass)}
+/* Interrupteur : l'input couvre toute la pastille (44 px de haut), le rail n'est que le visuel. */
+.ui-switch{position:relative;flex:none;display:inline-flex;align-items:center;width:54px;height:44px}
+.ui-switch input{position:absolute;inset:0;width:100%;height:100%;margin:0;opacity:0;cursor:pointer}
+.ui-switch .track{position:relative;width:54px;height:28px;border-radius:15px;border:1px solid var(--edge);background:#120b06;box-shadow:inset 0 0 0 1px rgba(243,217,152,.35),inset 0 2px 5px #000;pointer-events:none}
+.ui-switch .track::after{content:"";position:absolute;left:3px;top:2px;width:22px;height:22px;border-radius:50%;background:radial-gradient(circle at 40% 30%,#9c8a6d,#54452f);box-shadow:0 1px 3px #000;transition:left .15s}
+.ui-switch input:checked + .track{background:linear-gradient(180deg,#5c7d33,#7fa646)}
+.ui-switch input:checked + .track::after{left:27px;background:radial-gradient(circle at 40% 30%,#fff0c8,#c4973f)}
+.ui-switch input:focus-visible + .track{outline:3px solid #ffe39a;outline-offset:2px}
+.ui-field{min-height:44px;padding:8px 12px;border:1px solid var(--edge);border-radius:6px;font-size:16px;color:var(--text);background:#120b06;box-shadow:inset 0 0 0 1px rgba(243,217,152,.35),inset 0 2px 6px #000}
+.ui-field::placeholder{color:#a08d6c;opacity:1}
+select.ui-field{cursor:pointer}
+select.ui-field option{background:#1a110a;color:var(--text)}
+@media (prefers-reduced-motion:reduce){.ui-switch .track::after{transition:none}}
+`;
 
 /** Mouvement réduit : mêmes règles pour la préférence du système et pour le réglage du menu. */
 const reduced = (hud: string): string => `
-  ${hud} .ability:active,${hud} .corner button:active,${hud} .interact:active{transform:none}
+  ${hud} :is(.toast,.place,.status::before,.bar i,.map-zone,.npc-label){animation:none;transition:none}
   ${hud} .float{animation-duration:.5s}
-  ${hud} .toast{animation:none}
-  ${hud} .status::before,${hud} .hp-fill{animation:none}
   ${hud} .hurt{display:none} /* pas de flash rouge plein écran : barre de vie, nombre et journal le disent */
 `;
 
 export const HUD_CSS = `
 #hud{
-  --bg:rgba(10,15,28,.76);
-  --bg-strong:rgba(9,14,26,.94);
-  --line:rgba(150,180,255,.22);
-  --line-strong:rgba(150,180,255,.5);
-  --text:#eef3ff;
-  --dim:rgba(238,243,255,.68);
-  --gold:#f7c85a;
-  --blue:#6ea8ff;
-  --green:#56d98c;
-  --red:#ff6f61;
-  position:fixed;inset:0;pointer-events:none;z-index:10;color:var(--text);
-  font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;font-size:14px;line-height:1.35;
-  -webkit-tap-highlight-color:transparent;text-shadow:0 1px 2px rgba(0,0,0,.5);
-  user-select:none;-webkit-user-select:none;
+  position:fixed;inset:0;z-index:10;pointer-events:none;color:var(--text);font:14px/1.35 var(--sans);
+  text-shadow:0 1px 2px rgba(0,0,0,.75);user-select:none;-webkit-user-select:none;-webkit-tap-highlight-color:transparent;
+  --t:max(12px,env(safe-area-inset-top));--r:max(12px,env(safe-area-inset-right));--b:max(12px,env(safe-area-inset-bottom));--l:max(12px,env(safe-area-inset-left));
+  --mm:158px;      /* diamètre de la mini-carte */
+  --self:276px;    /* largeur du cadre du joueur */
+  --z:1;           /* grossissement des très grands écrans */
 }
 #hud *,#hud *::before,#hud *::after{box-sizing:border-box}
-#hud button{font:inherit;color:inherit;-webkit-tap-highlight-color:transparent}
-#hud button:focus-visible,#hud input:focus-visible{outline:3px solid var(--gold);outline-offset:2px}
+#hud :is(.frame,.mapbox,.tracker,.top,.chat,.log,.abilities,.interact,.sheet:not(.map-sheet)){zoom:var(--z)}
+@media (min-width:2400px) and (min-height:1200px){#hud{--z:1.25}}
+@media (min-width:3400px) and (min-height:1700px){#hud{--z:1.7}}
 
-/* ---------------- Barre de statut / connexion ---------------- */
-/* État de connexion seulement, à gauche, deux lignes au plus : les boutons de coin
-   occupent 309 px à droite (6 boutons, Foyer compris), d'où la réserve de 327 px. */
-#hud .status{
-  position:absolute;top:max(10px,env(safe-area-inset-top));left:max(10px,env(safe-area-inset-left));
-  display:flex;align-items:center;gap:9px;
-  max-width:calc(100vw - 327px);
-  padding:7px 14px;border-radius:13px;
-  background:var(--bg);border:1px solid var(--line);
-  box-shadow:0 8px 26px rgba(0,0,0,.4);backdrop-filter:blur(10px);
-  font-size:13px;
+/* ---------------- Cadres du joueur et de la cible ---------------- */
+#hud .frame{
+  position:absolute;top:var(--t);display:grid;grid-template-columns:auto minmax(0,1fr);align-items:center;gap:0 9px;
+  padding:5px 12px 6px 5px;border-radius:38px 11px 11px 38px;border:1px solid var(--edge);
+  background:linear-gradient(180deg,rgba(66,46,30,.95),rgba(25,16,10,.95));
+  box-shadow:inset 0 0 0 1px rgba(243,217,152,.28),0 0 0 2px var(--brass-lo),0 0 0 3px var(--edge),0 6px 18px rgba(0,0,0,.5);
 }
-#hud .status::before{
-  content:"";flex:none;width:8px;height:8px;border-radius:50%;
-  background:#8b9cc0;box-shadow:0 0 9px currentColor;color:#8b9cc0;
+#hud .frame[hidden]{display:none}
+#hud .self{left:var(--l);width:var(--self)}
+#hud .target{left:calc(var(--l) + var(--self) + 16px);width:236px}
+#hud .lvl{
+  display:grid;place-items:center;width:62px;height:62px;border-radius:50%;border:5px solid transparent;font:700 24px/1 var(--serif);color:var(--brass-hi);
+  background:radial-gradient(circle at 50% 30%,#5a3f28,#1a110a 72%) padding-box,var(--ring) border-box;box-shadow:0 0 0 1px var(--edge),inset 0 0 0 1px var(--edge),inset 0 2px 8px #000;
 }
-#hud .status[data-state="online"]{border-color:rgba(86,217,140,.42)}
-#hud .status[data-state="online"]::before{background:var(--green);color:var(--green)}
-#hud .status[data-state="offline"]{border-color:rgba(240,163,60,.5)}
-#hud .status[data-state="offline"]::before{background:#f0a33c;color:#f0a33c}
-#hud .status[data-state="connecting"]::before{background:var(--blue);color:var(--blue);animation:hudPulse 1.2s ease-in-out infinite}
-#hud #hud-status-text{min-width:0;overflow:hidden;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2}
-#hud .status button{
-  pointer-events:auto;flex:none;min-height:36px;padding:5px 12px;border-radius:999px;
-  border:1px solid rgba(240,163,60,.7);background:rgba(120,80,12,.5);color:#ffe6b8;
-  font-size:12px;font-weight:800;cursor:pointer;
-}
-#hud .status button[hidden]{display:none}
+#hud .who{display:flex;align-items:baseline;justify-content:space-between;gap:8px;margin-bottom:3px}
+#hud .who b{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font:700 16px/1.25 var(--serif)}
+#hud .gold{flex:none;font-size:13px;font-weight:700;color:var(--brass-hi);font-variant-numeric:tabular-nums}
+#hud .bar{position:relative;height:20px;border-radius:4px;overflow:hidden;border:1px solid var(--edge);background:#0f0905;box-shadow:0 0 0 1px rgba(185,143,69,.5)}
+#hud .bar i{display:block;height:100%;transform-origin:0 50%;transition:transform .15s linear;background:linear-gradient(180deg,#9ccb74,#4f8b36 55%,#3c6e28)}
+#hud .bar span{position:absolute;inset:0;display:grid;place-items:center;font-size:12px;font-weight:700;line-height:1;font-variant-numeric:tabular-nums;text-shadow:0 1px 2px #000,0 0 3px #000}
+#hud .bar[data-low="true"]{box-shadow:0 0 0 1px #ff8a70}
+#hud .bar[data-low="true"] i,#hud .target .bar i{background:linear-gradient(180deg,#e8745c,#b03022 55%,#8b2118)}
+#hud .xp-bar{height:14px;margin-top:4px}
+#hud .xp-bar i{background:linear-gradient(180deg,#b79be8,#7a5bc4 55%,#5f43a5)}
+#hud .xp-bar span{font-size:11px}
+#hud .target .note{display:block;margin-top:3px;font-size:12px;color:var(--dim)}
+#hud .target .note:empty{display:none}
+#hud .target[data-windup="true"]{outline:2px solid var(--warn);outline-offset:1px}
+#hud .target[data-windup="true"] .note{font-size:13px;font-weight:700;color:var(--warn)}
+#hud .target[data-elite="true"] .lvl{border-width:6px;color:#ffd9a0;background:radial-gradient(circle at 50% 30%,#7b2f20,#250b06 72%) padding-box,var(--ring) border-box}
+#hud .target[data-elite="true"] .who b{color:var(--brass-hi)}
 
-/* ---------------- FPS (optionnel) ---------------- */
-/* Bord gauche à mi-hauteur : libre sur tous les gabarits (statut, chat et vitaux tiennent le haut et le bas). */
-#hud .fps{
-  position:absolute;top:50%;left:max(12px,env(safe-area-inset-left));transform:translateY(-50%);
-  padding:4px 9px;border-radius:10px;background:var(--bg);border:1px solid var(--line);
-  font-size:12px;font-variant-numeric:tabular-nums;color:var(--dim);
+/* ---------------- Mini-carte, nom du lieu, boutons ---------------- */
+#hud .mapbox{position:absolute;top:calc(var(--t) + 8px);right:var(--r);width:calc(var(--mm) + 40px);padding-left:40px}
+#hud #btn-map{
+  position:relative;display:block;width:var(--mm);height:var(--mm);padding:7px;border:0;border-radius:50%;cursor:pointer;pointer-events:auto;
+  background:var(--ring);box-shadow:0 0 0 1px var(--edge),inset 0 0 0 1px rgba(0,0,0,.4),0 8px 20px rgba(0,0,0,.5);
 }
-#hud .fps[hidden]{display:none}
-/* Bureau large : pastille centrée sur une ligne (2 × 317 px réservés aux boutons de coin), FPS en haut à gauche. */
-@media (pointer:fine) and (min-width:1080px){
-  #hud .status{left:50%;transform:translateX(-50%);max-width:min(560px,calc(100vw - 634px));border-radius:999px;text-align:center}
-  #hud .fps{top:max(12px,calc(env(safe-area-inset-top) + 2px));transform:none}
+#hud #btn-map canvas{display:block;width:100%;height:100%;border-radius:50%;background:#33505a;box-shadow:0 0 0 2px var(--edge)}
+#hud #btn-map::after{content:"";position:absolute;inset:7px;border-radius:50%;box-shadow:inset 0 0 14px rgba(0,0,0,.55),inset 0 0 0 1px rgba(0,0,0,.6)}
+#hud #btn-map::before{ /* le nord, toujours en haut */
+  content:"N";position:absolute;z-index:1;left:50%;top:-6px;width:20px;height:20px;margin-left:-10px;border-radius:50%;display:grid;place-items:center;
+  font:700 12px/1 var(--serif);color:var(--brass-hi);background:#2b1d12;box-shadow:0 0 0 2px var(--brass),0 0 0 3px var(--edge);
 }
-
-/* ---------------- Boutons de coin (journal / chat / menu) ---------------- */
-#hud .corner{
-  pointer-events:auto;position:absolute;top:max(10px,env(safe-area-inset-top));
-  right:max(10px,env(safe-area-inset-right));display:flex;gap:5px;padding:4px;
-  border-radius:17px;background:var(--bg);border:1px solid var(--line);
-  box-shadow:0 8px 26px rgba(0,0,0,.4);backdrop-filter:blur(10px);
-}
+#hud .zone{width:fit-content;max-width:100%;margin:9px auto 0;padding:3px 9px 4px;border-radius:7px;text-align:center;line-height:1.25;background:var(--plate)}
+#hud .zone:has(b:empty){display:none}
+#hud .zone b{display:block;font:700 15px/1.2 var(--serif);color:var(--brass-hi);text-wrap:balance}
+#hud .zone span{font-size:12px}
+/* Quatre boutons sertis sur le flanc gauche de l'anneau. */
+#hud .corner{position:absolute;right:calc(var(--mm)/2);top:calc(var(--mm)/2);width:0;height:0}
 #hud .corner button{
-  position:relative;width:44px;height:44px;border-radius:13px;border:1px solid transparent;
-  background:rgba(255,255,255,.055);color:#fff;font-size:17px;line-height:1;cursor:pointer;
-  display:flex;align-items:center;justify-content:center;
-  transition:background .15s,border-color .15s,transform .1s;
+  position:absolute;left:-22px;top:-22px;width:44px;height:44px;padding:0;display:grid;place-items:center;border-radius:50%;border:3px solid transparent;
+  pointer-events:auto;cursor:pointer;font-size:19px;color:var(--brass-hi);
+  background:radial-gradient(circle at 50% 30%,#5d4129,#23170e 75%) padding-box,var(--ring) border-box;box-shadow:0 0 0 1px var(--edge),0 3px 8px rgba(0,0,0,.5);
+  transform:translate(calc(cos(var(--a))*(var(--mm)/2 + 16px)*-1),calc(sin(var(--a))*(var(--mm)/2 + 16px)));
 }
-#hud .corner button[hidden]{display:none}
-#hud .corner button:hover{background:rgba(255,255,255,.13);border-color:rgba(255,255,255,.14)}
-#hud .corner button:active{transform:scale(.94)}
-#hud #hud-quest-badge,#hud #hud-chat-badge{
-  position:absolute;top:-2px;right:-2px;min-width:18px;height:18px;padding:0 4px;border-radius:9px;
-  background:#e8590c;border:2px solid #0a0f1c;color:#fff;font-size:11px;font-weight:800;
-  display:flex;align-items:center;justify-content:center;
+#hud .corner button:hover{background:radial-gradient(circle at 50% 30%,#7d5a39,#33220f 75%) padding-box,var(--ring) border-box}
+#hud .corner button:active{scale:.94}
+#hud #btn-quests{--a:-49deg}#hud #btn-chat{--a:-16.5deg}#hud #btn-menu{--a:10.8deg}#hud #btn-fullscreen{--a:41.5deg}
+/* Touche clavier d'un bouton, bureau seulement. */
+#hud .k{position:absolute;right:-5px;bottom:-5px;min-width:17px;padding:2px 4px;border-radius:5px;font:700 11px/1.1 var(--sans);color:var(--brass-hi);background:#2a1c11;box-shadow:0 0 0 1px var(--brass-lo),0 0 0 2px var(--edge)}
+#hud #btn-map .k{right:12px;bottom:8px;z-index:1}
+#hud .badge{
+  position:absolute;top:-6px;left:-6px;min-width:20px;height:20px;padding:0 4px;border-radius:10px;display:grid;place-items:center;
+  font:700 12px/1 var(--sans);color:#fff;background:#a13623;box-shadow:0 0 0 2px var(--edge);text-shadow:none;
 }
-#hud #hud-quest-badge:empty,#hud #hud-chat-badge:empty{display:none}
+#hud .badge[data-ready="true"]{color:#23160a;background:#f3c65a}
+#hud .badge:empty{display:none}
 
-/* ---------------- Vitaux (PV / XP / or) ---------------- */
-#hud .vitals{
-  position:absolute;left:max(14px,env(safe-area-inset-left));bottom:max(14px,env(safe-area-inset-bottom));
-  width:min(268px,42vw);padding:9px 12px 10px;border-radius:16px;
-  background:linear-gradient(180deg,rgba(20,28,52,.86),rgba(8,12,24,.9));
-  border:1px solid var(--line);box-shadow:0 12px 30px rgba(0,0,0,.42);backdrop-filter:blur(10px);
-}
-#hud .vitals .who{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:6px}
-#hud #hud-level{
-  font-size:12px;font-weight:800;letter-spacing:.02em;padding:2px 9px;border-radius:999px;
-  background:rgba(110,168,255,.18);border:1px solid rgba(110,168,255,.42);color:#cfe1ff;
-}
-#hud #hud-hp-num{font-size:12px;font-weight:700;font-variant-numeric:tabular-nums;color:var(--dim)}
-#hud .hp-bar{
-  position:relative;height:16px;border-radius:999px;overflow:hidden;
-  background:rgba(3,6,14,.88);border:1px solid rgba(255,255,255,.14);
-  box-shadow:inset 0 1px 3px rgba(0,0,0,.6);
-}
-#hud .hp-fill{
-  height:100%;width:100%;border-radius:999px;
-  background:linear-gradient(90deg,#2f9e5a,#66e39a);
-  box-shadow:0 0 12px rgba(86,217,140,.5) inset;transition:width .14s linear;
-}
-#hud .hp-fill[data-low="true"]{
-  background:linear-gradient(90deg,#c0392b,#ff7b6b);
-  box-shadow:0 0 12px rgba(255,111,97,.55) inset;animation:hudLowAlert 1.1s ease-in-out infinite;
-}
-#hud .xp-bar{
-  height:6px;margin-top:7px;border-radius:999px;overflow:hidden;
-  background:rgba(3,6,14,.88);border:1px solid rgba(255,255,255,.1);
-}
-#hud .xp-bar[hidden]{display:none}
-#hud .xp-fill{height:100%;width:0%;background:linear-gradient(90deg,#6d4bd8,#a78bfa);transition:width .25s ease-out}
-#hud .vitals .foot{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-top:6px}
-#hud .gold{font-size:12px;font-weight:800;letter-spacing:.02em;color:var(--gold)}
-#hud .xp-num{font-size:11px;color:var(--dim);font-variant-numeric:tabular-nums}
+/* ---------------- Suivi de quêtes ---------------- */
+#hud .tracker{position:absolute;right:var(--r);top:calc(var(--t) + var(--mm) + 70px);width:252px}
+#hud .tracker[data-empty="true"]{display:none}
+#hud .tq-toggle{display:none}
+#hud .tq-list{display:grid;gap:5px}
+#hud .tq{padding:6px 11px 7px 14px;border-right:3px solid var(--brass);background:linear-gradient(270deg,rgba(22,14,8,.9),rgba(22,14,8,.8) calc(100% - 14px),rgba(22,14,8,.45))}
+#hud .tq b{display:block;font:700 14px/1.3 var(--serif);color:var(--brass-hi)}
+#hud .tq > span{display:block;font-size:12.5px;line-height:1.4}
+#hud .tq > span[data-done="true"]{color:#b5dc92}
+#hud .tq[data-ready="true"]{border-right-color:#f7cf6d;box-shadow:inset -14px 0 18px -14px rgba(247,207,109,.8)}
+#hud .tracker .goal{display:flex;align-items:center;gap:6px;color:var(--dim)}
+#hud .goal > span{min-width:0}
+#hud .goal .ic{font-size:13px;color:#ffd76f}
+#hud .tq > span[data-done] .ic{margin-right:5px}
 
-/* ---------------- Compétences ---------------- */
+/* ---------------- Colonne du centre : connexion, lieu, notifications ---------------- */
+#hud .top{
+  position:absolute;top:calc(var(--t) + 92px);left:0;right:0;width:min(560px,calc(100vw/var(--z) - 460px));margin:0 auto;
+  display:flex;flex-direction:column;align-items:center;gap:8px;
+}
+#hud .status{
+  display:flex;align-items:center;gap:10px;max-width:100%;padding:8px 16px;border-radius:9px;border:1px solid var(--edge);font-size:14px;
+  background:rgba(30,20,12,.95);box-shadow:inset 0 0 0 1px rgba(243,217,152,.35),0 6px 18px rgba(0,0,0,.5);
+}
+#hud .status::before{content:"";flex:none;width:9px;height:9px;border-radius:50%;background:#f0b04c}
+#hud .status[data-state="connecting"]::before{animation:hudPulse 1.2s ease-in-out infinite}
+#hud .status .ui-btn{pointer-events:auto;flex:none}
+#hud .status [hidden]{display:none}
+/* En ligne : une ligne discrète, tout en bas à gauche, sous le fil de chat. */
+#hud .status[data-state="online"]{position:fixed;left:var(--l);bottom:calc(var(--b) - 4px);padding:1px 8px;gap:7px;border:0;border-radius:5px;background:var(--plate);box-shadow:none;font-size:12px;color:var(--dim)}
+#hud .status[data-state="online"]::before{width:7px;height:7px;background:#8fce62}
+#hud .place{--fade:60px;display:grid;justify-items:center;gap:3px;padding:5px var(--fade);text-align:center;animation:placeIn 5.2s ease both;background:linear-gradient(90deg,transparent,rgba(16,9,4,.8) var(--fade) calc(100% - var(--fade)),transparent)}
+#hud .place b{font:700 clamp(21px,2.6vw,33px)/1.15 var(--serif);color:var(--brass-hi);text-wrap:balance;text-shadow:0 2px 6px #000,0 0 2px #000}
+#hud .place span{font-size:15px;max-width:52ch;text-wrap:balance;text-shadow:0 1px 3px #000}
+#hud .place::before,#hud .place::after{content:"";width:min(300px,100%);height:7px;background:radial-gradient(circle,var(--brass-hi) 2.5px,transparent 3px),linear-gradient(90deg,transparent,var(--brass) 47%,transparent 47% 53%,var(--brass) 53%,transparent) 50% 50%/100% 1px no-repeat}
+#hud .place[data-tone="danger"] b{color:#ffb39c}
+#hud .place[data-tone="danger"] span{color:#ffd3c2}
+#hud .place[data-tone="level"] b{color:#ffe7a8;text-shadow:0 0 18px rgba(255,205,96,.7),0 2px 4px #000}
+@keyframes placeIn{0%{opacity:0;translate:0 -8px}8%,84%{opacity:1;translate:0 0}100%{opacity:0}}
+#hud .toasts{display:grid;justify-items:center;gap:5px;max-width:100%}
+#hud .toast{
+  display:flex;align-items:center;gap:9px;max-width:100%;padding:6px 14px 6px 10px;border-radius:7px;border:1px solid var(--edge);font-size:13.5px;line-height:1.35;
+  background:rgba(28,18,11,.93);box-shadow:inset 0 0 0 1px rgba(243,217,152,.26),0 4px 12px rgba(0,0,0,.4);animation:toastIn .18s ease-out;
+}
+#hud .toast .ic{font-size:16px;color:var(--brass-hi)}
+#hud .toast[data-kind="danger"] .ic{color:#ff9a80}
+#hud .toast[data-kind="loot"] .ic{color:#b5dc92}
+#hud .toast[data-kind="chat"] .ic,#hud .toast[data-kind="info"] .ic{color:#a9d3ea}
+@keyframes toastIn{from{opacity:0;translate:0 -6px}}
+
+/* ---------------- Barre d'action ---------------- */
 #hud .abilities{
-  position:absolute;right:max(14px,env(safe-area-inset-right));bottom:max(14px,env(safe-area-inset-bottom));
-  display:flex;gap:10px;align-items:flex-end;pointer-events:auto;
+  position:absolute;left:50%;bottom:calc(var(--b) + 4px);translate:-50% 0;display:flex;gap:9px;padding:9px 13px 14px;pointer-events:auto;border-radius:13px;border:1px solid var(--edge);
+  background:linear-gradient(180deg,rgba(66,46,30,.96),rgba(22,14,8,.96));
+  box-shadow:inset 0 0 0 1px rgba(243,217,152,.28),0 0 0 2px var(--brass-lo),0 0 0 3px var(--edge),0 8px 22px rgba(0,0,0,.5);
 }
 #hud .ability{
-  position:relative;width:64px;height:64px;padding:0;border-radius:50%;overflow:hidden;cursor:pointer;
-  touch-action:none;display:flex;flex-direction:column;align-items:center;justify-content:center;
-  border:2px solid rgba(200,220,255,.45);
-  background:radial-gradient(circle at 34% 26%,rgba(112,152,236,.52),rgba(9,14,28,.95) 74%);
-  box-shadow:0 6px 18px rgba(0,0,0,.45),inset 0 0 0 3px rgba(255,255,255,.05);
-  transition:transform .1s,border-color .15s,box-shadow .15s;
+  position:relative;width:60px;height:60px;padding:0;display:grid;place-items:center;border-radius:10px;border:3px solid transparent;cursor:pointer;touch-action:none;font-size:31px;color:#f8e8c4;
+  background:radial-gradient(circle at 50% 28%,var(--hue,#7a4a2c),#1a100a 82%) padding-box,var(--ring) border-box;box-shadow:0 0 0 1px var(--edge),inset 0 0 0 1px var(--edge),0 2px 6px rgba(0,0,0,.5);
 }
-#hud .ability[data-ability="basic"]{border-color:#e9dcc2}
-#hud .ability[data-ability="skill"]{border-color:#7aa7ff}
-#hud .ability[data-ability="dodge"]{border-color:#8fd6a6}
-#hud .ability[data-ability="potion"]{border-color:#f09cc0}
-#hud .ability:hover{box-shadow:0 8px 22px rgba(0,0,0,.5),inset 0 0 0 3px rgba(255,255,255,.1)}
-#hud .ability:active{transform:scale(.95)}
-#hud .ability .sigil{font-size:22px;line-height:1;filter:drop-shadow(0 1px 3px rgba(0,0,0,.6))}
+#hud .ability[data-ability="basic"]{--hue:#94492b}
+#hud .ability[data-ability="skill"]{--hue:#6a4aa0}
+#hud .ability[data-ability="dodge"]{--hue:#3d7a5c}
+#hud .ability[data-ability="potion"]{--hue:#a33d3d;margin-left:15px}
+#hud .ability[data-ability="potion"]::after{content:"";position:absolute;left:-16px;top:2px;bottom:2px;width:2px;background:linear-gradient(180deg,transparent,var(--brass),transparent)}
+#hud .ability:hover{color:#fff}
+#hud .ability:active{scale:.95}
+#hud .ability .ic{filter:drop-shadow(0 2px 2px rgba(0,0,0,.6))}
 #hud .ability .key{
-  margin-top:2px;font-size:11px;letter-spacing:.03em;text-transform:uppercase;opacity:.72;
+  position:absolute;left:50%;bottom:-11px;translate:-50% 0;min-width:20px;padding:2px 6px;border-radius:5px;font:700 11px/1.2 var(--sans);color:var(--brass-hi);text-align:center;white-space:nowrap;
+  background:#2a1c11;box-shadow:0 0 0 1px var(--brass-lo),0 0 0 2px var(--edge);
 }
-#hud .ability .qty{font-size:11px;font-weight:800;line-height:1.1;font-variant-numeric:tabular-nums} /* potions en sac */
+#hud .ability .qty{position:absolute;right:-1px;top:-1px;min-width:19px;padding:2px 4px;border-radius:6px;font:700 12px/1.1 var(--sans);text-align:center;color:#fff;background:rgba(12,7,3,.88);font-variant-numeric:tabular-nums}
+/* Recharge : le voile balaie le bouton comme une horloge, --p = part écoulée. */
 #hud .ability .cd{
-  position:absolute;left:0;right:0;bottom:0;height:0%;overflow:hidden;
-  background:rgba(4,8,18,.82);color:var(--gold);
-  display:flex;align-items:center;justify-content:center;
-  font-size:13px;font-weight:800;line-height:1;font-variant-numeric:tabular-nums;pointer-events:none;
+  position:absolute;inset:0;border-radius:7px;display:grid;place-items:center;pointer-events:none;visibility:hidden;
+  font:700 19px/1 var(--sans);color:#fff;text-shadow:0 0 4px #000,0 1px 2px #000;font-variant-numeric:tabular-nums;
+  background:conic-gradient(transparent calc(var(--p,1)*360deg),rgba(8,4,2,.76) 0);
 }
-#hud .ability[aria-disabled="true"]{filter:saturate(.55) brightness(.92)}
-
-/* ---------------- Dégâts flottants ---------------- */
-/* ---------------- Étiquettes de PNJ (toujours au-dessus du décor) ---------------- */
-#hud .npc-labels{position:absolute;inset:0;overflow:hidden;pointer-events:none;z-index:2}
-#hud .npc-label{
-  position:absolute;left:0;top:0;display:flex;align-items:center;gap:4px;
-  padding:2px 7px;border-radius:999px;background:rgba(8,12,24,.74);
-  border:1px solid rgba(255,255,255,.2);color:#fff;font-size:11px;font-weight:700;line-height:1.2;
-  white-space:nowrap;text-shadow:0 1px 2px rgba(0,0,0,.85);box-shadow:0 3px 10px rgba(0,0,0,.35);
-  transition:opacity .15s ease,border-color .15s ease;
-}
-#hud .npc-label .npc-mark{display:none;font-size:13px;font-weight:900;line-height:1}
-#hud .npc-label[data-marker="available"] .npc-mark{display:inline;color:#ffd24d}
-#hud .npc-label[data-marker="turnin"] .npc-mark{display:inline;color:#7ad0ff}
-#hud .npc-label .npc-role{font-size:11px;font-weight:600;color:var(--dim)}
-#hud .npc-label[data-near="true"]{border-color:rgba(247,200,90,.9);background:rgba(46,34,8,.9)}
-@media (max-width:640px){#hud .npc-label .npc-role{display:none}#hud .npc-label{font-size:11px;padding:1px 6px}}
-
-#hud .floats{position:absolute;inset:0;overflow:hidden;pointer-events:none}
-#hud .float{
-  position:absolute;transform:translate(-50%,-50%);white-space:nowrap;
-  font-weight:900;font-size:20px;
-  /* Contour sombre net (quatre ombres dures) puis halo : lisible sur l'herbe claire comme sur la pierre. */
-  text-shadow:1px 1px 0 #0b1020,-1px 1px 0 #0b1020,1px -1px 0 #0b1020,-1px -1px 0 #0b1020,0 2px 6px rgba(0,0,0,.9);
-  animation:floatUp .95s ease-out forwards;
-}
-#hud .float[data-kind="hit"]{color:#ffe08a}
-#hud .float[data-kind="hurt"]{color:#ff8d82;font-size:18px}
-#hud .float[data-kind="crit"]{
-  color:#fff;background:#e8590c;border-radius:7px;padding:1px 7px;
-  box-shadow:0 0 12px rgba(232,89,12,.85);
-}
-@keyframes floatUp{
-  0%{opacity:0;transform:translate(-50%,-50%) scale(.7)}
-  18%{opacity:1;transform:translate(-50%,-64%) scale(1.12)}
-  100%{opacity:0;transform:translate(-50%,-150%) scale(1)}
-}
-
-/* ---------------- Flash de dégâts reçus ---------------- */
-#hud .hurt{
-  position:absolute;inset:0;pointer-events:none;opacity:0;
-  box-shadow:inset 0 0 120px 30px rgba(190,40,30,.72);transition:opacity .18s ease-out;
-}
-#hud .hurt[data-on="true"]{opacity:1;transition:none}
-
-/* ---------------- Journal de combat (desktop) ---------------- */
-#hud .log{
-  position:absolute;right:max(14px,env(safe-area-inset-right));
-  bottom:max(96px,calc(env(safe-area-inset-bottom) + 88px));
-  width:min(340px,30vw);display:flex;flex-direction:column;gap:3px;align-items:flex-end; /* 30vw : libre des vitaux dès 600 px */
-  font-size:12px;line-height:1.35;text-align:right;pointer-events:none;
-}
-/* « Parler » (bas centre) s'affiche au village, loin des combats : le journal s'efface (historique dans le menu). */
-#hud:has(.interact[data-on="true"]) .log{display:none}
-#hud .log .line{
-  max-width:100%;padding:2px 8px;border-radius:7px;background:rgba(8,12,24,.62);
-  border-right:3px solid transparent;overflow-wrap:anywhere; /* une ligne longue passe à la ligne, jamais coupée */
-}
-#hud .log .line[data-kind="out"]{border-right-color:#ffd24d}
-#hud .log .line[data-kind="in"]{border-right-color:var(--red);color:#ffd9d2}
-#hud .log .line[data-kind="crit"]{border-right-color:#e8590c;color:#ffd9c2;font-weight:700}
-/* Mobile : l'historique complet reste dans le menu -> pas d'encombrement. */
-@media (pointer:coarse){#hud .log{display:none}}
-
-/* ---------------- Joystick ---------------- */
-#hud .touch{position:absolute;inset:0;pointer-events:none;display:none}
-#hud .joystick{
-  pointer-events:auto;position:absolute;left:max(14px,env(safe-area-inset-left));
-  bottom:max(14px,env(safe-area-inset-bottom));
-  width:148px;height:148px;border-radius:50%;touch-action:none;
-  background:radial-gradient(circle at 50% 42%,rgba(140,175,255,.17),rgba(10,16,32,.3) 72%);
-  border:2px solid rgba(160,190,255,.34);
-  box-shadow:0 12px 30px rgba(0,0,0,.42),inset 0 0 0 8px rgba(255,255,255,.03);
-}
-#hud .joystick::before{
-  content:"";position:absolute;left:50%;top:50%;width:32%;height:32%;transform:translate(-50%,-50%);
-  border-radius:50%;border:1px dashed rgba(255,255,255,.2);
-}
-#hud .joystick .stick{
-  position:absolute;left:50%;top:50%;width:62px;height:62px;margin:-31px 0 0 -31px;border-radius:50%;
-  background:radial-gradient(circle at 34% 28%,#d9e7ff,#5f8fe0 72%);
-  border:2px solid rgba(255,255,255,.92);box-shadow:0 6px 16px rgba(0,0,0,.5);
-}
-#hud .hint{
-  position:absolute;left:50%;transform:translateX(-50%);bottom:10px;max-width:min(720px,48vw);
-  padding:5px 12px;border-radius:10px;background:rgba(8,12,24,.66);
-  border:1px solid rgba(255,255,255,.1);font-size:12px;opacity:.85;text-align:center;
-}
-/* Fenêtre étroite ou basse : le rappel clavier chevaucherait vitaux et compétences.
-   Il reste disponible dans le menu (onglet Commandes). */
-@media (max-width:1180px),(max-height:620px){#hud .hint{display:none}}
-
-/* ---------------- Suivi de quêtes (desktop) ---------------- */
-#hud .tracker{
-  position:absolute;right:max(14px,env(safe-area-inset-right));
-  top:max(72px,calc(env(safe-area-inset-top) + 64px));
-  width:min(252px,30vw);display:flex;flex-direction:column;gap:6px;
-  pointer-events:none;text-align:right;
-}
-#hud .tracker .tq{
-  padding:6px 10px;border-radius:10px;background:rgba(8,12,24,.64);
-  border:1px solid rgba(255,255,255,.1);border-right:3px solid var(--blue);
-}
-#hud .tracker .tq[data-ready="true"]{
-  border-right-color:#7ad0ff;box-shadow:0 0 0 1px rgba(122,208,255,.3) inset;
-}
-#hud .tracker .tq b{display:block;font-size:12px;color:#fff}
-#hud .tracker .tq span{display:block;font-size:11px;opacity:.85}
-
-/* ---------------- Notifications ---------------- */
-#hud .toasts{
-  position:absolute;top:max(70px,calc(env(safe-area-inset-top) + 62px));left:50%;transform:translateX(-50%);
-  display:flex;flex-direction:column;gap:6px;align-items:center;
-  max-width:min(520px,calc(100vw - 2*min(340px,30vw) - 52px));pointer-events:none; /* colonne du centre, entre le fil de chat et le suivi */
-}
-#hud .toast{
-  padding:7px 13px;border-radius:10px;text-align:center;font-size:13px;line-height:1.3;
-  background:rgba(8,12,24,.92);border:1px solid rgba(255,255,255,.18);border-left:4px solid var(--blue);
-  box-shadow:0 8px 22px rgba(0,0,0,.4);animation:toastIn .18s ease-out;
-}
-#hud .toast[data-kind="quest"]{border-left-color:#ffd24d}
-#hud .toast[data-kind="loot"]{border-left-color:#6fdc7a}
-#hud .toast[data-kind="level"]{border-left-color:#a78bfa;font-weight:700}
-#hud .toast[data-kind="danger"]{border-left-color:var(--red)}
-#hud .toast[data-kind="chat"]{border-left-color:#7ad0ff}
-@keyframes toastIn{from{opacity:0;transform:translateY(-6px)}to{opacity:1;transform:none}}
+#hud .ability .cd[data-on="true"]{visibility:visible}
+#hud .ability[aria-disabled="true"]{color:#b9a98c}
 
 /* ---------------- Bouton contextuel (parler) ---------------- */
 #hud .interact{
-  pointer-events:auto;position:absolute;left:50%;transform:translateX(-50%);
-  bottom:max(122px,calc(env(safe-area-inset-bottom) + 114px));display:none; /* au-dessus des vitaux (100 px + 14), même quand une fenêtre étroite les rapproche */
-  min-height:48px;padding:10px 20px;border-radius:999px;cursor:pointer;
-  border:2px solid rgba(247,200,90,.85);color:#fff;font-size:14px;font-weight:800;
-  background:linear-gradient(180deg,rgba(72,52,10,.94),rgba(30,22,4,.94));
-  box-shadow:0 10px 26px rgba(0,0,0,.45),0 0 0 1px rgba(247,200,90,.2) inset;
+  position:absolute;left:50%;bottom:calc(var(--b) + 112px);translate:-50% 0;display:none;align-items:center;gap:11px;min-height:48px;padding:7px 22px 7px 14px;pointer-events:auto;cursor:pointer;
+  border-radius:26px;border:3px solid transparent;font:700 16px/1.2 var(--serif);color:var(--text);
+  background:linear-gradient(180deg,#523921,#281a0f) padding-box,var(--ring) border-box;box-shadow:0 0 0 1px var(--edge),0 8px 20px rgba(0,0,0,.5);
 }
-#hud .interact[data-on="true"]{display:block}
-#hud .interact:active{transform:translateX(-50%) scale(.97)}
+#hud .interact[data-on="true"]{display:flex}
+#hud .interact:hover{background:linear-gradient(180deg,#6b4b2c,#382514) padding-box,var(--ring) border-box}
+#hud .interact kbd{display:inline-grid;place-items:center;min-width:26px;height:26px;padding:0 6px;border-radius:5px;font:700 13px/1 var(--sans);color:#23160a;background:linear-gradient(180deg,#f6e4b8,#cfae6b);box-shadow:0 2px 0 #6a4c20,0 0 0 1px var(--edge);text-shadow:none}
 
-/* ---------------- Chat ---------------- */
-#hud .chat{
-  position:absolute;left:max(12px,env(safe-area-inset-left));
-  top:max(64px,calc(env(safe-area-inset-top) + 56px)); /* sous une pastille de statut de deux lignes */
-  width:min(340px,30vw);display:flex;flex-direction:column;gap:5px;pointer-events:none;
+/* ---------------- Étiquettes de PNJ, nombres flottants, coup reçu ---------------- */
+#hud .npc-labels,#hud .floats{position:absolute;inset:0;overflow:hidden}
+#hud .npc-labels{z-index:-1} /* sous les cadres et les boutons */
+#hud .npc-label{
+  position:absolute;left:0;top:0;display:flex;align-items:baseline;gap:5px;padding:2px 9px 3px;border-radius:6px;white-space:nowrap;line-height:1.25;
+  background:rgba(24,15,9,.8);box-shadow:0 0 0 1px rgba(185,143,69,.6);transition:translate .16s,opacity .16s;
 }
-/* 30 lignes gardées ; fermé : les dernières, deux lignes par message au plus ; ouvert : tout, défilable. */
-#hud .chat-feed{max-height:100px;overflow:hidden;font-size:12px}
+#hud .npc-label[data-off="true"]{opacity:0}
+#hud .npc-mark{display:none;font:900 19px/1 var(--serif);color:#ffd257;text-shadow:0 0 5px rgba(0,0,0,.9),0 1px 0 #6b3c00}
+#hud .npc-label:is([data-marker="available"],[data-marker="turnin"]) .npc-mark{display:inline}
+#hud .npc-name{font:700 calc(13.5px*var(--z))/1.25 var(--serif)}
+#hud .npc-label[data-near="true"]{z-index:1;background:rgba(70,48,20,.94);box-shadow:0 0 0 2px var(--brass-hi)}
+#hud .float{
+  position:absolute;translate:-50% -50%;white-space:nowrap;font:900 23px/1 var(--serif);animation:floatUp .95s ease-out forwards;
+  text-shadow:1.5px 1.5px 0 #1b0e05,-1.5px 1.5px 0 #1b0e05,1.5px -1.5px 0 #1b0e05,-1.5px -1.5px 0 #1b0e05,0 2px 6px rgba(0,0,0,.9);
+}
+#hud .float[data-kind="hit"]{color:#ffe9a6}
+#hud .float[data-kind="hurt"]{color:#ff9a88;font-size:20px}
+#hud .float[data-kind="crit"]{color:#ffb52e;font-size:32px}
+@keyframes floatUp{0%{opacity:0;transform:scale(.6)}16%{opacity:1;transform:translateY(-10px) scale(1.18)}100%{opacity:0;transform:translateY(-52px) scale(1)}}
+#hud .hurt{position:absolute;inset:0;opacity:0;box-shadow:inset 0 0 120px 30px rgba(170,30,20,.72);transition:opacity .18s ease-out}
+#hud .hurt[data-on="true"]{opacity:1;transition:none}
+#hud-ko{
+  position:fixed;inset:0;z-index:9;display:grid;align-content:center;justify-items:center;gap:8px;pointer-events:none;text-align:center;color:#ffe9dc;font:18px/1.4 var(--sans);
+  background:radial-gradient(70% 60% at 50% 50%,rgba(50,8,4,.7),rgba(20,3,2,.86));text-shadow:0 2px 6px #000;
+}
+#hud-ko b{font:700 clamp(38px,8vw,72px)/1.1 var(--serif);color:#ff9a80}
+
+#hud-boss{position:fixed;top:56px;left:50%;translate:-50% 0;z-index:20;width:min(340px,92vw);padding:8px 14px;text-align:center;border-radius:9px;border:1px solid var(--edge);color:var(--text);font:14px/1.4 var(--sans);background:rgba(30,12,8,.95);box-shadow:inset 0 0 0 1px #c4553f}
+#hud-boss b{font:700 16px/1.3 var(--serif)}
+#hud-boss .bar{position:relative;height:18px;margin:5px 0;overflow:hidden;border-radius:4px;background:#0f0905}
+#hud-boss .bar i{display:block;height:100%;transform-origin:0 50%;background:#b03022}
+#hud-boss .bar span{position:absolute;inset:0;font-size:12px;font-weight:700}
+#hud-boss p{margin:4px 0 0;font-weight:700;color:var(--warn)}
+
+/* ---------------- Journal de combat, chat, FPS ---------------- */
+#hud .log{position:absolute;right:var(--r);bottom:var(--b);width:min(330px,calc(50vw/var(--z) - 190px));display:flex;flex-direction:column;align-items:flex-end;gap:2px;font-size:12.5px;text-align:right}
+#hud .log .line{max-width:100%;padding:1px 9px 1px 26px;background:linear-gradient(270deg,var(--plate) calc(100% - 26px),transparent);overflow-wrap:anywhere}
+#hud .log .line[data-kind="in"]{color:#ffc2b3}
+#hud .log .line[data-kind="crit"]{color:#ffd27a;font-weight:700}
+@media (pointer:coarse),(max-width:899px){#hud .log{display:none}} /* l'historique complet reste dans le menu */
+#hud .chat{position:absolute;left:var(--l);bottom:calc(var(--b) + 24px);width:min(340px,calc(50vw/var(--z) - 190px));display:flex;flex-direction:column;gap:6px}
+#hud .chat-feed{max-height:104px;overflow:hidden;font-size:13px}
 #hud .chat-line{
-  /* Marge verticale portée par l'interligne : un rembourrage laisserait dépasser le haut de la 3e ligne coupée. */
-  padding:0 9px;line-height:20px;border-radius:8px;background:rgba(8,12,24,.62);
-  border:1px solid rgba(255,255,255,.08);overflow-wrap:anywhere;
-  overflow:hidden;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;
+  padding:0 26px 0 9px;line-height:20px;background:linear-gradient(90deg,var(--plate) calc(100% - 26px),transparent);overflow-wrap:anywhere;
+  overflow:hidden;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2; /* fermé : deux lignes par message au plus */
 }
-#hud .chat-line + .chat-line{margin-top:3px}
-#hud .chat[data-open="true"] .chat-feed{max-height:124px;overflow:auto;overscroll-behavior:contain;pointer-events:auto}
-#hud .chat[data-open="true"] .chat-line{display:block}
-#hud .chat-line b{color:#ffd24d;font-weight:800}
-#hud .chat-line[data-self="true"] b{color:#7ad0ff}
-#hud .chat-input{
-  pointer-events:auto;display:none;min-height:44px;border-radius:12px;
-  border:1px solid rgba(255,255,255,.28);background:rgba(5,8,18,.94);color:#fff;
-  padding:9px 12px;font-size:16px;
-}
-#hud .chat[data-open="true"] .chat-input{display:block}
-#hud .chat-close{display:none}
-#hud .chat-input:focus-visible{outline:3px solid var(--gold);outline-offset:1px}
+#hud .chat-line b{color:var(--brass-hi)}
+#hud .chat-line[data-self="true"] b{color:#a9d3ea}
+#hud .chat-form{display:none;gap:6px}
+#hud .chat-form input{flex:1;min-width:0;pointer-events:auto}
+#hud .chat-close{pointer-events:auto}
+#hud .chat[data-open="true"] .chat-form{display:flex}
+#hud .chat[data-open="true"] .chat-feed{max-height:220px;overflow:auto;overscroll-behavior:contain;pointer-events:auto;user-select:text}
+#hud .chat[data-open="true"] .chat-line{display:block;background:rgba(18,11,6,.86)}
+#hud .fps{position:absolute;top:50%;left:var(--l);translate:0 -50%;padding:3px 9px;border-radius:5px;background:var(--plate);font-size:12px;font-variant-numeric:tabular-nums}
+#hud .fps[hidden]{display:none}
 
-/* ---------------- Modale journal / dialogue PNJ ---------------- */
+/* ---------------- Joystick ---------------- */
+#hud .touch{position:absolute;inset:0;display:none}
+#hud .joystick{
+  position:absolute;left:max(14px,env(safe-area-inset-left));bottom:max(14px,env(safe-area-inset-bottom));width:148px;height:148px;border-radius:50%;border:4px solid transparent;touch-action:none;pointer-events:auto;opacity:.9;
+  background:radial-gradient(circle,rgba(60,42,26,.5),rgba(20,12,7,.62) 72%) padding-box,var(--ring) border-box;
+}
+#hud .stick{
+  position:absolute;left:50%;top:50%;width:62px;height:62px;margin:-31px 0 0 -31px;border-radius:50%;border:3px solid transparent;
+  background:radial-gradient(circle at 40% 28%,#8a6540,#3a2716 78%) padding-box,var(--ring) border-box;box-shadow:0 0 0 1px var(--edge),0 5px 12px rgba(0,0,0,.55);
+}
+
+/* =====================================================================
+   Feuilles : journal, sac, collection, dialogue, boutique, forge, carte
+   ===================================================================== */
 #hud .modal{
-  position:fixed;inset:0;z-index:30;display:flex;align-items:center;justify-content:center;
-  padding:max(16px,env(safe-area-inset-top)) max(16px,env(safe-area-inset-right)) max(16px,env(safe-area-inset-bottom)) max(16px,env(safe-area-inset-left));
-  pointer-events:auto;
-  background:radial-gradient(120% 100% at 50% 0%,rgba(8,12,24,.7),rgba(2,4,10,.88));
-  backdrop-filter:blur(3px);
+  position:fixed;inset:0;z-index:30;display:grid;grid-template:minmax(0,1fr)/minmax(0,1fr);place-items:center;pointer-events:auto;padding:max(10px,env(safe-area-inset-top)) max(10px,env(safe-area-inset-right)) max(10px,env(safe-area-inset-bottom)) max(10px,env(safe-area-inset-left));
+  background:radial-gradient(90% 90% at 50% 45%,rgba(14,8,4,.62),rgba(6,3,1,.88));
 }
 #hud .modal[hidden]{display:none}
-#hud .sheet{
-  width:min(620px,100%);max-height:min(84vh,760px);display:flex;flex-direction:column;overflow:hidden;
-  color:var(--text);border:1px solid rgba(150,180,255,.24);border-radius:20px;
-  background:linear-gradient(180deg,rgba(16,24,46,.98),rgba(8,12,24,.99));
-  box-shadow:0 30px 80px rgba(0,0,0,.62);
-}
-#hud .sheet header{
-  display:flex;align-items:center;justify-content:space-between;gap:10px;
-  padding:14px 16px;border-bottom:1px solid rgba(255,255,255,.1);
-  background:rgba(12,18,36,.8);backdrop-filter:blur(8px);
-}
-#hud .sheet header h2{margin:0;font-size:17px;display:flex;align-items:baseline;gap:8px;flex-wrap:wrap}
-#hud .sheet header .sub{font-size:12px;font-weight:400;opacity:.72;color:var(--gold)}
-#hud .sheet .close{
-  flex:none;width:44px;height:44px;border-radius:12px;cursor:pointer;
-  border:1px solid rgba(255,255,255,.22);background:rgba(255,255,255,.06);color:#fff;font-size:18px;
-}
-#hud .sheet .close:hover{background:rgba(255,255,255,.14)}
-#hud .sheet .tabs{display:flex;gap:8px;padding:12px 16px 6px;overflow-x:auto;scrollbar-width:none} /* au-delà de trois onglets : défilement */
-#hud .sheet .tabs button{
-  flex:none;min-height:44px;padding:8px 18px;border-radius:999px;cursor:pointer;font-size:14px;
-  border:1px solid rgba(255,255,255,.18);background:rgba(255,255,255,.05);color:#fff;
-}
-#hud .sheet .tabs button[aria-pressed="true"]{
-  background:linear-gradient(180deg,#3b7bff,#2e5fd8);border-color:#4b86ff;font-weight:800;
-  box-shadow:0 6px 16px rgba(46,95,216,.4);
-}
-#hud .sheet .body{
-  padding:14px 16px max(18px,env(safe-area-inset-bottom));overflow:auto;
-  display:grid;gap:10px;overscroll-behavior:contain;
-}
-/* ---------------- Foyer personnel ---------------- */
-#hud .home-sheet{width:min(720px,100%)}
-#hud .home-sheet section{display:grid;gap:10px}
-#hud .qcard[data-owned="true"]{border-color:rgba(58,168,92,.55)}
-/* ---------------- Carte du monde (SVG) ---------------- */
-#hud .map-sheet{width:min(840px,100%)}
-#hud .map-sheet .body{display:flex;flex-direction:column;gap:12px}
-#hud .map-sheet .body > *{flex:none}
-#hud .map-title{display:flex;flex-direction:column;gap:2px;min-width:0}
-#hud .map-title h2{font-size:17px}
-#hud .map-title .sub{font-size:12px;font-weight:400;opacity:.72;color:var(--gold)}
-#hud .map-fig{position:relative;align-self:center;width:min(100%,64vh,560px)}
-#hud .map-svg{
-  display:block;width:100%;height:auto;aspect-ratio:1;border-radius:16px;
-  background:radial-gradient(circle at 50% 50%,rgba(40,70,60,.5),rgba(8,12,24,.92));
-  border:1px solid rgba(150,180,255,.2);
-}
-#hud .map-world{fill:none;stroke:rgba(255,255,255,.42);stroke-width:.45;stroke-dasharray:1.4 1.1}
-#hud .map-zone{
-  stroke:rgba(255,255,255,.55);stroke-width:.5;fill:rgba(120,200,120,.16);
-  transition:fill .15s ease,stroke .15s ease;
-}
-#hud .map-zone[data-style="1"]{fill:rgba(70,160,150,.2)}
-#hud .map-zone[data-style="2"]{fill:rgba(214,150,60,.2)}
-#hud .map-zone[data-style="3"]{fill:rgba(150,120,210,.2)}
-#hud .map-zone[data-locked="true"]{fill:url(#map-locked);stroke:rgba(255,255,255,.3);stroke-dasharray:1.6 1.2}
-#hud .map-zone[data-current="true"]{stroke:#ffe08a;stroke-width:1.1;filter:drop-shadow(0 0 2px rgba(255,224,138,.7))}
-#hud .map-village{fill:rgba(240,200,90,.22);stroke:#f0c85a;stroke-width:.65}
-/* Étiquettes (nom de zone, niveaux, « Village », nord) : HTML par-dessus le dessin, taille en pixels. */
-#hud .map-tag,#hud .map-north{
-  position:absolute;color:#fff;font-size:11px;font-weight:600;line-height:1.2;text-align:center;pointer-events:none;
-  text-shadow:1px 1px 0 #0b1020,-1px 1px 0 #0b1020,1px -1px 0 #0b1020,-1px -1px 0 #0b1020,0 0 4px #0b1020;
-}
-#hud .map-tag{transform:translate(-50%,-50%);max-width:76px}
-#hud .map-tag b{display:block;font-size:12px;font-weight:800;text-wrap:balance}
-#hud .map-tag .lv{white-space:nowrap} /* « niv. 6–9 » jamais coupé après le tiret */
-#hud .map-north{top:8px;right:10px;display:grid;justify-items:center;font-size:12px;font-weight:800}
-#hud .map-north::before{content:"▲";font-size:9px}
-#hud .map-npc{fill:#f0c85a;stroke:#2a1e04;stroke-width:.35}
-#hud .map-waypoint{fill:var(--gold,#f0c85a);stroke:#2a1e04;stroke-width:.4;cursor:pointer;filter:drop-shadow(0 0 2px rgba(240,200,90,.8));animation:map-waypoint-pulse 2.4s ease-in-out infinite}
-#hud .map-waypoint[data-locked="true"]{fill:rgba(160,170,190,.45);stroke:rgba(20,26,44,.8);cursor:default;filter:none;animation:none}
-#hud .map-shortcut-mark{fill:none;stroke:#8fd8c4;stroke-width:.55}
-#hud .map-shortcut[data-locked="true"] .map-shortcut-mark{stroke:rgba(160,170,190,.65);stroke-dasharray:1 0.7}
-#hud .map-shortcut-text{fill:#dcfff4;stroke:#0b1020;stroke-width:.75;paint-order:stroke;font-size:2.9px;font-weight:700}
-#hud .map-shortcut[data-locked="true"] .map-shortcut-text{fill:rgba(210,220,235,.75)}
-@keyframes map-waypoint-pulse{0%,100%{filter:drop-shadow(0 0 1px rgba(240,200,90,.5))}50%{filter:drop-shadow(0 0 4px rgba(240,200,90,.95))}}
-#hud .map-mob{fill:#ff6b5a;stroke:#2a0606;stroke-width:.35}
-#hud .map-player{fill:#fff;stroke:#0b1020;stroke-width:.8}
-#hud .map-where{display:flex;align-items:center;gap:7px;margin:0;font-size:13px;font-weight:700;min-height:18px}
-#hud .map-where::before{content:"";flex:none;width:8px;height:8px;border-radius:50%;background:var(--gold);box-shadow:0 0 8px rgba(240,200,90,.7)}
-#hud .map-legend{display:flex;flex-wrap:wrap;gap:6px 14px;margin:0;font-size:12px;opacity:.85}
-#hud .map-sheet h3{margin:4px 0 0;font-size:13px;opacity:.8}
-#hud .map-list{margin:0;padding:0;list-style:none;display:grid;gap:6px;font-size:13px}
-#hud .map-list li{padding:8px 10px;border-radius:12px;background:rgba(255,255,255,.045);border:1px solid rgba(255,255,255,.1)}
-#hud .map-zones{grid-template-columns:repeat(auto-fit,minmax(248px,1fr));align-items:start}
-/* Feuille d'au moins 720 px de large (fenêtre de 752 px) : carte à gauche, toujours en vue ; listes à droite. */
-@media (min-width:752px){
-  #hud .map-sheet .body{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:10px 18px;align-items:start}
-  #hud .map-sheet .body > *{grid-column:2}
-  /* align-self:start : le center de la colonne unique centrerait ici la carte sur la hauteur des six lignes. */
-  #hud .map-sheet .map-fig{grid-column:1;grid-row:1 / span 6;position:sticky;top:0;justify-self:center;align-self:start}
-}
-#hud .map-zones li{display:grid;gap:4px;padding:10px 12px;border-radius:14px}
-#hud .map-zones li[data-locked="true"]{
-  background:repeating-linear-gradient(135deg,rgba(255,255,255,.03) 0 6px,rgba(255,255,255,.065) 6px 12px);
-  border-style:dashed;
-}
-#hud .map-zones li[data-current="true"]{border-color:rgba(240,200,90,.75);box-shadow:0 0 0 1px rgba(240,200,90,.3) inset}
-#hud .map-zone-head{display:flex;align-items:center;justify-content:space-between;gap:8px}
-#hud .map-zone-head b{font-size:14px}
-#hud .map-badge{
-  flex:none;font-size:11px;font-weight:800;padding:2px 7px;border-radius:999px;
-  color:#0b1020;background:linear-gradient(180deg,#f6d47a,#d9a83a);
-}
-#hud .map-note{font-size:12px;opacity:.8;line-height:1.35}
-#hud .map-note .map-k{font-weight:800;color:var(--gold);opacity:.9;margin-right:4px}
-#hud .map-lock{font-size:12px;color:#ffd98a;opacity:.95;line-height:1.35}
+#hud .sheet{width:min(880px,100%);max-height:min(calc(92vh/var(--z)),860px);min-height:0;display:flex;flex-direction:column;font-size:14px}
+#hud .sheet.tall{height:min(100%,660px)} /* même taille d'un onglet à l'autre */
+#hud .sheet header{flex:none;display:flex;align-items:center;gap:12px;padding:2px 4px 10px;border-bottom:1px solid rgba(185,143,69,.5);box-shadow:0 1px 0 rgba(0,0,0,.6)}
+#hud .sheet h2{margin:0;font:700 22px/1.2 var(--serif);color:var(--brass-hi)}
+#hud .sheet header .sub{display:block;font-size:13px;color:var(--dim)}
+#hud .sheet header .head{flex:1;min-width:0}
+#hud .purse{flex:none;font:700 15px/1 var(--sans);color:var(--brass-hi);font-variant-numeric:tabular-nums}
+#hud .sheet .ui-tabs{flex:none;padding:10px 4px 0}
+#hud .sheet .body{flex:1;min-height:0;overflow:auto;overscroll-behavior:contain;padding:12px 6px 8px 4px;display:grid;align-content:start;gap:12px;scrollbar-color:var(--brass-lo) transparent;scrollbar-width:thin}
+#hud .section-title{margin:6px 0 -4px;font:700 17px/1.25 var(--serif);color:var(--brass-hi)}
+#hud .section-title:first-child{margin-top:0}
+#hud .section-note{margin:0;font-size:13px;color:var(--dim)}
+#hud .empty{margin:0;padding:18px 12px;text-align:center;color:var(--dim)}
+#hud .grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(330px,100%),1fr));gap:12px;margin:0;padding:0;list-style:none}
+#hud .grid > :only-child{grid-column:1/-1}
+#hud .chip{display:inline-flex;align-items:center;gap:5px;padding:3px 9px;border-radius:5px;font-size:13px;font-weight:700;background:rgba(92,58,20,.14);box-shadow:inset 0 0 0 1px rgba(92,58,20,.35)}
 
-#hud .qcard{
-  display:grid;gap:7px;padding:12px;border-radius:14px;
-  background:rgba(255,255,255,.045);border:1px solid rgba(255,255,255,.12);
+/* Quête : une page de parchemin. */
+#hud .qcard{display:flex;flex-direction:column;gap:8px;padding:13px 16px 14px}
+#hud .qcard h3{margin:0;font:700 18px/1.25 var(--serif)}
+#hud .qcard p{margin:0;font:15px/1.45 var(--serif)}
+#hud .qcard .hint{font:600 13px/1.4 var(--sans);color:var(--ink-dim)}
+#hud .objs{display:grid;gap:4px;margin:0;padding:0;list-style:none}
+#hud .objs li{display:grid;grid-template-columns:18px minmax(0,1fr) auto;gap:6px;align-items:center;font-size:14px}
+#hud .objs .ic{font-size:14px;color:#8a6a3a}
+#hud .objs li[data-done="true"] .ic{color:#3e6b1e}
+#hud .objs b{font-variant-numeric:tabular-nums}
+#hud .reward{display:flex;flex-wrap:wrap;gap:6px;align-items:center;font-size:13px;font-weight:600}
+#hud .qcard .actions{display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px;margin-top:auto;padding-top:4px}
+#hud .qcard .actions .hint{flex:1;min-width:140px}
+#hud .qcard .ui-btn:not(.primary){color:var(--ink-dim);background:none;border-color:rgba(92,58,20,.6);box-shadow:none;text-shadow:none}
+#hud .qcard .ui-btn:not(.primary):hover,#hud .qcard .ui-btn[data-armed="true"]{color:#7a1f0c;border-color:#7a1f0c;background:rgba(122,31,12,.1)}
+#hud .qcard[data-ready="true"]{box-shadow:inset 0 0 22px rgba(96,60,20,.28),0 0 0 3px #e2b659,0 2px 6px rgba(0,0,0,.45)}
+#hud .done{margin:0;padding:0;list-style:none;display:grid;grid-template-columns:repeat(auto-fill,minmax(min(240px,100%),1fr));gap:4px 14px;color:var(--dim)}
+#hud .done .ic{color:#9cc873;margin-right:6px}
+#hud .why{font-size:13px;color:var(--warn)}
+#hud .ui-parch .why{color:#8a2b12;font-weight:600}
+#hud .why:empty{display:none}
+
+/* Objets : une case de laiton, le compte dans le coin. */
+#hud .cell{
+  position:relative;flex:none;width:58px;height:58px;padding:0;display:grid;place-items:center;border-radius:8px;border:2px solid transparent;font-size:28px;line-height:1;color:var(--brass-hi);
+  background:radial-gradient(circle at 50% 30%,#4a3421,#170e08 85%) padding-box,linear-gradient(180deg,#8f6d35,#4c3516) border-box;box-shadow:0 0 0 1px var(--edge),inset 0 2px 6px #000;
 }
-#hud .qcard[data-ready="true"]{border-color:rgba(122,208,255,.6);box-shadow:0 0 0 1px rgba(122,208,255,.25) inset}
-#hud .qcard h3{margin:0;font-size:14px}
-#hud .qcard p{margin:0;font-size:12px;line-height:1.45;opacity:.82}
-#hud .qcard .obj{
-  display:flex;justify-content:space-between;gap:8px;font-size:13px;
-  border-top:1px dashed rgba(255,255,255,.12);padding-top:6px;
+#hud button.cell{cursor:pointer}
+#hud button.cell:hover,#hud .cell[aria-pressed="true"]{background:radial-gradient(circle at 50% 30%,#6b4d30,#22150b 85%) padding-box,var(--ring) border-box}
+#hud .cell[aria-pressed="true"]{box-shadow:0 0 0 2px var(--brass-hi),inset 0 2px 6px #000}
+#hud .cell .n{position:absolute;right:2px;bottom:2px;min-width:18px;padding:2px 4px;border-radius:4px;font:700 12px/1 var(--sans);color:#fff;text-align:right;background:rgba(10,6,3,.85)}
+#hud .cell[data-empty="true"]{opacity:.42}
+#hud .bag{display:grid;grid-template-columns:minmax(0,1fr) 270px;gap:16px;align-items:start}
+#hud .cells{display:grid;grid-template-columns:repeat(8,minmax(0,1fr));gap:8px}
+#hud .cells .cell{width:auto;height:auto;aspect-ratio:1}
+#hud .detail{padding:14px 16px;display:grid;gap:8px;position:sticky;top:0}
+#hud .detail h3{margin:0;font:700 18px/1.25 var(--serif)}
+#hud .detail p{margin:0;font:15px/1.45 var(--serif)}
+#hud .tip{position:fixed;z-index:2;left:0;top:0;max-width:250px;padding:9px 12px;pointer-events:none;font-size:13px;line-height:1.4;border-radius:6px;border:1px solid var(--edge);background:#1b120b;box-shadow:inset 0 0 0 1px var(--brass),0 8px 20px rgba(0,0,0,.6)}
+#hud .tip b{display:block;font:700 15px/1.3 var(--serif);color:var(--brass-hi)}
+#hud .tip[hidden]{display:none}
+#hud .ware{display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:12px;align-items:center;padding:9px 12px 9px 9px;border-radius:8px;background:rgba(0,0,0,.26);box-shadow:inset 0 0 0 1px rgba(185,143,69,.3)}
+#hud .ware .txt b{display:block;font:700 15px/1.3 var(--serif)}
+#hud .ware .txt small{display:block;font-size:13px;line-height:1.4;color:var(--dim)}
+#hud .ware .act{display:grid;gap:5px;justify-items:end}
+
+/* Dialogue : l'initiale enluminée de l'habitant, puis sa réplique. */
+#hud .seal{flex:none;display:grid;place-items:center;width:60px;height:60px;border-radius:50%;border:4px solid transparent;font:700 32px/1 var(--serif);color:var(--brass-hi);background:radial-gradient(circle at 50% 30%,#7d3423,#2d0f08 78%) padding-box,var(--ring) border-box;box-shadow:0 0 0 1px var(--edge),inset 0 2px 8px #000}
+#hud .speech{margin:0;padding:16px 20px;font:17px/1.55 var(--serif)}
+#hud .tier{display:flex;gap:5px}
+#hud .tier i{width:15px;height:15px;rotate:45deg;scale:.75;background:rgba(92,58,20,.2);box-shadow:inset 0 0 0 2px rgba(92,58,20,.6)}
+#hud .tier i[data-on="true"]{background:linear-gradient(135deg,#f0cf85,#a87a2c)}
+#hud .step{display:grid;grid-template-columns:minmax(0,1fr) auto minmax(0,1fr);gap:8px;align-items:center;font-size:14px}
+#hud .step b{display:block;font:700 15px/1.3 var(--serif)}
+#hud .step > .ic{rotate:90deg;color:#8a6a3a}
+
+/* Collection */
+#hud .pager{display:flex;align-items:center;gap:12px}
+#hud .pager h3{flex:1;margin:0;text-align:center;font:700 18px/1.25 var(--serif);color:var(--brass-hi)}
+#hud .pager h3 small{display:block;font:13px/1.4 var(--sans);color:var(--dim)}
+#hud .tiers{display:flex;flex-wrap:wrap;justify-content:center;gap:6px;margin:0;font-size:13px}
+#hud .tiers span{padding:3px 10px;border-radius:5px;box-shadow:inset 0 0 0 1px rgba(185,143,69,.5)}
+#hud .tiers span[data-done="true"]{color:#23160a;font-weight:700;text-shadow:none;background:linear-gradient(180deg,#f0cf85,#b98a36)}
+
+/* ---------------- Carte du monde ---------------- */
+#hud .map-sheet{width:100%;height:100%;max-height:none}
+#hud .map-main{flex:1;min-height:0;display:grid;grid-template-columns:minmax(0,1fr) 350px}
+#hud .map-view{position:relative;overflow:hidden;min-height:0;cursor:grab;touch-action:none;background:#2f4c57;box-shadow:inset 0 0 0 1px var(--edge)}
+#hud .map-view:active{cursor:grabbing}
+#hud .map-view:focus-visible{outline-offset:-4px}
+#hud .map-view > canvas{position:absolute;inset:0;width:100%;height:100%}
+#hud .map-zone{
+  position:absolute;left:0;top:0;min-width:64px;min-height:44px;max-width:132px;padding:3px 6px;border:0;border-radius:6px;background:none;cursor:pointer;
+  font:700 15px/1.15 var(--serif);color:var(--ink);text-align:center;text-wrap:balance;text-shadow:0 0 3px #f7eac8,0 0 3px #f7eac8,0 0 6px #f7eac8,0 0 8px #f7eac8;
 }
-#hud .qcard .obj[data-done="true"]{color:#9be7a8}
-#hud .qcard .reward{font-size:12px;font-weight:700;color:var(--gold)}
-#hud .qcard .actions{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
-#hud .sheet .btn{
-  min-height:44px;padding:8px 16px;border-radius:12px;cursor:pointer;font-size:14px;
-  border:1px solid rgba(255,255,255,.22);background:rgba(255,255,255,.07);color:#fff;
-}
-#hud .sheet .btn:hover{background:rgba(255,255,255,.13)}
-#hud .sheet .btn.primary{
-  background:linear-gradient(180deg,#3aa85c,#237a41);border-color:#3fb96a;font-weight:800;
-}
-#hud .sheet .btn.buy{background:linear-gradient(180deg,#8a6414,#5e440c);border-color:#b98a22}
-#hud .sheet .btn[aria-disabled="true"]{opacity:.45;cursor:not-allowed}
-/* Bouton à confirmation (data-confirm), armé par un premier appui : le libellé change, pas seulement la couleur. */
-#hud .sheet .btn[data-armed="true"]{background:linear-gradient(180deg,#b3382c,#7d241b);border-color:#e0594b;font-weight:800}
-#hud .sheet .section-title{margin:6px 0 0;font-size:13px;opacity:.8}
-#hud .sheet .section-note{margin:-4px 0 0;font-size:12px;opacity:.8}
-#hud .inv-item{
-  display:flex;align-items:center;gap:10px;padding:9px 11px;border-radius:14px;
-  background:rgba(255,255,255,.035);border:1px solid rgba(255,255,255,.11);
-}
-#hud .inv-item .ico{flex:none;font-size:22px}
-#hud .inv-item .txt{flex:1;min-width:0}
-#hud .inv-item b{display:block;font-size:13px}
-#hud .inv-item small{display:block;margin-top:1px;font-size:12px;line-height:1.35;opacity:.72}
-#hud .inv-item .act{flex:none;display:grid;gap:3px;justify-items:end}
-#hud .sheet .why{display:block;font-size:12px;line-height:1.35;color:#ffd98a;opacity:1} /* raison d'un bouton grisé (achat, forge, potion) */
-#hud .sheet .why:empty{display:none}
-#hud .empty{padding:10px;text-align:center;font-size:12px;opacity:.72}
-#hud .clog-tabs{padding:0;border-top:1px solid rgba(255,255,255,.08);padding-top:8px}
-#hud .clog-list{list-style:none;margin:0;padding:0;display:grid;gap:6px}
-#hud .clog-entry .clog-count{flex:none;font-size:12px;font-weight:800;color:var(--gold)}
-#hud .clog-pager{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin:0}
-#hud .clog-tier{display:inline-block;margin-left:6px;padding:2px 7px;border-radius:999px;border:1px solid rgba(255,255,255,.22);font-size:12px}
-#hud .clog-tier[data-done="true"]{background:rgba(58,168,92,.25);border-color:#3fb96a;font-weight:700}
+#hud .map-zone small{display:block;font:600 12px/1.3 var(--sans);white-space:nowrap}
+#hud .map-view[data-far="true"] .lv{display:none}
+#hud .map-zone:hover,#hud .map-zone[aria-pressed="true"]{background:rgba(247,234,200,.82);box-shadow:0 0 0 2px var(--brass-lo)}
+#hud .map-tools{position:absolute;right:10px;top:10px;display:grid;gap:7px}
+#hud .map-tools .ui-btn{width:46px;height:46px;padding:0;font:700 22px/1 var(--sans);color:var(--brass-hi)}
+#hud .map-tip{position:absolute;z-index:3;left:0;top:0;max-width:260px;padding:8px 12px;pointer-events:none;font-size:13px;line-height:1.4;border-radius:6px;border:1px solid var(--edge);background:#1b120b;box-shadow:inset 0 0 0 1px var(--brass),0 8px 20px rgba(0,0,0,.6)}
+#hud .map-tip b{display:block;font:700 15px/1.3 var(--serif);color:var(--brass-hi)}
+#hud .map-tip[hidden]{display:none}
+#hud .map-side{min-height:0;overflow:auto;overscroll-behavior:contain;padding:0 8px 10px 14px;display:grid;align-content:start;gap:8px;scrollbar-color:var(--brass-lo) transparent;scrollbar-width:thin}
+#hud .map-side h3{margin:8px 0 0;font:700 17px/1.25 var(--serif);color:var(--brass-hi)}
+#hud details.zcard{border-radius:7px;background:rgba(0,0,0,.26);box-shadow:inset 0 0 0 1px rgba(185,143,69,.32)}
+#hud .zcard summary{display:grid;grid-template-columns:20px minmax(0,1fr) auto;align-items:center;gap:8px;min-height:46px;padding:6px 12px 6px 10px;cursor:pointer;list-style:none;font:700 15px/1.25 var(--serif)}
+#hud .zcard summary::-webkit-details-marker{display:none}
+#hud .zcard summary small{font:600 12px/1.2 var(--sans);color:var(--dim);white-space:nowrap}
+#hud .zcard summary .ic{color:var(--brass)}
+#hud .zcard[data-current="true"]{box-shadow:inset 0 0 0 2px var(--brass-hi)}
+#hud .zcard[open] summary{color:var(--brass-hi)}
+#hud .zcard .in{display:grid;gap:8px;margin:0 8px 8px;padding:12px 14px}
+#hud .zcard .in p{margin:0;font-size:14px;line-height:1.45}
+#hud .zcard .in .tale{font-family:var(--serif);font-size:15px}
+#hud .gauge{position:relative;height:18px;border-radius:4px;overflow:hidden;background:rgba(70,42,14,.35);box-shadow:inset 0 0 0 1px rgba(70,42,14,.6)}
+#hud .gauge i{display:block;height:100%;background:linear-gradient(180deg,#e2b659,#b3822f)}
+#hud .gauge::after{content:"";position:absolute;left:50%;top:0;bottom:0;width:2px;background:linear-gradient(#2a1b0f 4px,transparent 4px calc(100% - 4px),#2a1b0f calc(100% - 4px))} /* 50 % : la zone suivante et le téléport s'ouvrent */
+#hud .gauge span{position:absolute;inset:0;display:grid;place-items:center;font-size:12px;font-weight:700}
+#hud .places{display:grid;gap:4px;margin:0;padding:0;list-style:none}
+#hud .places button{display:grid;grid-template-columns:20px minmax(0,1fr);gap:8px;align-items:center;width:100%;min-height:44px;padding:5px 10px;border:0;border-radius:6px;cursor:pointer;text-align:left;font-size:14px;background:rgba(0,0,0,.2)}
+#hud .places button:hover{background:rgba(255,226,170,.1)}
+#hud .places .ic{color:var(--brass)}
+#hud .places small{display:block;font-size:12.5px;color:var(--dim)}
+#hud .legend{position:absolute;left:10px;bottom:10px;max-width:calc(100% - 20px);border-radius:7px;font-size:13px;background:rgba(27,18,11,.94);box-shadow:inset 0 0 0 1px rgba(185,143,69,.5),0 4px 12px rgba(0,0,0,.4)}
+#hud .legend summary{min-height:44px;display:flex;align-items:center;gap:8px;padding:0 14px;cursor:pointer;list-style:none;font:700 14px/1 var(--serif);color:var(--brass-hi)}
+#hud .legend summary::-webkit-details-marker{display:none}
+#hud .legend ul{display:grid;grid-template-columns:repeat(2,auto);gap:5px 18px;margin:0;padding:2px 14px 12px;list-style:none}
+#hud .legend li{display:flex;align-items:center;gap:8px}
+#hud .legend .ic{font-size:16px;color:var(--brass-hi)}
+#hud .legend li b{width:16px;text-align:center;font:700 19px/1 var(--serif);color:#ffd257}
+#hud .legend li b.unknown{font-size:15px;color:var(--text)}
 
 /* =====================================================================
    Trois axes indépendants (une règle ne dépend que de ce qu'elle mesure) :
-     tactile (pointer:coarse)   : joystick, boutons d'action au pouce droit, vitaux au-dessus du joystick ;
-     étroit  (max-width:599px)  : feuilles basses pleine largeur, suivi d'une ligne, chat en panneau ;
-     bas     (max-height:500px) : chat en panneau, pas de suivi ; sur tactile, vitaux en haut et rangée d'actions.
-   Une tablette (tactile, ni étroite ni basse) garde donc le fil de chat, le suivi et les feuilles centrées.
+     tactile (pointer:coarse)   : joystick, boutons d'action en éventail sous le pouce droit ;
+     étroit  (max-width:599px)  : feuilles pleine largeur, suivi d'une ligne, chat en panneau, petite mini-carte ;
+     bas     (max-height:500px) : idem en paysage, la cible à côté du joueur.
    ===================================================================== */
+@media (max-width:759px){
+  #hud .target{left:var(--l);top:calc(var(--t) + 88px);width:min(236px,var(--self))}
+  #hud .bag{grid-template-columns:minmax(0,1fr)}
+  #hud .cells{grid-template-columns:repeat(6,minmax(0,1fr))}
+  #hud .detail{position:static}
+}
 @media (pointer:coarse){
-  #hud{font-size:13px}
-  #hud .hint{display:none}
   #hud .touch{display:block}
-
-  /* Les 5 boutons de coin occupent 260 px à droite : réserve de 278 px (marge gauche et écart compris). */
-  #hud .status{
-    max-width:min(360px,calc(100vw - 278px - env(safe-area-inset-left) - env(safe-area-inset-right)));
-    padding:6px 12px;font-size:12px;
-  }
-  #hud .status button{min-height:44px;padding:6px 12px}
   #hud #btn-fullscreen{display:none} /* PWA plein écran : inutile sur mobile */
-
-  /* Vitaux empilés juste au-dessus du joystick. */
-  #hud .vitals{
-    left:max(12px,env(safe-area-inset-left));
-    bottom:max(178px,calc(env(safe-area-inset-bottom) + 170px));
-    padding:8px 11px 9px;border-radius:14px;
-  }
-  #hud .vitals .who{margin-bottom:5px}
-  #hud #hud-level,#hud #hud-hp-num,#hud .gold{font-size:11px}
-  #hud .xp-num{font-size:11px}
-  #hud .hp-bar{height:14px}
-
-  /* Colonne d'action au pouce droit : attaque large en bas, puis compétence, esquive. */
-  #hud .abilities{
-    right:max(12px,env(safe-area-inset-right));
-    bottom:max(14px,env(safe-area-inset-bottom));
-    flex-direction:column-reverse;align-items:flex-end;gap:10px;
-  }
-  #hud .ability{width:66px;height:66px}
-  #hud .ability .sigil{font-size:23px}
-  #hud .ability .key{display:none}
-  #hud .ability[data-ability="basic"]{width:84px;height:84px}
-  #hud .ability[data-ability="basic"] .sigil{font-size:29px}
-  /* Potion à gauche de l'attaque (38 px du joystick à 360 px) : en haut de la colonne, elle toucherait « Parler ». */
-  #hud .ability[data-ability="potion"]{position:absolute;right:calc(100% + 10px);bottom:0}
-
-  /* Bouton contextuel au-dessus de la colonne d'actions, jamais sur le joystick ni sur les
-     vitaux (dont le haut est à 271 px du bas) : 284 px. */
-  #hud .interact{
-    left:auto;right:max(12px,env(safe-area-inset-right));transform:none;
-    bottom:calc(env(safe-area-inset-bottom) + 284px);
-    max-width:min(62vw,230px);min-height:48px;padding:10px 16px;font-size:13px;
-  }
-  #hud .interact:active{transform:scale(.97)}
-  #hud .toast{font-size:12px;padding:6px 10px}
+  #hud .key,#hud .k,#hud .interact kbd{display:none}
+  #hud .chat{bottom:calc(var(--b) + 176px)}
+  #hud .status[data-state="online"]{display:none}
+  /* Éventail : l'attaque dans le coin, les autres à portée du même pouce (boîtes disjointes). */
+  #hud .abilities{left:auto;right:0;bottom:0;translate:none;width:0;height:0;padding:0;border:0;background:none;box-shadow:none}
+  #hud .ability{position:absolute;width:62px;height:62px;border-radius:50%;margin:0!important}
+  #hud .ability .cd{border-radius:50%}
+  #hud .ability[data-ability="potion"]::after{display:none}
+  #hud .ability[data-ability="basic"]{width:90px;height:90px;font-size:44px;right:calc(var(--r) + 2px);bottom:calc(var(--b) + 2px)}
+  #hud .ability[data-ability="skill"]{right:calc(var(--r) + 14px);bottom:calc(var(--b) + 102px)}
+  #hud .ability[data-ability="dodge"]{right:calc(var(--r) + 94px);bottom:calc(var(--b) + 94px)}
+  #hud .ability[data-ability="potion"]{right:calc(var(--r) + 102px);bottom:calc(var(--b) + 14px)}
+  #hud .interact{left:auto;right:var(--r);translate:none;bottom:calc(var(--b) + 178px);max-width:min(66vw,280px);font-size:15px}
 }
-
-/* ---------------- Étroit : moins de 600 px de large ---------------- */
-@media (max-width:599px){
-  #hud .vitals{width:min(238px,58vw)}
-
-  /* Suivi réduit à une ligne sous les boutons de coin : premier objectif de la première quête
-     (titres et autres quêtes sont dans le journal). Les notifications passent dessous. */
-  #hud .tracker{
-    top:max(70px,calc(env(safe-area-inset-top) + 62px));right:max(10px,env(safe-area-inset-right));
-    width:auto;max-width:calc(100vw - 20px);
-  }
-  #hud .tracker .tq:not(:first-child),#hud .tracker .tq b,#hud .tracker .tq span:not(:first-of-type){display:none}
-  #hud .tracker .tq{padding:4px 9px}
-  #hud .tracker .tq span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-  #hud .toasts{top:max(106px,calc(env(safe-area-inset-top) + 98px));max-width:calc(100vw - 24px)}
-
-  /* Feuille basse pleine largeur, poignée visible, contenu défilant, encoches respectées. */
-  #hud .modal{align-items:flex-end;padding:0}
-  #hud .sheet{
-    width:100%;min-height:min(52vh,520px);max-height:88vh;border-radius:22px 22px 0 0;border-bottom:none;
-    padding:0 env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
-  }
-  #hud .sheet::before{
-    content:"";display:block;width:44px;height:5px;margin:8px auto 0;border-radius:999px;
-    background:rgba(255,255,255,.28);flex:none;
-  }
-  #hud .sheet header{padding:10px 16px 12px}
-  #hud .sheet .body{padding-bottom:max(20px,env(safe-area-inset-bottom))}
-}
-
-/* ---------------- Étroit ou bas : le fil de chat devient un panneau ---------------- */
 @media (max-width:599px),(max-height:500px){
-  /* Fermé : rien à l'écran, les non-lus sont comptés sur le bouton 💬. */
-  #hud .chat{
-    display:none;left:max(10px,env(safe-area-inset-left));
-    right:max(10px,env(safe-area-inset-right));top:auto;
-    bottom:calc(env(safe-area-inset-bottom) + 10px);width:auto;
-    padding:9px;border-radius:16px;gap:7px;
-    background:var(--bg-strong);border:1px solid var(--line);
-    box-shadow:0 18px 44px rgba(0,0,0,.55);backdrop-filter:blur(12px);
+  #hud{--mm:98px;--t:max(8px,env(safe-area-inset-top));--l:max(8px,env(safe-area-inset-left));--r:max(8px,env(safe-area-inset-right));--self:min(216px,calc(100vw - 138px))}
+  #hud .frame{gap:0 7px;padding:4px 9px 5px 4px}
+  #hud .lvl{width:50px;height:50px;border-width:4px;font-size:19px}
+  #hud .who{margin-bottom:2px}
+  #hud .who b{font-size:14px}
+  #hud .self > div:last-child{display:grid;grid-template:"name name" "hp hp" "xp gold"/minmax(0,1fr) auto;gap:3px 7px;align-items:center}
+  #hud .self .who{display:contents}
+  #hud .self b{grid-area:name;line-height:1.1}
+  #hud .gold{grid-area:gold;font-size:12px;line-height:1}
+  #hud #hud-hpbar{grid-area:hp}
+  #hud #hud-xpbar{grid-area:xp;margin:0}
+  #hud .bar{height:17px}
+  #hud .bar span{font-size:11.5px}
+  #hud .xp-bar{height:13px;margin-top:3px}
+  #hud .target .note{font-size:11px;margin-top:1px}
+  #hud .mapbox{top:calc(var(--t) + 3px);width:auto;padding:0;display:grid;justify-items:end}
+  #hud #btn-map{padding:5px}
+  #hud #btn-map::after{inset:5px}
+  #hud .zone{max-width:calc(var(--mm) + 8px);margin-top:4px;padding:2px 4px 3px}
+  #hud .zone b{font-size:13px}
+  #hud .zone span{font-size:11px;white-space:nowrap}
+  #hud .corner{position:static;width:auto;height:auto;display:flex;flex-direction:column;gap:6px;margin-top:7px}
+  #hud .corner button{position:relative;left:auto;top:auto;transform:none;width:46px;height:46px}
+  /* Le suivi tient en un bouton : premier objectif et sa direction ; un appui déplie la liste. */
+  #hud .tracker{left:var(--l);right:auto;top:calc(var(--t) + 68px);width:calc(100vw - var(--mm) - 32px);max-width:330px}
+  #hud .tq-toggle{
+    display:flex;align-items:center;gap:7px;width:100%;min-height:44px;padding:5px 11px;pointer-events:auto;cursor:pointer;text-align:left;border:0;border-left:3px solid var(--brass);border-radius:0 7px 7px 0;font-size:12.5px;line-height:1.3;
+    background:rgba(22,14,8,.84);color:var(--text);
   }
-  /* Ouvert : le panneau prend les touchers (✕, fil défilable) et reste sous les vitaux (fil de 88 px) ;
-     ce qui se peignait par-dessus (joystick, capacités, « Parler », journal de combat) est retiré
-     le temps de la saisie. Sans écran tactile, les vitaux sont en bas à gauche : retirés aussi. */
+  #hud .tq-toggle > span{flex:1;min-width:0}
+  #hud .tq-toggle b{font:700 14px/1.3 var(--serif);color:var(--brass-hi)}
+  #hud .tq-toggle::after{content:"";flex:none;width:7px;height:7px;margin:-4px 2px 0 0;border:solid var(--brass-hi);border-width:0 2px 2px 0;rotate:45deg}
+  #hud .tracker[data-open="true"] .tq-toggle::after{rotate:225deg;margin-top:4px}
+  #hud .tq-list{display:none;margin-top:4px}
+  #hud .tracker[data-open="true"] .tq-list{display:grid}
+  #hud .tq{border-right:0;border-left:3px solid var(--brass);background:rgba(22,14,8,.9)}
+  #hud .target{top:calc(var(--t) + 68px)}
+  /* Une cible prend la place du suivi : en combat, c'est elle qu'on lit. */
+  #hud .target:not([hidden]) ~ .tracker{display:none}
+  #hud .top{top:calc(var(--t) + 162px);left:var(--l);right:62px;width:auto;margin:0}
+  #hud .place{--fade:18px;padding-block:4px}
+  #hud .place b{font-size:21px}
+  #hud .place span{font-size:13px}
+  #hud .toast{font-size:12.5px;padding:5px 11px 5px 9px}
+
+  /* Chat : fermé, rien à l'écran (les non-lus sont comptés sur le bouton) ; ouvert, un panneau en bas. */
+  #hud .chat{display:none;left:var(--l);right:var(--r);bottom:var(--b);width:auto;padding:10px;border-radius:9px;background:rgba(27,18,11,.97);box-shadow:inset 0 0 0 1px var(--brass),0 12px 30px rgba(0,0,0,.6)}
   #hud .chat[data-open="true"]{display:flex;pointer-events:auto}
-  #hud .chat[data-open="true"] .chat-feed{max-height:88px}
-  #hud:has(.chat[data-open="true"]) :is(.touch,.abilities,.interact,.log){display:none}
-  @media not all and (pointer:coarse){#hud:has(.chat[data-open="true"]) .vitals{display:none}} /* souris, clavier seul (pointer:none) */
-  #hud .chat[data-open="true"] .chat-close{
-    display:flex;align-items:center;justify-content:center;
-    position:absolute;top:-52px;right:0;width:44px;height:44px;border-radius:50%; /* au-dessus du panneau : ne couvre aucun message */
-    border:1px solid rgba(255,255,255,.25);background:#1b2440;color:#fff;font-size:16px;cursor:pointer;
-    box-shadow:0 6px 16px rgba(0,0,0,.5);
-  }
-}
+  #hud .chat[data-open="true"] .chat-feed{max-height:120px}
+  #hud:has(.chat[data-open="true"]) :is(.touch,.abilities,.interact){display:none}
+  #hud .status[data-state="online"]{display:none}
 
-/* ---------------- Bas : 500 px de haut ou moins ---------------- */
+  /* Feuilles : tout l'écran, cadre affiné ; un dialogue ne prend que sa place, en bas, sous le pouce. */
+  #hud .modal{padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left)}
+  #hud .sheet{width:100%;max-height:100%;border-width:12px;align-self:end}
+  #hud .sheet:is(.tall,.map-sheet){height:100%}
+  #hud .sheet header{gap:9px;padding:0 2px 7px}
+  #hud .sheet h2{font-size:19px}
+  #hud .sheet .ui-tabs{padding:7px 2px 0}
+  #hud .sheet .ui-tabs button{padding:0 11px}
+  #hud .sheet .ui-tabs .ic{display:none}
+  #hud .sheet .body{padding:10px 3px 6px 2px}
+  #hud .seal{width:48px;height:48px;font-size:25px}
+  #hud .speech{padding:12px 15px;font-size:16px}
+  #hud .ware{gap:8px 10px}
+  #hud .ware:has(.act){grid-template-columns:auto minmax(0,1fr)}
+  #hud .ware .act{grid-column:1/-1;justify-items:stretch}
+  #hud .map-main{grid-template-columns:minmax(0,1fr);grid-template-rows:minmax(0,56fr) minmax(0,44fr)}
+  #hud .map-side{padding:0 4px 8px 4px}
+  #hud .map-zone{font-size:13px;max-width:96px}
+  #hud .map-tools{top:auto;bottom:10px;grid-auto-flow:column}
+  #hud .map-zone small{font-size:11px}
+}
+/* Paysage bas : la mini-carte et ses boutons sur une ligne, la cible près du joueur, « Parler » au centre bas. */
 @media (max-height:500px){
-  /* Pas la place pour le suivi (il est dans le journal) ; notifications à droite, sous les boutons. */
-  #hud .tracker{display:none}
-  #hud .toasts{
-    top:max(70px,calc(env(safe-area-inset-top) + 62px));max-width:min(56vw,340px);
-    right:max(10px,env(safe-area-inset-right));left:auto;transform:none;align-items:flex-end;
-  }
-  #hud .toast{text-align:right}
+  #hud .target{left:calc(var(--l) + var(--self) + 12px);top:var(--t);width:200px}
+  #hud .target:not([hidden]) ~ .tracker{display:block}
+  #hud .corner{position:absolute;right:calc(100% + 8px);top:0;flex-direction:row;margin:0}
+  #hud .top{top:calc(var(--t) + 66px);left:258px;right:116px}
+  #hud .tracker{max-width:240px}
+  #hud .joystick{width:124px;height:124px}
+  #hud .stick{width:54px;height:54px;margin:-27px 0 0 -27px}
+  #hud .interact{left:50%;right:auto;translate:-50% 0;bottom:calc(var(--b) + 104px)}
+  #hud .map-main{grid-template-columns:minmax(0,1fr) min(320px,42vw);grid-template-rows:minmax(0,1fr)}
+  #hud .map-side{padding-left:10px}
+  #hud .map-tools{top:10px;bottom:auto;grid-auto-flow:row}
 }
-/* Téléphone en paysage : vitaux en haut à gauche sous le statut, actions en rangée. */
-@media (pointer:coarse) and (max-height:500px){
-  #hud .vitals{
-    bottom:auto;top:max(58px,calc(env(safe-area-inset-top) + 50px));
-    left:max(10px,env(safe-area-inset-left));width:min(224px,38vw);
-  }
+@media (max-height:500px) and (pointer:coarse){#hud .interact{bottom:calc(var(--b) + 6px)}}
+@media (max-width:359px){
+  #hud #hud-xp-num{display:none}
+  #hud .cells{gap:4px}
   #hud .joystick{width:118px;height:118px}
-  #hud .joystick .stick{width:54px;height:54px;margin:-27px 0 0 -27px}
-  /* Rangée inversée : l'attaque, la plus utilisée, est dans le coin, sous le pouce. */
-  #hud .abilities{flex-direction:row-reverse;align-items:flex-end;gap:8px}
-  #hud .ability{width:62px;height:62px}
-  #hud .ability[data-ability="basic"]{width:70px;height:70px}
-  #hud .ability[data-ability="potion"]{position:relative;right:auto} /* rangée : à la suite de l'esquive, 20 px sous « Parler » */
-  /* « Parler » reste à droite, juste au-dessus de la rangée (84 px de haut). */
-  #hud .interact{bottom:calc(env(safe-area-inset-bottom) + 96px);max-width:240px}
-}
-
-@media (max-width:400px){
-  #hud .status{font-size:11px}
-  #hud .vitals{width:min(224px,60vw)}
-  #hud .ability{width:62px;height:62px}
-  #hud .ability[data-ability="basic"]{width:76px;height:76px}
-  #hud .sheet header h2{font-size:15px}
+  #hud .stick{width:52px;height:52px;margin:-26px 0 0 -26px}
 }
 
 @keyframes hudPulse{0%,100%{opacity:.35}50%{opacity:1}}
-@keyframes hudLowAlert{0%,100%{filter:brightness(1)}50%{filter:brightness(1.35)}}
-
 @media (prefers-reduced-motion:reduce){${reduced('#hud')}}
 ${reduced('#hud[data-reduced-motion="true"]')}`;

@@ -52,7 +52,7 @@ function active(index: number): QuestState {
 }
 
 describe('tableau d\'honneur : vue moteur', () => {
-  it('trie niveau décroissant, XP décroissante puis nom ; marque « vous » et compte les quêtes rendues', () => {
+  it('trie niveau décroissant, XP décroissante puis nom ; marque « toi » et compte les quêtes rendues', () => {
     const w = world(1); // Bot-Aria, niveau 1, 0 XP
     const ana = w.join('Ana', 'cle-secrete-ana', profile({ level: 5, xp: 10, quests: [done(0), done(1), active(2)] }));
     const bob = w.join('Bob', 'cle-secrete-bob', profile({ level: 5, xp: 20 }));
@@ -69,7 +69,7 @@ describe('tableau d\'honneur : vue moteur', () => {
     expect(msg.entries.filter((e) => e.me).map((e) => e.name)).toEqual(['Ana']);
     expect(msg.entries.find((e) => e.name === 'Bob')?.quests).toBe(0);
 
-    // Chaque destinataire a sa propre marque « vous ».
+    // Chaque destinataire a sa propre marque « toi ».
     w.say(bob, { t: 'leaderboard' });
     expect(w.leaderboard(bob).entries.filter((e) => e.me).map((e) => e.name)).toEqual(['Bob']);
 
@@ -120,7 +120,7 @@ describe('tableau d\'honneur : rendu client accessible', () => {
     { name: 'Bob', level: 5, xp: 40, quests: 1, me: true },
   ];
 
-  it('affiche nom, niveau, quêtes rendues, XP et la marque « vous »', () => {
+  it('affiche nom, niveau, quêtes rendues, XP et la marque « toi »', () => {
     const html = leaderboardHtml({ entries, online: 2 });
     expect(html).toContain('role="region"');
     expect(html).toContain('aria-label="Tableau d\'honneur, 2 aventuriers en ligne"');
@@ -128,7 +128,7 @@ describe('tableau d\'honneur : rendu client accessible', () => {
     expect(html).not.toContain('<script>');
     expect(html).toContain('Niveau 7 · 3 quêtes rendues');
     expect(html).toContain('Niveau 5 · 1 quête rendue');
-    expect(html).toContain('board-you">vous</span>');
+    expect(html).toContain('board-you">toi</span>');
     expect(html.match(/board-you/g)).toHaveLength(1);
     expect(html).toContain('board-row me');
     expect(html).toContain('120 XP');

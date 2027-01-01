@@ -34,12 +34,12 @@ describe('équilibrage boss + progression joueur', () => {
     }
   });
 
-  it('courbe d’XP : 100 × niveau², plafonnée au niveau maximal', () => {
-    expect([1, 2, 3, 10, 15].map(nodeXpToNext)).toEqual([100, 400, 900, 10_000, 22_500]);
-    expect(nodeAwardXp(1, 0, 99)).toEqual({ level: 1, xp: 99 });
-    expect(nodeAwardXp(1, 0, 100 + 400 + 50)).toEqual({ level: 3, xp: 50 });
+  it('courbe d’XP : 160 × niveau², plafonnée au niveau maximal', () => {
+    expect([1, 2, 3, 10, 15].map(nodeXpToNext)).toEqual([160, 640, 1440, 16_000, 36_000]);
+    expect(nodeAwardXp(1, 0, 159)).toEqual({ level: 1, xp: 159 });
+    expect(nodeAwardXp(1, 0, 160 + 640 + 50)).toEqual({ level: 3, xp: 50 });
     // Au plafond : plus de niveau, l'XP reste à 0 (pas d'accumulation invisible).
-    expect(nodeAwardXp(MAX_LEVEL - 1, 22_499, 1)).toEqual({ level: MAX_LEVEL, xp: 0 });
+    expect(nodeAwardXp(MAX_LEVEL - 1, 35_999, 1)).toEqual({ level: MAX_LEVEL, xp: 0 });
     expect(nodeAwardXp(MAX_LEVEL, 0, 1e9)).toEqual({ level: MAX_LEVEL, xp: 0 });
     expect(nodeAwardXp(1, 0, 1e9)).toEqual({ level: MAX_LEVEL, xp: 0 });
     expect(nodeAwardXp(900, 5, 0)).toEqual({ level: MAX_LEVEL, xp: 0 }); // profil d'avant le plafond
@@ -85,7 +85,7 @@ describe('équilibrage boss + progression joueur', () => {
       level = next.level;
       xp = next.xp;
     }
-    expect(level).toBeGreaterThanOrEqual(4); // le niveau suit l'escalade (1 500 XP : 100 + 400 + 900)
+    expect(level).toBeGreaterThanOrEqual(4); // le niveau suit l'escalade (2 400 XP : 160 + 640 + 1 440)
     const early = nodeRollHit('basic', 1, nodeMakeBoss(1).level, 0.99).amount;
     const late = nodeRollHit('basic', level, nodeMakeBoss(6).level, 0.99).amount;
     expect(late).toBeGreaterThanOrEqual(early - 1); // les dégâts ne fondent plus

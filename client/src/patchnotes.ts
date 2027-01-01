@@ -1,9 +1,9 @@
 // Rendu sûr des notes de patch (PATCH_NOTES.md à la racine du repo, importé `?raw` par le menu).
-// Sous-ensemble Markdown volontairement limité et testé : titres `##`, puces `-`, paragraphes.
+// Sous-ensemble Markdown volontairement limité et testé : titres `##`, puces `-`, paragraphes, `code`.
 // Tout le texte est échappé : le fichier est édité par des agents, jamais par du HTML injecté.
 
 const esc = (s: string): string =>
-  s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+  s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/`([^`]+)`/g, '<code>$1</code>');
 
 /** Convertit le sous-ensemble Markdown des notes de patch en HTML (titres, listes à puces, paragraphes). */
 export function renderPatchNotes(md: string): string {

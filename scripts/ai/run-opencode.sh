@@ -23,8 +23,10 @@ KILO_FAST="$KILO_LIGHTNING kilo-free/stealth/glyph-cluster"
 KILO_CANDIDATES="kilo-free/upstage/solar-mini-4-5-free kilo-free/z-ai/glm-5.3:free kilo-free/nvidia/nemotron-3-ultra-550b-a55b:free"
 case "${OPENCODE_ROLE:-}" in
   dev)      DEFAULT_CHAIN="opencode/deepseek-v4.1-flash-free opencode/big-pickle $KILO_FAST $KILO_CANDIDATES kilo-free/recursive/flint-v1.1:free opencode/nemotron-3.5-lightning-free" ;;
-  triage)   DEFAULT_CHAIN="opencode/deepseek-v4.1-flash-free $KILO_FAST $KILO_CANDIDATES kilo-free/openrouter/free opencode/big-pickle" ;;
-  research) DEFAULT_CHAIN="$KILO_LIGHTNING opencode/deepseek-v4.1-flash-free kilo-free/stealth/glyph-cluster opencode/big-pickle kilo-free/upstage/solar-mini-4-5-free kilo-free/z-ai/glm-5.3:free" ;;
+  # Nemotron Lightning passe après les autres pour écrire longtemps : figé 8 fois sur 9 en triage et en recherche
+  # (runs de fin décembre 2026), alors qu'il rend ses reviews en une à trois minutes.
+  triage)   DEFAULT_CHAIN="opencode/deepseek-v4.1-flash-free kilo-free/stealth/glyph-cluster $KILO_CANDIDATES $KILO_LIGHTNING kilo-free/openrouter/free opencode/big-pickle" ;;
+  research) DEFAULT_CHAIN="opencode/deepseek-v4.1-flash-free kilo-free/stealth/glyph-cluster opencode/big-pickle $KILO_CANDIDATES $KILO_LIGHTNING" ;;
   *)        DEFAULT_CHAIN="$KILO_FAST $KILO_CANDIDATES kilo-free/recursive/flint-v1.1:free" ;;
 esac
 

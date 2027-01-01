@@ -8,6 +8,7 @@ import { pathToFileURL } from 'node:url';
 import { cleanText } from './trust.mjs';
 
 export const MAX_LINES = 200; // lignes modifiées hors tests/**, docs/** et *.md (règle 3)
+export const MAX_CONTENT_LINES = 1500; // même compte, pour une PR faite seulement de modules de contenu et simulée
 export const MAX_UNTESTED_LINES = 10; // lignes de code acceptées sans aucun test (règle 5)
 export const SMOKE_CHECK = 'smoke navigateur (non bloquant)';
 
@@ -26,16 +27,27 @@ const PROTECTED = [
 ];
 export const isProtectedPath = (path) => PROTECTED.some((re) => re.test(path));
 
+// Modules de contenu : zones, quêtes, dialogues, monstres, camps et leurs modèles. Les tests du jeu en vérifient les
+// invariants et la simulation en mesure l'effet : une PR qui ne touche qu'à eux peut être bien plus longue.
+const CONTENT = /^(server\/(cloudflare\/)?src\/(gameplay|mobs|geography)|client\/src\/(geography|biomes|npc-models|mob-models))\.ts$/;
+
 const isCode = (path) => /^(client\/src\/|server\/(.*\/)?src\/|scripts\/bots\/)/.test(path);
 const isProse = (path) => /^(tests|docs)\//.test(path) || path.endsWith('.md');
 const lines = (files, keep) => files.filter((f) => keep(f.filename)).reduce((n, f) => n + f.additions + f.deletions, 0);
 // Une règle de jeu vit en deux copies identiques, `server/src/X.ts` et `server/cloudflare/src/X.ts` (parité contrôlée
 // par la review et par les tests) : quand la PR contient les deux, seule la première est comptée. Les `index.ts`,
 // propres à chaque hôte, sont protégés (règle 2) et n'arrivent jamais jusqu'au comptage.
+// `geography.ts` a une troisième copie, dans le client.
+export const originalOf = (path) => path.replace(/^server\/cloudflare\/src\/|^client\/src\/(?=geography\.ts$)/, 'server/src/');
 function withoutCopies(files) {
   const names = new Set(files.map((f) => f.filename));
-  return files.filter((f) => !(f.filename.startsWith('server/cloudflare/src/') && names.has(f.filename.replace('server/cloudflare/src/', 'server/src/'))));
+  return files.filter((f) => originalOf(f.filename) === f.filename || !names.has(originalOf(f.filename)));
 }
+const countedLines = (files) => lines(withoutCopies(files), (p) => !isProse(p));
+
+/** PR de contenu trop longue pour le plafond ordinaire : elle ne peut fusionner seule qu'après une simulation A/B. */
+export const needsContentRun = (files) => countedLines(files) > MAX_LINES
+  && files.every((f) => [f.filename, f.previous_filename ?? f.filename].every((p) => isProse(p) || CONTENT.test(p)));
 
 /**
  * @typedef {{ filename: string, previous_filename?: string, status?: string, additions: number, deletions: number }} ChangedFile
@@ -46,7 +58,8 @@ function withoutCopies(files) {
  *   verdict: string,             // approve | request_changes | unavailable
  *   checksGreen: boolean,        // checks requis verts sur le commit relu
  *   smokeFailed?: boolean,       // job « smoke navigateur » en échec sur le commit relu
- *   balance?: { confirmed: boolean, detail?: string },  // simulation A/B d'une PR d'équilibrage ; absente = règle 7 ignorée
+ *   bug?: boolean,               // PR d'une issue `bug` : aucune ligne de code sans test (règle 5)
+ *   balance?: { confirmed: boolean, detail?: string, regression?: boolean },  // simulation A/B (`regression` : PR de contenu) ; absente = règle 7 ignorée
  * }} pr
  * @returns {{ action: 'ignore' | 'human' | 'dev' | 'wait' | 'merge', rule: number, reason: string }}
  *   human = label `ai:revue-humaine`, aucun merge ; dev = renvoi à ai-dev ; wait = rien (le watchdog relance la review).
@@ -64,9 +77,10 @@ export function decideMerge(pr) {
   if (pr.changedFiles != null && pr.changedFiles !== files.length) {
     return out('human', 2, `liste des fichiers incomplète (${files.length} lus sur ${pr.changedFiles}) : chemins protégés non vérifiables`);
   }
-  const counted = withoutCopies(files);
-  const size = lines(counted, (p) => !isProse(p));
-  if (size > MAX_LINES) return out('human', 3, `${size} lignes modifiées hors tests et documentation (plafond : ${MAX_LINES})`);
+  const size = countedLines(files);
+  // Contenu pur : plafond relevé, si la simulation a tourné pour lui (elle est jugée par la règle 7).
+  const max = needsContentRun(files) && pr.balance?.regression ? MAX_CONTENT_LINES : MAX_LINES;
+  if (size > max) return out('human', 3, `${size} lignes modifiées hors tests et documentation (plafond : ${max})`);
   // Règle 9 : une PR ne fait pas passer la CI en retirant des tests (un renommage peut sortir un fichier de la suite).
   // shortcut: un test neutralisé sans retirer de ligne (`it.skip`, assertion vidée) n'est vu que par la review ; à chercher dans le diff si le cas se présente.
   const inTests = (path) => path.startsWith('tests/');
@@ -76,9 +90,9 @@ export function decideMerge(pr) {
   const [added, removed] = [tests.reduce((n, f) => n + f.additions, 0), tests.reduce((n, f) => n + f.deletions, 0)];
   if (removed > added) return out('human', 9, `tests affaiblis : ${removed} lignes retirées pour ${added} ajoutées sous tests/`);
 
-  const code = lines(counted, isCode);
-  if (code > MAX_UNTESTED_LINES && !files.some((f) => f.filename.startsWith('tests/') && f.additions > 0)) {
-    return out('dev', 5, `${code} lignes de code sans aucun test : ajouter ou compléter un test dans tests/ qui couvre le changement`);
+  const code = lines(withoutCopies(files), isCode);
+  if (code > (pr.bug ? 0 : MAX_UNTESTED_LINES) && !files.some((f) => f.filename.startsWith('tests/') && f.additions > 0)) {
+    return out('dev', 5, `${code} lignes de code sans aucun test : ajouter ou compléter un test dans tests/ qui couvre le changement${pr.bug ? ' (un bug corrigé a son test de non-régression)' : ''}`);
   }
   if (pr.smokeFailed && files.some((f) => f.filename.startsWith('client/'))) {
     return out('dev', 6, `la PR touche client/ et le job « ${SMOKE_CHECK} » a échoué : corriger l'erreur du navigateur`);
@@ -93,10 +107,15 @@ export function decideMerge(pr) {
   return out('merge', 8, 'checks requis verts sur le commit relu, review approuvée, aucun garde-fou déclenché');
 }
 
+// PR de contenu : elle ne vise aucun indicateur, elle ne doit rien casser. Une seule graine : un indicateur au bord de
+// sa fourchette en sort souvent de quelques pour cent quoi qu'on change ; au-delà de 20 % de la borne, c'est la PR.
+export const REGRESSION = 'regression';
+const REGRESSION_SLACK = 0.2;
+
 /**
- * Simulation A/B d'une PR d'équilibrage (règle 7) : le champ `checks` du balance.json de la base et de la tête
- * (même scénario, même graine). Confirmée si l'indicateur visé entre dans sa fourchette ou réduit de moitié au
- * moins son écart à elle, et si aucun indicateur dans sa fourchette à la base n'en sort à la tête.
+ * Simulation A/B (règle 7) : le champ `checks` du balance.json de la base et de la tête (même scénario, même
+ * graine). Confirmée si l'indicateur visé entre dans sa fourchette ou réduit de moitié au moins son écart à elle,
+ * et si aucun indicateur dans sa fourchette à la base n'en sort à la tête. Cible `regression` : seulement la fin.
  * @typedef {{ id: string, path: string, value: number | null, min?: number, max?: number, ok: boolean | null }} Check
  * @param {Check[]} base
  * @param {Check[]} head
@@ -107,8 +126,10 @@ export function judgeBalance(base, head, target) {
   const key = (/** @type {Check} */ c) => `${c.id}:${c.path}`.toLowerCase();
   const before = new Map(base.map((c) => [key(c), c]));
   const gap = (/** @type {Check} */ c) => Math.round(Math.max((c.min ?? -Infinity) - Number(c.value), Number(c.value) - (c.max ?? Infinity), 0) * 1000) / 1000;
-  const broken = head.filter((c) => c.ok === false && before.get(key(c))?.ok === true)
+  const slack = (/** @type {Check} */ c) => (target === REGRESSION ? REGRESSION_SLACK * Number(Number(c.value) > (c.max ?? Infinity) ? c.max : c.min) : -1);
+  const broken = head.filter((c) => c.ok === false && before.get(key(c))?.ok === true && gap(c) > slack(c))
     .map((c) => `${c.path} sort de sa fourchette (${before.get(key(c))?.value} → ${c.value})`);
+  if (target === REGRESSION) return { confirmed: !broken.length, detail: broken.slice(0, 3).join(' ; ') || 'aucun indicateur ne sort de sa fourchette' };
   const t = head.find((c) => key(c) === String(target).toLowerCase());
   const b = t && before.get(key(t));
   let aimed;
@@ -161,8 +182,11 @@ export function smokeState(runs) {
 //   Écrit `verdict=` ; avec un verdict, prépare le commentaire (texte du modèle nettoyé et borné).
 // merge-guard.mjs decide <PR> <verdict> <résultat des checks> <sha relu>
 //   Écrit `action=`, `rule=`, `reason=` (format de $GITHUB_OUTPUT). Toute erreur d'API fait échouer : pas de merge.
-//   PR d'équilibrage : BALANCE_AB = dossier des artefacts `balance-base/` et `balance-head/` de la simulation A/B,
-//   BALANCE_TARGET = `id:chemin` visé ; écrit aussi `balance=`. Sans BALANCE_AB, la règle 7 est ignorée.
+//   PR simulée : BALANCE_AB = dossier des artefacts `balance-base/` et `balance-head/` de la simulation A/B,
+//   BALANCE_TARGET = `id:chemin` visé, ou `regression` ; écrit aussi `balance=`. Sans BALANCE_AB, la règle 7 est ignorée.
+//   BUG=true : PR d'une issue `bug`.
+// merge-guard.mjs content <PR>
+//   `true` si la PR est faite de modules de contenu et dépasse le plafond ordinaire : la simuler (`regression`).
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   const [cmd, number, verdict, checks, sha] = process.argv.slice(2);
   if (cmd === 'verdict' && number) {
@@ -176,13 +200,12 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
     console.log(`verdict=${found}`);
     process.exit(0);
   }
-  if (cmd !== 'decide' || !/^\d+$/.test(number ?? '') || !/^[0-9a-f]{40}$/.test(sha ?? '')) {
-    console.error('usage : merge-guard.mjs verdict <fichier> [commentaire] | decide <PR> <verdict> <success|failure|skipped> <sha>');
+  if (!/^\d+$/.test(number ?? '') || (cmd !== 'content' && (cmd !== 'decide' || !/^[0-9a-f]{40}$/.test(sha ?? '')))) {
+    console.error('usage : merge-guard.mjs verdict <fichier> [commentaire] | content <PR> | decide <PR> <verdict> <success|failure|skipped> <sha>');
     process.exit(2);
   }
   const repo = process.env.GITHUB_REPOSITORY;
   const gh = (path) => JSON.parse(execFileSync('gh', ['api', path], { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 }));
-  const pull = gh(`repos/${repo}/pulls/${number}`);
   /** @type {ChangedFile[]} */
   const files = [];
   for (let page = 1; page <= 30; page++) { // l'API s'arrête à 3 000 fichiers ; au-delà, `changedFiles` fait refuser
@@ -190,6 +213,11 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
     files.push(...batch);
     if (batch.length < 100) break;
   }
+  if (cmd === 'content') {
+    console.log(String(needsContentRun(files)));
+    process.exit(0);
+  }
+  const pull = gh(`repos/${repo}/pulls/${number}`);
   // Le smoke n'est pas un check requis : on n'attend sa fin (5 min au plus) que si la PR touche le client.
   let smoke = 'absent';
   if (files.some((f) => f.filename.startsWith('client/'))) {
@@ -222,7 +250,8 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
     verdict,
     checksGreen: checks === 'success',
     smokeFailed: smoke === 'failed',
-    balance,
+    bug: process.env.BUG === 'true',
+    balance: balance && { ...balance, regression: process.env.BALANCE_TARGET === REGRESSION },
   });
   console.log(`action=${d.action}\nrule=${d.rule}\nreason=${d.reason}`);
   if (balance) console.log(`balance=${balance.confirmed ? 'confirmée' : 'non confirmée'} : ${balance.detail.replace(/[\x00-\x1f\x7f`]/g, ' ').slice(0, 400)}`);

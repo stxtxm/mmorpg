@@ -2,12 +2,13 @@
 // des joueurs normaux : ils chassent, font les quêtes, vendent leur butin, améliorent leur
 // équipement, se reposent, et publient la télémétrie d'équilibrage (`buildBalance`). Leur
 // politique est le BOT DE RÉFÉRENCE de l'équilibrage (docs/GAMEPLAY.md) : elle est figée.
-// IMPORTANT : server/src/bots.ts doit rester IDENTIQUE (test de parité).
+// IMPORTANT : server/cloudflare/src/bots.ts doit rester IDENTIQUE (test de parité).
 
 import { GEAR_NPC, POTIONS, SELL, ZONES, nextGear, questById, type Gear, type GearSlot } from './gameplay.js';
 import { MAX_LEVEL, xpFactor } from './combat.js';
 import { MOB_TYPES, mobType } from './mobs.js';
 import { EXPLORE_CELL, isExplored, makeExploreGrid, type ExploreGrid } from './zones.js';
+import { POIS } from './geography.js';
 import { WORLD_RADIUS } from './movement.js';
 
 export const BOT_NAMES = ['Aria', 'Borin', 'Selene', 'Kael', 'Nyx', 'Orin', 'Talia', 'Darok'];
@@ -107,6 +108,8 @@ export interface BotMemory {
   resting?: boolean;
   errand?: 'gear' | 'potions' | 'sell' | null;
   eliteBan?: Record<string, number>;
+  /** Route barrée (posé par le moteur) : il repasse par le village avant de reprendre sa ligne droite. */
+  detour?: boolean;
   nextDecisionAt: number;
   nextChatAt: number;
   lastX: number;
@@ -204,7 +207,7 @@ export function auditWorld(
     seenPlayers.add(p.id);
     if (!finiteNum(p.x) || !finiteNum(p.z)) {
       out.push({ type: 'player_pos_nan', detail: `${p.id} (${p.name}) position non finie`, severity: 'critical', category: 'world' });
-    } else if (Math.abs(p.x) > worldRadius + 1 || Math.abs(p.z) > worldRadius + 1) {
+    } else if (Math.hypot(p.x, p.z) > worldRadius + 1) {
       out.push({ type: 'player_out_of_bounds', detail: `${p.id} (${p.x.toFixed(1)}, ${p.z.toFixed(1)})`, severity: 'critical', category: 'world' });
     }
     if (!finiteNum(p.hp) || !finiteNum(p.maxHp) || p.maxHp <= 0) {
@@ -255,7 +258,7 @@ export function auditWorld(
     seenMobs.add(m.id);
     if (!finiteNum(m.x) || !finiteNum(m.z)) {
       out.push({ type: 'mob_pos_nan', detail: `${m.id} position non finie`, severity: 'critical', category: 'world' });
-    } else if (Math.abs(m.x) > worldRadius + 1 || Math.abs(m.z) > worldRadius + 1) {
+    } else if (Math.hypot(m.x, m.z) > worldRadius + 1) {
       out.push({ type: 'mob_out_of_bounds', detail: `${m.id} (${m.x.toFixed(1)}, ${m.z.toFixed(1)})`, severity: 'critical', category: 'world' });
     } else if (m.state !== 'dead' && Math.hypot(m.x, m.z) < safeRadius - 0.5) {
       out.push({ type: 'mob_in_village', detail: `${m.id} à ${Math.hypot(m.x, m.z).toFixed(1)} u du centre`, severity: 'critical', category: 'world' });
@@ -272,7 +275,7 @@ export function auditWorld(
   if (boss) {
     if (!finiteNum(boss.x) || !finiteNum(boss.z)) {
       out.push({ type: 'boss_pos_nan', detail: `${boss.id} position non finie`, severity: 'critical', category: 'combat' });
-    } else if (Math.abs(boss.x) > worldRadius + 1 || Math.abs(boss.z) > worldRadius + 1) {
+    } else if (Math.hypot(boss.x, boss.z) > worldRadius + 1) {
       out.push({ type: 'boss_out_of_bounds', detail: `${boss.id} (${boss.x.toFixed(1)}, ${boss.z.toFixed(1)})`, severity: 'critical', category: 'world' });
     }
     if (!finiteNum(boss.hp) || !finiteNum(boss.maxHp) || boss.hp < 0 || boss.hp > boss.maxHp || boss.maxHp <= 0) {
@@ -690,7 +693,7 @@ function surplus(view: BotWorldView, gear: Gear): { value: number; items: Array<
   const keep: Record<string, number> = {};
   for (const q of view.quests) {
     if (!q.accepted || q.completed) continue;
-    for (const o of questById(q.id)?.objectives ?? []) if (o.kind !== 'kill') keep[o.target] = (keep[o.target] ?? 0) + o.count;
+    for (const o of questById(q.id)?.objectives ?? []) if (o.kind === 'collect' || o.kind === 'deliver') keep[o.target] = (keep[o.target] ?? 0) + o.count;
   }
   for (const slot of SLOTS) {
     for (const g of [nextGear(slot, gear[slot]), nextGear(slot, gear[slot] + 1)]) {
@@ -811,7 +814,7 @@ export function botTick(
 
   // 1) Attaqué : riposte AVANT toute course ou remise de quête. Sous 20 %, potion si elle est
   // prête ; sinon il finit le combat, et ne retentera pas l'élite qui le domine avant 30 min.
-  const attackers = view.mobs.filter((m) => m.targetId === self.id && m.state === 'chase');
+  const attackers = view.mobs.filter((m) => m.targetId === self.id && (m.state === 'chase' || m.state === 'windup'));
   if (attackers.length > 0) {
     action.doing = 'fight';
     if (hpRatio < SURVIVE_BELOW) {
@@ -839,6 +842,16 @@ export function botTick(
       action.doing = 'rest';
       return done();
     }
+  }
+
+  // Route barrée par une zone verrouillée ou un obstacle pile en face : tout se joint en ligne droite depuis le village
+  // (tests/geography.test.ts), il y repasse.
+  if (mem.detour) {
+    if (Math.hypot(self.x, self.z) > view.safeRadius) {
+      action.move = toward(self.x, self.z, 0, 0);
+      return done();
+    }
+    mem.detour = false;
   }
 
   // 3) Contenu épuisé (niveau maximal, quêtes finies, équipement complet) : un bot au plafond ne
@@ -948,9 +961,14 @@ export function botTick(
   // 8) Chasse : d'abord ce dont il a besoin (objectifs de quête, matériaux du prochain palier),
   // jamais plus d'un niveau au-dessus du sien.
   const need = new Set<string>();
+  let trip: { x: number; z: number } | null = null; // lieu-dit à visiter le plus proche
   for (const q of view.quests) {
     if (!q.accepted || q.completed) continue;
     questById(q.id)?.objectives.forEach((o, i) => {
+      if (o.kind === 'visit' && (q.progress?.[i] ?? 0) < o.count) {
+        const poi = POIS.find((p) => p.id === o.target);
+        if (poi && (!trip || range(poi) < range(trip))) trip = poi;
+      }
       if (o.kind === 'kill' && (q.progress?.[i] ?? 0) < o.count) need.add(o.target);
       if (o.kind === 'collect' && have(o.target) < o.count) for (const t of DROPPERS[o.target] ?? []) need.add(t);
     });
@@ -959,6 +977,11 @@ export function botTick(
     const g = nextGear(slot, gear[slot]);
     if (!g || self.level < g.minLevel) continue;
     for (const m of g.mats) if (have(m.id) < m.count) for (const t of DROPPERS[m.id] ?? []) need.add(t);
+  }
+  if (trip) {
+    const { x, z }: { x: number; z: number } = trip;
+    action.move = toward(self.x, self.z, x, z);
+    return done();
   }
   const normal = (m: BotMobView): boolean => !isElite(m.type) && m.level <= self.level + 1;
   let pick = view.mobs.filter((m) => need.has(m.type) && normal(m));

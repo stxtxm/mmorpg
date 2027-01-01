@@ -12,23 +12,37 @@
 - **Partagé par contrat** : `applyMove` identique client/Node/CF (**test parité**), protocole WS, `SPEED/TICK/WORLD`.
 
 ## Client (`client/`)
-- `main.ts` : `Engine`/`Scene` Babylon v9, PBR, lumières+ombres, caméra suivi, acteurs, sync réseau, HUD RPG (quêtes, PNJ, sac, chat), **perf**, lifecycle PWA.
+- `main.ts` : `Engine`/`Scene` Babylon v9, lumières, caméra qui suit le joueur, acteurs, prédiction et affichage des autres joueurs, HUD RPG (quêtes, PNJ, sac, chat), **perf**, lifecycle PWA.
 - `input.ts` : `InputManager`, `event.key` AZERTY, `DEFAULT_KEYMAP` (déplacement, capacités, parler/journal/chat), joystick.
-- `hud.ts` : HUD accessible + tactile, tracker de quêtes, journal/sac, dialogue PNJ, chat, notifications.
-- `entities.ts` : rendu des mobs (sangliers fusionnés + barre de vie) et des PNJ (personnages 3D + marqueurs `!`/`?`), ombres de contact instanciées (`addContactShadow`, aussi sous les joueurs).
+- **L'interface** est du DOM simple et du CSS en chaînes, sans framework ni fichier externe :
+  - `hud-styles.ts` : la charte (bois sombre, laiton, parchemin, titres en police système à empattements), ses variables CSS, les pièces communes (`.ui-frame`, `.ui-btn`, `.ui-tabs`, `.ui-field`…) et les icônes SVG (`icon(nom)`). Tout écran neuf part de là ; un texte posé à même le monde se met sur `--plate`, seule à tenir 4,5:1 sur la neige.
+  - `hud.ts` : cadre du joueur et de la cible, barre d'action, mini-carte, bandeaux de lieu, suivi de quêtes, chat, notifications ; et les fenêtres (journal, sac, dialogue, boutique, forge, collection, carte). `main.ts` lui passe des vues prêtes à afficher ; chaque valeur n'est écrite dans le DOM que si elle change.
+  - `worldmap.ts` : la carte du monde et la mini-carte. Le relief est peint une seule fois, par tranches de quelques millisecondes pendant les temps morts, depuis `biomes.ts` ; ensuite la mini-carte n'est qu'une image décalée dix fois par seconde. Ses fonctions pures (cadrage, étiquettes, lieu courant, prochain objectif d'une quête) sont testées dans `tests/map-layout.test.ts`.
+  - `launch.ts` : écran de lancement, emplacements de personnages (`localStorage['mmorpg.slots']`, jeton compris) et aperçu 3D. `menu.ts` : menu Échap, réglages, touches et tableau d'honneur (`leaderboard.ts`).
+  - Le voile de chargement est dans `client/index.html` : il s'affiche avant même que le script soit lu.
+- `entities.ts` : rendu des monstres (interpolation, barre de vie, zone d'impact des élites tracée au sol) et des PNJ (personnages 3D + marqueurs `!`/`?`), ombres de contact instanciées (`addContactShadow`, aussi sous les joueurs).
 - `vfx.ts` : effets de combat sur une réserve fixe de meshes (aucune création en jeu, règles dans `docs/PERF_SYNC.md`).
-- `paint.ts` : modèles en couleurs par sommet sur deux matériaux partagés par scène (éclairé, lumineux), fusionnés par os (`mergeByBone`) ; `character.ts` (joueurs, PNJ), `npc-models.ts` (un modèle par PNJ du catalogue), `mob-models.ts` (une silhouette par famille de monstres, marques d'élite) s'en servent.
-- `world.ts` : terrain, eau, ciel, village, végétation, avant-postes ; `biomes.ts` (pur, testé) en donne la géographie : relief et teinte des six zones (polygones recopiés du serveur, `tests/biomes.test.ts` compare), sentiers, mares, ruisseau, planchers du pont et du ponton.
-- `camera.ts` : plongée de la caméra selon le zoom (pur, testé).
-- `net/sync.ts` : sync pur testé, v1 (`reconcile`, interpolation sur l'horloge du client) et v2 (intention quantifiée, `reconcileIntents`, interpolation sur l'horloge du serveur). `protocol.ts`, `combatlog.ts`, `launch.ts`, `menu.ts`, `settings.ts`, `daynight.ts`, `perf.ts`.
+- `paint.ts` : modèles en couleurs par sommet sur deux matériaux partagés par scène (éclairé, lumineux) : `lathe` (volumes tournés, tubes, lames, avec une ambiance peinte dans les creux) et fusion d'un modèle entier en un seul mesh à os, dont se sert `mob-models.ts` (une silhouette par type de monstre, marques d'élite).
+- `character.ts` (joueurs, bots) et `npc-models.ts` (un modèle par PNJ du catalogue) : corps cousu directement dans quelques meshes à 21 os, coudes et genoux compris, sur les mêmes matériaux.
+- **Le monde affiché** :
+  - `geography.ts` (pur, **copie du serveur**) : la carte elle-même. Côtes, régions, routes, rivière, lacs, camps, avant-postes, lieux remarquables, obstacles, planchers. Tout le reste en découle, serveur compris.
+  - `biomes.ts` (pur, testé) : relief, couleur et matière du sol en tout point, à partir de la géographie.
+  - `terrain.ts` : sol et eau par dalles (matière peinte sur le GPU, éclaircie sous les arbres et les maisons), `heightAt` (là où se posent les pieds).
+  - `flora.ts` : arbres, buissons, rochers, herbe et fleurs en instances ; vent et effacement devant le joueur calculés sur le GPU.
+  - `decor.ts` : l'atelier de maçonnerie (`mason`) : murs, toits, charpentes, lanternes… taillés dans un seul mesh par lieu. `village.ts` (Clairière et hameaux) et `places.ts` (avant-postes, camps, lieux remarquables, ponts : la liste `SITES`) décrivent chaque lieu avec lui.
+  - `sky.ts` : dégradé, nuages, soleil, lune et étoiles dans un seul shader, raccordé à la brume à l'horizon.
+  - `world.ts` : le chantier. Il construit ce qui entoure le joueur avant la première image, puis le reste de proche en proche, quelques millisecondes par image ; il règle la distance de vue, les ombres portées, l'ambiance de chaque région et les lumières de nuit.
+  - `shader-patch.ts` : ajoute quelques lignes de GLSL aux matériaux de Babylon (vent, matières du sol, effacement) sans réécrire leurs shaders.
+- `camera.ts` : champ et plongée de la caméra selon le zoom (pur, testé).
+- `net/sync.ts` : sync pur testé, v1 (`reconcile`, interpolation sur l'horloge du client) et v2 (intention quantifiée, `reconcileIntents`, interpolation sur l'horloge du serveur). `protocol.ts`, `combatlog.ts`, `settings.ts`, `daynight.ts`, `perf.ts`.
 - PWA : `vite-plugin-pwa`, `client/public/icons` (`scripts/gen-icons.mjs`).
 - `chunk-reload.ts` : après un déploiement, les chunks de shaders de la version précédente n'existent plus sur Pages (leur nom change à chaque build) ; sur `vite:preloadError`, la page se recharge une fois (au plus une par minute) au lieu de rester sans matériaux.
 
 ### Imports Babylon.js (convention)
-- **Imports profonds uniquement** : chaque symbole vient de son module (`@babylonjs/core/Engines/engine`, `@babylonjs/core/scene`, `@babylonjs/core/Maths/math.vector`, `@babylonjs/core/Materials/PBR/pbrMaterial`…), avec `import type` quand seul le type sert. **Jamais le barrel** `@babylonjs/core` ni l'index d'un dossier (`@babylonjs/core/Meshes`) : un seul suffit à embarquer tout le moteur (chunk principal de 7,4 Mo au lieu de 1,8 Mo, mesures dans `docs/PERF_SYNC.md`).
+- **Imports profonds uniquement** : chaque symbole vient de son module (`@babylonjs/core/Engines/engine`, `@babylonjs/core/scene`, `@babylonjs/core/Maths/math.vector`, `@babylonjs/core/Materials/PBR/pbrMaterial`…), avec `import type` quand seul le type sert. **Jamais le barrel** `@babylonjs/core` ni l'index d'un dossier (`@babylonjs/core/Meshes`) : un seul suffit à embarquer tout le moteur (5,6 Mo de plus dans le chunk principal, mesures dans `docs/PERF_SYNC.md`).
 - **Meshes** : fonctions `CreateBox`, `CreateSphere`… des modules `@babylonjs/core/Meshes/Builders/*Builder`, plutôt que `MeshBuilder` qui embarque tous les builders (+93 ko).
-- **Effets de bord** : en imports profonds, une fonctionnalité portée par un autre module que celui de la classe n'existe que si ce module est importé pour son effet de bord. Un seul est nécessaire aujourd'hui : `import '@babylonjs/core/Meshes/instancedMesh'` (`world.ts`, `entities.ts`, `vfx.ts`), sans lequel `mesh.createInstance()` lève « InstancedMesh needs to be imported ». Babylon 9.38 enregistre lui-même le reste de ce que le jeu utilise (ombres, `DynamicTexture`, pipeline de post-traitement) et charge les shaders à la demande (chunks dynamiques, précachés par le service worker).
-- **Avant d'utiliser une nouvelle fonctionnalité** (picking → `@babylonjs/core/Culling/ray`, `scene.beginAnimation` → `@babylonjs/core/Animations/animatable`, thin instances → `@babylonjs/core/Meshes/thinInstanceMesh`, particules, `GlowLayer`, audio, physique…) : ajouter l'import à effet de bord et **vérifier dans le navigateur**. Un effet de bord manquant est le plus souvent **silencieux** (la méthode ne fait rien) ; `SetMissingSideEffectWarningsEnabled(true)` (`@babylonjs/core/Misc/devTools`) le signale en console.
+- **Effets de bord** : en imports profonds, une fonctionnalité portée par un autre module que celui de la classe n'existe que si ce module est importé pour son effet de bord. Trois sont nécessaires aujourd'hui : `@babylonjs/core/Meshes/instancedMesh` (`entities.ts`, `vfx.ts` ; sans lui `mesh.createInstance()` lève « InstancedMesh needs to be imported »), `@babylonjs/core/Meshes/thinInstanceMesh` (`flora.ts`) et `@babylonjs/core/Lights/Shadows/shadowGeneratorSceneComponent` (`world.ts`). Babylon 9.38 enregistre lui-même le reste de ce que le jeu utilise (`DynamicTexture`, pipeline de post-traitement) et charge les shaders à la demande (chunks dynamiques, précachés par le service worker).
+- **Avant d'utiliser une nouvelle fonctionnalité** (picking → `@babylonjs/core/Culling/ray`, `scene.beginAnimation` → `@babylonjs/core/Animations/animatable`, particules, `GlowLayer`, audio, physique…) : ajouter l'import à effet de bord et **vérifier dans le navigateur**. Un effet de bord manquant est le plus souvent **silencieux** (la méthode ne fait rien) ; `SetMissingSideEffectWarningsEnabled(true)` (`@babylonjs/core/Misc/devTools`) le signale en console.
 - **Garde-fous** : `tests/bundle-imports.test.ts` échoue sur tout import du barrel ; le build échoue si un fichier dépasse la limite de precache (3 Mio, `client/vite.config.ts`).
 
 ## Moteur de jeu partagé (`engine.ts`)
@@ -43,7 +57,7 @@
 - `index.ts` : point d'entrée (variables d'environnement, arrêt propre). `server.ts` : adaptateur — HTTP (`/bots/report`, `/health`), `ws`, tick `setInterval` 20 Hz, journaux.
 - Sauvegardes sur fichiers **seulement si `DATA_DIR` est défini** : un JSON par profil (`players/<sha256>.json`), `world.json` pour les bots, écriture atomique (fichier temporaire puis renommage). Profils modifiés au plus toutes les 60 s, à la déconnexion et à l'arrêt (`SIGTERM`/`SIGINT`).
 - Garde-fous réseau (serveur exposable sur Internet) : trame ≤ 4096 octets, `hello` exigé sous 10 s, battement de cœur `ws` toutes les 30 s, plafond `MAX_PLAYERS` (fermeture `1013` « Serveur plein »), anti-spam 120 messages/s par connexion (moteur).
-- Modules purs : `engine.ts`, `movement.ts`, `combat.ts`, `gameplay.ts` (objets/PNJ/quêtes/boutique/potions), `mobs.ts` (spawn + IA + butin), `zones.ts`, `bots.ts` (IA des bots + audit du monde), `protocol.ts`, `ratelimit.ts`.
+- Modules purs : `engine.ts`, `movement.ts`, `combat.ts`, `gameplay.ts` (objets/PNJ/quêtes/boutique/potions), `mobs.ts` (spawn + IA + butin), `geography.ts` (la carte : côtes, régions, routes, camps, lieux, obstacles), `zones.ts`, `shortcuts.ts` (raccourcis de terrain), `bots.ts` (IA des bots + audit du monde), `protocol.ts`, `ratelimit.ts`.
 - Pas lancé sur NAS.
 
 ## Cloudflare (`server/cloudflare/`) — prod socket
@@ -53,13 +67,13 @@
 - **Stockage** : `world` (bots, compteurs, anomalies ; au plus toutes les 60 s) et `player:<sha256>` (profil modifié : au plus toutes les 60 s par joueur, et à la déconnexion). Les mobs ne sont pas persistés : harde fraîche au réveil.
 - Mêmes garde-fous que Node : plafond de connexions (`1013`), `hello` sous 10 s (balayage dans la boucle et l'alarme, sans timer par socket), message ≤ 4096 caractères, anti-spam.
 - `/bots/report` est une lecture passive : elle ne déclenche aucun tick.
-- Modules purs identiques à `server/src/` : `engine.ts`, `movement.ts`, `combat.ts`, `gameplay.ts`, `mobs.ts`, `zones.ts`, `bots.ts`, `protocol.ts`, `ratelimit.ts` (parité testée).
+- Modules purs identiques à `server/src/` : `engine.ts`, `movement.ts`, `combat.ts`, `gameplay.ts`, `mobs.ts`, `geography.ts`, `zones.ts`, `shortcuts.ts`, `bots.ts`, `protocol.ts`, `ratelimit.ts` (parité testée).
 
 ## Sync & autorité
 - Le client n'envoie que des intentions (`input`, `attack`, `quest`, `use`, `shop`, `chat`).
 - Dégâts, PV, XP, or, objets, progression de quête, mort/réapparition, aggro des mobs et butin sont **décidés serveur**.
 - v1 : mobs diffusés à **10 Hz** (toutes les 2 ticks) et arrondis pour limiter la bande passante ; le client interpole.
-- v2 : le client ne connaît que sa zone d'intérêt (joueurs et monstres proches, 48 + 40 au plus) ; il prédit son propre mouvement avec la dernière intention envoyée et affiche les autres 150 ms en arrière, sur l'horloge du serveur (`docs/PERF_SYNC.md`).
+- v2 : le client ne connaît que sa zone d'intérêt (joueurs et monstres proches, 48 + 40 au plus) ; il prédit son propre mouvement avec la dernière intention envoyée et affiche les autres 120 à 400 ms en arrière selon la régularité du réseau, sur l'horloge du serveur (`docs/PERF_SYNC.md`).
 
 ## Build/Deploy
 `docs/DEPLOY.md`. CI `docs/TESTING.md`. Perf `docs/PERF_SYNC.md`. Gameplay `docs/GAMEPLAY.md`.

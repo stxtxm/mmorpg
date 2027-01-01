@@ -5,26 +5,37 @@
     <!-- Pas de maximum-scale / user-scalable=no : on préserve le zoom accessible. Le canvas a touch-action:none. -->
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
     <meta name="color-scheme" content="dark light" />
-    <meta name="theme-color" content="#0b1020" />
-    <title>MMORPG Web — prototype accessible</title>
-    <meta name="description" content="MMORPG navigateur 3D simplifié et accessible. Desktop clavier + mobile tactile, PWA." />
+    <meta name="theme-color" content="#120c07" />
+    <title>Clairière-du-Vent</title>
+    <meta name="description" content="MMORPG d’heroic-fantasy dans le navigateur : une île, un village et sept zones de chasse. Au clavier ou au doigt." />
     <link rel="icon" href="./icons/icon.svg" type="image/svg+xml" />
     <link rel="apple-touch-icon" href="./icons/icon-192.png" />
     <style>
       :root { color-scheme: dark; }
-      html, body { margin: 0; height: 100%; overflow: hidden; background: #0b1020; }
+      html, body { margin: 0; height: 100%; overflow: hidden; background: #120c07; }
       #renderCanvas {
         display: block; width: 100%; height: 100%; outline: none;
         touch-action: none;            /* pas de pinch-zoom/scroll parasite sur le jeu */
         overscroll-behavior: none;
         user-select: none; -webkit-user-select: none;
       }
+      #mmo-loading {
+        position: fixed; inset: 0; z-index: 60; box-sizing: border-box; padding: 24px;
+        display: grid; place-content: center; justify-items: center; gap: 18px; text-align: center;
+        color: #f3e6cb; background: radial-gradient(90% 70% at 50% 44%, #3a2817, #1a110a 62%, #0d0805); font: 16px/1.5 system-ui, sans-serif;
+      }
+      #mmo-loading[hidden] { display: none; }
+      #mmo-loading b { font: 700 clamp(28px, 7vw, 46px)/1.15 "Palatino Linotype", Palatino, "Book Antiqua", "URW Palladio L", "Noto Serif", Georgia, serif; color: #fbe6b4; }
+      #mmo-loading i { width: 44px; height: 44px; border-radius: 50%; border: 4px solid rgba(243, 217, 152, .2); border-top-color: #f3d998; animation: mmoSpin 1.1s linear infinite; }
+      @keyframes mmoSpin { to { transform: rotate(360deg); } }
+      @media (prefers-reduced-motion: reduce) { #mmo-loading i { animation: none; } }
     </style>
   </head>
   <body>
     <canvas id="renderCanvas" aria-label="Zone de jeu 3D. Contrôles clavier : Z Q S D ou flèches pour bouger, Espace pour attaquer, Échap pour le menu. Mobile : joystick à gauche, bouton d'attaque à droite."></canvas>
     <div id="hud-root"></div>
-    <noscript>Ce jeu nécessite JavaScript.</noscript>
+    <div id="mmo-loading"><b>Clairière-du-Vent</b><i aria-hidden="true"></i><span role="status">Chargement du jeu…</span></div>
+    <noscript><style>#mmo-loading { display: none; }</style>Ce jeu nécessite JavaScript.</noscript>
     <script type="module" src="/src/main.ts"></script>
   </body>
 </html>

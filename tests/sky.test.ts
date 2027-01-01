@@ -1,38 +1,28 @@
 import { describe, it, expect } from 'vitest';
 import { Constants } from '@babylonjs/core/Engines/constants';
-import type { StandardMaterial } from '@babylonjs/core/Materials/standardMaterial';
-import { buildWoWWorld } from '../client/src/world';
+import { decorKit } from '../client/src/decor';
 import { skyStateAt } from '../client/src/daynight';
+import { createSky } from '../client/src/sky';
 import { nullScene } from './null-scene';
 
-describe('ciel, astres et halos', () => {
+describe('ciel et halos', () => {
   const scene = nullScene();
-  const world = buildWoWWorld(scene, { radius: 100, quality: 'low' });
-  const mat = (name: string): StandardMaterial => scene.getMaterialByName(name) as StandardMaterial;
 
-  it('le ciel se teinte : dégradé en texture diffuse, teinte en émissif, matériau non gelé', () => {
-    const sky = mat('skyMat');
-    expect(sky.diffuseTexture).not.toBeNull();
-    expect(sky.emissiveTexture).toBeNull(); // émissif + texture émissive s'additionnent : ciel blanc
-    expect(sky.isFrozen).toBe(false); // gelé, il ne renverrait plus sa teinte
-    world.applySky(skyStateAt(0));
-    expect(sky.emissiveColor.asArray()).toEqual(skyStateAt(0).skyTint);
+  it('un seul mesh, hors brouillard, qui suit la caméra ; reconstruit sans rien laisser', () => {
+    const sky = createSky(scene, { radius: 200 });
+    sky.apply(skyStateAt(0));
+    expect(scene.meshes.map((m) => m.name)).toEqual(['sky']);
+    const dome = scene.getMeshByName('sky')!;
+    expect(dome.applyFog).toBe(false);
+    expect(dome.infiniteDistance).toBe(true);
+    sky.dispose();
+    expect(scene.meshes).toHaveLength(0);
+    expect(scene.materials).toHaveLength(0);
   });
 
-  it('halos, astres et étoiles ajoutent leur couleur au décor au lieu de le blanchir', () => {
-    for (const name of ['haloMat', 'glintMat', 'windowGlowMat', 'sunMat', 'moonMat', 'starMat']) {
-      expect(mat(name).emissiveColor.asArray(), name).toEqual([0, 0, 0]);
-      expect(mat(name).alphaMode, name).toBe(Constants.ALPHA_ADD);
-    }
-  });
-
-  it('un seul astre est affiché, au-dessus de l’horizon : la lune la nuit, le soleil le jour', () => {
-    const sun = scene.getMeshByName('sun')!; const moon = scene.getMeshByName('moon')!;
-    world.applySky(skyStateAt(0));
-    expect([sun.isEnabled(), moon.isEnabled()]).toEqual([false, true]);
-    expect(moon.position.y).toBeGreaterThan(0);
-    world.applySky(skyStateAt(0.5));
-    expect([sun.isEnabled(), moon.isEnabled()]).toEqual([true, false]);
-    expect(sun.position.y).toBeGreaterThan(0);
+  it('les halos ajoutent leur couleur au décor au lieu de le blanchir', () => {
+    const { halo } = decorKit(scene);
+    expect(halo.emissiveColor.asArray()).toEqual([0, 0, 0]);
+    expect(halo.alphaMode).toBe(Constants.ALPHA_ADD);
   });
 });

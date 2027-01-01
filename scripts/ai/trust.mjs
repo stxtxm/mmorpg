@@ -40,6 +40,12 @@ export function prFeedback(reviews = [], comments = []) {
   ].join('\n');
 }
 
+/** Plan (cases à cocher) laissé par la dernière passe d'ai-dev, si elle s'est arrêtée avant la fin. */
+export function lastPlan(comments = []) {
+  const last = comments.filter((c) => isTrusted(c) && c.body?.includes('<!-- ai-unfinished -->')).at(-1);
+  return (last?.body.match(/^ *- \[[ xX]\] .+$/gm) ?? []).join('\n');
+}
+
 /** Ligne du bundle de triage : le titre d'une issue externe est masqué (il sert au dédoublonnage, pas de consigne). */
 export function issueLine(issue) {
   return `- #${issue.number} [${labelNames(issue).join(',')}]: ${isTrusted(issue) ? issue.title : '(externe)'}`;
@@ -109,12 +115,14 @@ if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href) {
     const open = apiAll(`${repo}/issues?state=open`).filter((i) => !i.pull_request);
     console.log(open.map(issueLine).join('\n'));
   } else if (!/^\d+$/.test(n)) {
-    console.error('usage : trust.mjs issue|pr-feedback|dev-gate <numéro> · trust.mjs open-issues · trust.mjs clean <fichier>');
+    console.error('usage : trust.mjs issue|pr-feedback|plan|dev-gate <numéro> · trust.mjs open-issues · trust.mjs clean <fichier>');
     process.exit(2);
   } else if (cmd === 'issue') {
     console.log(issueContext(api(`${repo}/issues/${n}`), apiAll(`${repo}/issues/${n}/comments`)));
   } else if (cmd === 'pr-feedback') {
     console.log(prFeedback(apiAll(`${repo}/pulls/${n}/reviews`), apiAll(`${repo}/issues/${n}/comments`)));
+  } else if (cmd === 'plan') {
+    process.stdout.write(lastPlan(apiAll(`${repo}/issues/${n}/comments`)));
   } else if (cmd === 'dev-gate') {
     const gate = devGate(api(`${repo}/issues/${n}`), apiAll(`${repo}/issues/${n}/events`));
     if (!gate.ok) { console.log(gate.reason); process.exit(3); }

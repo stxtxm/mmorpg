@@ -4,13 +4,16 @@ import { resolve } from 'node:path';
 import * as node from '../server/src/gameplay';
 import * as cf from '../server/cloudflare/src/gameplay';
 import * as mobs from '../server/src/mobs';
-import { ARMOR_HP, WEAPON_BONUS, awardXp, deathFee, groupXpBonus, killShares, maxHpForLevel as nodeMaxHp, minShare, rollHit, xpToNext } from '../server/src/combat';
+import { ARMOR_HP, WEAPON_BONUS, awardXp, deathFee, groupXpBonus, killShares, maxHpForLevel as nodeMaxHp, minShare, rollHit } from '../server/src/combat';
 import * as cfCombat from '../server/cloudflare/src/combat';
 import { pointInPolygon } from '../server/src/zones';
-import { WORLD_RADIUS } from '../server/src/movement';
+import { HAMLETS, POIS, WORLD_RADIUS } from '../server/src/geography';
 
 // Contenu RPG + règles de quêtes : Node et Cloudflare DOIVENT être identiques
 // (le serveur est autoritaire ; le client ne reçoit que le catalogue).
+
+/** Échelle des récompenses de quête (docs/GAMEPLAY.md) : 100 × niveau², indépendante de la courbe d'XP. */
+const questScale = (level: number): number => 100 * level * level;
 
 describe('contenu RPG (village, objets, PNJ, quêtes)', () => {
   it('ids uniques et références valides', () => {
@@ -23,6 +26,7 @@ describe('contenu RPG (village, objets, PNJ, quêtes)', () => {
       expect(q.objectives.length).toBeGreaterThan(0);
       for (const o of q.objectives) {
         if (o.kind === 'kill') expect(mobs.MOB_TYPES[o.target], `cible ${o.target}`).toBeDefined();
+        else if (o.kind === 'visit') expect(POIS.some((p) => p.id === o.target), `lieu ${o.target}`).toBe(true);
         else expect(node.itemById(o.target), `objet ${o.target}`).toBeDefined();
       }
       for (const it of [...(q.startItems ?? []), ...(q.rewards.items ?? [])]) expect(node.itemById(it.id)).toBeDefined();
@@ -30,11 +34,10 @@ describe('contenu RPG (village, objets, PNJ, quêtes)', () => {
     }
   });
 
-  it('PNJ du village dans le rayon sûr ; avant-postes dans leur zone', () => {
-    for (const n of node.NPCS.filter((x) => !x.zone)) {
-      const d = Math.hypot(n.x - node.VILLAGE_CENTER.x, n.z - node.VILLAGE_CENTER.z);
-      expect(d, n.id).toBeLessThan(node.VILLAGE_SAFE_RADIUS - 2);
-    }
+  it('PNJ du village dans le rayon sûr ou au hameau ; avant-postes dans leur zone', () => {
+    const away = node.NPCS.filter((n) => !n.zone && Math.hypot(n.x - node.VILLAGE_CENTER.x, n.z - node.VILLAGE_CENTER.z) >= node.VILLAGE_SAFE_RADIUS - 2);
+    expect(away.map((n) => n.id)).toEqual(['npc-aubergiste', 'npc-meuniere']);
+    for (const n of away) expect(HAMLETS.some((h) => Math.hypot(n.x - h.x, n.z - h.z) < 2 * h.r), n.id).toBe(true);
     for (const n of node.NPCS.filter((x) => x.zone)) {
       const z = node.zoneById(n.zone!)!;
       expect(pointInPolygon(n.x, n.z, z.poly), n.id).toBe(true);
@@ -170,11 +173,11 @@ describe('contenu RPG (village, objets, PNJ, quêtes)', () => {
       giver: 'npc-ermite', turnIn: 'npc-ermite', zone: 'landes', minLevel: 9, requires: ['q-veillee'],
       objectives: [{ kind: 'kill', target: 'oeil-pale', count: 1, label: 'Vaincre Œil-Pâle' }],
     });
-    // Deux pas de −15 % par rapport aux 30 % de xpToNext(9) : réglage d’équilibrage du niveau 9 (docs/GAMEPLAY.md).
+    // Deux pas de −15 % par rapport aux 30 % de questScale(9) : réglage d’équilibrage du niveau 9 (docs/GAMEPLAY.md).
     expect(q.rewards).toEqual({ xp: 1756, gold: 100, items: [{ id: 'potion-majeure', count: 2 }] });
     const step15 = (xp: number): number => Math.round(xp * 0.85);
-    expect(q.rewards.xp).toBe(step15(step15(Math.round(0.3 * xpToNext(9)))));
-    expect(q.rewards.xp).toBeLessThan(Math.round(0.3 * xpToNext(9)));
+    expect(q.rewards.xp).toBe(step15(step15(Math.round(0.3 * questScale(9)))));
+    expect(q.rewards.xp).toBeLessThan(Math.round(0.3 * questScale(9)));
     // Même palier que le Patriarche (élite de niveau voisin), une seule quête pour cette élite, placée après La veillée.
     expect(q.rewards).toEqual(node.questById('q-patriarche')!.rewards);
     expect(node.QUESTS.filter((x) => x.objectives.some((o) => o.target === 'oeil-pale')).map((x) => x.id)).toEqual(['q-oeil-pale']);
@@ -196,7 +199,7 @@ describe('contenu RPG (village, objets, PNJ, quêtes)', () => {
     expect(node.questTurnIns('npc-maire', [state], {}).map((x) => x.id)).not.toContain('q-oeil-pale');
   });
 
-  it('quête Le baume d’Ysolde : livraison niveau 8 d’Ysolde à Cael après La brume en flacon, 10 % de xpToNext(8)', () => {
+  it('quête Le baume d’Ysolde : livraison niveau 8 d’Ysolde à Cael après La brume en flacon, 10 % de questScale(8)', () => {
     const q = node.questById('q-baume-guette')!;
     expect(node.ITEMS['baume-d-ysolde']).toMatchObject({ id: 'baume-d-ysolde', name: 'Baume d’Ysolde' });
     expect(node.ITEMS['baume-d-ysolde'].icon.length).toBeGreaterThan(0);
@@ -207,7 +210,7 @@ describe('contenu RPG (village, objets, PNJ, quêtes)', () => {
       objectives: [{ kind: 'deliver', target: 'baume-d-ysolde', count: 1, label: 'Remettre le baume à Cael' }],
     });
     expect(q.zone).toBeUndefined();
-    expect(q.rewards).toEqual({ xp: Math.round(0.1 * xpToNext(8)), gold: 30, items: [{ id: 'potion-soin', count: 1 }] });
+    expect(q.rewards).toEqual({ xp: Math.round(0.1 * questScale(8)), gold: 30, items: [{ id: 'potion-soin', count: 1 }] });
     expect(cf.ITEMS['baume-d-ysolde']).toEqual(node.ITEMS['baume-d-ysolde']);
     expect(cf.questById('q-baume-guette')).toEqual(q);
     // Proposée par Ysolde (et non par Cael) au niveau 8, une fois La brume en flacon terminée.
@@ -231,7 +234,7 @@ describe('contenu RPG (village, objets, PNJ, quêtes)', () => {
     expect(rewarded).toMatchObject({ level: 8, xp: 640, gold: 30, items: { 'potion-soin': 1 } });
   });
 
-  it('quête Un sachet pour Mira : livraison niveau 7 d’Ysolde à Mira après La brume en flacon, 10 % de xpToNext(7)', () => {
+  it('quête Un sachet pour Mira : livraison niveau 7 d’Ysolde à Mira après La brume en flacon, 10 % de questScale(7)', () => {
     const q = node.questById('q-sachet-ysolde')!;
     expect(node.ITEMS['sachet-d-herbes']).toMatchObject({ id: 'sachet-d-herbes', name: 'Sachet d’herbes' });
     expect(node.ITEMS['sachet-d-herbes'].icon.length).toBeGreaterThan(0);
@@ -245,7 +248,7 @@ describe('contenu RPG (village, objets, PNJ, quêtes)', () => {
       giver: 'npc-ermite', turnIn: 'npc-marchande', minLevel: 7, requires: ['q-essence'],
       startItems: [{ id: 'sachet-d-herbes', count: 1 }],
       objectives: [{ kind: 'deliver', target: 'sachet-d-herbes', count: 1, label: 'Remettre le sachet d’herbes à Mira' }],
-      rewards: { xp: Math.round(0.1 * xpToNext(7)), gold: 30 },
+      rewards: { xp: Math.round(0.1 * questScale(7)), gold: 30 },
     });
     expect(q.zone).toBeUndefined();
     expect(q.rewards.items).toBeUndefined();
@@ -272,7 +275,7 @@ describe('contenu RPG (village, objets, PNJ, quêtes)', () => {
     expect(rewarded).toMatchObject({ level: 7, gold: 30, xp: 490 });
   });
 
-  it('quête Avertissement pour le Marais : livraison niveau 10 de Cael à Maëlle après Le Patriarche, 10 % de xpToNext(10)', () => {
+  it('quête Avertissement pour le Marais : livraison niveau 10 de Cael à Maëlle après Le Patriarche, 10 % de questScale(10)', () => {
     const q = node.questById('q-avertissement-cael')!;
     expect(node.ITEMS['avertissement-de-cael']).toMatchObject({ id: 'avertissement-de-cael', name: 'Avertissement de Cael', icon: '📜' });
     expect(node.ITEMS['avertissement-de-cael'].description).toContain('Maëlle');
@@ -284,7 +287,7 @@ describe('contenu RPG (village, objets, PNJ, quêtes)', () => {
       objectives: [{ kind: 'deliver', target: 'avertissement-de-cael', count: 1, label: 'Remettre l’avertissement à Maëlle' }],
     });
     expect(q.zone).toBeUndefined();
-    expect(q.rewards).toEqual({ xp: Math.round(0.1 * xpToNext(10)), gold: 40 });
+    expect(q.rewards).toEqual({ xp: Math.round(0.1 * questScale(10)), gold: 40 });
     expect(cf.ITEMS['avertissement-de-cael']).toEqual(node.ITEMS['avertissement-de-cael']);
     expect(cf.questById('q-avertissement-cael')).toEqual(q);
     // Proposée par Cael (et non par Maëlle) au niveau 10, une fois Le Patriarche terminé.
@@ -308,7 +311,7 @@ describe('contenu RPG (village, objets, PNJ, quêtes)', () => {
     expect(rewarded).toMatchObject({ level: 10, xp: 1000, gold: 40, items: {} });
   });
 
-  it('quête Avertissement pour les Crêtes : livraison niveau 13 de Maëlle à Halvard après La Vieille Écaille, 10 % de xpToNext(13)', () => {
+  it('quête Avertissement pour les Crêtes : livraison niveau 13 de Maëlle à Halvard après La Vieille Écaille, 10 % de questScale(13)', () => {
     const q = node.questById('q-avertissement-maelle')!;
     expect(node.ITEMS['avertissement-de-maelle']).toMatchObject({ id: 'avertissement-de-maelle', name: 'Avertissement de Maëlle', icon: '📜' });
     expect(node.ITEMS['avertissement-de-maelle'].description).toContain('Halvard');
@@ -320,7 +323,7 @@ describe('contenu RPG (village, objets, PNJ, quêtes)', () => {
       objectives: [{ kind: 'deliver', target: 'avertissement-de-maelle', count: 1, label: 'Remettre l’avertissement à Halvard' }],
     });
     expect(q.zone).toBeUndefined();
-    expect(q.rewards).toEqual({ xp: Math.round(0.1 * xpToNext(13)), gold: 55 });
+    expect(q.rewards).toEqual({ xp: Math.round(0.1 * questScale(13)), gold: 55 });
     expect(q.rewards.items).toBeUndefined();
     expect(cf.ITEMS['avertissement-de-maelle']).toEqual(node.ITEMS['avertissement-de-maelle']);
     expect(cf.questById('q-avertissement-maelle')).toEqual(q);
@@ -359,19 +362,13 @@ describe('contenu RPG (village, objets, PNJ, quêtes)', () => {
     expect(cf.questById('q-falaises')).toEqual(q);
   });
 
-  it('quête La meute des Ombres : quête principale du niveau 4, XP ajustée par la simulation (dix-sept pas de −15 %)', () => {
+  it('quête La meute des Ombres : quête principale du niveau 4, au barème', () => {
     const q = node.questById('q-loups')!;
     expect(q).toMatchObject({
       giver: 'npc-garde', turnIn: 'npc-garde', zone: 'bois-sombres', minLevel: 4,
       objectives: [{ kind: 'kill', target: 'loup-gris', count: 6 }],
-      rewards: { xp: 15, gold: 20 },
+      rewards: { xp: 290, gold: 20 },
     });
-    // Réglage d’équilibrage : niveau 4 trop court (levels.4.minutes), dix-sept pas de −15 % sur la quête principale (plancher 15 XP).
-    const step15 = (xp: number): number => Math.round(xp * 0.85 / 5) * 5;
-    let xp = 245;
-    for (let i = 0; i < 17; i += 1) xp = step15(xp);
-    expect(xp).toBe(15);
-    expect(q.rewards.xp).toBe(xp);
     expect(cf.questById('q-loups')).toEqual(q);
   });
 
@@ -484,7 +481,7 @@ describe('contenu RPG (village, objets, PNJ, quêtes)', () => {
       rewards: { xp: 162, gold: 20 },
     });
     expect(q.daily).toBeUndefined();
-    expect(q.rewards.xp).toBe(Math.round(0.18 * xpToNext(3)));
+    expect(q.rewards.xp).toBe(Math.round(0.18 * questScale(3)));
     expect(cf.questById('q-piquets-perrin')).toEqual(q);
     // Proposée par Perrin seulement après Tenir la lisière et au niveau 3.
     const done = [{ id: 'q-eclaireur', progress: [10], acceptedAt: 1, completedAt: 2 }];
@@ -521,7 +518,7 @@ describe('contenu RPG (village, objets, PNJ, quêtes)', () => {
     const item = node.itemById('rapport-de-perrin')!;
     expect(item).toMatchObject({ id: 'rapport-de-perrin', name: 'Rapport de Perrin', icon: '🧾' });
     expect(item.description).toContain('Aldric');
-    expect(q.rewards.xp).toBe(Math.round(0.1 * xpToNext(3)));
+    expect(q.rewards.xp).toBe(Math.round(0.1 * questScale(3)));
     expect(cf.questById('q-rapport-perrin')).toEqual(q);
     expect(cf.itemById('rapport-de-perrin')).toEqual(item);
     // Proposée par Perrin seulement une fois Le Vieux Solitaire terminé, au niveau 3.
@@ -557,7 +554,7 @@ describe('contenu RPG (village, objets, PNJ, quêtes)', () => {
     const item = node.itemById('rapport-de-tomas')!;
     expect(item).toMatchObject({ id: 'rapport-de-tomas', name: 'Rapport du garde', icon: '🧾' });
     expect(item.description).toContain('Aldric');
-    expect(q.rewards.xp).toBe(Math.round(0.1 * xpToNext(6)));
+    expect(q.rewards.xp).toBe(Math.round(0.1 * questScale(6)));
     expect(cf.questById('q-rapport-tomas')).toEqual(q);
     expect(cf.itemById('rapport-de-tomas')).toEqual(item);
     // Proposée par Tomas seulement une fois Croc-Noir vaincu, au niveau 6.
@@ -658,7 +655,7 @@ describe('contenu RPG (village, objets, PNJ, quêtes)', () => {
     expect(q.summary).toContain('Aldric');
     expect(q.zone).toBeUndefined();
     expect(q.daily).toBeUndefined();
-    expect(q.rewards.xp).toBe(Math.round(0.1 * xpToNext(15)));
+    expect(q.rewards.xp).toBe(0.1 * 100 * 15 ** 2); // barème d'une livraison (docs/CONTENU.md)
     expect(cf.questById('q-medaille-cretes')).toEqual(q);
     expect(cf.ITEMS['medaille-des-cretes']).toEqual(item);
 
@@ -729,7 +726,7 @@ describe('contenu RPG (village, objets, PNJ, quêtes)', () => {
       rewards: { xp: 450, gold: 30 },
     });
     expect(q.daily).toBeUndefined();
-    expect(q.rewards.xp).toBe(Math.round(0.18 * xpToNext(5)));
+    expect(q.rewards.xp).toBe(Math.round(0.18 * questScale(5)));
     expect(cf.questById('q-crocs-forge')).toEqual(q);
     const doneLame = [{ id: 'q-lame', progress: [1], acceptedAt: 1, completedAt: 2 }];
     const doneBoth = [...doneLame, { id: 'q-sentiers', progress: [8, 3], acceptedAt: 1, completedAt: 2 }];
@@ -769,7 +766,7 @@ describe('contenu RPG (village, objets, PNJ, quêtes)', () => {
       rewards: { xp: 880, gold: 40 },
     });
     expect(q.daily).toBeUndefined();
-    expect(q.rewards.xp).toBe(Math.round(0.18 * xpToNext(7) / 5) * 5);
+    expect(q.rewards.xp).toBe(Math.round(0.18 * questScale(7) / 5) * 5);
     expect(cf.questById('q-essences-forge')).toEqual(q);
     const crocs = { id: 'q-crocs-forge', progress: [6], acceptedAt: 1, completedAt: 2 };
     const essence = { id: 'q-essence', progress: [4], acceptedAt: 1, completedAt: 2 };
@@ -846,7 +843,7 @@ describe('contenu RPG (village, objets, PNJ, quêtes)', () => {
       rewards: { xp: 2180, gold: 70, items: [{ id: 'potion-majeure', count: 1 }] },
     });
     expect(q.daily).toBeUndefined();
-    expect(q.rewards.xp).toBe(Math.round(0.18 * xpToNext(11) / 5) * 5);
+    expect(q.rewards.xp).toBe(Math.round(0.18 * questScale(11) / 5) * 5);
     expect(cf.questById('q-plaques-forge')).toEqual(q);
     const done = [{ id: 'q-griffes-forge', progress: [6], acceptedAt: 1, completedAt: 2 }];
     expect(node.canAcceptQuest(q, done, 10).ok).toBe(false);
@@ -883,7 +880,7 @@ describe('contenu RPG (village, objets, PNJ, quêtes)', () => {
       rewards: { xp: 3040, gold: 100, items: [{ id: 'potion-majeure', count: 1 }] },
     });
     expect(q.daily).toBeUndefined();
-    expect(q.rewards.xp).toBe(Math.round(0.18 * xpToNext(13) / 5) * 5);
+    expect(q.rewards.xp).toBe(Math.round(0.18 * questScale(13) / 5) * 5);
     expect(cf.questById('q-fourrures-forge')).toEqual(q);
     const plaques = { id: 'q-plaques-forge', progress: [8], acceptedAt: 1, completedAt: 2 };
     const fourrures = { id: 'q-fourrures', progress: [6], acceptedAt: 1, completedAt: 2 };
@@ -923,7 +920,7 @@ describe('contenu RPG (village, objets, PNJ, quêtes)', () => {
       rewards: { xp: 2180, gold: 70 },
     });
     expect(q.daily).toBeUndefined();
-    expect(q.rewards.xp).toBe(Math.round(0.18 * xpToNext(11) / 5) * 5);
+    expect(q.rewards.xp).toBe(Math.round(0.18 * questScale(11) / 5) * 5);
     expect(cf.questById('q-plaques-carapace')).toEqual(q);
     const done = [{ id: 'q-dos-de-pierre', progress: [6], acceptedAt: 1, completedAt: 2 }];
     expect(node.canAcceptQuest(q, done, 10).ok).toBe(false);
@@ -1037,7 +1034,7 @@ describe('quête de collecte « Des bois pour les lances » (#257)', () => {
     });
     expect(q.summary).toContain('Halvard');
     expect(q.rewards.items).toBeUndefined();
-    expect(q.rewards.xp).toBe(Math.round(0.18 * xpToNext(14) / 5) * 5);
+    expect(q.rewards.xp).toBe(Math.round(0.18 * questScale(14) / 5) * 5);
     expect(cf.questById('q-bois-cerf')).toEqual(q);
     expect(cf.QUESTS).toEqual(node.QUESTS);
   });
@@ -1091,7 +1088,7 @@ describe('quête de forge « Des bois pour la forge » (#336)', () => {
     });
     expect(q.summary).toContain('Bruni');
     expect(q.daily).toBeUndefined();
-    expect(q.rewards.xp).toBe(Math.round(0.18 * xpToNext(14) / 5) * 5);
+    expect(q.rewards.xp).toBe(Math.round(0.18 * questScale(14) / 5) * 5);
     expect(cf.questById('q-bois-forge')).toEqual(q);
     expect(cf.QUESTS).toEqual(node.QUESTS);
   });
@@ -1152,7 +1149,7 @@ describe('quête de collecte croisée « Les grigris de Mira » (#301)', () => {
     expect(q.daily).toBeUndefined();
     expect(q.startItems).toBeUndefined();
     expect(q.rewards.items).toBeUndefined();
-    expect(q.rewards.xp).toBe(Math.round(0.18 * xpToNext(7) / 5) * 5);
+    expect(q.rewards.xp).toBe(Math.round(0.18 * questScale(7) / 5) * 5);
     expect(cf.questById('q-grigris-mira')).toEqual(q);
     expect(cf.QUESTS).toEqual(node.QUESTS);
   });
@@ -1202,6 +1199,62 @@ describe('quête de collecte croisée « Les grigris de Mira » (#301)', () => {
     expect(node.questOffers('npc-marchande', turned.quests, 7).map((x) => x.id)).not.toContain('q-grigris-mira');
     expect(node.questTurnIns('npc-marchande', turned.quests, accepted.items).map((x) => x.id)).not.toContain('q-grigris-mira');
     expect(node.canAcceptQuest(q, turned.quests, 7).ok).toBe(false);
+  });
+});
+
+describe('grand monde : Valombre, Hameau du Gué, lieux-dits', () => {
+  const ordinary = node.QUESTS.filter((q) => !q.daily);
+
+  it('toutes les quêtes s’enchaînent du niveau 1 au niveau 16, sans objet de quête oublié dans le sac', () => {
+    let quests: node.QuestState[] = [];
+    let items: Record<string, number> = {};
+    for (let level = 1; level <= 16; level += 1) {
+      for (let q = ordinary.find((x) => node.canAcceptQuest(x, quests, level).ok); q; q = ordinary.find((x) => node.canAcceptQuest(x, quests, level).ok)) {
+        const def = q;
+        const taken = node.acceptQuest(quests, def, items, 1);
+        items = def.objectives.reduce((bag, o) => (o.kind === 'collect' ? node.addItem(bag, o.target, o.count) : bag), taken.items);
+        let state = taken.quests.find((s) => s.id === def.id)!;
+        for (const o of def.objectives) {
+          if (o.kind === 'visit') state = node.recordVisit([state], o.target).quests[0];
+          for (let k = 0; o.kind === 'kill' && k < o.count; k += 1) state = node.recordKill([state], o.target).quests[0];
+        }
+        expect(node.questReady(def, state, items), def.id).toBe(true);
+        const done = node.turnInQuest(taken.quests.map((s) => (s.id === def.id ? state : s)), def, items, 2);
+        quests = done.quests; items = done.items;
+      }
+    }
+    expect(quests.filter((s) => s.completedAt).map((s) => s.id).sort()).toEqual(ordinary.map((q) => q.id).sort());
+    expect(items).toEqual({});
+  });
+
+  it('chaîne d’Isaure : dix quêtes, d’un pli d’Halvard aux noms rendus au maire', () => {
+    const isaure = ordinary.filter((q) => [q.giver, q.turnIn].includes('npc-chroniqueuse'));
+    expect(isaure).toHaveLength(10);
+    expect(isaure[0]).toMatchObject({ id: 'q-pli-isaure', giver: 'npc-veilleur', minLevel: 15, startItems: [{ id: 'pli-d-halvard', count: 1 }] });
+    expect(isaure.at(-1)).toMatchObject({ id: 'q-noms', turnIn: 'npc-maire', minLevel: 16, startItems: [{ id: 'chronique-de-valombre', count: 1 }] });
+    expect(new Set(isaure.flatMap((q) => q.objectives.map((o) => o.kind)))).toEqual(new Set(['deliver', 'kill', 'collect', 'visit']));
+  });
+
+  it('visite : seul le lieu visé compte ; la quête est prête quand tous sont vus', () => {
+    const q = node.questById('q-neuf-pierres')!;
+    let { quests } = node.acceptQuest([], q, {}, 1);
+    expect(node.recordVisit(quests, 'croisee').touched).toEqual([]);
+    quests = node.recordVisit(quests, 'cercle-des-anciens').quests;
+    expect([quests[0].progress, node.questReady(q, quests[0], {})]).toEqual([[0, 1], false]);
+    quests = node.recordVisit(node.recordVisit(quests, 'cercle-des-anciens').quests, 'chene-pere').quests;
+    expect([quests[0].progress, node.questReady(q, quests[0], {})]).toEqual([[1, 1], true]);
+  });
+
+  it('répliques : chaque PNJ se souvient d’au moins deux quêtes, dans l’ordre où on les vit', () => {
+    for (const n of node.NPCS) {
+      const after = (n.story ?? []).map((l) => node.questById(l.after)!);
+      expect(after.length, n.id).toBeGreaterThanOrEqual(2);
+      const levels = after.map((q) => q.minLevel ?? 1);
+      expect(levels, n.id).toEqual([...levels].sort((a, b) => a - b));
+      for (const l of n.story!) expect(l.text.length, `${n.id} : ${l.after}`).toBeLessThanOrEqual(160);
+    }
+    const odon = node.npcById('npc-aubergiste')!, line = odon.story![0].text;
+    expect(node.npcGreeting(odon, 25, line)).toBe(`${line} ${odon.dialogues![0].text}`);
   });
 });
 
@@ -1353,9 +1406,9 @@ describe('quête du colis de Mira pour Perrin (#193)', () => {
     expect(node.questOffers('npc-marchande', welcomeDone, 2).map((q) => q.id)).toContain('q-colis-eclaireur');
   });
 
-  it('livraison : 10 % de xpToNext(2), colis consommé au rendu', () => {
+  it('livraison : 10 % de questScale(2), colis consommé au rendu', () => {
     expect(colis.rewards).toEqual({ xp: 40, gold: 10 });
-    expect(colis.rewards.xp).toBe(Math.round(0.1 * xpToNext(2)));
+    expect(colis.rewards.xp).toBe(Math.round(0.1 * questScale(2)));
     const accepted = node.acceptQuest(welcomeDone, colis, {}, 10);
     expect(node.countItem(accepted.items, 'colis-de-mira')).toBe(1);
     const state = accepted.quests.find((q) => q.id === 'q-colis-eclaireur')!;
@@ -1454,7 +1507,7 @@ describe('quête Avis pour la lisière : Edda → Perrin après « La voix du vi
   });
 
   it('livraison : 1 avis remis à l’acceptation, consommé à Perrin, récompense créditée', () => {
-    expect(quest.rewards.xp).toBe(Math.round(0.1 * xpToNext(2)));
+    expect(quest.rewards.xp).toBe(Math.round(0.1 * questScale(2)));
     const accepted = node.acceptQuest(proclamationDone, quest, {}, 10);
     expect(node.countItem(accepted.items, 'avis-d-edda')).toBe(1);
     const state = accepted.quests.find((q) => q.id === 'q-avis-perrin')!;
@@ -1567,7 +1620,7 @@ describe('quête Une commande de pointes pour Bruni : Cael → Bruni après « D
   });
 
   it('livraison : commande remise au départ, consommée à Bruni, récompense créditée', () => {
-    expect(quest.rewards.xp).toBe(Math.round(0.1 * xpToNext(8)));
+    expect(quest.rewards.xp).toBe(Math.round(0.1 * questScale(8)));
     const accepted = node.acceptQuest(plumesDone, quest, {}, 10);
     expect(node.countItem(accepted.items, 'commande-de-cael')).toBe(1);
     const state = accepted.quests.find((q) => q.id === 'q-commande-cael')!;
@@ -1698,8 +1751,8 @@ describe('contrats du jour', () => {
       expect(node.DAILY_QUESTS.filter((q) => q.zone === z.id).map((q) => q.objectives[0].kind), z.id).toEqual(['kill', 'collect', 'deliver']);
     }
     const hunts = node.DAILY_QUESTS.filter((q) => q.objectives[0].kind === 'kill').map((q) => q.rewards);
-    expect(hunts.map((r) => r.xp)).toEqual([30, 200, 390, 650, 970, 1570]);
-    expect(hunts.map((r) => r.gold)).toEqual([22, 40, 52, 64, 76, 94]);
+    expect(hunts.map((r) => r.xp)).toEqual([50, 320, 625, 1035, 1550, 2510, 2880]); // 8 % du niveau de la zone
+    expect(hunts.map((r) => r.gold)).toEqual([22, 40, 52, 64, 76, 94, 100]);
     expect(cf.DAILY_QUESTS).toEqual(node.DAILY_QUESTS);
   });
 
@@ -1934,8 +1987,8 @@ describe('boutique & potions', () => {
   });
 
   it('bonus d’équipement et frais de réapparition (formules)', () => {
-    expect(ARMOR_HP).toEqual([0, 20, 45, 75, 110, 150]);
-    expect(WEAPON_BONUS).toEqual([0, 0.1, 0.2, 0.3, 0.4, 0.5]);
+    expect(ARMOR_HP).toEqual([0, 20, 45, 75, 110, 150, 200]);
+    expect(WEAPON_BONUS).toEqual([0, 0.1, 0.2, 0.3, 0.4, 0.5, 0.6]);
     expect(nodeMaxHp(5, 2)).toBe(180 + 45);
     expect(nodeMaxHp(5, 99)).toBe(180); // palier inconnu : aucun bonus, aucun NaN
     expect(rollHit('basic', 1, 2, 0.99).amount).toBe(10);
@@ -2049,10 +2102,12 @@ describe('réputation d’Edda', () => {
 describe('dialogue de Mira à la réputation 2 (#305)', () => {
   const LINE = 'Avec 25 points de réputation, vos potions coûtent 10 % moins cher chez moi.';
 
-  it('ligne définie dans le NpcDef de Mira, seuil 25, sans effet ailleurs', () => {
+  it('ligne définie dans le NpcDef de Mira, seuil 25 ; ailleurs, toujours à un vrai palier, et chez chaque marchand', () => {
     const mira = node.npcById('npc-marchande')!;
     expect(mira.dialogues).toEqual([{ minReputation: 25, text: LINE }]);
-    for (const n of node.NPCS.filter((x) => !['npc-marchande', 'npc-chasseur', 'npc-forgeron', 'npc-crieuse'].includes(x.id))) expect(n.dialogues).toBeUndefined();
+    const tiers = node.REPUTATION_THRESHOLDS.map((t) => t.points);
+    for (const n of node.NPCS) for (const l of n.dialogues ?? []) expect(tiers, n.id).toContain(l.minReputation);
+    for (const id of Object.keys(node.SHOPS)) expect(node.npcById(id)!.dialogues?.map((l) => l.minReputation), id).toContain(25); // la remise s'annonce
     expect(node.npcDialogues(mira, 0)).toEqual([]);
     expect(node.npcDialogues(mira, 24)).toEqual([]);
     expect(node.npcDialogues(mira, 25)).toEqual([LINE]);
@@ -2085,14 +2140,11 @@ describe('dialogues de réputation pour Rowan et Bruni (#351)', () => {
 });
 
 describe('dialogues de réputation pour Edda la crieuse (#367)', () => {
-  it('paliers 25 et 50 : lignes ajoutées dans l’ordre, accueil de base avant', () => {
+  it('paliers 25, 50 et 200 : lignes ajoutées dans l’ordre, accueil de base avant', () => {
     const edda = node.npcById('npc-crieuse')!;
     const cfEdda = cf.npcById('npc-crieuse')!;
-    expect(edda.dialogues).toHaveLength(2);
-    expect(edda.dialogues![0].minReputation).toBe(25);
-    expect(edda.dialogues![1].minReputation).toBe(50);
-    expect(edda.dialogues![0].text).toContain('habitués fiables');
-    expect(edda.dialogues![1].text).toContain('Défi du jour');
+    expect(edda.dialogues!.map((d) => d.minReputation)).toEqual([25, 50, 200]);
+    expect(edda.dialogues![0].text).toContain('Dix pour cent');
     expect(node.npcGreeting(edda, 0)).toBe(edda.greeting);
     expect(node.npcGreeting(edda, 24)).toBe(edda.greeting);
     const tier1 = node.npcGreeting(edda, 25);
@@ -2133,7 +2185,7 @@ describe('journal de collection (bestiaire / collection / exploration)', () => {
     expect(res.rewards.filter((r) => r.tier === 25)).toEqual([]);
   });
 
-  it('100 % des 6 zones donne le médaillon du naturaliste', () => {
+  it('100 % de toutes les zones donne le médaillon du naturaliste ; une zone ajoutée ensuite ne le retire pas', () => {
     let log = node.emptyCollectionLog();
     let gotMedallion = false;
     for (const z of node.ZONES) {
@@ -2146,6 +2198,19 @@ describe('journal de collection (bestiaire / collection / exploration)', () => {
     expect(node.collectionPercent(log, 'lisiere')).toBe(100);
     expect(log.medallion).toBe(true);
     expect(gotMedallion).toBe(true);
+    // Profil d'avant les Ruines de Valombre : ni fiche, ni butin, ni récompense de la septième zone.
+    const old = JSON.parse(JSON.stringify(log)) as node.CollectionLog;
+    for (const id of node.zoneCollection('ruines').mobs) delete old.bestiary[id];
+    for (const id of node.ZONE_ITEMS.ruines) delete old.collection[id];
+    delete old.exploration.ruines;
+    old.rewards = old.rewards.filter((r) => !r.startsWith('ruines:'));
+    const loaded = node.sanitizeCollectionLog(old)!;
+    const next = node.updateCollectionLog(loaded, { k: 'seen', mob: 'revenant' });
+    expect(next.log.medallion).toBe(true);
+    expect(next.medallion).toBe(false); // pas annoncé une seconde fois
+    expect(next.rewards).toEqual([]);
+    expect(next.log.rewards).toHaveLength(4 * (node.ZONES.length - 1));
+    expect(node.collectionPercent(next.log, 'cretes')).toBe(100);
   });
 
   it('sanitizeCollectionLog rejette les entrées inconnues et borne les valeurs', () => {

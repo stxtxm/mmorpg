@@ -12,6 +12,9 @@ export function clamp01(v: number): number {
   return v < 0 ? 0 : v > 1 ? 1 : v;
 }
 
+/** `Math.hypot` à deux nombres, dix fois plus vite et sans allocation : une dalle de monde en demande des dizaines de milliers. */
+export function hypot(x: number, y: number): number { return Math.sqrt(x * x + y * y); }
+
 export function smoothstep(a: number, b: number, x: number): number {
   const t = clamp01((x - a) / (b - a || 1));
   return t * t * (3 - 2 * t);
@@ -23,12 +26,29 @@ export function hash2(x: number, y: number, seed: number): number {
   return h;
 }
 
-export function smoothNoise(x: number, y: number, seed: number): number {
+/** Générateur pseudo-aléatoire déterministe. */
+export function mulberry32(seed: number): () => number {
+  let a = seed >>> 0;
+  return () => { a |= 0; a = (a + 0x6D2B79F5) | 0; let t = Math.imul(a ^ (a >>> 15), 1 | a); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
+}
+
+/** Tirage entier → [0, 1[ : sans sinus, dix fois plus rapide que `hash2` (le terrain en fait des millions). */
+function latticeHash(x: number, y: number, seed: number): number {
+  let h = (Math.imul(x, 374761393) + Math.imul(y, 668265263) + Math.imul(seed, 1442695041)) | 0;
+  h = Math.imul(h ^ (h >>> 13), 1274126177);
+  h = Math.imul(h ^ (h >>> 15), 1911520717);
+  return ((h ^ (h >>> 16)) >>> 0) / 4294967296;
+}
+
+/** Bruit de valeur. `period` (entier, en mailles) le fait se répéter : textures sans couture. */
+export function smoothNoise(x: number, y: number, seed: number, period = 0): number {
   const x0 = Math.floor(x), y0 = Math.floor(y);
   const fx = x - x0, fy = y - y0;
   const sx = fx * fx * (3 - 2 * fx), sy = fy * fy * (3 - 2 * fy);
-  const n00 = hash2(x0, y0, seed), n10 = hash2(x0 + 1, y0, seed);
-  const n01 = hash2(x0, y0 + 1, seed), n11 = hash2(x0 + 1, y0 + 1, seed);
+  const w = (v: number): number => (period ? ((v % period) + period) % period : v);
+  const ax = w(x0), bx = w(x0 + 1), ay = w(y0), by = w(y0 + 1);
+  const n00 = latticeHash(ax, ay, seed), n10 = latticeHash(bx, ay, seed);
+  const n01 = latticeHash(ax, by, seed), n11 = latticeHash(bx, by, seed);
   return (n00 * (1 - sx) + n10 * sx) * (1 - sy) + (n01 * (1 - sx) + n11 * sx) * sy;
 }
 
@@ -44,6 +64,14 @@ export function fbm(x: number, y: number, seed: number, octaves = 5): number {
 }
 
 const sceneTexCache = new WeakMap<Scene, Map<string, DynamicTexture>>();
+
+const painted = new Map<string, Uint8Array>();
+/** Image peinte une fois par session : changer de qualité reconstruit le monde sans repeindre ses textures. */
+export function paintOnce(key: string, paint: () => Uint8Array): Uint8Array {
+  let px = painted.get(key);
+  if (!px) painted.set(key, px = paint());
+  return px;
+}
 
 /** Récupère ou crée une texture partagée liée au cycle de vie de `scene`. */
 export function cachedTexture(scene: Scene, key: string, builder: () => DynamicTexture): DynamicTexture {
@@ -74,46 +102,6 @@ export function newCanvasTexture(
   }
   if (alpha) ctx.clearRect(0, 0, size, size);
   return { tex, ctx };
-}
-
-/** Sol herbeux stylisé : touches de pinceau végétales + trèfles + micro-cailloux (neutre pour vertex colors). */
-export function groundDetailTexture(scene: Scene, name: string, seed: number): DynamicTexture {
-  return cachedTexture(scene, `ground:${name}:${seed}`, () => {
-    const size = 256;
-    const { tex, ctx } = newCanvasTexture(scene, name, size);
-    const img = ctx.createImageData(size, size);
-    for (let y = 0; y < size; y++) {
-      for (let x = 0; x < size; x++) {
-        const i = (y * size + x) * 4;
-        const grain = (hash2(x * 1.4, y * 1.4, seed) - 0.5) * 26;
-        const clump = (smoothNoise(x / 16 + 30, y / 16 + 30, seed) - 0.5) * 32;
-        const swirl = (smoothNoise((x + y * 0.35) / 8, y / 22, seed + 17) - 0.5) * 18;
-        const v = 236 + grain + clump + swirl;
-        img.data[i] = Math.max(155, Math.min(255, v - 4));
-        img.data[i + 1] = Math.max(165, Math.min(255, v + 4));
-        img.data[i + 2] = Math.max(145, Math.min(255, v - 8));
-        img.data[i + 3] = 255;
-      }
-    }
-    ctx.putImageData(img, 0, 0);
-    // Touches de brins peints
-    for (let i = 0; i < 90; i++) {
-      const x = hash2(i, 1, seed + 3) * size;
-      const y = hash2(i, 2, seed + 3) * size;
-      const len = 4 + hash2(i, 3, seed + 3) * 6;
-      const a = -0.3 + hash2(i, 4, seed + 3) * 0.6;
-      ctx.strokeStyle = hash2(i, 5, seed) > 0.45
-        ? `rgba(255, 255, 232, ${0.14 + hash2(i, 6, seed) * 0.14})`
-        : `rgba(82, 108, 66, ${0.18 + hash2(i, 6, seed) * 0.16})`;
-      ctx.lineWidth = 1.4;
-      ctx.beginPath();
-      ctx.moveTo(x, y);
-      ctx.lineTo(x + Math.sin(a) * len, y - Math.cos(a) * len);
-      ctx.stroke();
-    }
-    tex.update();
-    return tex;
-  });
 }
 
 /** Pavés médiévaux arrondis avec joints chaleureux (place du village & chemins). */
@@ -166,110 +154,6 @@ function roundRect(ctx: CanvasRenderingContext2D, x: number, y: number, w: numbe
   ctx.closePath();
 }
 
-/** Enduit chaud chaulé avec nuances de pinceau et patine près du soubassement. */
-export function plasterTexture(scene: Scene, seed: number): DynamicTexture {
-  return cachedTexture(scene, `plaster:${seed}`, () => {
-    const size = 256;
-    const { tex, ctx } = newCanvasTexture(scene, 'plasterTex', size);
-    const img = ctx.createImageData(size, size);
-    for (let y = 0; y < size; y++) {
-      for (let x = 0; x < size; x++) {
-        const i = (y * size + x) * 4;
-        const grain = (hash2(x * 2.1, y * 2.1, seed) - 0.5) * 14;
-        const patch = (smoothNoise(x / 20 + 7, y / 20 + 7, seed) - 0.5) * 28;
-        const patina = y > size * 0.72 ? -((y - size * 0.72) / (size * 0.28)) * 22 : 0;
-        const v = 240 + grain + patch + patina;
-        img.data[i] = Math.min(255, Math.max(178, v));
-        img.data[i + 1] = Math.min(255, Math.max(170, v - 4));
-        img.data[i + 2] = Math.min(255, Math.max(154, v - 14));
-        img.data[i + 3] = 255;
-      }
-    }
-    ctx.putImageData(img, 0, 0);
-    ctx.strokeStyle = 'rgba(135, 118, 96, 0.35)';
-    ctx.lineWidth = 1.1;
-    for (let c = 0; c < 6; c++) {
-      let x = hash2(c, 11, seed) * size;
-      let y = hash2(c, 12, seed) * size;
-      ctx.beginPath();
-      ctx.moveTo(x, y);
-      for (let s = 0; s < 5; s++) {
-        x += (hash2(c * 7 + s, 13, seed) - 0.5) * 24;
-        y += (hash2(c * 7 + s, 14, seed) - 0.5) * 24;
-        ctx.lineTo(x, y);
-      }
-      ctx.stroke();
-    }
-    tex.update();
-    return tex;
-  });
-}
-
-/** Tuiles peintes en écailles avec reflets chauds et ombres d'imbrication. */
-export function roofTilesTexture(scene: Scene, seed: number): DynamicTexture {
-  return cachedTexture(scene, `roof:${seed}`, () => {
-    const size = 256;
-    const { tex, ctx } = newCanvasTexture(scene, 'roofTex', size);
-    ctx.fillStyle = '#9c5244';
-    ctx.fillRect(0, 0, size, size);
-    const rows = 8;
-    const rowH = size / rows;
-    const cols = 7;
-    const colW = size / cols;
-    for (let r = 0; r < rows; r++) {
-      const offset = r % 2 === 0 ? 0 : colW / 2;
-      for (let c = -1; c <= cols; c++) {
-        const x = c * colW + offset;
-        const y = r * rowH;
-        const tone = 212 + hash2(r, c, seed) * 34;
-        ctx.fillStyle = `rgb(${Math.round(tone)}, ${Math.round(tone - 14)}, ${Math.round(tone - 22)})`;
-        ctx.beginPath();
-        ctx.moveTo(x + 1.5, y + rowH - 2);
-        ctx.lineTo(x + 1.5, y + rowH * 0.3);
-        ctx.quadraticCurveTo(x + colW / 2, y - rowH * 0.1, x + colW - 1.5, y + rowH * 0.3);
-        ctx.lineTo(x + colW - 1.5, y + rowH - 2);
-        ctx.closePath();
-        ctx.fill();
-        ctx.strokeStyle = 'rgba(255, 240, 224, 0.25)';
-        ctx.lineWidth = 1.2;
-        ctx.stroke();
-      }
-      ctx.fillStyle = 'rgba(48, 22, 18, 0.42)';
-      ctx.fillRect(0, r * rowH + rowH - 3, size, 3);
-    }
-    tex.update();
-    return tex;
-  });
-}
-
-/** Veinage de bois chaleureux avec nœuds et planches. */
-export function woodGrainTexture(scene: Scene, seed: number): DynamicTexture {
-  return cachedTexture(scene, `wood:${seed}`, () => {
-    const size = 128;
-    const { tex, ctx } = newCanvasTexture(scene, 'woodTex', size);
-    ctx.fillStyle = '#d6be9c';
-    ctx.fillRect(0, 0, size, size);
-    for (let x = 0; x < size; x++) {
-      const n = smoothNoise(x / 3.2, 12, seed);
-      const dark = 0.48 + n * 0.48;
-      const v = 135 + n * 85;
-      ctx.fillStyle = `rgba(${Math.round(v * dark + 38)}, ${Math.round(v * dark * 0.72 + 22)}, ${Math.round(v * dark * 0.48 + 12)}, 0.88)`;
-      ctx.fillRect(x, 0, 1, size);
-    }
-    for (let i = 0; i < 8; i++) {
-      const x = hash2(i, 21, seed) * size;
-      ctx.strokeStyle = 'rgba(64, 38, 18, 0.36)';
-      ctx.lineWidth = 1.3;
-      ctx.beginPath();
-      ctx.moveTo(x, 0);
-      ctx.bezierCurveTo(x + 6, size * 0.33, x - 6, size * 0.66, x + 2, size);
-      ctx.stroke();
-    }
-    tex.update();
-    return tex;
-  });
-}
-
 /** Maçonnerie de pierre taillée avec chanfreins et touche de mousse. */
 export function stoneBlocksTexture(scene: Scene, seed: number): DynamicTexture {
   return cachedTexture(scene, `stone:${seed}`, () => {
@@ -301,55 +185,6 @@ export function stoneBlocksTexture(scene: Scene, seed: number): DynamicTexture {
         x += w;
       }
     }
-    tex.update();
-    return tex;
-  });
-}
-
-/** Trame textile peinte (neutre blanc/gris clair pour teinter par albedoColor). */
-export function fabricWeaveTexture(scene: Scene): DynamicTexture {
-  return cachedTexture(scene, 'fabricWeave', () => {
-    const size = 128;
-    const { tex, ctx } = newCanvasTexture(scene, 'fabricWeaveTex', size);
-    ctx.fillStyle = '#ededed';
-    ctx.fillRect(0, 0, size, size);
-    for (let y = 0; y < size; y += 2) {
-      ctx.fillStyle = y % 4 === 0 ? 'rgba(255,255,255,0.2)' : 'rgba(120,124,136,0.12)';
-      ctx.fillRect(0, y, size, 1);
-    }
-    for (let x = 0; x < size; x += 2) {
-      ctx.fillStyle = x % 4 === 0 ? 'rgba(255,255,255,0.16)' : 'rgba(110,114,126,0.1)';
-      ctx.fillRect(x, 0, 1, size);
-    }
-    // Léger dégradé vertical subtil (haut plus lumineux que bas)
-    const g = ctx.createLinearGradient(0, 0, 0, size);
-    g.addColorStop(0, 'rgba(255,255,255,0.14)');
-    g.addColorStop(1, 'rgba(40,44,58,0.12)');
-    ctx.fillStyle = g;
-    ctx.fillRect(0, 0, size, size);
-    tex.update();
-    return tex;
-  });
-}
-
-/** Cuir grainé stylisé (neutre clair pour teinter via albedoColor). */
-export function leatherGrainTexture(scene: Scene): DynamicTexture {
-  return cachedTexture(scene, 'leatherGrain', () => {
-    const size = 128;
-    const { tex, ctx } = newCanvasTexture(scene, 'leatherGrainTex', size);
-    const img = ctx.createImageData(size, size);
-    for (let y = 0; y < size; y++) {
-      for (let x = 0; x < size; x++) {
-        const i = (y * size + x) * 4;
-        const n = smoothNoise(x / 5, y / 5, 77) * 32 + hash2(x, y, 77) * 14;
-        const v = Math.min(255, Math.max(175, 212 + n - 18));
-        img.data[i] = v;
-        img.data[i + 1] = v - 6;
-        img.data[i + 2] = v - 14;
-        img.data[i + 3] = 255;
-      }
-    }
-    ctx.putImageData(img, 0, 0);
     tex.update();
     return tex;
   });
@@ -464,54 +299,6 @@ export function furPeltTexture(
   });
 }
 
-/** Étoiles nocturnes de tailles et intensités variées. */
-export function starsTexture(scene: Scene, seed: number): DynamicTexture {
-  return cachedTexture(scene, `stars:${seed}`, () => {
-    // Répétée 4 × 2 sur le dôme : un texel couvre ~0,09° (1 à 2 pixels d'écran), les étoiles
-    // restent des points. Sans répétition, chacune s'étalait sur ~40 × 20 pixels.
-    const size = 1024;
-    const { tex, ctx } = newCanvasTexture(scene, 'starsTex', size, true);
-    tex.wrapU = Texture.WRAP_ADDRESSMODE;
-    tex.wrapV = Texture.WRAP_ADDRESSMODE;
-    tex.uScale = 4;
-    tex.vScale = 2;
-    for (let i = 0; i < 320; i++) {
-      const x = hash2(i, 41, seed) * size;
-      const y = hash2(i, 42, seed) * size;
-      const r = 0.5 + hash2(i, 43, seed) * 0.6;
-      const a = 0.55 + hash2(i, 44, seed) * 0.45;
-      const warm = hash2(i, 45, seed);
-      ctx.fillStyle = warm > 0.8
-        ? `rgba(255, 232, 195, ${a})`
-        : warm < 0.2
-          ? `rgba(195, 222, 255, ${a})`
-          : `rgba(255, 255, 255, ${a})`;
-      ctx.beginPath();
-      ctx.arc(x, y, r, 0, Math.PI * 2);
-      ctx.fill();
-    }
-    tex.update();
-    return tex;
-  });
-}
-
-export function skyGradientTexture(scene: Scene, top: Color3, mid: Color3, horizon: Color3): DynamicTexture {
-  const size = 256;
-  const tex = new DynamicTexture('skyGradient', { width: size, height: size }, scene, false);
-  const ctx = tex.getContext() as CanvasRenderingContext2D;
-  // Sur le dôme, le bas du canevas est au zénith et son milieu à l'horizon (le haut du canevas
-  // est sous le sol) : zénith profond, horizon clair.
-  const g = ctx.createLinearGradient(0, 0, 0, size);
-  g.addColorStop(0, horizon.toHexString());
-  g.addColorStop(0.5, horizon.toHexString());
-  g.addColorStop(0.68, mid.toHexString());
-  g.addColorStop(1, top.toHexString());
-  ctx.fillStyle = g;
-  ctx.fillRect(0, 0, size, size);
-  tex.update();
-  return tex;
-}
-
 export function radialTexture(
   scene: Scene,
   name: string,
@@ -577,6 +364,11 @@ export function slashArcTexture(scene: Scene, name: string, innerRgb: [number, n
     tex.update();
     return tex;
   });
+}
+
+/** Lumière diffuse en panneau additif (yeux du boss). */
+export function glowMaterial(scene: Scene, name: string, inner: [number, number, number], outer: [number, number, number, number]): StandardMaterial {
+  return emissivePlaneMaterial(scene, name, radialTexture(scene, `${name}Tex`, inner, outer));
 }
 
 export function emissivePlaneMaterial(scene: Scene, name: string, tex: DynamicTexture): StandardMaterial {

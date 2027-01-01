@@ -47,6 +47,9 @@ case "${1:-}" in
       echo "- Branche \`$BRANCH\` neuve, créée depuis le master actuel."
     else
       need_commit "$BRANCH_SHA"
+      # Chaque PR ajoute son entrée en tête des notes de patch : garder les deux n'est pas un conflit.
+      mkdir -p "$(git rev-parse --git-path info)"
+      echo 'PATCH_NOTES.md merge=union' >> "$(git rev-parse --git-path info/attributes)"
       if git merge -q --squash "$BRANCH_SHA" >/dev/null 2>&1; then
         git diff --cached --quiet || git commit -qm "reprise du travail existant sur $BRANCH"
         echo "- Le travail déjà fait sur \`$BRANCH\` est dans ton arbre, reporté sur le master actuel (commit local, visible par \`git show --stat HEAD\`)."

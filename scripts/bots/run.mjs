@@ -9,8 +9,7 @@
 //   WS_URL=wss://… node scripts/bots/run.mjs        # se branche sur un serveur existant (pas de spawn)
 // Env : PORT (2567), BOT_COUNT (3), BOT_DURATION_MS (600000), REPORT_DIR,
 //       WS_URL, BOTS_IN_GAME (2 quand le serveur est lancé par ce script).
-// worldRadius reçu du serveur via welcome (défaut 100, miroir de server/src/movement.ts).
-// Mobs : rayon euclidien ≤ 97 (MOB_WORLD_RADIUS, miroir de server/src/mobs.ts).
+// worldRadius reçu du serveur via welcome (défaut : world-bounds.mjs, miroir de server/src/geography.ts).
 import { spawn } from 'node:child_process';
 import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { basename, dirname, resolve } from 'node:path';
@@ -18,7 +17,7 @@ import { fileURLToPath } from 'node:url';
 import { WebSocket } from 'ws';
 import { buildTriageDigest, evaluateTriageNeed, judgeTickSignal, normalizeAnomalies } from './triage-helper.mjs';
 import {
-  DEFAULT_WORLD_RADIUS, isMobOutOfBounds, playerOutOfBoundsAxes, resolveWorldRadius, xpToNextMismatch, zoneAt,
+  DEFAULT_WORLD_RADIUS, MOB_WORLD_RADIUS, isOutOfBounds, resolveWorldRadius, xpToNextMismatch, zoneAt,
 } from './world-bounds.mjs';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..');
@@ -36,6 +35,12 @@ const eventsPath = resolve(reportDir, 'events.jsonl');
 writeFileSync(eventsPath, '');
 
 const delay = (ms) => new Promise((r) => setTimeout(r, ms));
+
+// Lieux-dits des quêtes `visit` : absents du catalogue (le client les lit dans geography.ts). Sans serveur compilé, ces quêtes sont ignorées.
+/** @type {ReadonlyArray<{ id: string, x: number, z: number }>} */
+const POIS = await import(new URL('../../server/dist/geography.js', import.meta.url).href).then((m) => m.POIS ?? [], () => []);
+/** Miroir de MAX_ACTIVE_QUESTS (server/src/gameplay.ts) : au-delà, le serveur refuse et le bot insisterait sans fin. */
+const MAX_ACTIVE_QUESTS = 6;
 
 function logEvent(bot, type, data = {}) {
   appendFileSync(eventsPath, JSON.stringify({ t: new Date().toISOString(), bot, type, ...data }) + '\n');
@@ -85,7 +90,6 @@ const BOSS_XP_ANOMALY_THRESHOLD = 10; // après N boss, quelqu'un devrait avoir 
 let lastServerTime = null;
 function checkState(msg, botName, worldRadius = DEFAULT_WORLD_RADIUS, maxLevel = undefined) {
   const ctx = { bot: botName, tick: msg.tick };
-  // worldRadius du bot (reçu via welcome, défaut 100 = miroir de movement.ts).
   const radius = resolveWorldRadius(worldRadius);
   if (typeof msg.tick !== 'number') anomaly('tick_missing', 'state sans tick', ctx);
   if (typeof msg.serverTime === 'number') {
@@ -94,10 +98,7 @@ function checkState(msg, botName, worldRadius = DEFAULT_WORLD_RADIUS, maxLevel =
   }
   for (const p of msg.players ?? []) {
     if (!Number.isFinite(p.x) || !Number.isFinite(p.z)) anomaly('pos_nan', `joueur ${p.id} position non finie`, { ...ctx, player: p.id });
-    // Contrôle par axe, conforme à clampWorld (server/src/movement.ts) : |x| > R+1 / |z| > R+1.
-    for (const axis of playerOutOfBoundsAxes(p, radius)) {
-      anomaly('out_of_bounds', `joueur ${p.id} ${axis}=${p[axis]}`, { ...ctx, player: p.id });
-    }
+    else if (isOutOfBounds(p, radius)) anomaly('out_of_bounds', `joueur ${p.id} (${p.x},${p.z})`, { ...ctx, player: p.id });
     if (p.hp !== undefined && p.maxHp !== undefined) {
       if (p.hp > p.maxHp) anomaly('hp_above_max', `joueur ${p.id} hp ${p.hp} > maxHp ${p.maxHp}`, { ...ctx, player: p.id });
       if (p.hp < 0) anomaly('hp_negative', `joueur ${p.id} hp ${p.hp}`, { ...ctx, player: p.id });
@@ -111,9 +112,7 @@ function checkState(msg, botName, worldRadius = DEFAULT_WORLD_RADIUS, maxLevel =
   for (const m of msg.mobs ?? []) {
     const r = Math.hypot(m.x, m.z);
     if (!Number.isFinite(m.x) || !Number.isFinite(m.z)) anomaly('mob_pos_nan', `mob ${m.id} position non finie`, ctx);
-    // Mobs : contrôle euclidien contre MOB_WORLD_RADIUS (97, miroir de server/src/mobs.ts).
-    // Un contrôle par axe à 100 laisserait passer un mob hors disque à (95, 55).
-    else if (isMobOutOfBounds(m)) anomaly('mob_out_of_bounds', `mob ${m.id} (${m.x},${m.z}) hypot=${r.toFixed(2)}`, ctx);
+    else if (isOutOfBounds(m, MOB_WORLD_RADIUS)) anomaly('mob_out_of_bounds', `mob ${m.id} (${m.x},${m.z}) hypot=${r.toFixed(2)}`, ctx);
     else if (r < 12) anomaly('mob_in_village', `mob ${m.id} à ${r.toFixed(1)} u du centre`, ctx);
     if (m.hp < 0 || m.hp > m.maxHp) anomaly('mob_hp_invalid', `mob ${m.id} ${m.hp}/${m.maxHp}`, ctx);
     if (m.state === 'dead' && m.hp !== 0) anomaly('dead_mob_with_hp', `mob ${m.id} ${m.hp} PV`, ctx);
@@ -175,7 +174,6 @@ class Bot {
     };
     this.wasDead = false;
     this.questDoneIds = new Set();
-    // worldRadius reçu du serveur via welcome (repli 100 avant le welcome).
     this.worldRadius = DEFAULT_WORLD_RADIUS;
     // Dodge global cooldown: après N esquives, le bot doit attendre avant de pouvoir esquiver à nouveau.
     // Cela évite qu'un bot ne puisse pas esquiver en continu quand ses PV sont faibles (problème #47).
@@ -292,7 +290,7 @@ class Bot {
       .map((it) => ({ item: it.id, count: items[it.id] - (keep[it.id] ?? 0) }));
   }
 
-  /** Objectif courant : rendre > accepter > chasser. */
+  /** Objectif courant : rendre > accepter > boutique > visiter > chasser. */
   decide() {
     const me = this.me;
     if (!me || me.dead || !this.catalog) return { move: { dx: 0, dz: 0 } };
@@ -320,7 +318,7 @@ class Bot {
     for (const st of active) {
       const def = defs.find((q) => q.id === st.id);
       if (!def) continue;
-      const objectivesDone = def.objectives.every((o, i) => (o.kind === 'kill' ? (st.progress[i] ?? 0) : (this.progress.items?.[o.target] ?? 0)) >= o.count);
+      const objectivesDone = def.objectives.every((o, i) => (o.kind === 'kill' || o.kind === 'visit' ? (st.progress[i] ?? 0) : (this.progress.items?.[o.target] ?? 0)) >= o.count);
       if (!objectivesDone) continue;
       const npc = npcs.find((n) => n.id === def.turnIn);
       if (!npc) continue;
@@ -332,7 +330,8 @@ class Bot {
     }
     // 2) Quête ou contrat du jour disponible à accepter.
     const offered = new Set(this.progress?.dailies ?? []);
-    for (const def of [...(this.catalog.quests ?? []), ...(this.catalog.dailies ?? []).filter((q) => offered.has(q.id))]) {
+    for (const def of active.length >= MAX_ACTIVE_QUESTS ? [] : [...(this.catalog.quests ?? []), ...(this.catalog.dailies ?? []).filter((q) => offered.has(q.id))]) {
+      if (def.objectives.some((o) => o.kind === 'visit' && !POIS.some((p) => p.id === o.target))) continue;
       if ((this.progress?.quests ?? []).some((q) => q.id === def.id)) continue;
       if ((def.requires ?? []).some((r) => !(this.progress?.quests ?? []).some((q) => q.id === r && q.completedAt !== undefined))) continue;
       if ((def.minLevel ?? 1) > (me.level ?? 1)) continue;
@@ -381,6 +380,10 @@ class Bot {
         return { move: dirTo(me, npc) };
       }
     }
+    // 2quater) Lieu-dit à visiter : le serveur valide l'objectif à l'arrivée.
+    const visits = active.flatMap((st) => (defs.find((q) => q.id === st.id)?.objectives ?? []).filter((o, i) => o.kind === 'visit' && (st.progress[i] ?? 0) < o.count));
+    const place = POIS.find((p) => visits.some((o) => o.target === p.id) && this.reachable(zoneAt(this.catalog.zones, p.x, p.z)));
+    if (place) return { move: dirTo(me, place) };
     // 3) Chasse (mobs puis boss éventuel).
     const near = this.nearestMob();
     if (!near && this.boss && this.boss.hp > 0) {
@@ -433,7 +436,7 @@ class Bot {
       this.catalog = m.catalog ?? null;
       this.progress = m.me ?? null;
       if (m.mobs) this.mobs = m.mobs;
-      // worldRadius autoritatif du serveur (miroir de server/src/movement.ts WORLD_RADIUS = 100).
+      // worldRadius autoritatif du serveur (miroir de WORLD_RADIUS, server/src/geography.ts).
       this.worldRadius = resolveWorldRadius(m.worldRadius, this.worldRadius);
       logEvent(this.name, 'welcome', { id: this.id, quests: this.catalog?.quests?.length ?? 0, worldRadius: this.worldRadius });
       return;

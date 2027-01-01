@@ -1,6 +1,6 @@
 // Smoke test NAVIGATEUR (optionnel, hors gate CI) : Chrome headless + WebGL logiciel.
 // Démarre le serveur de jeu + `vite preview`, charge le client, entre dans le monde,
-// vérifie le HUD, ouvre le journal, la carte et le chat, déplace le joueur vers le maire et accepte une quête.
+// vérifie le HUD, ouvre le journal, la carte, le chat, chaque onglet du menu et le foyer, déplace le joueur vers le maire et accepte une quête.
 // Échoue si une exception JS non attrapée est levée pendant le parcours, ou si la mise en page
 // est fautive à une étape : deux blocs du HUD (boutons d'action comptés un par un) qui se recouvrent,
 // une cible interactive de moins de 44 px, un texte de bouton coupé (bureau, MOBILE=1 et MOBILE=landscape).
@@ -263,23 +263,28 @@ async function auditLayout(name) {
     const visible = (el) => { const s = getComputedStyle(el); const r = el.getBoundingClientRect(); return s.display !== 'none' && s.visibility !== 'hidden' && r.width > 0 && r.height > 0; };
     const nameOf = (el) => el.id || (typeof el.className === 'string' && el.className) || el.tagName;
     // 1) Blocs du HUD : chaque enfant direct (sauf les couches plein écran), le joystick et chaque bouton
-    //    d'action (en portrait, la potion sort de la colonne des capacités, à gauche de l'attaque).
-    const blocks = [...document.querySelectorAll('#hud > :not(.floats):not(.hurt):not(.modal):not(.touch):not(.npc-labels), #hud .joystick, #hud .ability')].filter(visible);
+    //    d'action (au doigt, ils s'ouvrent en éventail hors de leur barre). La mini-carte ronde, son nom de zone et
+    //    ses boutons comptent un par un : le rectangle qui les contient est surtout vide.
+    const blocks = [...document.querySelectorAll('#hud > :not(.floats):not(.hurt):not(.modal):not(.touch):not(.npc-labels):not(.mapbox), #hud .joystick, #hud .ability, #btn-map, #hud-zone, #hud .corner button')].filter(visible);
     for (let i = 0; i < blocks.length; i++) for (let j = i + 1; j < blocks.length; j++) {
       if (blocks[i].contains(blocks[j])) continue; // un bouton dans sa propre barre
+      if (blocks[i].id === 'btn-map' && blocks[j].closest('.corner')) continue; // boutons posés sur le cercle de la carte, dans les coins vides de son carré
       const a = blocks[i].getBoundingClientRect(), b = blocks[j].getBoundingClientRect();
       const w = Math.min(a.right, b.right) - Math.max(a.left, b.left), h = Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top);
       if (w > 1 && h > 1) out.overlaps.push(nameOf(blocks[i]) + ' × ' + nameOf(blocks[j]) + ' ' + Math.round(w) + 'x' + Math.round(h));
     }
+    // Étiquettes de PNJ (couche sous le HUD) : aucune ne doit en couvrir une autre.
+    const tags = [...document.querySelectorAll('#hud .npc-label:not([data-off="true"])')].map((el) => [el.textContent, el.getBoundingClientRect()]);
+    tags.forEach(([name, a], i) => tags.slice(0, i).forEach(([other, b]) => { if (Math.min(a.right, b.right) - Math.max(a.left, b.left) > 1 && Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top) > 1) out.overlaps.push(name + ' × ' + other); }));
     // 2) Cibles interactives : au moins 44 px dans les deux sens.
-    for (const el of document.querySelectorAll('button, input, select, [role=button], .ability, .interact')) {
+    for (const el of document.querySelectorAll('button, input, select, summary, [role=button], .ability, .interact')) {
       if (!visible(el)) continue;
       const r = (el.closest('label') ?? el).getBoundingClientRect();
       if (r.width < 43.5 || r.height < 43.5) out.smallTargets.push(nameOf(el) + ' ' + Math.round(r.width) + 'x' + Math.round(r.height));
     }
     // 3) Texte de bouton coupé : le bouton, ou un élément qu'il contient, rogne son contenu.
     for (const el of document.querySelectorAll('button, button *, [role=button], [role=button] *')) {
-      if (!visible(el) || !(el.textContent ?? '').trim()) continue;
+      if (!visible(el) || !(el.textContent ?? '').trim() || el.matches('.sr')) continue; // .sr : texte réservé aux lecteurs d'écran
       const s = getComputedStyle(el);
       if ((s.overflowX !== 'visible' && el.scrollWidth > el.clientWidth + 1) || (s.overflowY !== 'visible' && el.scrollHeight > el.clientHeight + 1)) {
         out.cutText.push(nameOf(el) + ' « ' + el.textContent.trim().slice(0, 30) + ' » ' + el.clientWidth + 'x' + el.clientHeight + ' pour ' + el.scrollWidth + 'x' + el.scrollHeight);
@@ -294,7 +299,7 @@ async function auditLayout(name) {
     }
     for (const k of ['overlaps','smallTargets','cutText','offscreen','tinyText']) out[k] = [...new Set(out[k])].slice(0, 15);
     out.boxes = {};
-    for (const sel of ['.wrap', '.layout', '.col-main', '.card', '.slots', '.preview-stage', '#hud', '#hud .status', '#hud .corner', '#hud .abilities', '#hud .vitals', '#hud .joystick', '#hud .chat', '#hud .tracker', '#hud .toasts', '#hud .interact', '#hud-modal', '#hud-modal .sheet']) {
+    for (const sel of ['#launch .wrap', '#launch .roster', '#launch .preview-stage', '#launch .editor', '#launch .playbar', '#hud .self', '#hud-target', '#btn-map', '#hud-zone', '#hud-tracker', '#hud-status', '#hud-place', '#hud-toasts', '#hud .abilities', '#hud .joystick', '#hud-chat', '#hud-interact', '#hud-modal .sheet', '#game-menu .panel']) {
       const el = document.querySelector(sel);
       if (!el || !visible(el)) continue;
       const r = el.getBoundingClientRect();
@@ -338,6 +343,13 @@ await delay(1200);
   console.log(`  canvas 3D : ${JSON.stringify(c)}`);
   if (!c || c.display === 'none' || c.w < 50 || c.h < 50 || c.bufW < 50 || c.bufH < 50) errors.push(`canvas 3D non visible : ${JSON.stringify(c)}`);
 }
+/** Un canvas 2D porte-t-il un dessin ? (nombre de couleurs distinctes sur une grille de points) */
+const inks = (sel) => evalJs(`(() => { const c = document.querySelector('${sel}'), d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data, seen = new Set(); for (let y = 0; y < 24; y++) for (let x = 0; x < 24; x++) { const i = (Math.floor(((y + 0.5) * c.height) / 24) * c.width + Math.floor(((x + 0.5) * c.width) / 24)) * 4; seen.add(d[i] * 65536 + d[i + 1] * 256 + d[i + 2]); } return seen.size; })()`);
+{
+  const n = await inks('#btn-map canvas');
+  console.log(`  mini-carte : ${n} couleurs`);
+  if (n < 5) errors.push(`mini-carte vide (${n} couleurs)`);
+}
 await shot('02-hud');
 await auditLayout('hud');
 {
@@ -355,22 +367,31 @@ await auditLayout('journal');
 await evalJs(`document.querySelector('#hud-modal .close')?.click(), true`);
 await waitFor(`document.querySelector('#hud-modal')?.hidden === true`, 5000, 'journal fermé');
 
-
 step('carte du monde');
 await evalJs(`document.querySelector('#btn-map').click(), true`);
-await waitFor(`(() => { const m = document.querySelector('#hud-modal'); return m && !m.hidden && !!m.querySelector('.map-svg') && m.querySelectorAll('.map-zone').length === 6; })()`, 5000, 'carte ouverte');
+await waitFor(`(() => { const m = document.querySelector('#hud-modal'); return m && !m.hidden && !!m.querySelector('.map-view canvas') && m.querySelectorAll('.map-zone').length > 0; })()`, 5000, 'carte ouverte');
 {
-  const m = await evalJs(`(() => { const el = document.querySelector('#hud-modal'); const body = el.querySelector('.map-sheet .body'); const svg = el.querySelector('.map-svg'); return { zones: el.querySelectorAll('.map-zone').length, locked: el.querySelectorAll('.map-zone[data-locked="true"]').length, cards: el.querySelectorAll('[data-zone-card]').length, where: el.querySelector('[data-map-where]')?.textContent ?? '', svgW: Math.round(svg?.getBoundingClientRect().width ?? 0), scrollW: body?.scrollWidth ?? 0, clientW: body?.clientWidth ?? 0 }; })()`);
+  // Île déjà coloriée à grands traits : elle se peint par tranches, une fois le jeu affiché
+  let n = 0;
+  for (const end = Date.now() + 15_000 * WAIT_SCALE; n < 20 && Date.now() < end; await delay(300)) n = await inks('#hud-modal .map-view canvas');
+  const m = await evalJs(`(() => { const el = document.querySelector('#hud-modal'), view = el.querySelector('.map-view'), side = el.querySelector('.map-side'); return { zones: el.querySelectorAll('.map-zone').length, locked: el.querySelectorAll('.map-zone[data-locked="true"]').length, cards: el.querySelectorAll('[data-zone-card]').length, where: el.querySelector('[data-map-where]')?.textContent ?? '', viewW: view.clientWidth, viewH: view.clientHeight, scrollW: side.scrollWidth, clientW: side.clientWidth }; })()`);
+  m.inks = n;
   console.log(`  carte : ${JSON.stringify(m)}`);
-  // Six zones (docs/GAMEPLAY.md) ; un nouveau personnage n'a que la Lisière d'ouverte.
-  if (m.zones !== 6 || m.cards !== 6) errors.push(`carte incomplète : ${JSON.stringify(m)}`);
-  if (m.locked !== 5) errors.push(`verrouillage initial inattendu : ${m.locked} zones verrouillées`);
-  if (m.svgW < 200) errors.push(`carte trop petite : ${m.svgW}px`);
+  // Sept zones au moins (docs/GAMEPLAY.md), chacune avec sa fiche ; un nouveau personnage n'a que la Lisière d'ouverte.
+  if (m.zones < 7 || m.cards !== m.zones) errors.push(`carte incomplète : ${JSON.stringify(m)}`);
+  if (m.locked !== m.zones - 1) errors.push(`verrouillage initial inattendu : ${m.locked} zones verrouillées sur ${m.zones}`);
+  if (!m.where) errors.push('la carte ne dit pas où est le joueur');
+  if (m.viewW < 200 || m.viewH < 200) errors.push(`carte trop petite : ${m.viewW} × ${m.viewH} px`);
+  if (m.inks < 20) errors.push(`carte vide (${m.inks} couleurs)`);
   if (m.scrollW > m.clientW + 1) errors.push(`carte : débordement horizontal ${m.scrollW} > ${m.clientW}`);
+  const place = `document.querySelector('.map-zone').style.transform`, before = await evalJs(place);
+  await evalJs(`document.querySelector('.map-tools [data-zoom]').click(), true`);
+  if ((await evalJs(place)) === before) errors.push('carte : le bouton de zoom ne fait rien');
 }
 await shot('03b-carte');
 await auditLayout('carte');
-await evalJs(`document.querySelector('#hud-modal .close')?.click(), true`);
+const escape = () => evalJs(`window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })), true`);
+await escape(); // Échap ferme ce qui est ouvert, ici la carte puis le menu
 await waitFor(`document.querySelector('#hud-modal')?.hidden === true`, 5000, 'carte fermée');
 
 step('chat ouvert');
@@ -380,6 +401,27 @@ await shot('03c-chat');
 await auditLayout('chat'); // panneau du chat contre joystick et capacités (téléphone), fil contre statut (bureau)
 await evalJs(`document.querySelector('#btn-chat').click(), true`);
 await waitFor(`document.querySelector('#hud-chat')?.dataset.open !== 'true'`, 5000, 'chat fermé');
+
+step('menu du jeu');
+await evalJs(`document.querySelector('#btn-menu').click(), true`);
+await waitFor(`!!document.querySelector('#menu-body')`, 5000, 'menu ouvert');
+for (const tab of await evalJs(`[...document.querySelectorAll('#game-menu [data-tab]')].map((b) => b.dataset.tab)`)) {
+  await evalJs(`document.querySelector('#game-menu [data-tab="${tab}"]').click(), true`);
+  await waitFor(`document.querySelector('#menu-body').clientHeight > 120 && document.querySelector('#menu-body').innerText.trim().length > 40`, 5000, `onglet ${tab} du menu`);
+  if (tab === 'honor') await waitFor(`!!document.querySelector('#menu-body .board-row.me')`, 5000, 'tableau d’honneur reçu du serveur');
+  await shot(`03d-menu-${tab}`);
+  await auditLayout(`menu ${tab}`);
+}
+await escape();
+await waitFor(`!document.querySelector('#menu-body')`, 5000, 'menu fermé');
+
+step('foyer depuis le menu');
+await evalJs(`document.querySelector('#btn-menu').click(), document.querySelector('#game-menu [data-tab]').click(), document.querySelector('#m-home').click(), true`);
+await waitFor(`(() => { const m = document.querySelector('#hud-modal'); return !document.querySelector('#menu-body') && m && !m.hidden && m.querySelectorAll('[data-build]').length === 4; })()`, 5000, 'foyer ouvert, quatre pièces à construire');
+await shot('03e-foyer');
+await auditLayout('foyer');
+await escape();
+await waitFor(`document.querySelector('#hud-modal')?.hidden === true`, 5000, 'foyer fermé');
 
 step('déplacement vers le maire');
 // Indépendant du débit d'images. Le serveur fait marcher le joueur jusqu'à l'image qui suit le
@@ -428,14 +470,21 @@ step('déplacement vers le maire');
     requestAnimationFrame(tick);
     return true;
   })()`);
-  try {
-    await waitFor(`['fin', 'échec'].includes(${walk}.state)`, 30000, 'arrivée à portée du maire');
-  } finally {
-    await evalJs(`(() => { const w = ${walk}; if (w.state !== 'fin') w.state = 'échec'; for (const k of ['z', 's']) window.dispatchEvent(new KeyboardEvent('keyup', { key: k, code: 'Key' + k.toUpperCase(), bubbles: true })); return true; })()`).catch(() => {}); // jamais de touche restée enfoncée
-  }
+  const late = await waitFor(`['fin', 'échec'].includes(${walk}.state)`, 30000, 'arrivée à portée du maire').then(() => '', () => ', délai dépassé');
+  // Jamais de touche restée enfoncée
+  await evalJs(`(() => { const w = ${walk}; if (w.state !== 'fin') w.state = 'échec'; for (const k of ['z', 's']) window.dispatchEvent(new KeyboardEvent('keyup', { key: k, code: 'Key' + k.toUpperCase(), bubbles: true })); return true; })()`);
   const w = await evalJs(walk);
   console.log(`  marche : Z relâchée après ${w.walk || '—'} (image la plus longue : ${w.longest} ms), à portée après ${w.frames} images / ${w.ms} ms, ${w.back} appui(s) en arrière`);
-  if (w.state !== 'fin') throw new Error(`le maire reste hors de portée après ${w.back} appuis en arrière (${w.frames} images)`);
+  if (w.state !== 'fin') {
+    await shot('04-perdu');
+    throw new Error(`le maire reste hors de portée après ${w.back} appuis en arrière (${w.frames} images${late})`);
+  }
+}
+{
+  // Son étiquette flotte au-dessus de lui, donc non loin du centre de l'écran où se tient le joueur
+  const tag = await evalJs(`(() => { const r = [...document.querySelectorAll('.npc-label')].find((e) => /Aldric/.test(e.textContent))?.getBoundingClientRect(); return r ? [(r.left + r.width / 2) / innerWidth, r.bottom / innerHeight] : null; })()`);
+  console.log(`  étiquette du maire : ${JSON.stringify(tag)}`);
+  if (!tag || tag.some((v) => v < 0.15 || v > 0.85)) errors.push(`étiquette du maire absente ou loin de lui : ${JSON.stringify(tag)}`);
 }
 await shot('04-near-npc');
 await auditLayout('near-npc');
@@ -470,6 +519,6 @@ if (errors.length > 0) {
   for (const e of errors.slice(0, 20)) console.error(`  - ${e}`);
   await finish(1);
 } else {
-  console.log(`\nOK smoke navigateur : ${steps.length} étapes, HUD + connexion + journal + carte + chat + déplacement + dialogue + quête, mise en page vérifiée à chaque étape.`);
+  console.log(`\nOK smoke navigateur : ${steps.length} étapes, HUD + connexion + journal + carte + chat + menu + foyer + déplacement + dialogue + quête, mise en page vérifiée à chaque étape.`);
   await finish(0);
 }

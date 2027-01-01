@@ -1,5 +1,5 @@
 // Génère les icônes PWA (PNG 192/512 + maskable) sans dépendance externe (zlib natif).
-// Style simple : fond sombre + disque accent. Remplaçable plus tard par des assets dessinés.
+// Le chêne du portail de Clairière-du-Vent dans un anneau de laiton, aux couleurs de l'interface.
 import { deflateSync } from 'node:zlib';
 import { writeFileSync, mkdirSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
@@ -9,8 +9,17 @@ const __dirname = dirname(fileURLToPath(import.meta.url));
 const OUT = join(__dirname, '..', 'client', 'public', 'icons');
 mkdirSync(OUT, { recursive: true });
 
-const BG = [0x0b, 0x10, 0x20, 0xff];
-const FG = [0x4f, 0x8c, 0xff, 0xff];
+const BG = '#120c07';
+// Du fond vers l'avant, dans un carré de 512 : disques { x, y, r } et rectangles { x, y, w, h }.
+const SHAPES = [
+  { x: 256, y: 256, r: 204, fill: '#6a4c20' }, { x: 256, y: 256, r: 198, fill: '#e9c87c' }, { x: 256, y: 256, r: 178, fill: '#6a4c20' }, { x: 256, y: 256, r: 172, fill: '#2f4a5e' },
+  { x: 236, y: 262, w: 40, h: 126, fill: '#7a4f2e' }, { x: 180, y: 376, w: 152, h: 14, fill: '#e8d6ac' },
+  { x: 190, y: 244, r: 62, fill: '#2c6b34' }, { x: 322, y: 244, r: 62, fill: '#2c6b34' }, { x: 256, y: 268, r: 58, fill: '#245a2c' },
+  { x: 212, y: 186, r: 60, fill: '#3f8a3c' }, { x: 300, y: 186, r: 60, fill: '#3f8a3c' }, { x: 256, y: 162, r: 56, fill: '#5cab49' }, { x: 230, y: 214, r: 46, fill: '#5cab49' },
+];
+const FRONT_FIRST = [...SHAPES].reverse();
+const rgb = (hex) => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16));
+const colorAt = (x, y) => rgb((FRONT_FIRST.find((s) => (s.r ? (x - s.x) ** 2 + (y - s.y) ** 2 <= s.r ** 2 : x >= s.x && x <= s.x + s.w && y >= s.y && y <= s.y + s.h)) ?? { fill: BG }).fill);
 
 let crcTable;
 function crc32(buf) {
@@ -41,16 +50,14 @@ function chunk(type, data) {
 function png(size, { maskable = false } = {}) {
   const w = size, h = size;
   const raw = Buffer.alloc((w * 4 + 1) * h);
-  const cx = w / 2, cy = h / 2;
-  const r = (maskable ? 0.28 : 0.34) * w; // marge safe pour maskable
+  const k = (maskable ? 640 : 512) / w; // maskable : dessin réduit, il doit tenir dans le disque sûr (80 %)
   for (let y = 0; y < h; y++) {
     raw[y * (w * 4 + 1)] = 0; // filter none
     for (let x = 0; x < w; x++) {
-      const dx = x - cx, dy = y - cy;
-      const inside = dx * dx + dy * dy <= r * r;
-      const [cr, cg, cb, ca] = inside ? FG : BG;
       const o = y * (w * 4 + 1) + 1 + x * 4;
-      raw[o] = cr; raw[o + 1] = cg; raw[o + 2] = cb; raw[o + 3] = ca;
+      const tints = [[0.25, 0.25], [0.75, 0.25], [0.25, 0.75], [0.75, 0.75]].map(([a, b]) => colorAt(256 + (x + a - w / 2) * k, 256 + (y + b - h / 2) * k)); // bords lissés
+      for (let i = 0; i < 3; i++) raw[o + i] = tints.reduce((sum, t) => sum + t[i], 0) / 4;
+      raw[o + 3] = 255;
     }
   }
   const sig = Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]);
@@ -66,9 +73,9 @@ writeFileSync(join(OUT, 'icon-192.png'), png(192));
 writeFileSync(join(OUT, 'icon-512.png'), png(512));
 writeFileSync(join(OUT, 'icon-maskable-512.png'), png(512, { maskable: true }));
 
-const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-label="MMORPG">
-  <rect width="512" height="512" rx="96" fill="#0b1020"/>
-  <circle cx="256" cy="256" r="150" fill="#4f8cff"/>
+const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-label="Clairière-du-Vent">
+  <rect width="512" height="512" rx="96" fill="${BG}"/>
+${SHAPES.map((s) => (s.r ? `  <circle cx="${s.x}" cy="${s.y}" r="${s.r}" fill="${s.fill}"/>` : `  <rect x="${s.x}" y="${s.y}" width="${s.w}" height="${s.h}" fill="${s.fill}"/>`)).join('\n')}
 </svg>`;
 writeFileSync(join(OUT, 'icon.svg'), svg);
 

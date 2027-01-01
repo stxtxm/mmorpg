@@ -1,10 +1,15 @@
 name: AI research
 run-name: "AI research (${{ inputs.dry_run && 'dry-run' || 'quotidien' }})"
 
-# Recherche produit quotidienne : stats des bots + état du jeu + recherche
-# externe (index publics puis webfetch) → propositions d'évolution validées par
-# triage-publish.mjs (mêmes classes bug/contenu/innovation, mêmes plafonds et
-# dédoublonnage que le triage). Cron quotidien + déclenchement manuel.
+# Atelier quotidien : une extension de jeu conçue, un module audité. Trois jobs :
+# - prepare (lecture seule) : scripts/ai/directive.mjs compte ce que le jeu contient et choisit le thème et la cible
+#   du jour, puis le module à auditer ; un bundle par sujet ;
+# - llm (aucun jeton, aucun secret), un par sujet : `conception` écrit la fiche complète d'une `extension`, `audit`
+#   cherche des bugs, chacun prouvé par un test qui échoue et que le programme rejoue ;
+# - publish (GITHUB_TOKEN) : scripts/ai/triage-publish.mjs valide, dédoublonne, plafonne, ouvre les issues et lance
+#   ai-dev dessus.
+# GitHub abandonne souvent les crons : le watchdog relance l'atelier au-delà de 24 h sans run réussi.
+# `dry_run` : publish affiche ce qu'il ferait, sans rien écrire.
 on:
   schedule:
     # Tous les jours à 9:37 UTC (heure creuse, décalé des autres crons).
@@ -26,68 +31,47 @@ concurrency:
 
 jobs:
   prepare:
-    name: préparer le bundle de recherche (lecture seule)
+    name: directive du jour et bundles (lecture seule)
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
       contents: read
       issues: read
     outputs:
-      found: ${{ steps.reports.outputs.found }}
+      subjects: ${{ steps.bundle.outputs.subjects }}
+      theme: ${{ steps.bundle.outputs.theme }}
     steps:
+      # Tout l'historique : commits récents, modules les plus remués, rapports de bots.
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-      - name: récupérer le dernier rapport de bots (stats)
-        id: reports
+          fetch-depth: 0
+      # directive.mjs lit les modules TypeScript du jeu tels quels : Node 22 au moins.
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: calculer la directive et assembler les bundles
+        id: bundle
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           set -euo pipefail
-          FOUND=false
-          if git ls-remote --exit-code --heads origin bot-reports >/dev/null 2>&1; then
-            rm -rf bot-reports
-            git clone -q --depth 1 --branch bot-reports \
-              "https://github.com/${GITHUB_REPOSITORY}.git" bot-reports
-            LATEST=$(find bot-reports -mindepth 1 -maxdepth 1 -type d ! -name '.*' -printf '%f\n' | sort | tail -1)
-            if [ -n "$LATEST" ] && [ -f "bot-reports/$LATEST/summary.json" ]; then
-              echo "REPORT_NAME=$LATEST" >> "$GITHUB_ENV"
-              FOUND=true
-            fi
-          fi
-          if [ "$FOUND" != "true" ]; then
-            echo "::notice::pas de rapport bot-reports exploitable : la recherche se fera sans stats."
-          fi
-          echo "found=$FOUND" >> "$GITHUB_OUTPUT"
-      - name: assembler le bundle de recherche
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: |
-          set -euo pipefail
-          {
-            echo "# Bundle de recherche produit — $(date -u +%F)"
-            echo ""
-            echo "## Stats des bots (dernier rapport : ${REPORT_NAME:-aucun})"
-            if [ -n "${REPORT_NAME:-}" ] && [ -f "bot-reports/$REPORT_NAME/summary.json" ]; then
-              cat "bot-reports/$REPORT_NAME/summary.json"
-            else
-              echo "(aucun rapport disponible)"
-            fi
-            echo ""
-            echo "## Jeu actuel — docs/GAMEPLAY.md"
-            cat docs/GAMEPLAY.md 2>/dev/null || echo "(absent)"
-            echo ""
-            echo "## 30 derniers commits (évolutions déjà livrées — ne pas reproposer)"
-            git log --oneline -30
-            echo ""
-            echo "## Issues actuellement ouvertes (dédupliquer strictement)"
-            node scripts/ai/trust.mjs open-issues
-          } > research-bundle.md
           mkdir -p "$RUNNER_TEMP/bundle"
-          cp research-bundle.md "$RUNNER_TEMP/bundle/"
-          if [ -n "${REPORT_NAME:-}" ] && [ -d "bot-reports/$REPORT_NAME" ]; then
-            cp "bot-reports/$REPORT_NAME/summary.json" "$RUNNER_TEMP/bundle/" 2>/dev/null || true
-          fi
+          OPEN_ISSUES=$(node scripts/ai/trust.mjs open-issues)
+          LATEST=$(git ls-tree -d --name-only origin/bot-reports 2>/dev/null | grep -v '^\.' | sort | tail -1 || true)
+          DIGEST=$(git show "origin/bot-reports:$LATEST/triage-digest.md" 2>/dev/null || echo "(aucun rapport exploitable)")
+          {
+            node scripts/ai/directive.mjs conception
+            printf '\n## Dernier rapport des bots\n\n%s\n' "$DIGEST"
+            printf '\n## 30 derniers commits (déjà livré : ne pas reproposer)\n\n'
+            git log --format='- %s' -30
+            printf '\n## Issues ouvertes (ne pas répéter)\n\n%s\n' "$OPEN_ISSUES"
+          } > "$RUNNER_TEMP/bundle/conception.md"
+          {
+            node scripts/ai/directive.mjs audit
+            printf '\n## Issues ouvertes (ne pas répéter)\n\n%s\n' "$OPEN_ISSUES"
+          } > "$RUNNER_TEMP/bundle/audit.md"
+          head -n 8 "$RUNNER_TEMP"/bundle/*.md >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@v4
         with:
           name: research-bundle
@@ -95,12 +79,17 @@ jobs:
           retention-days: 3
 
   llm:
-    name: recherche + propositions par opencode
+    name: ${{ matrix.subject }} par opencode (sans jeton)
     needs: prepare
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    # Au-dessus du budget de la chaîne (45 min), installation comprise.
+    timeout-minutes: 60
     permissions:
       contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        subject: ${{ fromJSON(needs.prepare.outputs.subjects) }}
     env:
       OPENCODE_MODELS: ${{ vars.OPENCODE_RESEARCH_MODELS || vars.OPENCODE_MODELS }}
       OPENCODE_ROLE: research
@@ -108,34 +97,46 @@ jobs:
       # Configuration d'opencode figée dans /tmp, rien du dossier de travail (cf. ai-triage.yml).
       OPENCODE_CONFIG: /tmp/opencode.json
       OPENCODE_DISABLE_PROJECT_CONFIG: '1'
-      OPENCODE_TIMEOUT_MIN: '7'
-      OPENCODE_IDLE_S: '90'
+      OPENCODE_TIMEOUT_MIN: '15'
+      # Une fiche de 15 Ko s'écrit d'un trait : plusieurs minutes sans une ligne de journal, sans être figé.
+      OPENCODE_IDLE_S: '300'
       OPENCODE_LIMIT_RETRIES: '0'
-      # Recherche web : budget plus large que le triage (plusieurs fetch).
-      OPENCODE_BUDGET_S: '1500'
+      OPENCODE_BUDGET_S: '2700'
+      # Fait par triage-publish.mjs à partir des fichiers de `propositions/` ; absent, la chaîne passe au modèle suivant.
       OPENCODE_EXPECT_FILE: research-output.json
+      SUBJECT: ${{ matrix.subject }}
+      PROPOSAL_KIND: ${{ matrix.subject == 'audit' && 'bug' || 'extension' }}
       GIT_TERMINAL_PROMPT: '0'
     steps:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      # L'audit lance vitest pour prouver ses bugs.
+      - run: npm ci
+        if: matrix.subject == 'audit'
       - uses: ./.github/actions/setup-opencode
       - uses: actions/download-artifact@v4
         with:
           name: research-bundle
-          path: .
+          path: ${{ runner.temp }}/bundle
       - name: découvrir des sources sur internet
-        run: |
-          set -euo pipefail
-          node scripts/ai/research-web.mjs > research-web.json
-          jq -r '.[] | "- \(.host) — **\(.query)** : \(.pages | length) résultat(s)"' research-web.json >> "$GITHUB_STEP_SUMMARY"
-      - name: recherche + propositions par opencode
+        if: matrix.subject == 'conception'
+        # Une inspiration, pas une condition : sans réseau, la fiche s'écrit quand même.
+        run: node scripts/ai/research-web.mjs > research-web.json || echo '[]' > research-web.json
+      - name: ${{ matrix.subject }} par opencode
         id: opencode
         run: |
           set -euo pipefail
           cp opencode.json /tmp/opencode.json
-          { cat scripts/ai/research.md; printf '\n\n---\n# AGENTS.md (règles du projet)\n\n'; cat AGENTS.md; } > /tmp/research.md
-          rm -f "$OPENCODE_EXPECT_FILE"
+          cp "$RUNNER_TEMP/bundle/$SUBJECT.md" research-bundle.md
+          # Joints au prompt : opencode ne lit pas AGENTS.md (configuration du projet désactivée), et un modèle pressé
+          # n'ouvre pas la bible du monde ni les recettes.
+          PROMPT=(scripts/ai/audit.md AGENTS.md)
+          if [ "$SUBJECT" = "conception" ]; then PROMPT=(scripts/ai/research.md AGENTS.md docs/UNIVERS.md docs/CONTENU.md); fi
+          awk 'FNR == 1 && NR > 1 { print "\n---\n" } { print }' "${PROMPT[@]}" > /tmp/research.md
           scripts/ai/run-opencode.sh /tmp/research.md
       - name: résumé
         if: always()
@@ -143,14 +144,15 @@ jobs:
           if [ -f /tmp/opencode-meta.json ]; then
             jq -r '"- **Modèle** : `\(.model)` en `\(.elapsedSec)s` (tentative \(.attempt)/\(.totalModels))"' /tmp/opencode-meta.json >> "$GITHUB_STEP_SUMMARY" || true
           fi
-          if [ -f research-output.json ]; then
-            echo "### Propositions brutes" >> "$GITHUB_STEP_SUMMARY"
-            head -c 4000 research-output.json >> "$GITHUB_STEP_SUMMARY"
-          fi
+          # Ce que le modèle a écrit, même refusé : une fiche presque bonne se lit et se reprend à la main.
+          for F in propositions/*.md; do
+            [ -f "$F" ] || continue
+            { printf '\n<details><summary>%s</summary>\n\n' "$F"; head -c 40000 "$F"; printf '\n\n</details>\n'; } >> "$GITHUB_STEP_SUMMARY"
+          done
       - uses: actions/upload-artifact@v4
         if: steps.opencode.outcome == 'success'
         with:
-          name: research-output
+          name: research-output-${{ matrix.subject }}
           path: research-output.json
           if-no-files-found: ignore
           retention-days: 3
@@ -164,31 +166,32 @@ jobs:
     permissions:
       contents: read
       issues: write
-      actions: write   # gh workflow run ai-dev.yml sur les contenus mineurs créés
+      actions: write   # gh workflow run ai-dev.yml sur les issues créées
     env:
       GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
       DRY_RUN: ${{ inputs.dry_run || 'false' }}
+      THEME: ${{ needs.prepare.outputs.theme }}
     steps:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
+      # Les identifiants déjà pris sont relus dans les modules du jeu (directive.mjs).
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
       - uses: actions/download-artifact@v4
         continue-on-error: true
         with:
-          name: research-output
+          pattern: research-output-*
           path: ${{ runner.temp }}/research
       - name: publier les propositions
         run: |
           set -euo pipefail
           scripts/ai/act.sh gh label create ai:candidate --color FBCA04 --description 'Issue candidate AI (triage bots)' --force
           scripts/ai/act.sh gh label create ai:dev --color 0E8A16 --description 'Declenche le dev AI sur cette issue' --force
-          scripts/ai/act.sh gh label create ai:amelioration --color D93F0B --description 'Proposition d amelioration substantielle (grosse update)' --force
-          scripts/ai/act.sh gh label create ai:blocked --color B60205 --description 'Dev AI bloque : intervention humaine' --force
-          scripts/ai/act.sh gh label create ai --color 7057ff --description "Issue/PR produite par l'agent AI" --force
-          scripts/ai/act.sh gh label create equilibrage --color 1D76DB --description 'Changement borne d une constante, prouve par la simulation' --force
-          scripts/ai/act.sh gh label create contenu --color C2E0C6 --description 'Ajout mineur avec les mecaniques existantes' --force
-          scripts/ai/act.sh gh label create bug --color d73a4a --description 'Defaut prouve par un rapport' 2>/dev/null || true
-          # Rapport factice « sain » : seuls les propositions du modèle sont publiées
+          scripts/ai/act.sh gh label create extension --color 0052CC --description 'Contenu ou fonctionnalite consequente, developpee automatiquement' --force
+          scripts/ai/act.sh gh label create bug --color d73a4a --description 'Defaut prouve par un rapport ou un test' 2>/dev/null || true
+          # Rapport factice « sain » : seules les propositions des modèles sont publiées
           # (computeFindings ne produit rien sur un summary vide, par construction).
           printf '{"mode":"collect","anomalies":[],"anomalyCount":0,"balanceFindings":{}}' > research-stub.json
-          node scripts/ai/triage-publish.mjs publish research-stub.json research "$RUNNER_TEMP/research/research-output.json"
+          node scripts/ai/triage-publish.mjs publish research-stub.json research "$RUNNER_TEMP"/research/*/research-output.json

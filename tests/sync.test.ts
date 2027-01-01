@@ -1,8 +1,8 @@
 import { describe, it, expect } from 'vitest';
 import {
   applyMove, clampWorld, facingRot, reconcile, pushSnapshot, sampleSnapshot, interpRenderTime,
-  clockOffset, integrateMove, pushSample, quantizeIntent, reconcileIntents, shouldSendIntent,
-  MAX_UNACKED_MS, SPEED, WORLD_RADIUS, type ClockSample, type IntentEntry, type PendingInput, type Snapshot,
+  clockOffset, damp, glideDelay, integrateMove, noteLate, pushSample, quantizeIntent, reconcileIntents, shouldSendIntent,
+  INTERP_DELAY_V2_MS, MAX_UNACKED_MS, SPEED, WORLD_RADIUS, type ClockSample, type IntentEntry, type PendingInput, type Snapshot,
 } from '../client/src/net/sync';
 
 describe('applyMove', () => {
@@ -223,5 +223,31 @@ describe('protocole v2 : horloge serveur et « maintien » des entités distante
     expect(sampleSnapshot(buf, 6050, 0)?.x).toBeCloseTo(1.5, 9);
     // Pas d'extrapolation en v2 : absente des snapshots suivants, elle ne dépasse pas sa dernière position.
     expect(sampleSnapshot(buf, 6400, 0)).toMatchObject({ x: 2, rot: 1 });
+  });
+});
+
+describe('fluidité', () => {
+  it('retard d’affichage : court sur un réseau calme, il couvre la gigue sans jamais sauter, puis retombe', () => {
+    const d = { peak: 0, delay: INTERP_DELAY_V2_MS };
+    const play = (seconds: number, late: (k: number) => number): void => { // 10 snapshots et 60 images par seconde
+      for (let f = 0; f < seconds * 60; f++) {
+        if (f % 6 === 0) noteLate(d, late(f / 6));
+        const before = d.delay;
+        expect(Math.abs(glideDelay(d, 1 / 60) - before)).toBeLessThan(4);
+      }
+    };
+    play(3, () => 0);
+    expect(d.delay).toBe(120);
+    play(3, (k) => (k % 5 === 0 ? 150 : 5)); // un snapshot sur cinq a 150 ms de retard
+    expect(d.delay).toBeGreaterThan(240);
+    play(10, () => 0);
+    expect(d.delay).toBeLessThan(135);
+    play(5, () => 5000);
+    expect(d.delay).toBe(400);
+  });
+
+  it('lissage indépendant de la cadence d’images', () => {
+    const follow = (fps: number): number => { let x = 0; for (let i = 0; i < fps; i++) x += (1 - x) * damp(3, 1 / fps); return x; };
+    expect(follow(30)).toBeCloseTo(follow(144), 9);
   });
 });
