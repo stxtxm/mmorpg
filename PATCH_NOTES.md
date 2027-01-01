@@ -1,4 +1,12 @@
 # Notes de patch
+## 2027-01-01 · Équilibrage : loup de brume moins meurtrier (#370)
+- Dégâts du Loup de brume ramenés de 11 à 10 (−10 %, un pas) dans `server/src/mobs.ts` et copie identique `server/cloudflare/src/mobs.ts` pour réduire `deathsPerHour` (scénario solo) dans la fourchette 0,5 à 3.
+- Test de régression mis à jour (`tests/mobs.test.ts`) et documentation `docs/GAMEPLAY.md` ajustée.
+
+## 2027-01-01 · Équilibrage : tortue des vases moins meurtrière au Marais (#365)
+- Dégâts de la Tortue des vases ramenés de 20 à 18 (−10 %, un pas) dans `server/src/mobs.ts` et copie identique `server/cloudflare/src/mobs.ts` pour réduire `deathsPerHour` (scénario solo) dans la fourchette.
+- Test de régression mis à jour (`tests/mobs.test.ts`) et documentation `docs/GAMEPLAY.md` ajustée.
+
 ## 2026-12-31 · Rencontres itinérantes : le colporteur égaré (#316)
 - Un PNJ temporaire par joueur apparaît hors du village, dans une zone sauvage nommée, après 8 s sans combat ; il ignore le joueur s'il expire (45 s) et respecte un cooldown de 120 s.
 - Interaction unique par le bouton « Parler » / touche T existant : une potion de soin (plafonnée à 2 dans le sac) ou un conseil de zone, appliqué côté serveur une seule fois.

@@ -174,9 +174,9 @@ describe('IA des mobs', () => {
     expect(cf.MOB_TYPES['cerf-de-givre'].damage).toBe(18);
   });
 
-  it('équilibrage : la tortue des vases inflige 20 dégâts (Marais du Couchant)', () => {
-    expect(node.MOB_TYPES['tortue-des-vases'].damage).toBe(20);
-    expect(cf.MOB_TYPES['tortue-des-vases'].damage).toBe(20);
+  it('équilibrage : la tortue des vases inflige 18 dégâts (Marais du Couchant, cible deathsPerHour)', () => {
+    expect(node.MOB_TYPES['tortue-des-vases'].damage).toBe(18);
+    expect(cf.MOB_TYPES['tortue-des-vases'].damage).toBe(18);
   });
 
   it('équilibrage : le loup gris inflige 8 dégâts (Bois des Ombres, cible zones.bois-sombres.deathsPerHour)', () => {

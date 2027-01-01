@@ -63,7 +63,7 @@ export const MOB_TYPES: Record<string, MobTypeDef> = {
     drops: [{ item: 'croc-de-loup', chance: 1, count: 4 }, { item: 'potion-soin', chance: 1, count: 2 }],
   },
   'loup-de-brume': {
-    type: 'loup-de-brume', name: 'Loup de brume', level: 7, maxHp: 230, damage: 11, speed: 6.2, aggroRange: 0, assistRange: 2,
+    type: 'loup-de-brume', name: 'Loup de brume', level: 7, maxHp: 230, damage: 10, speed: 6.2, aggroRange: 0, assistRange: 2,
     attackRange: 2.0, attackCooldownMs: 1150, leashRange: 12, xp: 46, goldMin: 3, goldMax: 6, respawnMs: 15000, wanderRadius: 5,
     drops: [{ item: 'essence-de-brume', chance: 0.55, count: 1 }, { item: 'croc-de-loup', chance: 0.25, count: 1 }],
   },
@@ -94,7 +94,7 @@ export const MOB_TYPES: Record<string, MobTypeDef> = {
     drops: [{ item: 'ecaille-de-vipere', chance: 0.65, count: 1 }],
   },
   'tortue-des-vases': {
-    type: 'tortue-des-vases', name: 'Tortue des vases', level: 12, maxHp: 480, damage: 20, speed: 2.4, aggroRange: 0,
+    type: 'tortue-des-vases', name: 'Tortue des vases', level: 12, maxHp: 480, damage: 18, speed: 2.4, aggroRange: 0,
     attackRange: 2.3, attackCooldownMs: 1800, leashRange: 9, xp: 96, goldMin: 8, goldMax: 13, respawnMs: 24000, wanderRadius: 2,
     drops: [{ item: 'plaque-de-carapace', chance: 0.6, count: 1 }],
   },
