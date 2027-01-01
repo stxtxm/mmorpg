@@ -38,6 +38,7 @@ export interface MenuOptions {
   onFullscreen(): void;
   onMeasure(): void;   // mesure le FPS réel et adapte la qualité
   onLeaderboardRequest?(): void; // demande le tableau d'honneur (rafraîchi à l'ouverture et lentement)
+  onHome?: () => void; // ouvre la feuille du Foyer personnel
 }
 
 const STYLE_ID = 'menu-styles';
@@ -165,6 +166,7 @@ const ACTION_LABELS: Record<KeyAction, string> = {
   journal: 'Journal',
   chat: 'Chat',
   map: 'Carte',
+  home: 'Foyer',
 };
 
 export class Menu {
@@ -310,6 +312,7 @@ export class Menu {
         <legend>Partie</legend>
         <div class="actions">
           <button class="primary" id="m-resume" type="button">Reprendre la partie</button>
+          <button class="neutral" id="m-home" type="button">Aménager le Foyer</button>
           <button class="neutral" id="m-fullscreen" type="button">Basculer plein écran</button>
           <button class="neutral" id="m-reconnect" type="button">Se reconnecter au serveur</button>
           <button class="danger" id="m-leave" type="button">Retour à la sélection de personnages</button>
@@ -369,7 +372,7 @@ export class Menu {
       </fieldset>
       <fieldset>
         <legend>Rappel</legend>
-        <p class="note">ZQSD (AZERTY) / flèches pour bouger · Espace attaque · E compétence · F esquive · R potion · T parler aux habitants · J journal · C chat · joystick + boutons sur mobile.</p>
+        <p class="note">ZQSD (AZERTY) / flèches pour bouger · Espace attaque · E compétence · F esquive · R potion · T parler aux habitants · J journal · M carte · H foyer · C chat · joystick + boutons sur mobile.</p>
       </fieldset>`;
   }
 
@@ -466,6 +469,7 @@ export class Menu {
     const q = <T extends HTMLElement>(sel: string): T | null => this.root.querySelector<T>(sel);
 
     q<HTMLButtonElement>('#m-resume')?.addEventListener('click', () => { this.close(); this.opts.onResume(); });
+    q<HTMLButtonElement>('#m-home')?.addEventListener('click', () => { this.close(); this.opts.onHome?.(); });
     q<HTMLButtonElement>('#m-leave')?.addEventListener('click', () => { this.opts.onLeaveWorld(); });
     q<HTMLButtonElement>('#m-fullscreen')?.addEventListener('click', () => this.opts.onFullscreen());
     q<HTMLButtonElement>('#m-reconnect')?.addEventListener('click', () => { this.opts.onReconnect(); this.close(); });

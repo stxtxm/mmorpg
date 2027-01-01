@@ -38,11 +38,11 @@ export const HUD_CSS = `
 
 /* ---------------- Barre de statut / connexion ---------------- */
 /* État de connexion seulement, à gauche, deux lignes au plus : les boutons de coin
-   occupent 260 px à droite (5 boutons), d'où la réserve de 278 px. */
+   occupent 309 px à droite (6 boutons, Foyer compris), d'où la réserve de 327 px. */
 #hud .status{
   position:absolute;top:max(10px,env(safe-area-inset-top));left:max(10px,env(safe-area-inset-left));
   display:flex;align-items:center;gap:9px;
-  max-width:calc(100vw - 278px);
+  max-width:calc(100vw - 327px);
   padding:7px 14px;border-radius:13px;
   background:var(--bg);border:1px solid var(--line);
   box-shadow:0 8px 26px rgba(0,0,0,.4);backdrop-filter:blur(10px);
@@ -73,9 +73,9 @@ export const HUD_CSS = `
   font-size:12px;font-variant-numeric:tabular-nums;color:var(--dim);
 }
 #hud .fps[hidden]{display:none}
-/* Bureau large : pastille centrée sur une ligne (2 × 268 px réservés aux boutons de coin), FPS en haut à gauche. */
+/* Bureau large : pastille centrée sur une ligne (2 × 317 px réservés aux boutons de coin), FPS en haut à gauche. */
 @media (pointer:fine) and (min-width:1080px){
-  #hud .status{left:50%;transform:translateX(-50%);max-width:min(560px,calc(100vw - 536px));border-radius:999px;text-align:center}
+  #hud .status{left:50%;transform:translateX(-50%);max-width:min(560px,calc(100vw - 634px));border-radius:999px;text-align:center}
   #hud .fps{top:max(12px,calc(env(safe-area-inset-top) + 2px));transform:none}
 }
 
@@ -92,6 +92,7 @@ export const HUD_CSS = `
   display:flex;align-items:center;justify-content:center;
   transition:background .15s,border-color .15s,transform .1s;
 }
+#hud .corner button[hidden]{display:none}
 #hud .corner button:hover{background:rgba(255,255,255,.13);border-color:rgba(255,255,255,.14)}
 #hud .corner button:active{transform:scale(.94)}
 #hud #hud-quest-badge,#hud #hud-chat-badge{
@@ -376,6 +377,10 @@ export const HUD_CSS = `
   padding:14px 16px max(18px,env(safe-area-inset-bottom));overflow:auto;
   display:grid;gap:10px;overscroll-behavior:contain;
 }
+/* ---------------- Foyer personnel ---------------- */
+#hud .home-sheet{width:min(720px,100%)}
+#hud .home-sheet section{display:grid;gap:10px}
+#hud .qcard[data-owned="true"]{border-color:rgba(58,168,92,.55)}
 /* ---------------- Carte du monde (SVG) ---------------- */
 #hud .map-sheet{width:min(840px,100%)}
 #hud .map-sheet .body{display:flex;flex-direction:column;gap:12px}
@@ -509,9 +514,9 @@ export const HUD_CSS = `
   #hud .hint{display:none}
   #hud .touch{display:block}
 
-  /* Les 4 boutons de coin occupent 211 px à droite : réserve de 229 px (marge gauche et écart compris). */
+  /* Les 5 boutons de coin occupent 260 px à droite : réserve de 278 px (marge gauche et écart compris). */
   #hud .status{
-    max-width:min(360px,calc(100vw - 229px - env(safe-area-inset-left) - env(safe-area-inset-right)));
+    max-width:min(360px,calc(100vw - 278px - env(safe-area-inset-left) - env(safe-area-inset-right)));
     padding:6px 12px;font-size:12px;
   }
   #hud .status button{min-height:44px;padding:6px 12px}

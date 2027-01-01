@@ -8,7 +8,7 @@ import { ABILITIES, type AbilityId } from './combat';
 import { HUD_LOG_LINES } from './combatlog';
 import { HUD_CSS } from './hud-styles';
 import type { GearTierView } from './protocol';
-import type { BountyView, CollectionLogView, ItemView, MobTypeView, NpcView, ZoneView } from './protocol';
+import type { BountyView, CollectionLogView, HomeCatalogView, HomeView as HomeStateView, ItemView, MobTypeView, NpcView, ZoneView } from './protocol';
 import { pointInPolygon } from './zones';
 import { SHORTCUTS, shortcutOther } from './shortcuts';
 
@@ -35,6 +35,8 @@ export interface HudOptions {
   onPotion?: () => void;
   /** Téléport waypoint demandé depuis la carte (icône dorée ou bouton « Se téléporter »). */
   onWaypoint?: (zoneId: string) => void;
+  /** Ouvre la feuille du Foyer personnel (bouton contextuel au village). */
+  onHome?: () => void;
 }
 
 export type ConnectionState = 'connecting' | 'online' | 'offline';
@@ -108,6 +110,70 @@ export interface NpcHandlers {
   onUpgrade(slot: 'weapon' | 'armor'): void;
   onBounty(action: 'accept' | 'turnin' | 'abandon'): void;
   onPlant(seed: string): void; onHarvest(): void; onUnlock(seed: string): void;
+}
+
+/** Un emplacement du Foyer, prêt à afficher : possédé, ou constructible, ou grisé avec sa raison. */
+export interface HomeEntryView {
+  id: string; name: string; description: string; icon: string;
+  kind: 'room' | 'furniture';
+  minLevel: number; gold: number;
+  mats: Array<{ id: string; name: string; have: number; count: number }>;
+  requiresRoom?: string; collection?: number;
+  owned: boolean;
+  /** Raison du refus, la première que le serveur opposerait ; vide = constructible (ou déjà construit). */
+  why: string;
+}
+export interface HomeSheetView {
+  gold: number; level: number; discovered: number;
+  /** Compteurs déjà connus affichés dans la salle des trophées. */
+  counts: { elites: number; quests: number; zones: number };
+  rooms: HomeEntryView[];
+  furniture: HomeEntryView[];
+}
+export interface HomeHandlers { onBuild(id: string): void; }
+
+/**
+ * Construit la vue de la feuille Foyer à partir du catalogue et de la progression.
+ * Même ordre de refus et mêmes libellés que `canBuildHome` côté serveur : le bouton n'est
+ * actif que si le serveur accepterait (testé).
+ */
+export function homeSheetEntries(
+  cat: HomeCatalogView,
+  home: HomeStateView | undefined,
+  level: number,
+  gold: number,
+  items: Readonly<Record<string, number>>,
+  discovered: number,
+  itemName: (id: string) => string,
+): { rooms: HomeEntryView[]; furniture: HomeEntryView[] } {
+  const ownedRooms = new Set(home?.rooms ?? []);
+  const ownedFurniture = new Set(home?.furniture ?? []);
+  const roomName = (id: string): string => cat.rooms.find((r) => r.id === id)?.name ?? id;
+  const entry = (def: HomeCatalogView['rooms'][number] & { collection?: number; room?: string }, kind: 'room' | 'furniture', owned: boolean, requiredRoom: string | undefined): HomeEntryView => {
+    let why = '';
+    if (owned) why = '';
+    else if (requiredRoom && !ownedRooms.has(requiredRoom)) why = `Construis d’abord : ${roomName(requiredRoom)}.`;
+    else if (level < def.minLevel) why = `Niveau ${def.minLevel} requis.`;
+    else if (def.collection !== undefined && discovered < def.collection) why = `Collection : ${def.collection} découvertes requises.`;
+    else if (gold < def.gold) why = `Il te manque ${def.gold - gold} or.`;
+    else {
+      for (const m of def.mats) {
+        const have = Math.max(0, Math.floor(items[m.id] ?? 0));
+        if (have < m.count) { why = `Il te manque ${m.count - have} × ${itemName(m.id)}.`; break; }
+      }
+    }
+    return {
+      id: def.id, name: def.name, description: def.description, icon: def.icon, kind,
+      minLevel: def.minLevel, gold: def.gold,
+      mats: def.mats.map((m) => ({ id: m.id, name: itemName(m.id), have: Math.max(0, Math.floor(items[m.id] ?? 0)), count: m.count })),
+      requiresRoom: kind === 'furniture' ? (def as { room?: string }).room : def.requiresRoom,
+      collection: def.collection, owned, why,
+    };
+  };
+  return {
+    rooms: cat.rooms.map((r) => entry(r, 'room', ownedRooms.has(r.id), r.requiresRoom)),
+    furniture: cat.furniture.map((f) => entry(f, 'furniture', ownedFurniture.has(f.id), f.room)),
+  };
 }
 
 /** Un emplacement d'équipement chez la forgeronne. */
@@ -277,7 +343,7 @@ export class Hud {
   private modalEl: HTMLElement;
   private questBadgeEl: HTMLElement;
   private interactHandler: (() => void) | null = null;
-  private modalMode: 'journal' | 'npc' | 'map' | null = null;
+  private modalMode: 'journal' | 'npc' | 'map' | 'home' | null = null;
   private mapData: MapData | null = null;
   private mapLive: MapLive | null = null;
   private journalTab: 'quests' | 'bag' | 'collection' = 'quests';
@@ -285,8 +351,10 @@ export class Hud {
   private clogPage = 0;
   private lastJournal: JournalView | null = null;
   private lastNpc: NpcDialogView | null = null;
+  private lastHome: HomeSheetView | null = null;
   private journalHandlers: JournalHandlers | null = null;
   private npcHandlers: NpcHandlers | null = null;
+  private homeHandlers: HomeHandlers | null = null;
   private chatSend: ((text: string) => void) | null = null;
   private chatBtn: HTMLButtonElement;
   private chatBadgeEl: HTMLElement;
@@ -317,6 +385,7 @@ export class Hud {
         <div class="status" id="hud-status" role="status" aria-live="polite"><span id="hud-status-text">Connexion…</span><button type="button" id="hud-retry" hidden>Réessayer</button></div>
         <div class="fps" id="hud-fps" aria-hidden="true" hidden>-- FPS</div>
         <div class="corner">
+          <button type="button" id="btn-home" aria-label="Foyer personnel" aria-keyshortcuts="H" hidden>🏠</button>
           <button type="button" id="btn-map" aria-label="Carte du monde" aria-keyshortcuts="M">🗺</button>
           <button type="button" id="btn-quests" aria-label="Journal de quêtes et sac">📜<span id="hud-quest-badge" aria-hidden="true"></span></button>
           <button type="button" id="btn-chat" aria-label="Chat">💬<span id="hud-chat-badge" aria-hidden="true"></span></button>
@@ -408,6 +477,7 @@ export class Hud {
     mount.querySelector<HTMLButtonElement>('#btn-fullscreen')!.addEventListener('click', () => this.opts.onFullscreen?.());
     mount.querySelector<HTMLButtonElement>('#btn-menu')!.addEventListener('click', () => this.opts.onMenu?.());
     mount.querySelector<HTMLButtonElement>('#btn-map')!.addEventListener('click', () => this.opts.onMap?.());
+    mount.querySelector<HTMLButtonElement>('#btn-home')!.addEventListener('click', () => this.opts.onHome?.());
     mount.querySelector<HTMLButtonElement>('#btn-quests')!.addEventListener('click', () => this.opts.onJournal?.());
     this.chatBtn.addEventListener('click', () => this.toggleChat());
     this.chatCloseEl.addEventListener('click', () => this.closeChat());
@@ -759,7 +829,14 @@ export class Hud {
   get isJournalOpen(): boolean { return this.modalMode === 'journal'; }
   get isNpcOpen(): boolean { return this.modalMode === 'npc'; }
   get isMapOpen(): boolean { return this.modalMode === 'map'; }
+  get isHomeOpen(): boolean { return this.modalMode === 'home'; }
   get isChatOpen(): boolean { return this.chatEl.dataset.open === 'true'; }
+
+  /** Bouton « Foyer » contextuel : visible seulement au village. */
+  setHomeAvailable(on: boolean): void {
+    const btn = this.mount.querySelector<HTMLButtonElement>('#btn-home');
+    if (btn && btn.hidden !== !on) btn.hidden = !on;
+  }
 
   openJournal(view: JournalView, handlers: JournalHandlers): void {
     this.modalMode = 'journal';
@@ -794,6 +871,18 @@ export class Hud {
     this.renderModal();
   }
 
+  openHome(view: HomeSheetView, handlers: HomeHandlers): void {
+    this.modalMode = 'home';
+    this.lastHome = view;
+    this.homeHandlers = handlers;
+    this.renderModal();
+  }
+
+  refreshHome(view: HomeSheetView): void {
+    this.lastHome = view;
+    if (this.modalMode === 'home') this.renderModal(true);
+  }
+
   /** Met à jour seulement la couche vivante (joueur, monstres) sans reconstruire la modale. */
   refreshMap(live: MapLive): void {
     this.mapLive = live;
@@ -804,6 +893,7 @@ export class Hud {
     this.modalMode = null;
     this.lastJournal = null;
     this.lastNpc = null;
+    this.lastHome = null;
     this.mapData = null;
     this.mapLive = null;
     this.modalEl.hidden = true;
@@ -841,6 +931,7 @@ export class Hud {
       this.modalEl.innerHTML = this.journalHtml(this.lastJournal);
       this.paintBagWait(this.potion.sec);
     } else if (this.modalMode === 'npc' && this.lastNpc) this.modalEl.innerHTML = this.npcHtml(this.lastNpc);
+    else if (this.modalMode === 'home' && this.lastHome) this.modalEl.innerHTML = this.homeHtml(this.lastHome);
     else if (this.modalMode === 'map' && this.mapData) {
       this.modalEl.innerHTML = this.mapHtml(this.mapData);
       this.applyMapLive();
@@ -1083,6 +1174,34 @@ export class Hud {
     }).join('');
     return `<h3 class="section-title">Jardin · Herbier ${g.herbarium}/6${g.herbarium === 6 ? ' 🏅' : ''}</h3><p class="section-note">Parcelle : <b>${escapeText(g.plot)}</b>${g.resetIn ? ` · prochain minuit UTC dans ${escapeText(g.resetIn)}` : ''}</p>${g.seeds.some((x) => x.planted) ? `<div class="actions"><button type="button" class="btn primary" data-harvest aria-disabled="${!g.ready}" aria-label="Récolter la parcelle">${g.ready ? 'Récolter' : 'Pas encore prête'}</button></div>` : ''}${rows}`;
   }
+  /** Feuille Foyer : pièces puis meubles, coût possédé / requis et raison de refus explicite. */
+  private homeHtml(v: HomeSheetView): string {
+    const card = (e: HomeEntryView): string => {
+      const mats = e.mats.map((m) => `<div class="obj" data-done="${m.have >= m.count}"><span>${escapeText(m.name)}</span><span>${m.have}/${m.count}</span></div>`).join('');
+      const action = e.owned
+        ? '<span class="reward">✓ Construit</span>'
+        : `<button type="button" class="btn primary" data-build="${escapeText(e.id)}" aria-disabled="${e.why !== ''}" aria-label="Construire ${escapeText(e.name)}${e.why ? ` — ${escapeText(e.why)}` : ''}">Construire</button>${e.why ? `<small class="why">${escapeText(e.why)}</small>` : ''}`;
+      return `
+        <article class="qcard" data-owned="${e.owned}">
+          <h3>${escapeText(e.icon)} ${escapeText(e.name)}${e.owned ? ' ✓' : ''}</h3>
+          <p>${escapeText(e.description)}</p>
+          <div class="obj" data-done="${e.owned || v.gold >= e.gold}"><span>Or</span><span>${v.gold}/${e.gold}</span></div>
+          ${mats}
+          ${e.collection !== undefined ? `<div class="obj" data-done="${v.discovered >= e.collection}"><span>Découvertes de collection</span><span>${v.discovered}/${e.collection}</span></div>` : ''}
+          <div class="actions">${action}</div>
+        </article>`;
+    };
+    return `
+      <div class="sheet home-sheet" role="dialog" aria-modal="true" aria-label="Foyer personnel">
+        <header><h2>Foyer <span class="sub">${v.gold} or · niveau ${v.level}</span></h2><button type="button" class="close" aria-label="Fermer">✕</button></header>
+        <div class="body">
+          <p class="section-note">Aménage ton foyer à Clairière-du-Vent avec ton or et le butin des zones. Purement décoratif : aucun bonus de combat. Trophées : ${v.counts.elites} élite(s) vaincue(s) · ${v.counts.quests} quête(s) rendue(s) · ${v.counts.zones} zone(s) explorée(s) · ${v.discovered} découverte(s) de collection.</p>
+          <section aria-label="Pièces du foyer"><h3 class="section-title">Pièces (${v.rooms.filter((r) => r.owned).length}/${v.rooms.length})</h3>${v.rooms.map(card).join('')}</section>
+          <section aria-label="Meubles et trophées"><h3 class="section-title">Meubles et trophées (${v.furniture.filter((f) => f.owned).length}/${v.furniture.length})</h3>${v.furniture.map(card).join('')}</section>
+        </div>
+      </div>`;
+  }
+
   private npcHtml(v: NpcDialogView): string {
     const turnIns = v.turnIns.map((q) => this.questCardHtml(q, 'turnin')).join('');
     const offers = v.offers.map((q) => this.questCardHtml(q, 'accept')).join('');
@@ -1185,6 +1304,7 @@ export class Hud {
     else if (d.plant) this.npcHandlers?.onPlant(d.plant);
     else if (d.harvest !== undefined) this.npcHandlers?.onHarvest();
     else if (d.unlock) this.npcHandlers?.onUnlock(d.unlock);
+    else if (d.build) this.homeHandlers?.onBuild(d.build);
   }
 
   dispose(): void {

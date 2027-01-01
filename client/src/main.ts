@@ -22,7 +22,7 @@ import { DefaultRenderingPipeline } from '@babylonjs/core/PostProcesses/RenderPi
 
 import { InputManager } from './input';
 import type { CollectionLogView } from './protocol';
-import { Hud, forgeSlot, pickPotion, untilReset, type BountyCardView, type JournalView, type MapData, type MapLive, type NpcDialogView, type NpcLabelView, type QuestFullView, type TrackedQuest } from './hud';
+import { Hud, forgeSlot, homeSheetEntries, pickPotion, untilReset, type BountyCardView, type HomeSheetView, type JournalView, type MapData, type MapLive, type NpcDialogView, type NpcLabelView, type QuestFullView, type TrackedQuest } from './hud';
 import { Launch } from './launch';
 import { Menu } from './menu';
 import { summarizeFrames, recommendQuality, describeSample, qualityLabel, shouldRemeasure, adaptiveDowngrade, MEASURE_MS } from './perf';
@@ -320,6 +320,7 @@ async function enterWorld(design: CharacterDesign, name: string, token: string):
     onPotion: () => drinkPotion(),
     // Waypoint : id factice dans le message `use` existant (aucun changement de protocole).
     onWaypoint: (zoneId) => send({ t: 'use', item: `waypoint:${zoneId}` }),
+    onHome: () => toggleHome(),
   });
   hud.bindChat((text) => send({ t: 'chat', text }));
 
@@ -334,6 +335,7 @@ async function enterWorld(design: CharacterDesign, name: string, token: string):
     onFullscreen: () => toggleFullscreen(),
     onMeasure: () => measurePerformance(),
     onLeaderboardRequest: () => send({ t: 'leaderboard' }),
+    onHome: () => { menu?.close(); toggleHome(); },
   });
 
   // lumières : ciel + soleil chaud + ombres
@@ -602,6 +604,7 @@ function onFrame(): void {
     if (input.consumeUi('chat')) { if (hud.isChatOpen) hud.closeChat(); else hud.openChat(); }
     if (input.consumeUi('journal')) { if (hud.isJournalOpen) hud.closeModal(); else if (!modalOpen) toggleJournal(); }
     if (input.consumeUi('map')) toggleMap();
+    if (input.consumeUi('home')) { if (hud.isHomeOpen) hud.closeModal(); else if (!modalOpen) toggleHome(); }
     if (hud.isMapOpen && now - lastMapPaint > 200) { lastMapPaint = now; hud.refreshMap(mapLive()); }
     if (input.consumeUi('interact') && !blocked) interactNearest();
     if (input.consumeUi('potion') && !blocked) drinkPotion();
@@ -618,6 +621,8 @@ function onFrame(): void {
     dodge: Math.max(0, cooldowns.dodge - now),
   });
   hud.setPotion(potionCount(), potionWaitMs(), catalog?.potionCooldownMs ?? 0);
+  // Bouton « Foyer » contextuel : proposé seulement dans l'enceinte du village.
+  hud.setHomeAvailable(Math.hypot(predicted.x, predicted.z) <= (catalog?.village.safeRadius ?? 16));
 
   if (online && protoV2) {
     // v2 : l'intention quantifiée ne part qu'à son changement (10 fois/s au plus, arrêt immédiat) ;
@@ -1709,6 +1714,7 @@ function applyProgress(progress: PlayerProgress): void {
   npcSystem?.setTransient(myEncounter);
   updateQuestUi();
   if (hud?.isJournalOpen) hud.refreshJournal(journalView());
+  if (hud?.isHomeOpen) { const v = homeSheetView(); if (v) hud.refreshHome(v); }
   if (hud?.isNpcOpen && currentNpcId) {
     const view = npcDialogView(currentNpcId);
     if (view) hud.refreshNpcDialog(view);
@@ -1819,6 +1825,33 @@ function toggleJournal(): void {
   hud.openJournal(journalView(), {
     onAbandon: (id) => send({ t: 'quest', action: 'abandon', id }),
     onUse: (item) => send({ t: 'use', item }),
+  });
+}
+
+/** Feuille du Foyer personnel : catalogue + progression + compteurs de trophées déjà connus. */
+function homeSheetView(): HomeSheetView | null {
+  const cat = catalog?.home;
+  if (!cat) return null;
+  const elites = new Set((catalog?.mobs ?? []).filter((m) => m.elite).map((m) => m.type));
+  let eliteKills = 0;
+  for (const [type, entry] of Object.entries(myClog?.bestiary ?? {})) if (elites.has(type)) eliteKills += entry.kills;
+  const zones = Object.values(myClog?.exploration ?? {}).filter((pct) => pct > 0).length;
+  const quests = myQuests.filter((q) => q.completedAt !== undefined).length;
+  const discovered = myClog?.discovered ?? 0;
+  const entries = homeSheetEntries(cat, myProgress?.home, myLevel, myGold, myItems, discovered, (id) => itemDef(id)?.name ?? id);
+  return { gold: myGold, level: myLevel, discovered, counts: { elites: eliteKills, quests, zones }, ...entries };
+}
+
+function toggleHome(): void {
+  if (!hud) return;
+  if (hud.isHomeOpen) { hud.closeModal(); return; }
+  if (hud.isModalOpen) return;
+  if (!catalog) { hud.toast('info', 'Foyer indisponible : monde pas encore chargé.'); return; }
+  if (!catalog.home) { hud.toast('info', 'Foyer indisponible : serveur à mettre à jour.'); return; }
+  const view = homeSheetView();
+  if (!view) { hud.toast('info', 'Foyer indisponible : monde pas encore chargé.'); return; }
+  hud.openHome(view, {
+    onBuild: (id) => send({ t: 'use', item: `foyer:build:${id}` }),
   });
 }
 

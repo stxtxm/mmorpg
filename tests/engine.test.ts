@@ -30,6 +30,7 @@ const FRESH = {
   gold: 0, items: {}, quests: [], unlocked: ['lisiere'], gear: { weapon: 0, armor: 0 },
   dailies: ['daily-chasse-lisiere', 'daily-recolte-lisiere', 'daily-pli-lisiere'], dailyResetAt: Date.UTC(2023, 10, 15),
   bounty: { id: 'prime-lisiere', label: 'Vaincre des sangliers', target: 'sanglier', zoneName: 'Lisière de Clairière', count: 6, progress: 0, xp: 25, gold: 16, accepted: false, ready: false },
+  home: { rooms: [], furniture: [] },
 };
 
 function makeWorld(opts: { bots?: number; seed?: number; saved?: unknown; now?: number; boss?: boolean; mobs?: number; decide?: number } = {}) {
@@ -2237,5 +2238,71 @@ describe('moteur : Jardin de Clairière', () => {
     w.say(id, { t: 'shop', action: 'plant', seed: 'bois' });
     expect(p.garden.plot).toBeNull();
     expect(p.items['graine-bois']).toBe(1);
+  });
+});
+
+
+describe('foyer personnel (moteur)', () => {
+  it('construit une pièce puis un meuble via use foyer:build, débite exactement et expose home dans progress', () => {
+    const w = makeWorld();
+    const id = w.join('Ana', KEY, profile({ level: 5, gold: 500, items: { 'defense-sanglier': 20 } }));
+    const welcome = w.last(id, 'welcome');
+    expect(welcome.catalog?.home?.rooms.length).toBe(4);
+    expect(welcome.catalog?.home?.furniture.length).toBeGreaterThanOrEqual(8);
+    expect(welcome.me?.home).toEqual({ rooms: [], furniture: [] });
+
+    w.say(id, { t: 'use', item: 'foyer:build:halte' });
+    let p = w.last(id, 'progress').progress;
+    expect(p.gold).toBe(440);
+    expect(p.items['defense-sanglier']).toBe(14);
+    expect(p.home).toEqual({ rooms: ['halte'], furniture: [] });
+
+    w.say(id, { t: 'use', item: 'foyer:build:lit-de-paille' });
+    const before = w.all(id, 'progress').length;
+    p = w.last(id, 'progress').progress;
+    expect(p.gold).toBe(415);
+    expect(p.items['defense-sanglier']).toBe(10);
+    expect(p.home).toEqual({ rooms: ['halte'], furniture: ['lit-de-paille'] });
+
+    // Doublon, action inconnue, niveau insuffisant : refusés sans mutation ni nouveau progress.
+    w.say(id, { t: 'use', item: 'foyer:build:lit-de-paille' });
+    w.say(id, { t: 'use', item: 'foyer:delete:halte' });
+    w.say(id, { t: 'use', item: 'foyer:build:inconnu' });
+    w.say(id, { t: 'use', item: 'foyer:build:atelier' });
+    expect(w.all(id, 'progress').length).toBe(before);
+    expect(w.toasts(id)).toContain('Déjà construit.');
+    expect(w.toasts(id)).toContain('Action de foyer inconnue.');
+    expect(w.toasts(id)).toContain('Élément de foyer inconnu.');
+    expect(w.toasts(id)).toContain('Niveau 6 requis.');
+    const last = w.last(id, 'progress').progress;
+    expect(last.gold).toBe(415);
+    expect(last.items['defense-sanglier']).toBe(10);
+  });
+
+  it('foyer persisté dans le profil et restauré ; un ancien profil sans home reste lisible', () => {
+    const w = makeWorld();
+    const id = w.join('Ana', KEY, profile({ level: 5, gold: 500, items: { 'defense-sanglier': 20 } }));
+    w.say(id, { t: 'use', item: 'foyer:build:halte' });
+    w.say(id, { t: 'use', item: 'foyer:build:lit-de-paille' });
+    const left = w.engine.leave(id, w.now())!;
+    expect(left.profile.home).toEqual({ rooms: ['halte'], furniture: ['lit-de-paille'] });
+
+    // Redémarrage : le nouveau moteur relit le profil sauvegardé (JSON).
+    const w2 = makeWorld();
+    const again = w2.join('Ana', KEY, JSON.parse(JSON.stringify(left.profile)));
+    expect(w2.last(again, 'welcome').me?.home).toEqual({ rooms: ['halte'], furniture: ['lit-de-paille'] });
+
+    // Ancien profil (sans champ home) : foyer vide, aucune exception.
+    const old = profile({ level: 3 });
+    const legacy = w2.join('Ancien', `${KEY}-old`, old);
+    expect(w2.last(legacy, 'welcome').me?.home).toEqual({ rooms: [], furniture: [] });
+  });
+
+  it('refusé en étant mort', () => {
+    const w = makeWorld();
+    const id = w.join('Ana', KEY, profile({ hp: 0, level: 5, gold: 500, items: { 'defense-sanglier': 20 } }));
+    w.say(id, { t: 'use', item: 'foyer:build:halte' });
+    expect(w.toasts(id)).toContain('Impossible en étant mort.');
+    expect(w.all(id, 'progress')).toEqual([]);
   });
 });

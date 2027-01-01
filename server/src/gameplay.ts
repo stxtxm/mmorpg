@@ -1720,3 +1720,128 @@ export function collectionView(log: CollectionLog) {
   return { zones: ZONES.length, entries: collectionEntries(), discovered, bestiary: log.bestiary, collection: Object.keys(log.collection), exploration: log.exploration, npcs: Object.keys(log.npcs), rewards: log.rewards, medallion: log.medallion === true,
     titles: log.rewards.flatMap((k) => { const [z, t] = k.split(':'); return Number(t) === 100 && ZONE_TITLES[z] ? [ZONE_TITLES[z]] : []; }), zoneItems: Object.fromEntries(ZONES.map((z) => [z.id, ZONE_ITEMS[z.id] ?? []])) };
 }
+
+// --- Foyer personnel (V1 cosmétique) ---------------------------------------
+/** Préfixe réservé dans `use{item}` : `foyer:<action>:<id>` (aucun nouveau message de protocole). */
+export const HOME_PREFIX = 'foyer:';
+export const HOME_BUILD_ACTION = 'build';
+
+export interface HomeMat { id: string; count: number; }
+export interface HomeDefBase {
+  id: string; name: string; description: string; icon: string;
+  /** Niveau minimum du personnage. */
+  minLevel: number;
+  gold: number;
+  mats: HomeMat[];
+  /** Pièce déjà construite nécessaire (pour une pièce : la précédente ; pour un meuble : sa pièce). */
+  requiresRoom?: string;
+  /** Entrées de collection découvertes nécessaires (trophées). */
+  collection?: number;
+}
+export interface HomeRoomDef extends HomeDefBase {}
+export interface HomeFurnitureDef extends HomeDefBase { /** Pièce qui accueille le meuble. */ room: string; }
+export interface HomeState { rooms: string[]; furniture: string[]; }
+export interface HomeBuildContext {
+  level: number; gold: number; items: Readonly<Record<string, number>>; home: HomeState; collection?: number;
+}
+export type HomeBuildRefusal = { ok: false; reason: string };
+export type HomeBuildCheck = { ok: true; kind: 'room' | 'furniture'; def: HomeRoomDef | HomeFurnitureDef } | HomeBuildRefusal;
+export type HomeBuildResult =
+  | { ok: true; kind: 'room' | 'furniture'; def: HomeRoomDef | HomeFurnitureDef; home: HomeState; gold: number; items: Record<string, number> }
+  | HomeBuildRefusal;
+
+export const HOME_ROOMS: readonly HomeRoomDef[] = [
+  { id: 'halte', name: 'Halte accueillante', icon: '🛏️', description: 'Un toit simple pour se poser entre deux chasses.', minLevel: 2, gold: 60, mats: [{ id: 'defense-sanglier', count: 6 }] },
+  { id: 'atelier', name: 'Atelier d’artisan', icon: '🔨', description: 'Un banc solide pour bricoler le butin des zones.', minLevel: 6, gold: 220, mats: [{ id: 'croc-de-loup', count: 8 }, { id: 'essence-de-brume', count: 4 }], requiresRoom: 'halte' },
+  { id: 'salle-des-trophees', name: 'Salle des trophées', icon: '🏆', description: 'Les murs sont faits pour exposer tes exploits.', minLevel: 10, gold: 420, mats: [{ id: 'plume-de-harfang', count: 6 }, { id: 'griffe-d-ours', count: 4 }, { id: 'ecaille-de-vipere', count: 4 }], requiresRoom: 'atelier' },
+  { id: 'jardin', name: 'Jardin de givre', icon: '🌿', description: 'Un coin de paix planté des essences des Crêtes.', minLevel: 14, gold: 650, mats: [{ id: 'fourrure-de-givre', count: 6 }, { id: 'bois-de-cerf', count: 4 }], requiresRoom: 'salle-des-trophees' },
+];
+
+export const HOME_FURNITURE: readonly HomeFurnitureDef[] = [
+  { id: 'lit-de-paille', room: 'halte', name: 'Lit de paille', icon: '🛌', description: 'Rustique, chaud, et les sangliers l’ont payé.', minLevel: 2, gold: 25, mats: [{ id: 'defense-sanglier', count: 4 }] },
+  { id: 'table-rustique', room: 'halte', name: 'Table rustique', icon: '🪑', description: 'Une table de bois clair pour les repas du soir.', minLevel: 4, gold: 50, mats: [{ id: 'croc-de-loup', count: 3 }] },
+  { id: 'coffre-a-souvenirs', room: 'halte', name: 'Coffre à souvenirs', icon: '🧰', description: 'Rempli d’essences et d’écailles qui ne servent plus au combat.', minLevel: 8, gold: 120, mats: [{ id: 'essence-de-brume', count: 5 }, { id: 'ecaille-de-vipere', count: 3 }] },
+  { id: 'etagere-a-fioles', room: 'halte', name: 'Étagère à fioles', icon: '🧪', description: 'Quelques potions alignées, au cas où.', minLevel: 9, gold: 140, mats: [{ id: 'potion-soin', count: 5 }, { id: 'potion-majeure', count: 2 }] },
+  { id: 'etabli-de-fortune', room: 'atelier', name: 'Établi de fortune', icon: '🛠️', description: 'Un établi de plus pour tes projets de bricole.', minLevel: 6, gold: 90, mats: [{ id: 'croc-de-loup', count: 5 }] },
+  { id: 'forge-de-campagne', room: 'atelier', name: 'Forge de campagne', icon: '🔥', description: 'Une petite forge à charbon, sans autre usage que le décor.', minLevel: 8, gold: 180, mats: [{ id: 'griffe-d-ours', count: 4 }, { id: 'plaque-de-carapace', count: 4 }] },
+  { id: 'ratelier-d-armes', room: 'atelier', name: 'Râtelier d’armes', icon: '⚔️', description: 'Les vieilles lames y reposent, bien alignées.', minLevel: 10, gold: 260, mats: [{ id: 'plaque-de-carapace', count: 6 }] },
+  { id: 'trophee-des-elites', room: 'salle-des-trophees', name: 'Trophée des élites', icon: '🏅', description: 'Les dépouilles des seigneurs des zones, exposées.', minLevel: 12, gold: 300, mats: [{ id: 'griffe-d-ours', count: 5 }, { id: 'fourrure-de-givre', count: 4 }], collection: 18 },
+  { id: 'tableau-des-quetes', room: 'salle-des-trophees', name: 'Tableau des quêtes', icon: '🗒️', description: 'Les plumes et écailles des contrats accomplis.', minLevel: 12, gold: 280, mats: [{ id: 'plume-de-harfang', count: 8 }, { id: 'ecaille-de-vipere', count: 5 }], collection: 26 },
+  { id: 'vitrine-du-naturaliste', room: 'salle-des-trophees', name: 'Vitrine du naturaliste', icon: '🪟', description: 'La collection complète des Crêtes se donne en spectacle.', minLevel: 14, gold: 380, mats: [{ id: 'fourrure-de-givre', count: 6 }, { id: 'bois-de-cerf', count: 4 }], collection: 34 },
+  { id: 'banc-de-jardin', room: 'jardin', name: 'Banc de jardin', icon: '🪑', description: 'Un banc tourné vers le ciel de Clairière-du-Vent.', minLevel: 14, gold: 160, mats: [{ id: 'bois-de-cerf', count: 5 }, { id: 'defense-sanglier', count: 8 }] },
+  { id: 'fontaine-de-givre', room: 'jardin', name: 'Fontaine de givre', icon: '⛲', description: 'Une eau froide qui ne gèle jamais, pour finir le jardin.', minLevel: 16, gold: 500, mats: [{ id: 'fourrure-de-givre', count: 8 }, { id: 'bois-de-cerf', count: 6 }, { id: 'potion-majeure', count: 2 }] },
+];
+
+const HOME_ROOM_IDS = new Set(HOME_ROOMS.map((r) => r.id));
+const HOME_ROOM_BY_ID = new Map(HOME_ROOMS.map((r) => [r.id, r]));
+const HOME_FURNITURE_BY_ID = new Map(HOME_FURNITURE.map((f) => [f.id, f]));
+
+export function emptyHome(): HomeState { return { rooms: [], furniture: [] }; }
+
+/** Relit un foyer sauvegardé : ids connus, sans doublon, meubles dont la pièce existe. */
+export function sanitizeHome(raw: unknown): HomeState {
+  const r = raw && typeof raw === 'object' ? raw as Record<string, unknown> : {};
+  const rooms: string[] = [];
+  if (Array.isArray(r.rooms)) for (const id of r.rooms) {
+    if (typeof id === 'string' && HOME_ROOM_IDS.has(id) && !rooms.includes(id)) rooms.push(id);
+  }
+  const furniture: string[] = [];
+  if (Array.isArray(r.furniture)) for (const id of r.furniture) {
+    if (typeof id !== 'string' || furniture.includes(id)) continue;
+    const def = HOME_FURNITURE_BY_ID.get(id);
+    if (def && rooms.includes(def.room)) furniture.push(id);
+  }
+  return { rooms, furniture };
+}
+
+/** Vue transmise au client (et sauvegardée) : listes de ids, toujours nettoyées. */
+export function homeView(home: HomeState): HomeState {
+  return { rooms: [...home.rooms], furniture: [...home.furniture] };
+}
+
+/** Catalogue du foyer transmis dans le `welcome` (aucun coût caché côté client). */
+export function homeCatalog(): { rooms: HomeRoomDef[]; furniture: HomeFurnitureDef[] } {
+  return {
+    rooms: HOME_ROOMS.map((r) => ({ ...r, mats: r.mats.map((m) => ({ ...m })) })),
+    furniture: HOME_FURNITURE.map((f) => ({ ...f, mats: f.mats.map((m) => ({ ...m })) })),
+  };
+}
+
+/** Vérifie si `id` (pièce ou meuble) peut être construit ; `ok` = raison du refus sinon. */
+export function canBuildHome(id: string, ctx: HomeBuildContext): HomeBuildCheck {
+  const room = HOME_ROOM_BY_ID.get(id);
+  const furn = room ? undefined : HOME_FURNITURE_BY_ID.get(id);
+  const def = room ?? furn;
+  if (!def) return { ok: false, reason: 'Élément de foyer inconnu.' };
+  const kind: 'room' | 'furniture' = room ? 'room' : 'furniture';
+  const home = ctx.home;
+  if (home.rooms.includes(id) || home.furniture.includes(id)) return { ok: false, reason: 'Déjà construit.' };
+  const neededRoom = room ? def.requiresRoom : (def as HomeFurnitureDef).room;
+  if (neededRoom && !home.rooms.includes(neededRoom)) {
+    const name = HOME_ROOM_BY_ID.get(neededRoom)?.name ?? neededRoom;
+    return { ok: false, reason: `Construis d’abord : ${name}.` };
+  }
+  if (ctx.level < def.minLevel) return { ok: false, reason: `Niveau ${def.minLevel} requis.` };
+  if (def.collection && (ctx.collection ?? 0) < def.collection) {
+    return { ok: false, reason: `Collection : ${def.collection} découvertes requises.` };
+  }
+  if (ctx.gold < def.gold) return { ok: false, reason: `Il te manque ${def.gold - ctx.gold} or.` };
+  for (const m of def.mats) {
+    const have = Math.max(0, Math.floor(ctx.items[m.id] ?? 0));
+    if (have < m.count) return { ok: false, reason: `Il te manque ${m.count - have} × ${ITEMS[m.id]?.name ?? m.id}.` };
+  }
+  return { ok: true, kind, def };
+}
+
+/** Débite tout ou rien : en cas de refus, l'état d'entrée n'est jamais modifié. */
+export function applyBuildHome(id: string, ctx: HomeBuildContext): HomeBuildResult {
+  const check = canBuildHome(id, ctx);
+  if (!check.ok) return check;
+  let items: Record<string, number> = { ...ctx.items };
+  for (const m of check.def.mats) items = removeItem(items, m.id, m.count);
+  const home: HomeState = {
+    rooms: check.kind === 'room' ? [...ctx.home.rooms, id] : [...ctx.home.rooms],
+    furniture: check.kind === 'furniture' ? [...ctx.home.furniture, id] : [...ctx.home.furniture],
+  };
+  return { ok: true, kind: check.kind, def: check.def, home, gold: ctx.gold - check.def.gold, items };
+}

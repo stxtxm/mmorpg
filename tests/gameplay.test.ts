@@ -2227,3 +2227,83 @@ describe('primes de chasse de Rowan (#286)', () => {
     expect(cf.recordBountyKill(state, 'vipere-des-roseaux')).toEqual(node.recordBountyKill(state, 'vipere-des-roseaux'));
   });
 });
+
+
+describe('foyer personnel : catalogue et règles pures (Node / Cloudflare identiques)', () => {
+  const ctx = (over: Partial<node.HomeBuildContext> = {}): node.HomeBuildContext => ({
+    level: 16, gold: 5000, items: {}, home: { rooms: [], furniture: [] }, collection: 40, ...over,
+  });
+  const fullItems = (): Record<string, number> => {
+    const items: Record<string, number> = {};
+    for (const def of [...node.HOME_ROOMS, ...node.HOME_FURNITURE]) for (const m of def.mats) items[m.id] = (items[m.id] ?? 0) + m.count;
+    return items;
+  };
+
+  it('4 pièces et 8 à 12 meubles, coûts en or et objets du catalogue ITEMS', () => {
+    expect(node.HOME_ROOMS.length).toBe(4);
+    expect(node.HOME_FURNITURE.length).toBeGreaterThanOrEqual(8);
+    expect(node.HOME_FURNITURE.length).toBeLessThanOrEqual(12);
+    for (const def of [...node.HOME_ROOMS, ...node.HOME_FURNITURE]) {
+      expect(def.name.length, def.id).toBeGreaterThan(0);
+      expect(def.gold, def.id).toBeGreaterThan(0);
+      expect(def.mats.length, def.id).toBeGreaterThan(0);
+      expect(def.minLevel, def.id).toBeGreaterThanOrEqual(1);
+      for (const m of def.mats) {
+        expect(node.ITEMS[m.id], `${def.id} : ${m.id}`).toBeDefined();
+        expect(m.count, `${def.id} : ${m.id}`).toBeGreaterThan(0);
+      }
+    }
+    for (const f of node.HOME_FURNITURE) expect(node.HOME_ROOMS.some((r) => r.id === f.room), f.id).toBe(true);
+    expect(cf.HOME_ROOMS).toEqual(node.HOME_ROOMS);
+    expect(cf.HOME_FURNITURE).toEqual(node.HOME_FURNITURE);
+  });
+
+  it('construction atomique : débite exactement or et matériaux, sans muter l’entrée', () => {
+    const items = fullItems();
+    const start = { ...items };
+    let res = node.applyBuildHome('halte', ctx({ gold: 100, items }));
+    expect(res.ok).toBe(true);
+    if (!res.ok) return;
+    expect(res.gold).toBe(40);
+    expect(res.items['defense-sanglier']).toBe(start['defense-sanglier'] - 6);
+    expect(res.home).toEqual({ rooms: ['halte'], furniture: [] });
+
+    res = node.applyBuildHome('lit-de-paille', ctx({ gold: res.gold, items: res.items, home: res.home }));
+    expect(res.ok).toBe(true);
+    if (!res.ok) return;
+    expect(res.gold).toBe(15);
+    expect(res.items['defense-sanglier']).toBe(start['defense-sanglier'] - 10);
+    expect(res.home).toEqual({ rooms: ['halte'], furniture: ['lit-de-paille'] });
+    expect(items).toEqual(start); // entrée intacte
+  });
+
+  it('toute demande invalide est refusée avec sa raison et sans mutation', () => {
+    const base = { level: 1, gold: 0, items: {}, home: { rooms: [], furniture: [] }, collection: 0 };
+    const reason = (id: string, over: Partial<node.HomeBuildContext> = {}): string => {
+      const r = node.applyBuildHome(id, { ...base, ...over });
+      expect(r.ok).toBe(false);
+      return r.ok ? '' : r.reason;
+    };
+    expect(reason('inconnu')).toBe('Élément de foyer inconnu.');
+    expect(reason('halte')).toBe('Niveau 2 requis.');
+    expect(reason('halte', { level: 2, gold: 60, items: { 'defense-sanglier': 5 } })).toBe(`Il te manque 1 × ${node.ITEMS['defense-sanglier'].name}.`);
+    expect(reason('halte', { level: 2, gold: 59, items: { 'defense-sanglier': 6 } })).toBe('Il te manque 1 or.');
+    expect(reason('halte', { level: 2, gold: 60, items: { 'defense-sanglier': 6 }, home: { rooms: ['halte'], furniture: [] } })).toBe('Déjà construit.');
+    expect(reason('lit-de-paille', { level: 16, gold: 1000, items: fullItems() })).toBe('Construis d’abord : Halte accueillante.');
+    expect(reason('atelier', { level: 16, gold: 1000, items: fullItems() })).toBe('Construis d’abord : Halte accueillante.');
+    expect(reason('trophee-des-elites', { level: 16, gold: 1000, items: fullItems(), home: { rooms: ['halte', 'atelier', 'salle-des-trophees'], furniture: [] }, collection: 17 })).toBe('Collection : 18 découvertes requises.');
+    expect(node.applyBuildHome('lit-de-paille', { ...base, level: 16, gold: 1000, items: fullItems(), home: { rooms: ['halte'], furniture: [] }, collection: 0 }).ok).toBe(true);
+  });
+
+  it('sanitizeHome et homeView : ids connus, sans doublon, meuble orphelin retiré', () => {
+    expect(node.sanitizeHome(null)).toEqual({ rooms: [], furniture: [] });
+    expect(node.sanitizeHome({ rooms: ['halte', 'inconnue', 'halte', 42], furniture: ['lit-de-paille', 'lit-de-paille', 'trophee-des-elites', 'x'] }))
+      .toEqual({ rooms: ['halte'], furniture: ['lit-de-paille'] });
+    const h = node.sanitizeHome({ rooms: ['halte'], furniture: [] });
+    expect(cf.sanitizeHome({ rooms: ['halte'], furniture: [] })).toEqual(h);
+    expect(node.homeView(h)).toEqual({ rooms: ['halte'], furniture: [] });
+    const cat = node.homeCatalog();
+    expect(cat.rooms.length).toBe(node.HOME_ROOMS.length);
+    expect(cf.homeView(cf.sanitizeHome({ rooms: ['halte'], furniture: [] }))).toEqual(node.homeView(h));
+  });
+});
