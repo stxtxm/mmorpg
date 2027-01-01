@@ -301,6 +301,10 @@ export const NPCS: NpcDef[] = [
   {
     id: 'npc-crieuse', name: 'Edda la crieuse', role: 'Crieuse publique', x: 5.5, z: -6,
     greeting: 'Oyez ! Trois contrats par jour, payés rubis sur l’ongle. Reviens demain : il y en aura d’autres.',
+    dialogues: [
+      { minReputation: 25, text: 'Avec 25 points de réputation, je confie mes contrats aux habitués fiables du village.' },
+      { minReputation: 50, text: 'Avec 50 points de réputation, le Défi du jour t’est réservé : seuls les réguliers y ont droit.' },
+    ],
   },
   {
     id: 'npc-eclaireur', name: 'Perrin l’éclaireur', role: 'Éclaireur', x: 19, z: 0,

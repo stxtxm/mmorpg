@@ -2052,7 +2052,7 @@ describe('dialogue de Mira à la réputation 2 (#305)', () => {
   it('ligne définie dans le NpcDef de Mira, seuil 25, sans effet ailleurs', () => {
     const mira = node.npcById('npc-marchande')!;
     expect(mira.dialogues).toEqual([{ minReputation: 25, text: LINE }]);
-    for (const n of node.NPCS.filter((x) => !['npc-marchande', 'npc-chasseur', 'npc-forgeron'].includes(x.id))) expect(n.dialogues).toBeUndefined();
+    for (const n of node.NPCS.filter((x) => !['npc-marchande', 'npc-chasseur', 'npc-forgeron', 'npc-crieuse'].includes(x.id))) expect(n.dialogues).toBeUndefined();
     expect(node.npcDialogues(mira, 0)).toEqual([]);
     expect(node.npcDialogues(mira, 24)).toEqual([]);
     expect(node.npcDialogues(mira, 25)).toEqual([LINE]);
@@ -2082,6 +2082,29 @@ describe('dialogues de réputation pour Rowan et Bruni (#351)', () => {
       expect(cfn.dialogues).toEqual(npc.dialogues);
     });
   }
+});
+
+describe('dialogues de réputation pour Edda la crieuse (#367)', () => {
+  it('paliers 25 et 50 : lignes ajoutées dans l’ordre, accueil de base avant', () => {
+    const edda = node.npcById('npc-crieuse')!;
+    const cfEdda = cf.npcById('npc-crieuse')!;
+    expect(edda.dialogues).toHaveLength(2);
+    expect(edda.dialogues![0].minReputation).toBe(25);
+    expect(edda.dialogues![1].minReputation).toBe(50);
+    expect(edda.dialogues![0].text).toContain('habitués fiables');
+    expect(edda.dialogues![1].text).toContain('Défi du jour');
+    expect(node.npcGreeting(edda, 0)).toBe(edda.greeting);
+    expect(node.npcGreeting(edda, 24)).toBe(edda.greeting);
+    const tier1 = node.npcGreeting(edda, 25);
+    expect(tier1).toBe(`${edda.greeting} ${edda.dialogues![0].text}`);
+    expect(tier1).not.toContain(edda.dialogues![1].text);
+    const tier2 = node.npcGreeting(edda, 50);
+    expect(tier2).toBe(`${edda.greeting} ${edda.dialogues![0].text} ${edda.dialogues![1].text}`);
+    expect(node.npcGreeting(edda, 49)).toBe(tier1);
+    expect(cfEdda.dialogues).toEqual(edda.dialogues);
+    expect(cf.npcGreeting(cfEdda, 25)).toBe(tier1);
+    expect(cf.npcGreeting(cfEdda, 50)).toBe(tier2);
+  });
 });
 
 describe('journal de collection (bestiaire / collection / exploration)', () => {

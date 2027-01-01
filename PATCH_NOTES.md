@@ -1,4 +1,8 @@
 # Notes de patch
+## 2026-12-31 · Dialogues de réputation pour Edda la crieuse (#367)
+- Edda la crieuse débloque deux lignes de dialogue aux paliers de réputation de 25 et 50 points, ajoutées à son accueil existant dans l’ordre des paliers, sans nouveau panneau, protocole ni changement d’équilibrage.
+- Textes ajoutés dans `server/src/gameplay.ts` et copie identique `server/cloudflare/src/gameplay.ts` ; test dédié dans `tests/gameplay.test.ts` et note dans `docs/GAMEPLAY.md`.
+
 ## 2026-12-31 · La médaille des Crêtes, retour au veilleur (#362)
 - Nouvelle quête de livraison `q-medaille-cretes` : après « Le rapport du veilleur », le maire Aldric confie la `medaille-des-cretes` à rapporter à Halvard aux Crêtes de Givre (2 250 XP, 150 or).
 - Objet de quête `medaille-des-cretes` non vendable, sans nouveau type d'objectif ni changement de protocole ; copie Cloudflare identique.
