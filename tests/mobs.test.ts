@@ -156,7 +156,7 @@ describe('IA des mobs', () => {
       sanglier: [2, 0], 'vieux-solitaire': [12, 0],
       'loup-gris': [11, 0], 'ours-brun': [16, 0], 'croc-noir': [13, 5],
       'loup-de-brume': [13, 8], 'oeil-pale': [17, 0],
-      harfang: [12, 9], 'ours-des-falaises': [16, 0], patriarche: [14, 0],
+      harfang: [11, 9], 'ours-des-falaises': [16, 0], patriarche: [14, 0],
       'vipere-des-roseaux': [16, 0], 'tortue-des-vases': [22, 0], 'vieille-ecaille': [25, 0],
       'lynx-des-neiges': [18, 10], 'cerf-de-givre': [24, 0], 'griffe-blanche': [24, 0],
       revenant: [28, 0], spectre: [20, 7], 'roi-dechu': [27, 0],

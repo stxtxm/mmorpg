@@ -21,6 +21,9 @@
 - Nouvelle quête de livraison `q-graines-sylvie` : après « Bienvenue à Clairière-du-Vent », Mira la marchande confie un sachet de graines à remettre à Sylvie la jardinière (15 XP, 8 or, barème des livraisons d'introduction niveau 1).
 - Objet de quête `sachet-de-graines` (non vendable, non revendable, sans soin), remis à l'acceptation et consommé au rendu ; copie Cloudflare identique.
 - Table des quêtes de `docs/GAMEPLAY.md` mise à jour et tests de contenu/parité ajoutés.
+## 2027-01-01 · Équilibrage : harfang des falaises (PR #377)
+- Dégâts du Harfang des falaises ramenés de 12 à 11 (−1, un pas, ~−8 %) dans `server/src/mobs.ts` et copie identique dans `server/cloudflare/src/mobs.ts` pour réduire les morts par heure aux Falaises du Sud (cible `zones.falaises.deathsPerHour`, fourchette ≤ 4).
+- `tests/mobs.test.ts` et `docs/GAMEPLAY.md` mis à jour avec la nouvelle valeur.
 
 ## 2026-12-31 · Foyer personnel : aménager sa maison avec l'or et le butin (#256)
 - Nouveau foyer personnel à Clairière-du-Vent : 4 pièces (halte, atelier, salle des trophées, jardin) et 12 meubles/trophées payés en or et en matériaux excédentaires (butin des zones, potions), sans aucun bonus de combat.

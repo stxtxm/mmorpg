@@ -77,7 +77,7 @@ export const MOB_TYPES: Record<string, MobTypeDef> = {
     drops: [{ item: 'essence-de-brume', chance: 1, count: 4 }, { item: 'potion-majeure', chance: 1, count: 1 }],
   },
   harfang: {
-    type: 'harfang', name: 'Harfang des falaises', level: 8, maxHp: 250, damage: 12, speed: 6.2, aggroRange: 0, assistRange: 9,
+    type: 'harfang', name: 'Harfang des falaises', level: 8, maxHp: 250, damage: 11, speed: 6.2, aggroRange: 0, assistRange: 9,
     attackRange: 2.1, attackCooldownMs: 1100, leashRange: 13, xp: 76, goldMin: 3, goldMax: 7, respawnMs: 16000, wanderRadius: 6,
     drops: [{ item: 'plume-de-harfang', chance: 0.7, count: 1 }],
   },
