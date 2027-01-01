@@ -8,6 +8,8 @@ const square = (id: string, x0: number, z0: number, s: number, from?: string): Z
 describe('zones polygonales', () => {
   const a = square('a', 10, 10, 20);
   const b = square('b', -40, -40, 20, 'a');
+  // Pour la grille (cellules de 12 u) : 25 cellules par zone.
+  const cells = [square('a', 30, 30, 60), square('b', -120, -120, 60, 'a')];
 
   it('pointInPolygon / zoneIdAt', () => {
     expect(Z.zoneIdAt([a, b], 15, 15)).toBe('a');
@@ -17,22 +19,22 @@ describe('zones polygonales', () => {
   });
 
   it('grille : une cellule appartient à la zone de son centre', () => {
-    const g = Z.makeExploreGrid([a, b], 50);
+    const g = Z.makeExploreGrid(cells, 150);
     expect(g.n).toBe(25);
     expect(g.zoneCells[0]).toBe(25);
     expect(g.zoneCells[1]).toBe(25);
   });
 
   it('découverte : une seule fois par cellule, bit persistant', () => {
-    const g = Z.makeExploreGrid([a, b], 50);
+    const g = Z.makeExploreGrid(cells, 150);
     const bits = new Uint8Array(Z.exploreBitsSize(g));
-    expect(Z.discoverAt(g, bits, 15, 15)).toBeGreaterThanOrEqual(0);
-    expect(Z.discoverAt(g, bits, 15.5, 15.5)).toBe(-1);
+    expect(Z.discoverAt(g, bits, 45, 45)).toBeGreaterThanOrEqual(0);
+    expect(Z.discoverAt(g, bits, 46.5, 46.5)).toBe(-1);
     expect(Z.zoneProgress(g, bits, 'a')).toBeCloseTo(1 / 25, 9);
   });
 
   it('déverrouillage : la zone suivante exige UNLOCK_RATIO de la précédente', () => {
-    const g = Z.makeExploreGrid([a, b], 50);
+    const g = Z.makeExploreGrid(cells, 150);
     const bits = new Uint8Array(Z.exploreBitsSize(g));
     expect(Z.unlockedZones(g, bits)).toEqual(['a']);
     // Explore la moitié exacte (12 cellules de 25 = 48 % < 50 %, 13 = 52 %)
@@ -89,9 +91,9 @@ describe('zones polygonales', () => {
   });
 
   it('encodage base64 aller-retour, texte invalide => vide', () => {
-    const g = Z.makeExploreGrid([a, b], 50);
+    const g = Z.makeExploreGrid(cells, 150);
     const bits = new Uint8Array(Z.exploreBitsSize(g));
-    Z.discoverAt(g, bits, 15, 15);
+    Z.discoverAt(g, bits, 45, 45);
     expect(Z.decodeBits(Z.encodeBits(bits), bits.length)).toEqual(bits);
     expect(Z.decodeBits('%%%', 4)).toEqual(new Uint8Array(4));
     expect(Z.decodeBits(undefined, 4)).toEqual(new Uint8Array(4));

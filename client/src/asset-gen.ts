@@ -15,15 +15,12 @@ import { CreateBox } from '@babylonjs/core/Meshes/Builders/boxBuilder';
 import { CreateCylinder } from '@babylonjs/core/Meshes/Builders/cylinderBuilder';
 import { CreateSphere } from '@babylonjs/core/Meshes/Builders/sphereBuilder';
 import { createCharacter, type CharacterDesign, DEFAULT_DESIGN } from './character';
-import { terrainHeight } from './world';
+import { reliefHeight } from './biomes';
+import { mulberry32 } from './textures';
 
 export { createCharacter as generateCharacter, type CharacterDesign };
 
-// --- PRNG déterministe ---
-export function mulberry32(seed: number): () => number {
-  let a = seed >>> 0;
-  return () => { a |= 0; a = (a + 0x6D2B79F5) | 0; let t = Math.imul(a ^ (a >>> 15), 1 | a); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
-}
+export { mulberry32 };
 
 // --- palette procédurale (partie pure) ---
 export interface Palette { bg: string; ground: string; accent: string; foliage: string; water: string; wall: string; roof: string; }
@@ -105,7 +102,7 @@ export function applyLevelPlan(scene: Scene, plan: LevelPlan): AbstractMesh[] {
   const rockM = simpleMat(scene, 'l1rock', new Color3(0.4, 0.4, 0.42));
 
   for (const p of plan.props) {
-    const y = terrainHeight(p.x, p.z, plan.seed, plan.radius);
+    const y = reliefHeight(p.x, p.z, plan.seed);
     if (p.kind === 'house') {
       const b = CreateBox('house', { width: 3, height: 2.4, depth: 3 }, scene); b.position.set(p.x, y + 1.2, p.z); b.rotation.y = p.rot; b.material = wall; out.push(b);
       const roofm = CreateCylinder('roof', { height: 1.4, diameterBottom: 4.5, diameterTop: 0, tessellation: 4 }, scene); roofm.position.set(p.x, y + 2.9, p.z); roofm.rotation.y = p.rot + Math.PI / 4; roofm.material = roof; out.push(roofm);

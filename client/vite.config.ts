@@ -27,9 +27,9 @@ export default defineConfig({
     target: 'es2022',
     sourcemap: true,
     cssCodeSplit: true,
-    // Chunk principal ≈ 1,8 Mo depuis les imports profonds Babylon (7,4 Mo avec le barrel) :
+    // Chunk principal ≈ 2,2 Mo (0,6 Mo compressé) avec les imports profonds Babylon, le triple avec le barrel :
     // l'avertissement ne revient que si le bundle regrossit nettement.
-    chunkSizeWarningLimit: 2000
+    chunkSizeWarningLimit: 2400
   },
   plugins: [
     VitePWA({
@@ -44,13 +44,13 @@ export default defineConfig({
         'icons/icon-maskable-512.png',
       ],
       manifest: {
-        name: 'MMORPG Web — prototype accessible',
-        short_name: 'MMORPG',
-        description: 'MMORPG navigateur 3D (Babylon.js), style WoW simplifié et accessible. Desktop clavier + mobile tactile.',
+        name: 'Clairière-du-Vent',
+        short_name: 'Clairière',
+        description: 'MMORPG d’heroic-fantasy dans le navigateur : une île, un village et sept zones de chasse. Au clavier ou au doigt.',
         lang: 'fr',
         dir: 'ltr',
-        theme_color: '#0b1020',
-        background_color: '#0b1020',
+        theme_color: '#120c07',
+        background_color: '#120c07',
         display: 'fullscreen',
         display_override: ['fullscreen', 'standalone', 'minimal-ui'],
         orientation: 'any',
@@ -68,7 +68,7 @@ export default defineConfig({
         navigateFallback: 'index.html',
         cleanupOutdatedCaches: true,
         globPatterns: ['**/*.{js,css,html,ico,png,svg,webp,json,woff2}'],
-        // Plus gros fichier précaché ≈ 1,8 Mo (chunk principal, imports profonds Babylon). Au-delà de la
+        // Plus gros fichier précaché ≈ 2,2 Mo (chunk principal, imports profonds Babylon). Au-delà de la
         // limite, vite-plugin-pwa fait échouer le build : filet contre un retour du barrel (7,4 Mo).
         maximumFileSizeToCacheInBytes: 3 * 1024 * 1024,
       },

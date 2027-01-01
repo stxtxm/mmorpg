@@ -1,11 +1,12 @@
 # Performance & synchronisation
 
 ## Rendu (client, Babylon.js) — appliqué
-- **Frustum culling actif** : pas de `scene.performancePriority` (le mode `Intermediate` pose `alwaysSelectAsActiveMesh` sur chaque mesh : plus aucun culling, les monstres rendus où qu'ils soient) ; seuls le ciel et les étoiles, qui entourent toujours la caméra, sont `alwaysSelectAsActiveMesh`. `scene.autoClear = false` (le ciel couvre l'écran), picking coupé sur déplacement, appui et relâchement du pointeur, `preserveDrawingBuffer:false`. Le boss désactivé ne coûte rien : son état n'est réappliqué que s'il change.
+- **Frustum culling actif** : pas de `scene.performancePriority` (le mode `Intermediate` pose `alwaysSelectAsActiveMesh` sur chaque mesh : plus aucun culling, les monstres rendus où qu'ils soient) ; seul le ciel, qui entoure toujours la caméra, est `alwaysSelectAsActiveMesh`. `scene.autoClear = false` (le ciel couvre l'écran), picking coupé sur déplacement, appui et relâchement du pointeur, `preserveDrawingBuffer:false`. Le boss désactivé ne coûte rien : son état n'est réappliqué que s'il change.
 - `engine.setHardwareScalingLevel` **adaptatif** (1, ou 1.5 mobile/perf faible); `adaptToDeviceRatio`; `antialias` désactivé si perf faible.
-- **Ombres** : une seule lumière (soleil ou lune), carte 512/1024/1536 selon le preset, ESM floutée (sans flou en mouvements réduits), `autoCalcShadowZBounds` (bornes de profondeur serrées sur les casters : sans elles, les murs au soleil sortaient noircis). **Casters : décor et joueur local seulement** (244 au centre du village, contre 3 015 quand chaque morceau de joueur, de PNJ, de monstre et du boss projetait). Joueurs distants, PNJ et monstres ont une **ombre de contact** (`addContactShadow`, `entities.ts`) : instances d'un seul plan à dégradé radial, un draw call pour toutes.
-- **Matériaux gelés** (`material.freeze()`), **world matrix gelée** (statiques: sol/centre), `ground` reconstruit si `worldRadius`. Exceptions : un matériau dont une couleur change en jeu (ciel) et celui des ombres de contact (gelé, il ne s'affichait plus).
-- **Scène minimale** (sol + héros + remotes + fog); pas de spam meshes.
+- **Ombres** : une seule lumière (soleil ou lune), carte 512/1024/1536 selon le preset, filtrage PCF, redessinée **une image sur deux** dans un carré de 70 u centré un peu devant le joueur, à bornes fixes (Babylon les recalculerait à chaque image depuis tous les décors). La carte d'ombres dessine tout ce qui y est inscrit, visible ou non : seuls le joueur local, la végétation proche et les lieux à moins de 60 u y figurent. Joueurs distants, PNJ et monstres ont une **ombre de contact** (`addContactShadow`, `entities.ts`) : instances d'un seul plan à dégradé radial, un draw call pour toutes.
+- **Matériaux gelés** (`material.freeze()`) et **matrices gelées** pour tout ce qui ne bouge pas. Un matériau gelé dessine quand même ses réglages propres (`bind` de `shader-patch.ts`) à chaque image : le vent et l'effacement du décor en vivent. Exception : celui des ombres de contact (gelé, il ne s'affichait plus).
+- **Monde construit par morceaux** (`world.ts`) : le client attend de savoir où est le joueur (`welcome`, 3 s au plus), construit ce qui est à moins de 90 u, lève le voile quand tous les shaders sont prêts, puis continue de proche en proche : 3 ms par image, ou 15 % de sa durée si la machine est lente. Une réapparition ou un voyage éclair avant la fin du chantier bâtit d'un coup les environs de l'arrivée. La mesure automatique des performances attend la fin du chantier ; la qualité adaptative retire son coût.
+- **En marchant**, le monde (végétation, herbe, ombres, chantier fini) coûte 0,06 ms de calcul par image en moyenne et 1 ms au 99e centile (40 s de marche à 60 images par seconde, qualité haute, i5-7500, hors GPU).
 - **Effets de combat** (`vfx.ts`) : réserve fixe créée une fois (10 plans pour les arcs, ondes et auras, 18 instances d'étincelles en un draw call) ; un coup recycle l'emplacement libre ou celui qui finit le plus tôt, sans créer de mesh, de matériau ni de texture. Matériaux partagés par archétype, fondu par `mesh.visibility`. Le serveur diffusant tous les dégâts du monde, les coups à plus de 45 unités du joueur sont ignorés.
 - **Exposition et contraste** écrits une seule fois, à l'entrée dans le monde : les réécrire à chaque image du crépuscule et de l'aube faisait relire tous les meshes à tous les matériaux (4 266 ms de logique par image mesurés par l'audit).
 - **Pas d'allocations inutiles** dans la boucle (réutilise objets; `dt` borné; cap `MAX_PENDING`).
@@ -17,7 +18,7 @@
 - **Redimensionnement** : le coût suivant les pixels rendus, un changement de **±35 % de pixels** (fenêtre, plein écran, rotation, écran HiDPI différent) déclenche une nouvelle mesure — l'ancien preset n'est plus pertinent.
 - **HiDPI** : la résolution de rendu suit `window.devicePixelRatio`, **plafonné par preset** (`dprCap` : 1× en basse, 1,35× en moyenne, 1,5× en haute). Avant ce correctif le canvas rendait à 1× CSS même sur un écran 3× (mesuré : buffer 390×844 pour `devicePixelRatio = 3`) : c'était flou, et les presets ignoraient le surcoût en pixels.
 - **Preset initial** (`defaultQualityFrom`) : estimé avant toute mesure par les mégapixels que le preset rendrait (taille CSS × DPR plafonné² / scale²) et par les indices matériel (cœurs, pointeur grossier), puis confirmé par la mesure automatique de la première session. Choisir un preset dans le menu remet ombres et halos à ses valeurs, comme le font la mesure et l'adaptation.
-- **Qualité adaptative en jeu** (`adaptiveDowngrade`, pur et testé ; activable dans le menu → Graphismes) : pendant la partie, le FPS **glissant** (fenêtre de 3 s, contrôle 1×/s) est comparé au palier courant et on **allège d'un cran** si l'appareil rate franchement — sous **48 fps** en haute, sous **30 fps** en moyenne, ou si le p95 dépasse le budget du palier de **+20 ms**. Garde-fous : fenêtre ≥ 2 s de données, **répit de 10 s** après tout changement de palier (le rebuild du monde faussement la baisse), et **aucune remontée automatique** (sinon oscillation) — remonter se fait via le bouton de mesure ou le menu. Le dernier relevé (`4 fps · p95 38 ms`) est visible dans menu → Infos.
+- **Qualité adaptative en jeu** (`adaptiveDowngrade`, pur et testé ; activable dans le menu → Affichage) : pendant la partie, le FPS **glissant** (fenêtre de 3 s, contrôle 1×/s) est comparé au palier courant et on **allège d'un cran** si l'appareil rate franchement — sous **48 fps** en haute, sous **30 fps** en moyenne, ou si le p95 dépasse le budget du palier de **+20 ms**. Garde-fous : fenêtre ≥ 2 s de données, **répit de 10 s** après tout changement de palier (le rebuild du monde faussement la baisse), et **aucune remontée automatique** (sinon oscillation) — remonter se fait via le bouton de mesure ou le menu. Le dernier relevé (`4 fps · p95 38 ms`) est visible dans menu → Infos.
 - Le panneau Infos affiche aussi le **p95 des 3 dernières secondes** (durée réelle, non bornée par le pas de simulation).
 
 ### Règles de rendu (à respecter)
@@ -26,34 +27,38 @@ Chacune de ces erreurs a coûté cher (audit visuel) ; les garde-fous de `tests/
 - **Jamais de `material.clone()` ni de mesh créé par événement** : réserve fixe (effets de combat) ou instances (ombres de contact). Le clone d'un matériau à `DynamicTexture` ressort avec une texture vide, et rien n'est libéré (garde-fou : pas de `.clone(` dans `vfx.ts`).
 - **Aucune écriture par image ou par message** de `material.alpha` (au passage par 1), `light.setEnabled`, `imageProcessing.*`, `texture.hasAlpha` : chacune fait parcourir tous les meshes ou tous les matériaux. Utiliser `mesh.visibility` et l'intensité des lumières (garde-fou : exposition et contraste écrits hors boucle).
 - **Pas de matériau gelé dont on anime une couleur** : la nouvelle valeur n'atteint jamais le GPU (le ciel est resté blanc ainsi).
-- **Pas d'ombre portée par entité** (garde-fou : `addShadowCaster` seulement dans `world.ts` et une fois dans `main.ts`), **pas de `PointLight` en plus**, pas de système de particules massif.
-- **Pas de `scene.performancePriority`** (`Intermediate` comme `Aggressive` coupent le culling ; garde-fou), et pas de filtrage d'ombre PCF ou Poisson sans essai sur un vrai GPU.
+- **Pas d'ombre portée par entité** (garde-fou : `addShadowCaster` seulement dans `world.ts`), **pas de `PointLight` en plus**, pas de système de particules massif.
+- **Pas de `scene.performancePriority`** (`Intermediate` comme `Aggressive` coupent le culling ; garde-fou).
 - Imports Babylon profonds uniquement (`docs/ARCHITECTURE.md`).
 - **Toujours donner `metallic` à un `PBRMaterial` dont on règle `roughness`** : sans lui, Babylon prend 1 (métal) ; sans carte d'environnement, un métal ne renvoie presque rien et la pierre virait au noir.
-- **Décor statique fusionné, répétitions en instances** : un objet de décor ne coûte jamais un draw call à lui seul (village fusionné par matériau, avant-postes et accessoires en un mesh peint, arbres/rochers/buissons/roseaux en instances teintées par `instancedBuffers.color`).
+- **Décor statique fusionné, répétitions en instances** : un objet de décor ne coûte jamais un draw call à lui seul (un lieu entier = un mesh taillé par `mason`, arbres, rochers et herbes en instances fines).
+- **Couleur écrite dans un shader** : à `CUSTOM_FRAGMENT_BEFORE_FOG` elle est encore en gamma (Babylon la convertit ensuite), à `CUSTOM_FRAGMENT_BEFORE_FRAGCOLOR` elle doit déjà être linéaire. S'y tromper donne une couture nette entre le ciel et la mer.
 
-### Modèles et monde (lots C et D de l'audit visuel)
-- **Modèles peints** (`paint.ts`) : couleurs par sommet sur deux matériaux partagés par scène (éclairé PBR, lumineux sans éclairage), fusion par os. Un personnage tient en une poignée de meshes, un monstre en 7 au plus, sans matériau propre. Un `StandardMaterial` sans éclairage ne rend que son émissive : émissive blanche = couleur du sommet (yeux, cristaux, flammes lisibles de nuit).
-- **Biomes** (`biomes.ts`, pur) : relief et teinte par zone, fondus sur ~8 u, sentiers par distance à une polyligne, mares et ruisseau creusés sous le plan d'eau existant (aucun mesh d'eau en plus). Le terrain passe à 64/96/128 subdivisions (basse/moyenne/haute) pour dessiner ruisseau et terrasses ; pieds et décor suivent le maillage (`World.heightAt`), pas la fonction exacte.
-- **Herbe et fleurs** : même nombre d'instances qu'avant, réparties dans une fenêtre de 10×10 cellules de 9 u autour du point visé par la caméra ; un pas de cellule ne replace qu'une rangée (`makeCellWindow`, testé).
-- **Nuit** : flaques de lumière chaude au sol (un mesh additif fusionné, visibilité < 1, allumé avec les halos), sans `PointLight` de plus.
-- **Mesures** (SwiftShader, 1280×800, caméra de jeu, ~120 monstres, meilleure de 2 passes ; avant = lot rendu seul, après = lots C et D, tous deux avec le contenu six zones de la refonte du gameplay) :
+### Le monde (île de 300 u de rayon)
+- **Terrain** (`terrain.ts`) : dalles de 60 u, maille de 1,5 / 2 / 3 u (haute / moyenne / basse), hauteurs calculées une fois. Les matières (herbe, terre, roche, sable, neige) sont mélangées par le shader à partir de deux petites textures ; l'ombre douce sous les arbres et les murs et les flaques de lumière de nuit tiennent dans une texture de plus : aucun mesh d'appoint.
+- **Eau** : mailles au ras du fond seulement là où il y en a (rivière, lacs, marais, mer) ; vagues, transparence et écume d'après la profondeur dans le shader.
+- **Végétation** (`flora.ts`) : chaque espèce est une seule géométrie dessinée en instances fines (`thinInstance`), un matériau et une texture pour toutes. Les arbres sont rangés par cases : seules celles du champ de la caméra partent au GPU. L'herbe et les fleurs remplissent une fenêtre qui suit le joueur ; un pas ne replace qu'une rangée. Vent, poussée au bord de la fenêtre et effacement des arbres placés entre la caméra et le joueur sont calculés par sommet ou par pixel, sans rien allouer.
+- **Lieux** (`village.ts`, `places.ts`) : un lieu entier (maisons, palissades, objets) est **un mesh, un matériau** : 28 000 triangles pour le village, un draw call. Ses lanternes sont un second mesh, allumé la nuit.
+- **Ciel** (`sky.ts`) : une sphère, un shader (dégradé, nuages, soleil, lune, étoiles). Sa couleur à l'horizon est exactement celle de la brume : le plan lointain (`view` du preset) ne se voit pas.
+- **Modèles** (`paint.ts`) : couleurs par sommet, un mesh à os par personnage ou par monstre, sur deux matériaux partagés (éclairé, lumineux) ; les monstres d'un même type partagent leur géométrie. Un `StandardMaterial` sans éclairage ne rend que son émissive : émissive blanche = couleur du sommet (yeux, cristaux, flammes lisibles de nuit).
+- **Monstres et PNJ éloignés** : au-delà d'environ 120 u, un PNJ n'est ni dessiné ni animé ; les monstres ne sont connus que dans la zone d'intérêt.
 
-| Preset | Draw calls avant → après | Image médiane avant → après | CPU Chrome par image avant → après |
-|---|---|---|---|
-| haute | 382–744 → 114–339 | 748–1268 → 542–921 ms | 1768–2510 → 1903–2857 ms |
-| moyenne | 374–747 → 114–339 | 504–1009 → 397–623 ms | 1138–1987 → 1305–2125 ms |
-| basse | 305–667 → 79–306 | 254–472 → 160–254 ms | 423–787 → 513–895 ms |
+**Avant / après l'agrandissement** (qualité haute, 1280×720, 12 bots, moyenne par image complète, passe d'ombres comprise ; Chrome sans écran, SwiftShader) :
 
-  Côté JS, le rendu d'une image prend 1,4 à 5 fois moins de temps et la logique 2 à 4,5 fois moins (meshes de la scène : 6 488 → 3 165 en haute, 5 706 → 2 221 en basse). Le CPU total de Chrome monte de 2 à 30 % selon la zone (il baisse au marais en basse) : c'est SwiftShader qui rastérise sur le CPU les sommets ajoutés (terrain plus fin, herbe concentrée dans le champ, deux fois plus d'arbres), un travail qui revient au GPU sur un vrai appareil — à vérifier sur un téléphone d'entrée de gamme.
+| Lieu | Appels de dessin | Triangles |
+|---|---|---|
+| village | 192 → **61** | 221 k → 171 k |
+| lisière | 322 → **65** | 293 k → 151 k |
+| bois | 169 → **53** | 193 k → 99 k |
+| landes | 156 → **84** | 190 k → 224 k |
+| falaises | 166 → **74** | 225 k → 166 k |
+| marais | 170 → **77** | 214 k → 181 k |
+| crêtes | 155 → **40** | 189 k → 55 k |
+| ruines | (nouveau) **64** | 119 k |
 
-### Mesures du lot rendu (Chrome headless + SwiftShader, 1280×800, qualité haute)
-Mêmes réserves que plus bas : SwiftShader rasterise en CPU et la machine était partagée ; les comptes (draw calls, meshes, matériaux) valent sur tout matériel, pas les durées absolues.
-- **Draw calls par image au centre du village** (ombres actives, 54 monstres apparus) : 4 529–4 729 avant (audit) → 2 667–2 901 avec le culling rétabli → **585–599** avec les ombres de contact. Meshes actifs : 3 311 → 645–653.
-- **Logique par image pendant le crépuscule** : 4 266 ms avant (audit) → **5,9–6,5 ms** sur de vraies images au début du crépuscule (5,8 ms la nuit : la transition ne coûte plus rien) ; en rejouant la boucle du crépuscule jusqu'à minuit (1 236 pas), le pire pas prend 28 ms.
-- **2 min de combat** près de bots (1 453 effets lancés) : 328 matériaux et 50 textures du début à la fin, contre +90 matériaux par seconde avant (12 327 matériaux et 3 997 textures orphelins en 7 min).
-- **Effets visibles** : la texture des effets vivants a 3 921 (arc) à 9 352 (onde) texels non transparents, contre 0 avant.
-- **Rotation de caméra** (8 orientations) : aucun mesh visible à l'écran écarté par le culling, aucune boîte englobante périmée sur 3 546 meshes.
+Le calcul par image (JS) reste du même ordre qu'avant. Aucun GPU réel n'a été utilisé : ces chiffres comparent deux versions, ils ne prédisent pas les images par seconde d'un appareil.
+
+Les trois sections suivantes ont été mesurées sur l'**ancien** décor (île de 100 u) : elles justifient les réglages, leurs valeurs absolues ne valent plus.
 
 ### Mesures faites ici (headless Chrome + SwiftShader, 1280×800)
 À prendre comme **coûts relatifs** : SwiftShader rasterise en CPU, donc la mesure est dominée par les pixels — sur un vrai GPU les valeurs absolues sont bien meilleures, les rapports restent indicatifs.
@@ -115,9 +120,9 @@ Site public (`https://stxtxm.github.io/mmorpg/`, build halos déployé, pages fr
 **Limite honnête** : aucun GPU réel n'a été utilisé ici (SwiftShader rasterise en CPU, d'où des FPS absolus très bas). Ces chiffres servent à **comparer** tailles, densités et presets, pas à prédire le FPS d'un appareil. Pour un vrai appareil : menu → Infos → « Mesurer les FPS et adapter la qualité » (le panneau Performance affiche taille d'écran, DPR, cœurs et renderer GPU pour comparer les relevés).
 
 - `prefers-reduced-motion` respecté.
-- **Textures procédurales** générées au chargement (sol, enduit, tuiles, bois, pierre, étoiles) via `DynamicTexture` : aucun asset réseau, mémoire bornée (256² ou 512²), une seule fois par monde.
-- **Vent** : instances d'herbe/feuillage animées en JS à **30 Hz** et plafonnées (520 pousses) — pas de shader custom, coût proportionnel au nombre de meshes, pas au nombre de pixels.
-- **Cycle jour/nuit** : état calculé par `client/src/daynight.ts` (**pur, testé**) ; le rendu ne fait qu'appliquer direction/intensité des lumières, teinte du ciel, opacité des étoiles et multiplicateur des lanternes. Pas de recompilation de matériaux, pas de retessellation.
+- **Textures procédurales** peintes au chargement (sols, matières du décor, feuillages, eau) dans des tableaux d'octets : aucun asset réseau, mémoire bornée (cases de 128² ou 256²), une seule fois par scène.
+- **Vent** : dans le shader des plantes et des bannières ; aucun calcul par image côté JS. Coupé avec « Animations réduites ».
+- **Cycle jour/nuit** : 14 minutes, 72 % de jour, réglé sur l'horloge du serveur (tous les joueurs voient la même heure). État calculé par `client/src/daynight.ts` (**pur, testé**), appliqué dix fois par seconde : lumières, ciel, brume, halos. La brume prend la teinte et la densité de la région. Pas de recompilation de matériaux, pas de retessellation.
 
 ## Réseau — appliqué
 - **Deux protocoles servis côte à côte** par le même moteur, choisis à la connexion : `hello.v = 2` → `welcome.v = 2`, session **v2** (section suivante) ; `hello` sans `v` (anciens clients, `tests/server-ws.mjs`, bots de playtest) → session **v1**, inchangée. Un client récent qui reçoit un `welcome` sans `v` (ancien serveur) reste sur son chemin v1.
@@ -125,7 +130,7 @@ Site public (`https://stxtxm.github.io/mmorpg/`, build halos déployé, pages fr
 - **v2** : `input` seulement quand l'intention change ; un snapshot `s` par client, 10 Hz au plus, limité à sa zone d'intérêt et à ce qui a changé.
 - `perMessageDeflate:false`, `skipUTF8Validation`. `ping`/`pong` **toutes les secondes** (pourquoi : « Tick Cloudflare et quota gratuit »).
 - **Bots habitants** : simulés côté serveur, donc **aucun coût réseau** pour eux ; ils apparaissent dans le snapshot normal. Côté CF, sans humain, ils jouent par une alarme à **0,5 Hz** (voir « Tick Cloudflare et quota gratuit ») ; `/bots/report` reste une lecture passive.
-- **Serveur autoritaire**; `applyMove` **pur partagé + testé**; tick `TICK_HZ=20`, `SPEED=6`, `WORLD_RADIUS=100`, bornes; sanitisation (NaN/Infinity/JSON/nom/chat). Le mouvement des humains est **intégré sur l'horloge** : à la réception d'un `input`, l'ancienne direction est d'abord appliquée jusqu'à maintenant, puis la nouvelle adoptée ; à chaque tick, même intégration jusqu'à maintenant (pas de 50 ms au plus, rattrapage plafonné à 250 ms). La vitesse ne dépend donc ni du nombre de messages envoyés (100 `input` par seconde ne font pas aller plus vite : testé) ni de la gigue du tick.
+- **Serveur autoritaire**; `applyMove` **pur partagé + testé**; tick `TICK_HZ=20`, `SPEED=6`, île ronde de `WORLD_RADIUS=300`, obstacles (`pushOut` : murs, troncs, rochers des lieux) ; sanitisation (NaN/Infinity/JSON/nom/chat). Le mouvement des humains est **intégré sur l'horloge** : à la réception d'un `input`, l'ancienne direction est d'abord appliquée jusqu'à maintenant, puis la nouvelle adoptée ; à chaque tick, même intégration jusqu'à maintenant (pas de 50 ms au plus, rattrapage plafonné à 250 ms). La vitesse ne dépend donc ni du nombre de messages envoyés (100 `input` par seconde ne font pas aller plus vite : testé) ni de la gigue du tick.
 - **Entrées réseau bornées** (moteur, donc Node et CF) : message > 4096 caractères ou JSON invalide ignoré et compté (`perf.wsInvalidMsgs`), **120 messages/s** par connexion (`perf.wsRateLimited`). Adaptateurs : `hello` exigé sous 10 s, plafond de connexions (`1013` « Serveur plein ») ; Node ajoute `maxPayload` 4096 et un battement de cœur `ws` de 30 s.
 - **Sauvegardes (Node)** : la salve périodique de 300 profils modifiés bloquait la boucle de 28 à 94 ms (mesuré) ; les profils sont maintenant écrits 2 par tick (`profileQueue` dans `server.ts`, 300 profils en 7,5 s), la sauvegarde finale (déconnexion, arrêt) restant immédiate. Le rapport `/bots/report` (et `/health`) est sérialisé au plus une fois par seconde.
 - `state` inclut `tick`, `serverTime`; joueur `ackSeq`. `welcome` (envoyé **après** `hello`) porte le catalogue statique et la progression perso ; `progress`/`toast`/`chat` sont ponctuels. Les répliques des bots dans le chat sont plafonnées à une ligne toutes les 20 s pour tout le monde : 200 bots ne noient pas le chat.
@@ -151,23 +156,21 @@ Un seul type de message, `s`, par client, au plus 10 fois par seconde (un tick s
 - Positions arrondies à 0,01 u, rotation à 0,01 rad, PV entiers ; `hp <= 0` signifie mort (un vivant montre toujours au moins 1 PV).
 - **Delta** : chaque entité porte un numéro de version, incrémenté quand son tuple arrondi change ; le serveur retient, par client, la dernière version envoyée. Une entité inchangée n'est jamais renvoyée, et WebSocket étant fiable et ordonné il n'y a aucun rafraîchissement périodique. Quand seule la position a changé (joueur qui marche tout droit, monstre qui erre), le tuple est **court** : `[id, x, z]`, ~20 octets au lieu de ~30. Les tuples sont sérialisés une fois par entité, puis assemblés par client.
 - **`me`** n'est envoyé que si un champ autre que `ackMs` a changé. Un joueur immobile dans une zone calme ne reçoit donc que le `pong` : une trentaine d'octets par seconde.
-- **Zone d'intérêt** : disque centré **16 u devant le joueur** (vers −Z, là où regarde la caméra fixe), entrée à **45 u**, sortie à **52 u** (hystérésis : pas de clignotement au bord). Grille spatiale de 32 u de côté (7 × 7 cellules), reconstruite à chaque snapshot.
-- **Plafond de foule** : 48 joueurs et 40 monstres suivis par client, les plus proches d'abord. Plafond atteint, le choix est revu toutes les 0,5 s (clients étalés sur les ticks) et une entité suivie ne cède sa place qu'à une entité nettement plus proche (80 % de sa distance), pour éviter le va-et-vient.
+- **Zone d'intérêt** : disque centré **28 u devant le joueur** (vers −Z, là où regarde la caméra fixe), entrée à **60 u**, sortie à **68 u** (hystérésis : pas de clignotement au bord). Grille spatiale de 32 u de côté (7 × 7 cellules), reconstruite à chaque snapshot.
+- **Plafond de foule** : 48 joueurs et 40 monstres suivis par client, les plus proches du joueur d'abord (pas du centre du disque : ses voisins passent avant l'horizon). Plafond atteint, le choix est revu toutes les 0,5 s (clients étalés sur les ticks) et une entité suivie ne cède sa place qu'à une entité nettement plus proche (80 % de sa distance), pour éviter le va-et-vient.
 - **Dégâts** (`d`) : ceux dont le client est l'attaquant ou la cible partent dès la fin du tick (20 Hz) ; ceux des voisins (même disque) sont joints au snapshot suivant, 24 au plus par envoi. Raison : un envoi coûte au serveur un temps fixe quel que soit son poids (voir « Profil »), donc un message de plus par tick et par client double la facture en foule.
 - **`welcome` v2** : `players` ne contient que soi, `online` donne le nombre de joueurs connectés ; ni `join` ni `leave`, les voisins arrivent par `pn`. `progress`, `toast`, `chat` et `pong` sont inchangés.
 - **Carte du monde** : elle ne montre plus que les monstres de la zone d'intérêt (les seuls que le client connaisse) ; la liste des types de monstres par zone, qui vient du catalogue, reste complète.
 
-**Ce que voit la caméra, vérifié dans le client** (champ vertical de 0,8 rad, caméra à `0,62 d` de haut et `0,78 d` en retrait, `d` = réglage « Distance caméra » de 10 à 26, 20 par défaut ; brouillard exponentiel de densité 0,0055) :
+**Ce que voit la caméra** (`client/src/camera.ts` : champ vertical de 0,9 rad, plongée de 13° au plus près à 30° au plus loin) : l'horizon est dans l'image, c'est donc la zone d'intérêt qui borne ce qu'on voit vivre. À la distance par défaut (20), elle couvre toute la largeur de l'écran jusqu'à cette distance devant le joueur, et son axe jusqu'à 88 u :
 
-| Réglage | Sol visible derrière / devant le joueur | Demi-largeur au fond | Coin le plus lointain, depuis le centre du disque | Brouillard au fond |
-|---|---|---|---|---|
-| `d` = 20, écran 16:9 (défaut) | 8 u / 40 u | 39 u | 46 u | 9 % |
-| `d` = 20, téléphone en portrait | 10 u / 46 u | 12 u | 32 u | 13 % |
-| `d` = 20, écran 21:9 | 8 u / 40 u | 52 u | 57 u | 9 % |
-| `d` = 26 (maximum), 16:9 | 11 u / 48 u | 48 u | 58 u | 14 % |
-| `d` = 10 (minimum), 16:9 | 4 u / 29 u | 26 u | 29 u | 4 % |
+| Écran | Toute la largeur couverte jusqu'à | Avant (16 / 45 / 52 u) |
+|---|---|---|
+| 16:9 | 49 u devant | 32 u |
+| 21:9 | 36 u devant | 22 u |
+| Téléphone en portrait | 83 u devant | 57 u |
 
-Au réglage par défaut le disque couvre tout l'écran (le brouillard ne cache rien à ces distances : c'est bien la zone d'intérêt, pas lui, qui borne ce qu'on voit). **Limite assumée** : en 21:9 ou caméra reculée au maximum, les deux coins supérieurs de l'écran dépassent le disque ; une créature y apparaît en entrant dans la zone au lieu d'être visible de plus loin. Élargir le rayon pour ces réglages coûterait du débit à tout le monde.
+Au bord, un monstre d'un mètre fait une dizaine de pixels de haut en 1080p ; il y grandit en un quart de seconde (`growIn`) au lieu de surgir. Coût de l'élargissement, moteur seul : 0,26 → 0,32 ms de CPU par pas à un joueur, inchangé à 300 joueurs (le plafond de 48 + 40 entités décide), et 0,2 à 0,9 Ko/s de plus par client.
 
 ### Ce que le client envoie
 - **Intention quantifiée** : 32 directions et 3 allures (0,5 / 0,75 / 1 ; en dessous de 25 % de la course du stick, c'est l'arrêt). `input` ne part que si l'intention quantifiée **change**, au plus 10 fois par seconde (la dernière intention en attente part au créneau suivant) ; un arrêt part tout de suite. Direction tenue ou joueur à l'arrêt : aucun `input`.
@@ -175,8 +178,8 @@ Au réglage par défaut le disque couvre tout l'écran (le brouillard ne cache r
 
 ### Prédiction et interpolation (client v2)
 - Le client prédit avec la **dernière intention envoyée** (pas l'entrée brute), image par image : il intègre exactement ce que le serveur intègre. Le personnage regarde et s'anime selon cette intention.
-- À chaque bloc `me`, il repart de la position du serveur et rejoue son historique `{seq, dx, dz, t0}` : l'entrée accusée (`ackSeq`) moins la durée que le serveur lui a déjà appliquée (`ackMs`), puis les suivantes jusqu'à maintenant, par pas de 50 ms et avec les mêmes frontières de zones. C'est **exact sous latence constante** ; la gigue donne une erreur bornée par gigue × vitesse, que le lissage existant absorbe (vérifié face au vrai moteur, `tests/sync-v2.test.ts`). Écart de plus de 2 u (réapparition) : recalage immédiat. Mort, réapparition ou `welcome` : historique vidé et intention remise à zéro ; si une touche est encore tenue, l'image suivante renvoie une entrée. Une entrée jamais accusée n'est rejouée qu'une seconde : si le serveur ne l'a pas reçue, la prédiction ne s'emballe pas.
-- Les autres entités sont affichées **150 ms en arrière sur l'horloge du serveur** : chaque échantillon porte `ts`, le décalage d'horloge est le minimum glissant sur 5 s de `performance.now() − ts` (le trajet le plus rapide observé). Pas d'extrapolation : une entité absente d'un snapshot n'a pas bougé (« maintien » : quand elle repart, une copie de sa dernière position est insérée un intervalle avant le nouvel échantillon, sinon elle glisserait lentement depuis son ancienne position).
+- À chaque bloc `me`, il repart de la position du serveur et rejoue son historique `{seq, dx, dz, t0}` : l'entrée accusée (`ackSeq`) moins la durée que le serveur lui a déjà appliquée (`ackMs`), puis les suivantes jusqu'à maintenant, par pas de 50 ms et avec les mêmes frontières de zones. C'est **exact sous latence constante** ; la gigue donne une erreur bornée par gigue × vitesse, absorbée en douceur : la prédiction s'affiche tout de suite, l'écart de correction (`drift` dans `main.ts`) se résorbe en ~0,1 s sans retarder le personnage (vérifié face au vrai moteur, `tests/sync-v2.test.ts`). Écart de plus de 2 u (réapparition) : recalage immédiat. Mort, réapparition ou `welcome` : historique vidé et intention remise à zéro ; si une touche est encore tenue, l'image suivante renvoie une entrée. Une entrée jamais accusée n'est rejouée qu'une seconde : si le serveur ne l'a pas reçue, la prédiction ne s'emballe pas.
+- Les autres entités sont affichées **un peu en arrière sur l'horloge du serveur** (`RenderDelay`) : un intervalle de snapshot plus la gigue mesurée, 120 ms sur un bon réseau, 400 ms au plus sur un mauvais. Le retard glisse (il s'allonge de 200 ms par seconde au plus, se réduit de 60) : personne ne saute. Une entité dont le prochain snapshot tarde est prolongée 150 ms au plus, puis attend. Détail : chaque échantillon porte `ts`, le décalage d'horloge est le minimum glissant sur 5 s de `performance.now() − ts` (le trajet le plus rapide observé). Une entité absente d'un snapshot n'a pas bougé (« maintien » : quand elle repart, une copie de sa dernière position est insérée un intervalle avant le nouvel échantillon, sinon elle glisserait lentement depuis son ancienne position).
 
 ### Mesures (test de charge, serveur Node)
 Méthode : `npm run loadtest` (`docs/TESTING.md`) : serveur Node construit et clients WebSocket simulés dans un autre processus, sur la même machine, en boucle locale. Chaque client change de direction toutes les 1 à 3 s et attaque toutes les ~0,7 s sans arrêt (pire cas pour le débit montant). Machine : i5-7500 (4 cœurs, 3,4 GHz), Node 22, **partagée avec d'autres travaux : charge de 14 à 18 pendant ces mesures (2026-12-13)**, ce qui gonfle surtout les temps murs. Fenêtre de 12 s, meilleure de 3 passes (CPU par tick le plus bas, étendue entre parenthèses). « Tick (mur) » : durée moyenne du pas mesurée par le serveur (`tickAvgMs`) ; « CPU par tick » : temps CPU du processus serveur divisé par le nombre de ticks (moteur, sérialisation, envois, réceptions et GC compris).
@@ -246,6 +249,19 @@ Mesuré en local (`wrangler dev`, 95 s de jeu d'un humain qui marche, 1 833 éta
 | Tick 20 Hz, 300 humains v2 + 200 bots, groupés | 4,4 à 4,8 ms | 5,9 à 6,2 ms |
 | Tick 20 Hz, 300 humains v2 + 200 bots, dispersés | 4,1 à 4,6 ms | 5,9 à 6,5 ms |
 
+**Avant et après le grand monde** (31 décembre 2026 : ancien et nouveau moteur lancés en même temps sur la même machine, CPU du processus par pas, octets envoyés à chaque joueur) :
+
+| Régime | CPU par pas | Descendant par joueur |
+|---|---|---|
+| 1 humain v2, 3 bots | 0,28 → 0,28 ms | 6,2 → 2,8 Ko/s |
+| 60 humains v2, dispersés sur l'île | 0,98 → 1,42 ms | 4,8 → 2,9 Ko/s |
+| 300 humains v2, groupés | 6,06 → 4,79 ms | 17,2 → 10,8 Ko/s |
+| 300 humains v2 + 200 bots, groupés | 8,13 → 6,47 ms | 17,0 → 10,9 Ko/s |
+| 300 humains v2 + 200 bots, dispersés | 8,82 → 6,26 ms | 15,9 → 11,8 Ko/s |
+| Alarme « bots seuls », 3 bots, pas de 2 s | 2,59 → 1,51 ms | aucun envoi |
+
+Avec de vraies sockets (`npm run loadtest`, 300 clients v2 + 200 bots groupés, les deux serveurs en même temps, moyenne de 3 passes) : 18,9 → 14,0 ms de CPU par tick, 14,3 → 9,6 Ko/s par client, aucune déconnexion.
+
 Le calcul des règles n'est donc pas le frein pour des centaines de joueurs : c'était le **protocole** (en v1, à 500 joueurs, un `state` JSON pèse ~107 Ko, soit ~2 Mo/s **par client connecté**), ce que traite le protocole v2 ci-dessus ; ce qui reste, c'est le coût fixe de chaque envoi (« Profil »).
 
 ## Synchronisation — `client/src/net/sync.ts` (pur, testé)
@@ -255,7 +271,7 @@ Le calcul des règles n'est donc pas le frein pour des centaines de joueurs : c'
 ## Limites honnêtes (non sur-ventes)
 - **Convergence vers le serveur**, **pas parité bit-exacte** : en v2, client et serveur intègrent la même intention sur l'horloge, la prédiction est exacte sous latence constante et l'erreur reste bornée par gigue × vitesse (absorbée par le lissage) ; en v1, le client prédit par envoi (`dt=sendDt`) et la réconciliation corrige un micro-jitter. `applyMove` est **identique** (testé).
 - **`ackSeq`=reçu/servi**, pas un replay par-`seq` strict côté serveur : le serveur intègre la dernière intention reçue sur l'horloge (WebSocket ne perd aucun message ; un message retardé décale le virage, ce que corrige le bloc `me` suivant).
-- **Perf rendu non mesurée dans un vrai navigateur** ici ; pas de profilage GPU. Bundle : chunk principal **~1,8 Mo** (~0,45 Mo gzip), precache **~2,5 Mio** (imports profonds Babylon, voir plus haut). *CI vérifie build+tests, pas FPS.*
+- **Perf rendu non mesurée dans un vrai navigateur** ici ; pas de profilage GPU. Bundle : chunk principal **~2,2 Mo** (~0,6 Mo gzip, dont 0,47 Mo de code du jeu avant compression), precache **~3 Mio** (imports profonds Babylon, voir plus haut) ; aucun modèle ni texture à télécharger. *CI vérifie build+tests, pas FPS.*
 - **Reconnexion simple** (handshake 10 s, backoff 1→8 s, `hello` rejoué) : la progression et la position reviennent par le jeton du personnage (sauvegarde serveur), mais les mobs et le combat en cours ne sont pas rejoués ; pas de rewind/lag-compensation, pas de rooms.
 - **Perf graphique** : la qualité (basse/moyenne/haute) pilote densité/subdivisions/ombres ; FPS réels dépendants du GPU, non mesurés en CI (seul le build est vérifié). 
 - **Scaling serveur** : 1 room monde, pas de sharding ; zone d'intérêt et delta en v2, mais les sessions v1 reçoivent toujours le snapshot complet (à éviter au-delà de quelques dizaines de joueurs) ; mesures plus haut.

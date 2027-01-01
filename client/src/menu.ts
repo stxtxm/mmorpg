@@ -1,12 +1,13 @@
-// Menu DANS le jeu : reprendre, retour à la sélection de personnages, réglages affichage/caméra,
-// remap clavier, infos live (FPS, ping, joueurs, position, boss). Overlay DOM accessible (ARIA, focus).
+// Menu du jeu (Échap) : reprendre, réglages, touches, état de la partie, notes de patch.
+// Même langage visuel que le HUD (hud-styles.ts) ; dialogue accessible (ARIA, focus, clavier).
 
 import type { GameSettings, Quality } from './settings';
 import { QUALITY_PRESETS, clampCam } from './settings';
 import type { KeyAction, Keymap } from './input';
 import { backClose, backOpen, keyLabel } from './input';
-import { renderPatchNotes } from './patchnotes';
+import { escapeText, icon, THEME_CSS, useStyle, type IconId } from './hud-styles';
 import { leaderboardHtml, type LeaderboardView } from './leaderboard';
+import { renderPatchNotes } from './patchnotes';
 import patchNotesMd from '../../PATCH_NOTES.md?raw';
 
 export interface MenuStats {
@@ -18,7 +19,6 @@ export interface MenuStats {
   players: number;
   x: number;
   z: number;
-  boss: string | null;
   quality: Quality;
   timeOfDay: string;
   screen?: string;      // taille d'écran + pixel ratio (comparer les mesures entre appareils)
@@ -37,120 +37,73 @@ export interface MenuOptions {
   onReconnect(): void;
   onFullscreen(): void;
   onMeasure(): void;   // mesure le FPS réel et adapte la qualité
-  onLeaderboardRequest?(): void; // demande le tableau d'honneur (rafraîchi à l'ouverture et lentement)
-  onHome?: () => void; // ouvre la feuille du Foyer personnel
+  onLeaderboardRequest(): void; // demande le tableau d'honneur (réponse : setLeaderboard)
+  onHome(): void; // ouvre la feuille du foyer
 }
 
-const STYLE_ID = 'menu-styles';
 const CSS = `
-#game-menu{position:fixed;inset:0;z-index:40;display:flex;align-items:flex-start;justify-content:center;
-  background:radial-gradient(120% 120% at 50% 0%, rgba(12,18,36,.94) 0%, rgba(4,6,14,.97) 100%);
-  color:#f4f6fb;font-family:system-ui,sans-serif;overflow:auto;
-  padding:max(16px,env(safe-area-inset-top)) max(12px,env(safe-area-inset-right)) max(16px,env(safe-area-inset-bottom)) max(12px,env(safe-area-inset-left))}
+#game-menu{
+  position:fixed;inset:0;z-index:40;display:grid;grid-template:minmax(0,1fr)/minmax(0,1fr);place-items:center;color:var(--text);font:15px/1.5 var(--sans);
+  padding:max(10px,env(safe-area-inset-top)) max(10px,env(safe-area-inset-right)) max(10px,env(safe-area-inset-bottom)) max(10px,env(safe-area-inset-left));
+  background:radial-gradient(90% 90% at 50% 45%,rgba(14,8,4,.66),rgba(6,3,1,.9));
+}
 #game-menu[hidden]{display:none}
-#game-menu .panel{width:min(760px,100%);margin:auto;background:rgba(9,14,28,.96);border:1px solid rgba(255,255,255,.16);
-  border-radius:16px;padding:16px;box-shadow:0 24px 60px rgba(0,0,0,.55)}
-#game-menu h2{margin:0 0 4px;font-size:22px;text-align:center}
-#game-menu .sub{text-align:center;opacity:.75;font-size:13px;margin:0 0 12px}
-/* Onglets et ✕ restent visibles quand le contenu défile : on peut fermer depuis n'importe quel onglet. */
-#game-menu .bar{position:sticky;top:0;z-index:2;display:flex;align-items:flex-start;gap:8px;
-  margin:0 -16px 12px;padding:6px 16px;background:rgba(9,14,28,.97)}
-#game-menu .tabs{display:flex;gap:6px;flex-wrap:wrap;flex:1;min-width:0;justify-content:center}
-#game-menu .close{flex:none;width:44px;height:44px;border-radius:12px;cursor:pointer;
-  border:1px solid rgba(255,255,255,.22);background:rgba(255,255,255,.06);color:#fff;font-size:18px}
-#game-menu .close:hover{background:rgba(255,255,255,.14)}
-#game-menu .tabs button{min-height:44px;border-radius:10px;border:1px solid rgba(255,255,255,.22);
-  background:rgba(255,255,255,.06);color:#fff;padding:8px 14px;cursor:pointer;font-size:14px}
-#game-menu .tabs button[aria-selected="true"]{background:#2e6bff;border-color:#2e6bff;font-weight:700}
-#game-menu fieldset{border:1px solid rgba(255,255,255,.14);border-radius:12px;padding:10px 12px;margin:0 0 12px}
-#game-menu legend{padding:0 6px;font-size:13px;opacity:.85;letter-spacing:.02em;text-transform:uppercase}
-#game-menu .row{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:6px 0;flex-wrap:wrap}
-/* Rangées « libellé + contrôle » : grille, donc le contrôle reste TOUJOURS à droite
-   (en flex-wrap, un libellé long le renvoyait seul sur la ligne suivante à gauche). */
-#game-menu .row.split,#game-menu .row.toggle{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:12px}
-#game-menu .row.split select{width:auto;min-width:130px}
-#game-menu .row > .label{font-size:14px;cursor:pointer;min-width:0}
-#game-menu .row small{display:block;opacity:.65;font-size:12px;font-weight:400}
-#game-menu select,#game-menu input[type=range]{min-height:44px;border-radius:8px;background:#0b1020;color:#fff;
-  border:1px solid rgba(255,255,255,.28);padding:6px 8px;font-size:14px}
-#game-menu input[type=range]{min-width:180px;padding:0}
-/* Interrupteur : l'input couvre la pastille (≥44px de haut), le rail n'est que le
-   visuel — un checkbox natif de 22px était une cible ratée au doigt. */
-#game-menu .switch{position:relative;display:inline-flex;align-items:center;justify-content:flex-end;
-  flex:none;width:52px;height:44px;justify-self:end}
-#game-menu .switch input{position:absolute;inset:0;width:100%;height:100%;margin:0;opacity:0;cursor:pointer}
-#game-menu .switch .track{position:relative;width:46px;height:26px;border-radius:999px;
-  background:rgba(255,255,255,.16);border:1px solid rgba(255,255,255,.3);
-  transition:background .15s,border-color .15s}
-#game-menu .switch .track::after{content:'';position:absolute;left:3px;top:50%;transform:translateY(-50%);
-  width:20px;height:20px;border-radius:50%;background:#fff;box-shadow:0 1px 3px rgba(0,0,0,.45);
-  transition:left .15s}
-#game-menu .switch input:checked + .track{background:#2e6bff;border-color:#2e6bff}
-#game-menu .switch input:checked + .track::after{left:21px}
-#game-menu .switch input:focus-visible + .track{outline:3px solid #ffd24d;outline-offset:2px}
-#game-menu .grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:8px}
-#game-menu .stat{background:rgba(255,255,255,.05);border:1px solid rgba(255,255,255,.12);border-radius:10px;padding:8px 10px}
-#game-menu .stat b{display:block;font-size:18px}
-#game-menu .stat span{font-size:12px;opacity:.7}
-#game-menu .actions{display:grid;gap:8px;grid-template-columns:1fr}
-#game-menu .actions button{min-height:48px;border-radius:10px;border:none;font-size:15px;font-weight:600;cursor:pointer;color:#fff}
-#game-menu .primary{background:#2e7d32}
-#game-menu .danger{background:#a5342c}
-#game-menu .neutral{background:#334155}
-#game-menu .keys{display:grid;gap:6px}
-#game-menu .key-row{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:4px 0}
-#game-menu .key-row button{min-height:44px;min-width:96px;border-radius:8px;border:1px solid rgba(255,255,255,.28);
-  background:rgba(255,255,255,.07);color:#fff;cursor:pointer;font-size:13px}
-#game-menu .key-row button.capturing{background:#b7791f;border-color:#ffd24d}
-#game-menu button:focus-visible{outline:3px solid #ffd24d;outline-offset:2px}
-#game-menu .note{font-size:12px;opacity:.65;margin:8px 0 0;text-align:center}
-#game-menu .measure{width:100%;margin-top:4px;min-height:48px;border-radius:10px;border:none;background:#334155;
-  color:#fff;font-weight:600;font-size:15px;cursor:pointer}
-#game-menu .measure[disabled]{opacity:.6;cursor:progress}
-#game-menu .combatlog{list-style:none;margin:0;padding:0;display:grid;gap:4px;max-height:220px;overflow:auto;
-  font-size:13px;font-variant-numeric:tabular-nums}
-#game-menu .combatlog li{background:rgba(255,255,255,.05);border-left:3px solid rgba(255,255,255,.25);
-  border-radius:6px;padding:4px 8px}
-#game-menu .combatlog li:first-child{border-left-color:#ffd24d}
-#game-menu .board{list-style:none;margin:0;padding:0;display:grid;gap:6px}
-#game-menu .board-row{display:grid;grid-template-columns:auto minmax(0,1fr) auto;align-items:center;gap:10px;min-height:48px;
-  padding:8px 10px;background:rgba(255,255,255,.05);border:1px solid rgba(255,255,255,.12);border-radius:10px}
-#game-menu .board-row.me{border-color:#ffd24d;background:rgba(255,210,77,.1)}
-#game-menu .board-rank{min-width:1.5em;text-align:right;font-weight:700;opacity:.7;font-variant-numeric:tabular-nums}
-#game-menu .board-who{min-width:0;overflow-wrap:anywhere}
-#game-menu .board-who small{display:block;opacity:.72;font-size:12px;font-weight:400}
-#game-menu .board-you{display:inline-block;padding:1px 6px;border-radius:999px;background:#ffd24d;color:#1a1a1a;
-  font-size:11px;font-weight:700;vertical-align:middle}
-#game-menu .board-xp{font-size:12px;opacity:.75;white-space:nowrap;font-variant-numeric:tabular-nums}
-@media (min-width:640px){#game-menu .actions{grid-template-columns:1fr 1fr}}
-/* --- Étroit (même seuil que les feuilles du HUD) : panneau ancré en bas, pleine largeur.
-   À partir de 600 px (paysage, tablette, bureau) : carte centrée, quel que soit le pointeur. --- */
-@media (max-width:599px){
-  #game-menu{align-items:flex-end;padding:0}
-  #game-menu .panel{
-    box-sizing:border-box;width:100%;max-height:94vh;overflow:auto;margin:0;
-    border-radius:20px 20px 0 0;border-left:none;border-right:none;border-bottom:none;
-    padding:16px max(14px,env(safe-area-inset-right)) calc(16px + env(safe-area-inset-bottom)) max(14px,env(safe-area-inset-left));
-  }
-  #game-menu h2{font-size:20px}
-  #game-menu .sub{font-size:12px;margin-bottom:8px}
-  #game-menu .bar{margin:0 -14px 10px;padding:6px 14px}
-  #game-menu .tabs{justify-content:flex-start;flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none}
-  #game-menu .tabs::-webkit-scrollbar{display:none}
-  #game-menu .tabs button{flex:none}
+#game-menu .panel{box-sizing:border-box;width:min(880px,100%);height:min(640px,100%);display:grid;grid-template:auto minmax(0,1fr)/auto minmax(0,1fr)}
+#game-menu header{grid-column:1/-1;display:flex;align-items:center;gap:12px;padding:2px 4px 10px;border-bottom:1px solid rgba(185,143,69,.5)}
+#game-menu header div{flex:1}
+#game-menu h2{margin:0;font:700 22px/1.2 var(--serif);color:var(--brass-hi)}
+#game-menu .sub{margin:0;font-size:13px;color:var(--dim)}
+#game-menu .ui-tabs{flex-direction:column;width:190px;padding:14px 14px 4px 4px;overflow:auto}
+#game-menu .ui-tabs button{justify-content:flex-start}
+#game-menu #menu-body{min-height:0;overflow:auto;overscroll-behavior:contain;padding:14px 10px 10px 18px;border-left:1px solid rgba(185,143,69,.28);scrollbar-color:var(--brass-lo) transparent;scrollbar-width:thin}
+#game-menu fieldset{min-width:0;border:0;padding:0;margin:0 0 22px}
+#game-menu :is(legend,h3){padding:0;margin:0 0 4px;font:700 18px/1.3 var(--serif);color:var(--brass-hi)}
+#game-menu .note{margin:8px 0 0;font-size:14px;color:var(--dim);max-width:66ch}
+#game-menu .board{display:grid;gap:5px;margin:12px 0 0;padding:0;list-style:none}
+#game-menu .board-row{display:grid;grid-template-columns:36px minmax(0,1fr) auto;align-items:center;gap:12px;min-height:52px;padding:5px 14px 5px 8px;border-radius:7px;background:rgba(0,0,0,.26);box-shadow:inset 0 0 0 1px rgba(185,143,69,.32)}
+#game-menu .board-row.me{background:rgba(255,226,170,.09);box-shadow:inset 0 0 0 2px var(--brass-hi)}
+#game-menu .board-rank{display:grid;place-items:center;box-sizing:border-box;height:36px;border:2px solid transparent;border-radius:50%;font:700 17px/1 var(--serif);color:var(--dim)}
+#game-menu .board-row:nth-child(-n+3) .board-rank{color:#fff3d6;background:linear-gradient(#33241a,#33241a) padding-box,var(--ring) border-box}
+#game-menu .board-who b{font:700 17px/1.2 var(--serif);overflow-wrap:anywhere}
+#game-menu .board-who small{display:block;font-size:13px;color:var(--dim)}
+#game-menu .board-you{margin-left:4px;padding:1px 8px;border-radius:99px;font-size:12px;font-weight:700;color:#2a1b0f;background:var(--brass-hi)}
+#game-menu .board-xp{font-size:13px;color:var(--dim);white-space:nowrap;font-variant-numeric:tabular-nums}
+#game-menu .actions{display:grid;gap:10px;width:min(400px,100%);margin:8px auto 0}
+#game-menu .actions .ui-btn{min-height:52px;font-size:17px}
+#game-menu .actions .danger{margin-top:14px}
+/* Réglage : libellé à gauche, contrôle toujours à droite. */
+#game-menu .row{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:4px 16px;padding:6px 2px;border-bottom:1px solid rgba(185,143,69,.18)}
+#game-menu .row label{cursor:pointer}
+#game-menu .row small{display:block;font-size:13px;line-height:1.4;color:var(--dim)}
+#game-menu input[type=range]{width:min(240px,34vw);height:44px;margin:0;accent-color:#e2b659;cursor:pointer}
+#game-menu .keys{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(250px,100%),1fr));gap:0 26px}
+#game-menu .keys .ui-btn{min-width:104px;font-family:var(--sans);font-size:14px}
+#game-menu .keys .capturing{color:#23160a;text-shadow:none;background:linear-gradient(180deg,#f0cf85,#c4973f)}
+#game-menu .stats{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:8px;margin:6px 0 0}
+#game-menu .stats div{display:flex;flex-direction:column-reverse;padding:8px 12px;border-radius:7px;background:rgba(0,0,0,.26);box-shadow:inset 0 0 0 1px rgba(185,143,69,.3)}
+#game-menu .stats dt{font-size:13px;color:var(--dim)}
+#game-menu .stats dd{margin:0;font-weight:700;overflow-wrap:anywhere;font-variant-numeric:tabular-nums}
+#game-menu .combatlog{list-style:none;margin:6px 0 0;padding:0;font-size:14px;font-variant-numeric:tabular-nums}
+#game-menu .combatlog li{padding:3px 2px;border-bottom:1px solid rgba(185,143,69,.18)}
+#game-menu .patch h3{margin:20px 0 4px;font-size:16px}
+#game-menu .patch h3:first-child{display:none} /* le titre du fichier : l'onglet le dit déjà */
+#game-menu .patch ul{margin:0;padding-left:20px}
+#game-menu .patch li{margin:5px 0;font-size:14px;overflow-wrap:anywhere}
+#game-menu code{font-size:.93em;color:#e9c98a}
+@media (max-width:699px){
+  #game-menu .panel{grid-template:auto auto minmax(0,1fr)/minmax(0,1fr)}
+  #game-menu .ui-tabs{flex-direction:row;width:auto;padding:10px 0 0}
+  #game-menu .ui-tabs button{padding:0 12px}
+  #game-menu .ui-tabs .ic{display:none}
+  #game-menu #menu-body{padding:14px 4px 8px;border-left:0}
 }
-/* --- Doigt ou petit écran : cibles et textes plus grands --- */
-@media (max-width:599px),(pointer:coarse){
-  #game-menu .actions button{min-height:52px;font-size:16px}
-  #game-menu .row{padding:8px 0;gap:10px}
-  #game-menu .row > .label{font-size:15px}
-  #game-menu select{font-size:16px;min-width:0;flex:1}
-  #game-menu input[type=range]{width:100%;min-width:0}
-  #game-menu .grid{grid-template-columns:1fr 1fr}
-  #game-menu .combatlog{max-height:38vh;-webkit-overflow-scrolling:touch}
-  #game-menu .key-row button{min-height:46px}
+@media (max-width:599px),(max-height:500px){
+  #game-menu{padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left)}
+  #game-menu .panel{width:100%;height:100%;border-width:12px}
+  #game-menu .sub{display:none}
+  #game-menu header{padding-bottom:7px}
+  #game-menu .actions{margin-top:0}
 }
-@media (prefers-reduced-motion:reduce){#game-menu *{transition:none!important;animation:none!important}}
 `;
 
 const ACTION_LABELS: Record<KeyAction, string> = {
@@ -162,28 +115,29 @@ const ACTION_LABELS: Record<KeyAction, string> = {
   skill: 'Compétence',
   dodge: 'Esquive',
   potion: 'Potion',
-  interact: 'Parler',
+  interact: 'Parler, franchir, entrer',
   journal: 'Journal',
   chat: 'Chat',
   map: 'Carte',
   home: 'Foyer',
 };
 
+const QUALITY_LABELS: Record<Quality, string> = { low: 'Basse', medium: 'Moyenne', high: 'Haute' };
+const MEASURE_LABEL = 'Mesurer et adapter';
+
 export class Menu {
   private root: HTMLElement;
   private tab: 'game' | 'display' | 'controls' | 'honor' | 'info' | 'notes' = 'game';
   private board: LeaderboardView | null = null;
   private boardTimer = 0;
-  private stats: MenuStats = { fps: 0, p95Ms: 0, lastMeasure: '', ping: -1, online: false, players: 0, x: 0, z: 0, boss: null, quality: 'medium', timeOfDay: 'Jour', combatLog: [] };
-  private capturing: KeyAction | null = null;
+  private stats: MenuStats = { fps: 0, p95Ms: 0, lastMeasure: '', ping: -1, online: false, players: 0, x: 0, z: 0, quality: 'medium', timeOfDay: 'Jour', combatLog: [] };
   private keyCaptureHandler: ((e: KeyboardEvent) => void) | null = null;
   private wasFocused: HTMLElement | null = null;
   private onBack = (): void => this.close();
 
   constructor(mount: HTMLElement, private opts: MenuOptions) {
-    if (!document.getElementById(STYLE_ID)) {
-      const s = document.createElement('style'); s.id = STYLE_ID; s.textContent = CSS; document.head.appendChild(s);
-    }
+    useStyle('ui-theme', THEME_CSS);
+    useStyle('menu-styles', CSS);
     this.root = document.createElement('div');
     this.root.id = 'game-menu';
     this.root.setAttribute('role', 'dialog');
@@ -209,14 +163,13 @@ export class Menu {
     backOpen(this.onBack);
     document.getElementById('hud')?.toggleAttribute('inert', true); // Tab ne sort plus du menu vers le HUD
     this.render();
-    if (this.tab === 'honor') this.opts.onLeaderboardRequest?.();
-    this.root.querySelector<HTMLButtonElement>('.tabs button')?.focus();
+    this.root.querySelector<HTMLButtonElement>('[aria-selected="true"]')?.focus();
   }
 
   close(): void {
     if (this.root.hidden) return;
     this.stopCapture();
-    this.stopBoardTimer();
+    clearInterval(this.boardTimer);
     this.root.hidden = true;
     this.root.innerHTML = '';
     backClose(this.onBack);
@@ -245,12 +198,21 @@ export class Menu {
     if (this.isOpen && this.tab === 'info') this.paintInfo();
   }
 
-  dispose(): void { this.stopCapture(); this.stopBoardTimer(); this.root.remove(); }
+  dispose(): void { this.stopCapture(); clearInterval(this.boardTimer); this.root.remove(); }
 
-  /** Met à jour le tableau d'honneur reçu du serveur (repeint seulement si l'onglet est ouvert). */
+  /** Tableau d'honneur reçu du serveur. */
   setLeaderboard(entries: LeaderboardView['entries'], online: number): void {
     this.board = { entries, online };
-    if (this.isOpen && this.tab === 'honor') this.paintHonor();
+    const host = this.root.querySelector('#menu-honor-host');
+    if (host) host.innerHTML = leaderboardHtml(this.board);
+  }
+
+  /** Demandé à l'ouverture de l'onglet Honneur, puis toutes les 5 s tant qu'il reste affiché. */
+  private syncBoard(): void {
+    clearInterval(this.boardTimer);
+    if (this.tab !== 'honor') return;
+    this.opts.onLeaderboardRequest();
+    this.boardTimer = window.setInterval(() => this.opts.onLeaderboardRequest(), 5000);
   }
 
   // ---------------------------------------------------------------------
@@ -260,217 +222,158 @@ export class Menu {
    */
   private render(keep = false): void {
     const s = this.opts.settings;
-    const top = keep ? this.root.querySelector('.panel')?.scrollTop ?? 0 : 0;
+    const top = keep ? this.root.querySelector('#menu-body')?.scrollTop ?? 0 : 0;
     const focusId = keep ? document.activeElement?.id : '';
-    if (!keep) this.root.scrollTop = 0;
-    const coarse = matchMedia('(pointer:coarse)').matches;
+    const tab = (id: Menu['tab'], glyph: IconId, label: string): string => `<button type="button" role="tab" data-tab="${id}" aria-selected="${this.tab === id}" aria-controls="menu-body">${icon(glyph)}${label}</button>`;
+    const body = this.tab === 'game' ? this.gameTab() : this.tab === 'display' ? this.displayTab(s) : this.tab === 'controls' ? this.controlsTab() : this.tab === 'honor' ? this.honorTab() : this.tab === 'notes' ? this.notesTab() : this.infoTab();
     this.root.innerHTML = `
-      <div class="panel">
-        <h2>Menu</h2>
-        <p class="sub">${coarse ? '' : 'Échap pour fermer · '}la partie continue en arrière-plan</p>
-        <div class="bar">
-          <div class="tabs" role="tablist" aria-label="Sections du menu">
-            <button role="tab" data-tab="game" aria-selected="${this.tab === 'game'}">Jeu</button>
-            <button role="tab" data-tab="display" aria-selected="${this.tab === 'display'}">Affichage</button>
-            <button role="tab" data-tab="controls" aria-selected="${this.tab === 'controls'}">Commandes</button>
-            <button role="tab" data-tab="honor" aria-selected="${this.tab === 'honor'}">Honneur</button>
-            <button role="tab" data-tab="info" aria-selected="${this.tab === 'info'}">Infos</button>
-            <button role="tab" data-tab="notes" aria-selected="${this.tab === 'notes'}">Notes de patch</button>
-          </div>
-          <button type="button" class="close" id="m-close" aria-label="Fermer le menu">✕</button>
+      <div class="panel ui-frame">
+        <header>
+          <div><h2>Menu</h2><p class="sub">La partie continue derrière cette fenêtre.</p></div>
+          <button type="button" class="ui-close" id="m-close" aria-label="Fermer le menu">${icon('close')}</button>
+        </header>
+        <div class="ui-tabs" role="tablist" aria-label="Sections du menu">
+          ${tab('game', 'flag', 'Partie')}${tab('display', 'star', 'Affichage')}${tab('controls', 'arrow', 'Touches')}${tab('honor', 'shield', 'Honneur')}${tab('info', 'info', 'Infos')}${tab('notes', 'scroll', 'Notes de patch')}
         </div>
-        <div id="menu-body"></div>
+        <div id="menu-body" role="tabpanel" tabindex="-1">${body}</div>
       </div>`;
-    this.root.querySelector<HTMLElement>('.panel')!.scrollTop = top;
+    this.root.querySelector('#menu-body')!.scrollTop = top;
 
     this.root.querySelector<HTMLButtonElement>('#m-close')!.addEventListener('click', () => this.close());
     this.root.querySelectorAll<HTMLButtonElement>('[data-tab]').forEach((b) => {
       b.addEventListener('click', () => {
         this.tab = b.dataset.tab as typeof this.tab;
         this.render();
-        if (this.tab === 'honor') this.opts.onLeaderboardRequest?.();
         this.root.querySelector<HTMLButtonElement>(`[data-tab="${this.tab}"]`)?.focus(); // le focus suit l'onglet choisi
       });
     });
 
-    const body = this.root.querySelector<HTMLElement>('#menu-body')!;
-    if (this.tab === 'game') body.innerHTML = this.gameTab();
-    else if (this.tab === 'display') body.innerHTML = this.displayTab(s);
-    else if (this.tab === 'controls') body.innerHTML = this.controlsTab();
-    else if (this.tab === 'notes') body.innerHTML = this.notesTab();
-    else if (this.tab === 'honor') body.innerHTML = this.honorTab();
-    else body.innerHTML = this.infoTab();
-
-    this.wire(s);
-    this.syncBoardTimer();
+    this.wire();
+    this.syncBoard();
     if (focusId) this.root.querySelector<HTMLElement>(`#${focusId}`)?.focus();
   }
 
   private gameTab(): string {
     return `
-      <fieldset>
-        <legend>Partie</legend>
-        <div class="actions">
-          <button class="primary" id="m-resume" type="button">Reprendre la partie</button>
-          <button class="neutral" id="m-home" type="button">Aménager le Foyer</button>
-          <button class="neutral" id="m-fullscreen" type="button">Basculer plein écran</button>
-          <button class="neutral" id="m-reconnect" type="button">Se reconnecter au serveur</button>
-          <button class="danger" id="m-leave" type="button">Retour à la sélection de personnages</button>
-        </div>
-        <p class="note">Le retour à la sélection ferme la session en cours. Le personnage reste enregistré dans son slot.</p>
-      </fieldset>`;
+      <div class="actions">
+        <button class="ui-btn primary" id="m-resume" type="button">Reprendre</button>
+        <button class="ui-btn" id="m-home" type="button">Ton foyer</button>
+        <button class="ui-btn" id="m-fullscreen" type="button">Plein écran</button>
+        <button class="ui-btn" id="m-reconnect" type="button">Se reconnecter au serveur</button>
+        <button class="ui-btn danger" id="m-leave" type="button">Changer de personnage</button>
+        <p class="note">Changer de personnage quitte la partie. Ta progression est déjà enregistrée.</p>
+      </div>`;
   }
 
   private displayTab(s: GameSettings): string {
+    const quality = (id: Quality): string => `<option value="${id}"${s.quality === id ? ' selected' : ''}>${QUALITY_LABELS[id]}</option>`;
     return `
       <fieldset>
         <legend>Graphismes</legend>
-        <div class="row split">
-          <label for="m-quality"><span class="label">Qualité<small>Densité, ombres et effets. Reconstruit le monde.</small></span></label>
-          <select id="m-quality">
-            <option value="low" ${s.quality === 'low' ? 'selected' : ''}>Basse</option>
-            <option value="medium" ${s.quality === 'medium' ? 'selected' : ''}>Moyenne</option>
-            <option value="high" ${s.quality === 'high' ? 'selected' : ''}>Haute</option>
-          </select>
+        <div class="row">
+          <label for="m-quality">Qualité<small>Densité du décor, ombres et effets. Le monde se reconstruit.</small></label>
+          <select class="ui-field" id="m-quality">${quality('low')}${quality('medium')}${quality('high')}</select>
         </div>
-        ${this.toggleRow('m-shadows', s.shadows, 'Ombres', 'Plus joli, plus coûteux.')}
-        ${this.toggleRow('m-bloom', s.halos, 'Halos lumineux', 'Lueur autour des lanternes (coût par lampe, pas de bloom plein écran).')}
-        ${this.toggleRow('m-vignette', s.vignette, 'Vignette', 'Bords assombris, focus au centre.')}
-        ${this.toggleRow('m-adaptive', s.adaptive, 'Qualité adaptative', "Allège d'un cran si les FPS restent bas en jeu (ne remonte pas toute seule).")}
+        ${this.toggleRow('m-shadows', s.shadows, 'Ombres', 'Ce qui coûte le plus.')}
+        ${this.toggleRow('m-bloom', s.halos, 'Halos', 'La lueur autour des lanternes.')}
+        ${this.toggleRow('m-vignette', s.vignette, 'Vignette', 'Assombrit les bords de l’écran.')}
+        ${this.toggleRow('m-adaptive', s.adaptive, 'Qualité adaptative', 'Baisse d’un cran si le jeu saccade. Ne remonte pas seule.')}
       </fieldset>
       <fieldset>
-        <legend>Caméra &amp; confort</legend>
+        <legend>Caméra et confort</legend>
         <div class="row">
-          <label for="m-cam"><span class="label">Distance caméra<small><span id="m-cam-val">${Math.round(s.cameraDistance)}</span> unités</small></span></label>
+          <label for="m-cam">Distance de la caméra<small><span id="m-cam-val">${Math.round(s.cameraDistance)}</span> m</small></label>
           <input id="m-cam" type="range" min="10" max="26" step="1" value="${Math.round(s.cameraDistance)}">
         </div>
-        ${this.toggleRow('m-motion', s.reducedMotion, 'Réduire les animations', 'Eau, nuages, flammes.')}
-        ${this.toggleRow('m-fps', s.showFps, 'Afficher les FPS')}
-        ${this.toggleRow('m-daynight', s.dayNight, 'Cycle jour / nuit', '~4 min, étoiles, lune, lanternes.')}
+        ${this.toggleRow('m-motion', s.reducedMotion, 'Réduire les animations', 'Eau, nuages, flammes et bandeaux.')}
+        ${this.toggleRow('m-daynight', s.dayNight, 'Cycle du jour et de la nuit')}
+        ${this.toggleRow('m-fps', s.showFps, 'Afficher les images par seconde')}
       </fieldset>`;
   }
 
   /** Ligne « interrupteur » : le libellé est cliquable et l'input (invisible) couvre la pastille. */
-  private toggleRow(id: string, checked: boolean, title: string, desc?: string): string {
-    return `<div class="row toggle">
-      <label class="label" for="${id}">${escapeHtml(title)}${desc ? `<small>${escapeHtml(desc)}</small>` : ''}</label>
-      <span class="switch"><input id="${id}" type="checkbox" ${checked ? 'checked' : ''}><span class="track" aria-hidden="true"></span></span>
-    </div>`;
+  private toggleRow(id: string, checked: boolean, title: string, desc = ''): string {
+    return `<div class="row"><label for="${id}">${title}${desc ? `<small>${desc}</small>` : ''}</label>
+      <span class="ui-switch"><input id="${id}" type="checkbox"${checked ? ' checked' : ''}><span class="track" aria-hidden="true"></span></span></div>`;
   }
 
   private controlsTab(): string {
     const rows = (Object.keys(ACTION_LABELS) as KeyAction[]).map((a) => {
-      const label = keyLabel(this.opts.keymap[a] ?? []);
-      return `<div class="key-row"><span>${ACTION_LABELS[a]}</span>
-        <button type="button" data-key-action="${a}" class="${this.capturing === a ? 'capturing' : ''}">${escapeHtml(label)}</button></div>`;
+      const key = escapeText(keyLabel(this.opts.keymap[a] ?? []));
+      return `<div class="row"><span>${ACTION_LABELS[a]}</span><button type="button" class="ui-btn" data-key-action="${a}" aria-label="${ACTION_LABELS[a]} : ${key}. Changer la touche">${key}</button></div>`;
     }).join('');
     return `
       <fieldset>
-        <legend>Clavier (remappable)</legend>
+        <legend>Clavier</legend>
+        <p class="note">Choisis une action, puis appuie sur sa nouvelle touche. Échap annule. Les flèches et Espace marchent toujours.</p>
         <div class="keys">${rows}</div>
-        <p class="note">Clique sur une action puis appuie sur la touche voulue. Les flèches et Espace restent toujours actifs.</p>
       </fieldset>
       <fieldset>
-        <legend>Rappel</legend>
-        <p class="note">ZQSD (AZERTY) / flèches pour bouger · Espace attaque · E compétence · F esquive · R potion · T parler aux habitants · J journal · M carte · H foyer · C chat · joystick + boutons sur mobile.</p>
+        <legend>Écran tactile</legend>
+        <p class="note">Le joystick à gauche pour bouger, les actions sous le pouce droit. Appuie sur la mini-carte pour ouvrir la carte de l’île.</p>
       </fieldset>`;
   }
 
-  private infoTab(): string {
-    // Le bouton de mesure vit HORS de `#menu-info` : celui-ci est repeint ~2,5 fois/s
-    // (FPS live), et un bouton recréé à ce rythme raterait des clics.
-    return `<div id="menu-info"></div>
-      <fieldset>
-        <legend>Mesure de performance</legend>
-        <button type="button" id="m-measure" class="measure">Mesurer les FPS et adapter la qualité</button>
-        <p class="note">3 s de mesure réelle sur cet appareil, puis la qualité (basse/moyenne/haute) est choisie d'après le FPS moyen et les à-coups (p95).</p>
-      </fieldset>`;
-  }
-
-  /** Tableau d'honneur : classement de session consultatif (aucun bonus), reçu du serveur. */
   private honorTab(): string {
     return `
       <fieldset>
-        <legend>Tableau d'honneur</legend>
+        <legend>Tableau d’honneur</legend>
         <div id="menu-honor-host">${leaderboardHtml(this.board)}</div>
       </fieldset>`;
   }
 
-  private paintHonor(): void {
-    const host = this.root.querySelector<HTMLElement>('#menu-honor-host');
-    if (host) host.innerHTML = leaderboardHtml(this.board);
-  }
-
-  /** Rafraîchissement lent (5 s) seulement quand l'onglet Honneur est ouvert : pas à chaque frame. */
-  private syncBoardTimer(): void {
-    this.stopBoardTimer();
-    if (!this.isOpen || this.tab !== 'honor' || !this.opts.onLeaderboardRequest) return;
-    this.boardTimer = window.setInterval(() => this.opts.onLeaderboardRequest?.(), 5000);
-  }
-
-  private stopBoardTimer(): void {
-    if (this.boardTimer) window.clearInterval(this.boardTimer);
-    this.boardTimer = 0;
+  private infoTab(): string {
+    // Le bouton de mesure vit HORS de `#menu-info` : celui-ci est repeint ~2,5 fois/s, et un bouton
+    // recréé à ce rythme raterait des clics.
+    return `
+      <div id="menu-info"></div>
+      <fieldset>
+        <legend>Adapter la qualité</legend>
+        <p class="note">Trois secondes de mesure sur cet appareil, puis le jeu choisit la qualité qui reste fluide.</p>
+        <button type="button" id="m-measure" class="ui-btn" style="margin-top:10px">${MEASURE_LABEL}</button>
+      </fieldset>`;
   }
 
   /** Notes de patch : historique PATCH_NOTES.md (racine du repo, à jour à chaque PR) + version du build. */
   private notesTab(): string {
     return `
-      <fieldset>
-        <legend>Version du build</legend>
-        <p class="note">Build en cours : <b>${escapeHtml(__BUILD_INFO__)}</b>. Si le jeu semble ancien, ferme l'onglet puis rouvre-le : la PWA recharge quand une nouvelle version est prête.</p>
-      </fieldset>
-      <fieldset>
-        <legend>Notes de patch</legend>
-        ${renderPatchNotes(patchNotesMd)}
-      </fieldset>`;
+      <p class="note" style="margin-top:0">Version ${escapeText(__BUILD_INFO__)}. Si le jeu semble ancien, ferme l’onglet puis rouvre-le.</p>
+      <div class="patch">${renderPatchNotes(patchNotesMd)}</div>`;
   }
 
   private paintInfo(): void {
     const host = this.root.querySelector<HTMLElement>('#menu-info');
     if (!host) return;
     const st = this.stats;
+    const stats = (list: Array<[string, string]>): string => `<dl class="stats">${list.map(([k, v]) => `<div><dt>${k}</dt><dd>${escapeText(v)}</dd></div>`).join('')}</dl>`;
     host.innerHTML = `
       <fieldset>
-        <legend>Session</legend>
-        <div class="grid">
-          <div class="stat"><b>${st.online ? 'En ligne' : 'Hors ligne'}</b><span>Connexion</span></div>
-          <div class="stat"><b>${st.fps.toFixed(0)}</b><span>FPS</span></div>
-          <div class="stat"><b>${st.p95Ms > 0 ? `${st.p95Ms.toFixed(0)} ms` : '—'}</b><span>Frame p95</span></div>
-          <div class="stat"><b>${escapeHtml(st.lastMeasure || '—')}</b><span>Dernière mesure</span></div>
-          <div class="stat"><b>${st.ping >= 0 ? `${st.ping.toFixed(0)} ms` : '—'}</b><span>Ping</span></div>
-          <div class="stat"><b>${st.players}</b><span>Joueurs</span></div>
-          <div class="stat"><b>${st.x.toFixed(1)} / ${st.z.toFixed(1)}</b><span>Position X / Z</span></div>
-          <div class="stat"><b>${escapeHtml(st.boss ?? 'aucun')}</b><span>Boss</span></div>
-          <div class="stat"><b>${escapeHtml(st.timeOfDay)}</b><span>Moment</span></div>
-          <div class="stat"><b title="${escapeHtml(__BUILD_INFO__)}">${escapeHtml(__BUILD_INFO__)}</b><span>Build</span></div>
-        </div>
+        <legend>Partie</legend>
+        ${stats([
+      ['Connexion', st.online ? 'En ligne' : 'Hors ligne'], ['Joueurs', String(st.players)], ['Délai du serveur', st.ping >= 0 ? `${st.ping.toFixed(0)} ms` : 'Inconnu'],
+      ['Position (x, z)', `${st.x.toFixed(0)}, ${st.z.toFixed(0)}`], ['Moment', st.timeOfDay],
+    ])}
       </fieldset>
       <fieldset>
-        <legend>Journal de combat</legend>
-        ${st.combatLog.length === 0
-          ? '<p class="note">Aucun coup pour le moment. Attaque le boss pour remplir le journal.</p>'
-          : `<ul class="combatlog">${st.combatLog.map((l) => `<li>${escapeHtml(l)}</li>`).join('')}</ul>`}
+        <legend>Derniers coups</legend>
+        ${st.combatLog.length === 0 ? '<p class="note">Aucun coup pour l’instant.</p>' : `<ul class="combatlog">${st.combatLog.map((l) => `<li>${escapeText(l)}</li>`).join('')}</ul>`}
       </fieldset>
       <fieldset>
         <legend>Performance</legend>
-        <div class="grid">
-          <div class="stat"><b>${qualityLabel(st.quality)}</b><span>Qualité</span></div>
-          <div class="stat"><b>${navigator.hardwareConcurrency ?? '?'}</b><span>Cœurs CPU</span></div>
-          <div class="stat"><b>${Math.round(window.devicePixelRatio * 100) / 100}</b><span>Pixel ratio</span></div>
-          <div class="stat"><b>${escapeHtml(st.screen ?? '—')}</b><span>Écran</span></div>
-          <div class="stat"><b>${escapeHtml(st.adaptive ?? '—')}</b><span>Adaptatif</span></div>
-          <div class="stat"><b title="${escapeHtml(st.gpu ?? '')}">${escapeHtml(st.gpu ?? '—')}</b><span>GPU</span></div>
-        </div>
+        ${stats([
+      ['Images par seconde', st.fps.toFixed(0)], ['Image lente (p95)', st.p95Ms > 0 ? `${st.p95Ms.toFixed(0)} ms` : 'Inconnue'], ['Qualité', QUALITY_LABELS[st.quality]],
+      ['Qualité adaptative', st.adaptive ?? 'Inconnue'], ['Dernière mesure', st.lastMeasure || 'Aucune'], ['Écran', st.screen ?? 'Inconnu'],
+      ['Cœurs du processeur', String(navigator.hardwareConcurrency ?? 'Inconnu')], ['Carte graphique', st.gpu ?? 'Inconnue'],
+    ])}
       </fieldset>`;
   }
 
-  private wire(s: GameSettings): void {
+  private wire(): void {
     const q = <T extends HTMLElement>(sel: string): T | null => this.root.querySelector<T>(sel);
 
     q<HTMLButtonElement>('#m-resume')?.addEventListener('click', () => { this.close(); this.opts.onResume(); });
-    q<HTMLButtonElement>('#m-home')?.addEventListener('click', () => { this.close(); this.opts.onHome?.(); });
     q<HTMLButtonElement>('#m-leave')?.addEventListener('click', () => { this.opts.onLeaveWorld(); });
+    q<HTMLButtonElement>('#m-home')?.addEventListener('click', () => { this.close(); this.opts.onHome(); });
     q<HTMLButtonElement>('#m-fullscreen')?.addEventListener('click', () => this.opts.onFullscreen());
     q<HTMLButtonElement>('#m-reconnect')?.addEventListener('click', () => { this.opts.onReconnect(); this.close(); });
     q<HTMLButtonElement>('#m-measure')?.addEventListener('click', (e) => {
@@ -480,7 +383,7 @@ export class Menu {
       btn.textContent = 'Mesure en cours…';
       this.opts.onMeasure();
       // Le bouton est recréé au prochain rendu ; on le réarme quoi qu'il arrive.
-      window.setTimeout(() => { btn.disabled = false; btn.textContent = 'Mesurer les FPS et adapter la qualité'; }, 4200);
+      window.setTimeout(() => { btn.disabled = false; btn.textContent = MEASURE_LABEL; }, 4200);
     });
 
     q<HTMLSelectElement>('#m-quality')?.addEventListener('change', (e) => {
@@ -501,7 +404,6 @@ export class Menu {
       if (label) label.textContent = String(Math.round(value));
       this.emit({ ...this.opts.settings, cameraDistance: value }, false);
     });
-    void s;
 
     this.root.querySelectorAll<HTMLButtonElement>('[data-key-action]').forEach((b) => {
       b.addEventListener('click', () => this.startCapture(b.dataset.keyAction as KeyAction));
@@ -519,10 +421,9 @@ export class Menu {
 
   private startCapture(action: KeyAction): void {
     this.stopCapture();
-    this.capturing = action;
     const btn = this.root.querySelector<HTMLButtonElement>(`[data-key-action="${action}"]`);
     btn?.classList.add('capturing');
-    if (btn) btn.textContent = 'Appuie…';
+    if (btn) { btn.textContent = 'Appuie'; btn.setAttribute('aria-label', `${ACTION_LABELS[action]} : appuie sur la nouvelle touche`); }
     this.keyCaptureHandler = (e: KeyboardEvent) => {
       e.preventDefault();
       e.stopPropagation();
@@ -543,14 +444,5 @@ export class Menu {
   private stopCapture(): void {
     if (this.keyCaptureHandler) window.removeEventListener('keydown', this.keyCaptureHandler, true);
     this.keyCaptureHandler = null;
-    this.capturing = null;
   }
-}
-
-function qualityLabel(q: Quality): string {
-  return q === 'low' ? 'Basse' : q === 'high' ? 'Haute' : 'Moyenne';
-}
-
-function escapeHtml(s: string): string {
-  return s.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c] ?? c));
 }

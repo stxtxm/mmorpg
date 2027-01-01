@@ -1,10 +1,12 @@
-// Mouvement pur & testable — IDENTIQUE au client (client/src/net/sync.ts) et au Worker CF.
-// Ne pas diverger : un test de parité vérifie les sorties.
+// Mouvement pur & testable — même `applyMove` que le client (client/src/net/sync.ts) ; fichier IDENTIQUE dans
+// server/src et server/cloudflare/src. Un test de parité vérifie les sorties.
+
+import { pushOut, WORLD_RADIUS } from './geography.js';
 
 export interface Vec2 { x: number; z: number; }
 
 export const SPEED = 6;
-export const WORLD_RADIUS = 100;
+export { WORLD_RADIUS };
 export const TICK_HZ = 20;
 
 export function clamp(v: number, lo: number, hi: number): number {
@@ -28,8 +30,10 @@ export function applyMove(
   const mag = Math.min(len, 1);
   const nx = dx / len;
   const nz = dz / len;
-  const x = clampWorld(pos.x + nx * mag * speed * dt, radius);
-  const z = clampWorld(pos.z + nz * mag * speed * dt, radius);
+  let { x, z } = pushOut(pos.x + nx * mag * speed * dt, pos.z + nz * mag * speed * dt);
+  // Le monde est une île ronde : on longe la côte au lieu d'entrer dans la mer.
+  const r = Math.hypot(x, z);
+  if (r > radius) { x *= radius / r; z *= radius / r; }
   if (!blocked || !blocked(x, z)) return { x, z };
   // Cible verrouillée : glissement le long de la frontière, axe X seul, puis axe Z seul, sinon sur place.
   if (!blocked(x, pos.z)) return { x, z: pos.z };

@@ -4,20 +4,19 @@
 // dès l'import, sa logique de détection y est donc in-testable telle quelle.
 //
 // Vérité serveur (miroirs à garder alignés, vérifié par test de parité) :
-// - joueurs : clampWorld borne chaque axe à ±WORLD_RADIUS
-//   (server/src/movement.ts, envoyé dans welcome.worldRadius) ;
-// - mobs : stepMob ramène le rayon euclidien à MOB_WORLD_RADIUS
-//   (server/src/mobs.ts).
+// - joueurs : applyMove ramène sur l'île ronde, rayon WORLD_RADIUS
+//   (server/src/geography.ts, envoyé dans welcome.worldRadius) ;
+// - mobs : même disque, rayon MOB_WORLD_RADIUS (server/src/mobs.ts).
 
-/** Repli avant réception du `welcome` : miroir de WORLD_RADIUS (server/src/movement.ts). */
-export const DEFAULT_WORLD_RADIUS = 100;
+/** Repli avant réception du `welcome` : miroir de WORLD_RADIUS (server/src/geography.ts). */
+export const DEFAULT_WORLD_RADIUS = 300;
 
 /** Limite euclidienne des mobs : miroir de MOB_WORLD_RADIUS (server/src/mobs.ts). */
-export const MOB_WORLD_RADIUS = 97;
+export const MOB_WORLD_RADIUS = 294;
 
 /**
  * Rayon monde effectif : `welcome.worldRadius` (source de vérité serveur)
- * s'il est valide, sinon le repli (100 par défaut, ou le rayon courant du bot).
+ * s'il est valide, sinon le repli (300 par défaut, ou le rayon courant du bot).
  * Toute valeur non finie ou ≤ 0 est rejetée.
  */
 export function resolveWorldRadius(value, fallback = DEFAULT_WORLD_RADIUS) {
@@ -28,30 +27,12 @@ export function resolveWorldRadius(value, fallback = DEFAULT_WORLD_RADIUS) {
 }
 
 /**
- * Axes hors bornes pour un joueur : contrôle par axe `|x| > R + 1` /
- * `|z| > R + 1`, conforme à clampWorld (+ 1 de tolérance). Un axe non fini
- * n'est pas signalé ici : il relève de l'anomalie `pos_nan` chez l'appelant.
- * @returns {('x'|'z')[]} les axes en violation (vide si sain)
+ * Hors de l'île ronde : rayon euclidien au-delà de `radius` (+ 1 de tolérance), et non axe par axe,
+ * car un joueur à (250, 250) est en pleine mer. Une position non finie n'est pas signalée ici : elle
+ * relève de `pos_nan` ou `mob_pos_nan` chez l'appelant.
  */
-export function playerOutOfBoundsAxes(pos, worldRadius = DEFAULT_WORLD_RADIUS) {
-  const radius = resolveWorldRadius(worldRadius);
-  /** @type {('x'|'z')[]} */
-  const axes = [];
-  if (Number.isFinite(pos?.x) && Math.abs(pos.x) > radius + 1) axes.push('x');
-  if (Number.isFinite(pos?.z) && Math.abs(pos.z) > radius + 1) axes.push('z');
-  return axes;
-}
-
-/**
- * Un mob est hors bornes si son rayon euclidien dépasse MOB_WORLD_RADIUS (+ 1
- * de tolérance, symétrique du contrôle joueur). Contrôle radial (et non par
- * axe) : un mob à (95, 55) est hors du disque alors que chaque axe reste
- * sous 100. Une position non finie n'est pas signalée ici : elle relève de
- * `mob_pos_nan` chez l'appelant.
- */
-export function isMobOutOfBounds(mob) {
-  if (!Number.isFinite(mob?.x) || !Number.isFinite(mob?.z)) return false;
-  return Math.hypot(mob.x, mob.z) > MOB_WORLD_RADIUS + 1;
+export function isOutOfBounds(pos, radius) {
+  return Math.hypot(pos?.x, pos?.z) > radius + 1;
 }
 
 /**

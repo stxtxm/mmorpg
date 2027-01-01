@@ -31,8 +31,8 @@ describe('simulation d’équilibrage', () => {
     expect(r.balance).toMatchObject({ bots: 4, hours: 0.05 });
   });
 
-  it('un bot seul : niveau 4 en 60 minutes, or conservé (gagné − sorti = porté), compteurs cohérents', () => {
-    const MINUTES = 60; // une première vente survient vers 57 min avec le sanglier à 4 dégâts
+  it('un bot seul : niveau 6 en 100 minutes, or conservé (gagné − sorti = porté), compteurs cohérents', () => {
+    const MINUTES = 100; // la première vente survient vers 85 à 90 min
     const T0 = Date.UTC(2026, 0, 1, 12);
     let seed = 42;
     const rng = (): number => { seed = (seed * 1664525 + 1013904223) >>> 0; return seed / 4294967296; };
@@ -42,7 +42,7 @@ describe('simulation d’équilibrage', () => {
 
     const bot = engine.report(end).bots[0];
     const { balance, kills, deaths } = engine.balance().bots[0];
-    expect(bot.level).toBeGreaterThanOrEqual(4);
+    expect(bot.level).toBeGreaterThanOrEqual(6);
     const sum = (o: Record<string, number>): number => Object.values(o).reduce((n, v) => n + v, 0);
     // Rien ne se crée ni ne se perd : chaque pièce portée vient d'un monstre, d'une quête ou d'une vente.
     expect(sum(balance.goldIn) - sum(balance.goldOut)).toBe(bot.gold);
@@ -51,7 +51,7 @@ describe('simulation d’équilibrage', () => {
     expect(sum(balance.killsBy)).toBe(kills);
     expect(sum(balance.deathsBy)).toBe(deaths);
     expect(sum(balance.deathsZone)).toBe(deaths);
-    // Temps vivant : les 60 minutes moins 5 s (et une décision : 200 ms à 20 Hz) par mort, réparti entre les zones.
+    // Temps vivant : les 100 minutes moins 5 s (et une décision : 200 ms à 20 Hz) par mort, réparti entre les zones.
     expect(balance.ms.total).toBeLessThanOrEqual(MINUTES * 60_000);
     expect(balance.ms.total).toBeGreaterThanOrEqual(MINUTES * 60_000 - 200 - deaths * 5400);
     expect(sum(balance.zoneMs)).toBe(balance.ms.total);
@@ -124,7 +124,7 @@ describe('fourchettes d’équilibrage (scripts/bots/balance-targets.json)', () 
   });
 });
 
-describe('morts en Lisière (issue #349) : le sanglier à 1 dégât ramène la zone dans sa fourchette', () => {
+describe('morts en Lisière (issue #349) : le sanglier à 2 dégâts tient la zone dans sa fourchette', () => {
   it('scénario `solo`, deux mondes sur 20 minutes : les morts en Lisière restent bornées et le sanglier tient sa fenêtre de PV perdus', () => {
     const r = simulate({ worlds: 2, bots: 1, hours: 1 / 3, seed: 1 });
     const lisiere = r.balance.zones.lisiere;

@@ -7,7 +7,7 @@ On reste **PWA + Babylon**. Socket **autoritaire** déjà solide (protocole + `a
 
 ## Implémenté & testé
 - Serveur **autoritaire** : **un moteur de jeu pur** (`engine.ts`, identique Node/Cloudflare, testé sans socket) derrière deux adaptateurs minces (Node `ws`, Cloudflare Worker/DO). 
-- **Tick** `20 Hz`, `SPEED=6`, `WORLD_RADIUS=100`, bornes, `applyMove` pur + **test de parité**. 
+- **Tick** `20 Hz`, `SPEED=6`, `WORLD_RADIUS=300` (île ronde), obstacles, `applyMove` pur + **test de parité**.
 - `ackSeq` + `serverTime` + `tick` + **réconciliation** client + **interpolation**. 
 - **Protocole v2 négocié** (`hello.v = 2`) : zone d'intérêt, delta par version d'entité, snapshots par client à 10 Hz, entrées envoyées au changement et mouvement intégré sur l'horloge du serveur ; les anciens clients restent servis en v1 (`docs/PERF_SYNC.md`). 
 - **Sanitisation** (JSON invalide, `NaN`/`Infinity`, magnitude plafonnée, nom nettoyé/borné). 

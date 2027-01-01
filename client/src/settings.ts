@@ -19,28 +19,25 @@ export interface QualityPreset {
   scale: number;          // hardware scaling level (1 = natif, plus grand = plus flou/rapide)
   dprCap: number;         // plafond de densité de rendu : sur écran HiDPI on rend en dessous du natif
   antialias: boolean;
-  subdivisions: number;   // subdivisions du terrain
-  trees: number;
-  rocks: number;
-  grass: number;
-  flowers: number;
+  view: number;           // distance de vue (u) : plan lointain, brouillard et ciel vont ensemble
+  cell: number;           // maille du terrain (u)
+  treeRange: number;      // distance d'affichage des arbres (u)
+  treeDensity: number;    // 1 = forêt pleine
+  grass: number;          // touffes d'herbe par cellule de 6 u autour du joueur
+  atlas: number;          // côté d'une case de l'atlas végétal (px)
   shadowMap: number;      // taille de la shadow map
   halo: number;           // intensité des halos lumineux (0 = aucun) — coût par source, pas par pixel
-  clouds: number;
-  mountains: number;
 }
 
-// Presets ajustés après MESURE dans le navigateur (voir docs/PERF_SYNC.md) :
-// - le coût est dominé par les pixels rendus (hardware scaling), puis les ombres ;
-// - la shadow map 2048 coûtait très cher pour un gain visuel faible -> 1536 ;
-// - l'herbe est plafonnée (coût CPU par instance + vent à 30 Hz).
+// Presets réglés par la MESURE (docs/PERF_SYNC.md) : le coût suit d'abord les pixels rendus (hardware scaling), puis les
+// ombres portées, puis la végétation (découpe alpha). La distance de vue change ce que l'on voit, `treeRange` ce que ça coûte.
 // `dprCap` : mesuré, un écran HiDPI rendait jusqu'ici à 1× CSS (flou) ; on rend
 // maintenant entre 1× et `dprCap`× la taille CSS selon le preset, pour que la
 // netteté coûte ce que le preset peut se permettre.
 export const QUALITY_PRESETS: Record<Quality, QualityPreset> = {
-  low: { scale: 1.6, dprCap: 1, antialias: false, subdivisions: 64, trees: 22, rocks: 12, grass: 140, flowers: 40, shadowMap: 512, halo: 0.5, clouds: 4, mountains: 8 },
-  medium: { scale: 1.15, dprCap: 1.35, antialias: true, subdivisions: 96, trees: 48, rocks: 24, grass: 420, flowers: 120, shadowMap: 1024, halo: 0.85, clouds: 7, mountains: 12 },
-  high: { scale: 1, dprCap: 1.5, antialias: true, subdivisions: 128, trees: 72, rocks: 34, grass: 640, flowers: 200, shadowMap: 1536, halo: 1.25, clouds: 10, mountains: 16 },
+  low: { scale: 1.6, dprCap: 1, antialias: false, view: 190, cell: 3, treeRange: 110, treeDensity: 0.7, grass: 10, atlas: 128, shadowMap: 512, halo: 0.5 },
+  medium: { scale: 1.15, dprCap: 1.35, antialias: true, view: 260, cell: 2, treeRange: 165, treeDensity: 1, grass: 40, atlas: 128, shadowMap: 1024, halo: 0.85 },
+  high: { scale: 1, dprCap: 1.5, antialias: true, view: 330, cell: 1.5, treeRange: 225, treeDensity: 1, grass: 80, atlas: 256, shadowMap: 1536, halo: 1.25 },
 };
 
 /**
@@ -162,27 +159,4 @@ export function hasSavedSettings(): boolean {
 
 export function saveSettings(s: GameSettings): void {
   try { localStorage.setItem(KEY, JSON.stringify(s)); } catch { /* quota / mode privé */ }
-}
-
-/** Key localStorage pour la progression du joueur. */
-const PROGRESS_KEY = 'mmorpg_playerProgress';
-
-/** Sauvegarde le niveau et l'XP du joueur dans localStorage. */
-export function savePlayerProgress(id: string, level: number, xp: number): void {
-  try {
-    const data = JSON.stringify({ level, xp });
-    localStorage.setItem(`${PROGRESS_KEY}_${id}`, data);
-  } catch { /* quota / mode privé */ }
-}
-
-/** Charge le niveau et l'XP du joueur depuis localStorage.
- *  Renvoie null s'il n'y a aucune sauvegarde (chute douce vers niveau 1). */
-export function loadPlayerProgress(id: string): { level: number; xp: number } | null {
-  try {
-    const data = localStorage.getItem(`${PROGRESS_KEY}_${id}`);
-    if (!data) return null;
-    return JSON.parse(data);
-  } catch {
-    return null;
-  }
 }

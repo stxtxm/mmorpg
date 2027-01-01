@@ -43,7 +43,6 @@ describe('règles de rendu du client', () => {
   // (3 015 casters mesurés) pour une ombre invisible : les entités ont une ombre de contact.
   it('seuls le décor et le joueur local projettent une ombre', () => {
     const casters = sources.flatMap((file) => [...read(file).matchAll(/addShadowCaster/g)].map(() => file));
-    expect([...new Set(casters)].sort()).toEqual(['main.ts', 'world.ts']);
-    expect(casters.filter((f) => f === 'main.ts')).toHaveLength(1);
+    expect([...new Set(casters)]).toEqual(['world.ts']); // le joueur local y passe par l'option `hero`
   });
 });

@@ -11,7 +11,8 @@ const cases: Array<{ pos: { x: number; z: number }; dx: number; dz: number; dt: 
   { pos: { x: 3, z: -2 }, dx: 0, dz: 1, dt: 1 / 20 },
   { pos: { x: 0, z: 0 }, dx: 1, dz: 1, dt: 0.1 },
   { pos: { x: 0, z: 0 }, dx: 5, dz: -3, dt: 0.2 }, // magnitude >1
-  { pos: { x: 49.9, z: 49.9 }, dx: 1, dz: 1, dt: 1 }, // borne monde
+  { pos: { x: 212, z: 212 }, dx: 1, dz: 1, dt: 1 }, // côte : l'île est ronde
+  { pos: { x: 6.4, z: -5 }, dx: 0.1, dz: -1, dt: 0.5 }, // mur du manoir : on glisse le long
   { pos: { x: 0, z: 0 }, dx: 0, dz: 0, dt: 0.1 },
   { pos: { x: -10, z: 10 }, dx: -1, dz: 0, dt: 0.05 },
 ];
@@ -25,6 +26,7 @@ describe('parité movement client / serveur Node / Cloudflare', () => {
     const a = clientApplyMove(c.pos, c.dx, c.dz, c.dt);
     const b = nodeApplyMove(c.pos, c.dx, c.dz, c.dt);
     const d = cfApplyMove(c.pos, c.dx, c.dz, c.dt);
+    expect(Math.hypot(a.x, a.z)).toBeLessThanOrEqual(CR + 1e-9);
     expect(a.x).toBeCloseTo(b.x, 9); expect(a.z).toBeCloseTo(b.z, 9);
     expect(a.x).toBeCloseTo(d.x, 9); expect(a.z).toBeCloseTo(d.z, 9);
   });
@@ -63,13 +65,13 @@ describe('parité zones polygonales client / Node / Cloudflare', () => {
     expect(clientZones.EXPLORE_CELL).toBe(nodeZones.EXPLORE_CELL);
     expect(clientZones.EXPLORE_CELL).toBe(cfZones.EXPLORE_CELL);
     expect(clientZones.UNLOCK_RATIO).toBe(nodeZones.UNLOCK_RATIO);
-    for (const f of ['zones.ts', 'protocol.ts']) {
+    for (const f of ['zones.ts', 'protocol.ts', 'geography.ts']) {
       const ref = readFileSync(resolve(ROOT, 'server/src', f), 'utf8');
       expect(readFileSync(resolve(ROOT, 'client/src', f), 'utf8'), f).toBe(ref);
       expect(readFileSync(resolve(ROOT, 'server/cloudflare/src', f), 'utf8'), f).toBe(ref);
     }
-    // Modules purs du serveur, sans copie côté client : moteur de jeu et rate-limit.
-    for (const f of ['engine.ts', 'ratelimit.ts']) {
+    // Modules purs du serveur, sans copie côté client : moteur de jeu, contenu, déplacement et rate-limit.
+    for (const f of ['engine.ts', 'gameplay.ts', 'mobs.ts', 'combat.ts', 'bots.ts', 'movement.ts', 'ratelimit.ts']) {
       expect(readFileSync(resolve(ROOT, 'server/cloudflare/src', f), 'utf8'), f).toBe(readFileSync(resolve(ROOT, 'server/src', f), 'utf8'));
     }
   });

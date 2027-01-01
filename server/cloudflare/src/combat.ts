@@ -39,11 +39,11 @@ export function rollHit(ability: AbilityId, attackerLevel: number, bossLevel: nu
 // --- progression joueur (autorité serveur) ---------------------------------
 // Le boss doit rester tombable : chaque boss vaincu rapporte de l'XP, et le
 // niveau du joueur suit l'escalade. Node et Cloudflare DOIVENT être identiques.
-export const XP_PER_TIER = 100;
+export const XP_PER_TIER = 160;
 
 /** Équipement : PV max ajoutés par palier d'armure, bonus de dégâts par palier d'arme (palier 0 = rien). */
-export const ARMOR_HP = [0, 20, 45, 75, 110, 150];
-export const WEAPON_BONUS = [0, 0.10, 0.20, 0.30, 0.40, 0.50];
+export const ARMOR_HP = [0, 20, 45, 75, 110, 150, 200];
+export const WEAPON_BONUS = [0, 0.10, 0.20, 0.30, 0.40, 0.50, 0.60];
 
 /** PV maximum pour un niveau et un palier d'armure : la progression augmente vraiment la survie. */
 export function maxHpForLevel(level: number, armorTier = 0): number {
@@ -65,13 +65,13 @@ export function xpReward(tier: number): number {
   return Math.round(XP_PER_TIER * Math.max(1, Math.floor(tier)));
 }
 
-/** Niveau maximal : dernier palier du contenu (Crêtes de Givre, niveaux 13 à 16). */
+/** Niveau maximal : dernier palier du contenu (Crêtes de Givre, puis Ruines de Valombre). */
 export const MAX_LEVEL = 16;
 
-/** XP nécessaire pour passer du niveau `level` au suivant : 100 × niveau². */
+/** XP nécessaire pour passer du niveau `level` au suivant : 160 × niveau². */
 export function xpToNext(level: number): number {
   const l = Math.max(1, Math.floor(level));
-  return 100 * l * l;
+  return 160 * l * l;
 }
 
 /**

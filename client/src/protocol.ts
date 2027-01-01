@@ -119,19 +119,26 @@ export interface MobView {
   hp: number;
   maxHp: number;
   level: number;
-  state: 'idle' | 'chase' | 'return' | 'dead';
+  /** `windup` : un élite prépare sa frappe lourde (jamais montré à une session v1). */
+  state: 'idle' | 'chase' | 'return' | 'dead' | 'windup';
 }
 
-export interface NpcView { id: string; name: string; role: string; x: number; z: number; greeting: string; zone?: string; }
+export interface NpcView {
+  id: string; name: string; role: string; x: number; z: number; greeting: string; zone?: string;
+  /** Répliques selon l'histoire du joueur : la dernière dont la quête `after` est terminée remplace l'accueil. */
+  lines?: ReadonlyArray<{ after: string; text: string }>;
+}
 
 export interface MobTypeView {
   type: string; name: string; level: number; maxHp: number;
   /** Monstre rare (un par zone) : nom à mettre en évidence. Absent = monstre ordinaire. */
   elite?: true;
+  /** Rayon (u) de sa frappe lourde, annoncée par l'état `windup` pendant SLAM_WINDUP_MS, puis centrée sur lui. */
+  slam?: number;
 }
 
 /** Zone de chasse : contour polygonal (x, z) autour du village, réservé à une fourchette de niveaux. */
-export interface ZoneView { id: string; name: string; description: string; levelMin: number; levelMax: number; poly: Array<[number, number]>; from?: string; mobs: Array<{ type: string; name: string; level: number }>; }
+export interface ZoneView { id: string; name: string; description: string; levelMin: number; levelMax: number; poly: ReadonlyArray<readonly [number, number]>; from?: string; mobs: Array<{ type: string; name: string; level: number }>; }
 
 export interface ItemView {
   id: string; name: string; icon: string; description: string;
@@ -146,7 +153,8 @@ export interface ItemView {
 /** Palier d'équipement. `bonus` : arme = part de dégâts ajoutée (0.1 = +10 %) ; armure = PV max ajoutés. */
 export interface GearTierView { tier: number; name: string; minLevel: number; gold: number; mats: Array<{ id: string; count: number }>; bonus: number; }
 
-export interface QuestObjectiveView { kind: 'kill' | 'collect' | 'deliver'; target: string; count: number; label: string; }
+/** `target` : type de monstre (kill), objet (collect, deliver) ou lieu-dit de `POIS` (visit). `kill` et `visit` avancent dans `QuestStateView.progress`. */
+export interface QuestObjectiveView { kind: 'kill' | 'collect' | 'deliver' | 'visit'; target: string; count: number; label: string; }
 
 export interface QuestView {
   id: string;
@@ -212,7 +220,7 @@ export type ToastKind = 'quest' | 'loot' | 'level' | 'info' | 'danger' | 'chat';
 export interface BestiaryEntryView { seen: boolean; kills: number; loots: string[]; }
 export interface CollectionLogView { zones: number; entries: number; discovered: number; bestiary: Record<string, BestiaryEntryView>; collection: string[]; exploration: Record<string, number>; npcs: string[]; rewards: string[]; medallion: boolean; titles: string[]; zoneItems: Record<string, string[]>; }
 export type ServerToClient =
-  | { t: 'welcome'; id: string; players: ServerPlayer[]; worldRadius: number; speed: number; serverTime?: number; boss?: ServerBoss | null; catalog?: GameCatalog; me?: PlayerProgress; mobs?: MobView[]; v?: number; online?: number; clog?: CollectionLogView }
+  | { t: 'welcome'; id: string; players: ServerPlayer[]; worldRadius: number; speed: number; serverTime?: number; boss?: ServerBoss | null; catalog?: GameCatalog; me?: PlayerProgress; mobs?: MobView[]; v?: number; online?: number; clog?: CollectionLogView; /** Cellules explorées (bitset base64, cf. zones.ts) : brouillard de la carte et lieux-dits découverts. */ explored?: string }
   | { t: 'join'; player: ServerPlayer }
   | { t: 'leave'; id: string }
   | { t: 'state'; players: ServerPlayer[]; tick: number; serverTime?: number; boss?: ServerBoss | null; mobs?: MobView[] }
@@ -246,7 +254,9 @@ export type MobInfoV2 = [string, string, number, number, number];
 export type DamageV2 = [string, string, number, number, number, number, number];
 
 /** Tables d'index du protocole v2 : n'ajouter qu'À LA FIN (les index sont sur le fil). */
-export const MOB_STATES_V2 = ['idle', 'chase', 'return'] as const;
+export const MOB_STATES_V2 = ['idle', 'chase', 'return', 'windup'] as const;
+/** Durée de l'élan d'un élite (état `windup`), en ms. */
+export const SLAM_WINDUP_MS = 1100;
 export const DAMAGE_ABILITIES_V2 = ['basic', 'skill', 'dodge', 'boss', 'mob'] as const;
 
 export type SnapshotV2 = {

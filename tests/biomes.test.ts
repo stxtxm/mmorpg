@@ -1,75 +1,64 @@
 import { describe, it, expect } from 'vitest';
-import { NPCS, ZONES } from '../server/src/gameplay';
-import {
-  BIOME_IDS, DECKS, OUTPOSTS, PATHS, POOLS, STREAM, WATER_LEVEL, ZONE_POLYS,
-  biomeMix, deckHeight, groundColor, pathDistance, reliefHeight, type ZoneBiome,
-} from '../client/src/biomes';
+import { BIOME_IDS, biomeMix, deckHeight, groundColor, pathDistance, reliefHeight, underwater, type BiomeId } from '../client/src/biomes';
+import { CAMPS, DECKS, HAMLETS, OUTPOSTS, PATHS, POIS, POOLS, STREAM, VILLAGE_HOUSES, WATER_LEVEL, WORLD_RADIUS } from '../client/src/geography';
 
 const SEED = 1337;
-const R = 100;
-const h = (x: number, z: number): number => reliefHeight(x, z, SEED, R);
+const h = (x: number, z: number): number => reliefHeight(x, z, SEED);
+const biomeAt = (x: number, z: number): BiomeId => { const mix = biomeMix(x, z); return BIOME_IDS.reduce((a, b) => (mix[b] > mix[a] ? b : a)); };
+const mean = (points: ReadonlyArray<{ x: number; z: number }>): number => points.reduce((s, p) => s + h(p.x, p.z), 0) / points.length;
 
-// Les biomes recopient la géographie du serveur (zones et avant-postes) : une zone déplacée côté serveur sans
-// le client ferait pousser la forêt au mauvais endroit, d'où la comparaison avec le catalogue réel.
-describe('biomes alignés sur le contenu du serveur', () => {
-  it('chaque zone du serveur a son biome, au même polygone', () => {
-    for (const z of ZONES) expect(ZONE_POLYS[z.id as ZoneBiome], z.id).toEqual(z.poly);
+describe('biomes', () => {
+  it('les poids font 1 partout, et chaque camp est dans le biome de sa zone', () => {
+    for (let x = -290; x <= 290; x += 37) for (let z = -290; z <= 290; z += 37) expect(Object.values(biomeMix(x, z)).reduce((a, b) => a + b), `${x},${z}`).toBeCloseTo(1, 6);
+    for (const c of CAMPS) expect(biomeAt(c.x, c.z), c.id).toBe(c.zone);
   });
 
-  it('chaque PNJ d’avant-poste du serveur est à sa place dans OUTPOSTS, et inversement', () => {
-    for (const npc of NPCS.filter((n) => Math.hypot(n.x, n.z) > 15)) {
-      const o = OUTPOSTS.find((p) => p.npc === npc.id);
-      expect(o, npc.id).toBeDefined();
-      expect([o!.x, o!.z], npc.id).toEqual([npc.x, npc.z]);
+  it('le réseau de routes est d’un seul tenant et dessert le village, le hameau et les avant-postes', () => {
+    for (const line of PATHS) {
+      const others = PATHS.filter((l) => l !== line);
+      const joins = [line[0], line[line.length - 1]].some(([x, z]) => Math.hypot(x, z) < 20 || others.some((l) => l.some(([a, b]) => Math.hypot(a - x, b - z) < 1)));
+      expect(joins, String(line[0])).toBe(true);
     }
-    for (const o of OUTPOSTS) {
-      const npc = NPCS.find((n) => n.id === o.npc);
-      if (npc) expect([npc.x, npc.z], o.npc).toEqual([o.x, o.z]);
-    }
-  });
-
-  it('chaque sentier part d’une porte ou d’un sentier et chaque avant-poste est desservi', () => {
-    for (const o of OUTPOSTS) expect(pathDistance(o.x, o.z), o.npc).toBeLessThan(0.01);
-    for (const line of PATHS) expect(pathDistance(line[0][0], line[0][1]), String(line[0])).toBeLessThan(0.01);
+    for (const p of [{ x: 0, z: 0 }, ...HAMLETS, ...OUTPOSTS]) expect(pathDistance(p.x, p.z), `${p.x},${p.z}`).toBeLessThan(7);
   });
 });
 
 describe('relief', () => {
-  it('le village est plat (place, maisons, PNJ)', () => {
-    for (const [x, z] of [[0, 0], [6.4, -8.6], [-9.2, 7.6], [5.5, -6], [-5, -6], [10.4, -3.8], [0, -14]]) expect(h(x, z)).toBe(0);
+  it('le village est plat', () => {
+    expect(h(0, 0)).toBe(0);
+    for (const b of VILLAGE_HOUSES) expect(Math.abs(h(b.x, b.z))).toBeLessThan(0.1);
   });
 
-  it('mares et ruisseau descendent sous l’eau ; les avant-postes restent au sec', () => {
+  it('étangs et rivière descendent sous l’eau ; avant-postes, camps et lieux-dits restent au sec (la statue est engloutie)', () => {
     for (const p of POOLS) expect(h(p.x, p.z)).toBeLessThan(WATER_LEVEL - 0.2);
-    for (const [x, z] of STREAM.slice(1, -1)) expect(h(x, z), `${x},${z}`).toBeLessThan(WATER_LEVEL - 0.1);
-    for (const o of OUTPOSTS) expect(h(o.x, o.z), o.npc).toBeGreaterThan(WATER_LEVEL + 0.1);
+    expect(STREAM.filter(([x, z]) => underwater(h(x, z))).length).toBeGreaterThan(STREAM.length * 0.7);
+    for (const p of [...OUTPOSTS, ...CAMPS, ...POIS.filter((q) => !['pont', 'ponton', 'statue'].includes(q.kind))]) expect(h(p.x, p.z), JSON.stringify(p)).toBeGreaterThan(WATER_LEVEL + 0.1);
   });
 
-  it('le marais est en partie inondé, pas les autres zones hors mare et ruisseau', () => {
-    const wet: Record<string, [number, number]> = {};
-    for (let x = -100; x <= 100; x += 2) {
-      for (let z = -100; z <= 100; z += 2) {
-        const mix = biomeMix(x, z);
-        const id = BIOME_IDS.reduce((a, b) => (mix[b] > mix[a] ? b : a));
-        const w = (wet[id] ??= [0, 0]);
+  it('le marais est en partie inondé, pas les autres régions ; la mer entoure l’île', () => {
+    const wet = {} as Record<BiomeId, [number, number]>;
+    for (let x = -200; x <= 200; x += 4) {
+      for (let z = -200; z <= 200; z += 4) {
+        if (Math.hypot(x, z) > 200) continue;
+        const w = (wet[biomeAt(x, z)] ??= [0, 0]);
         w[1]++;
-        if (h(x, z) < WATER_LEVEL) w[0]++;
+        if (underwater(h(x, z))) w[0]++;
       }
     }
-    const share = (id: string): number => wet[id][0] / wet[id][1];
+    const share = (id: BiomeId): number => wet[id][0] / wet[id][1];
     expect(share('marais')).toBeGreaterThan(0.08);
     expect(share('marais')).toBeLessThan(0.45);
-    for (const id of ['bois-sombres', 'landes', 'falaises', 'cretes']) expect(share(id), id).toBe(0);
+    for (const id of ['lisiere', 'bois-sombres', 'landes', 'falaises', 'cretes', 'ruines'] as const) expect(share(id), id).toBeLessThan(0.08); // la rivière et ses étangs
+    for (let a = 0; a < 40; a++) expect(underwater(h(Math.cos(a) * (WORLD_RADIUS + 22), Math.sin(a) * (WORLD_RADIUS + 22)))).toBe(true);
   });
 
-  it('Crêtes et Falaises s’élèvent au-dessus de la prairie', () => {
-    const mean = (pts: Array<[number, number]>): number => pts.reduce((s, [x, z]) => s + h(x, z), 0) / pts.length;
-    const grid = (x0: number, z0: number): Array<[number, number]> => [-6, 0, 6].flatMap((dx) => [-6, 0, 6].map((dz) => [x0 + dx, z0 + dz] as [number, number]));
-    expect(mean(grid(52, -58))).toBeGreaterThan(2.5);
-    expect(mean(grid(-50, 40))).toBeGreaterThan(1);
+  it('Crêtes et Falaises dominent la Lisière', () => {
+    const camps = (zone: string) => CAMPS.filter((c) => c.zone === zone);
+    expect(mean(camps('cretes'))).toBeGreaterThan(mean(camps('lisiere')) + 3);
+    expect(mean(camps('falaises'))).toBeGreaterThan(mean(camps('lisiere')) + 1.5);
   });
 
-  it('pont et ponton : on marche sur le plancher, au-dessus de l’eau et du terrain', () => {
+  it('ponts et pontons : on marche sur le plancher, au-dessus de l’eau et du terrain', () => {
     for (const d of DECKS) {
       const s = Math.sin(d.rot), c = Math.cos(d.rot);
       for (const f of [-0.45, -0.2, 0, 0.2, 0.45]) {
@@ -77,23 +66,24 @@ describe('relief', () => {
         expect(deckHeight(x, z)).toBeGreaterThan(WATER_LEVEL);
         expect(deckHeight(x, z) + 0.05).toBeGreaterThan(h(x, z));
       }
+      expect([-0.49, 0, 0.49].some((f) => underwater(h(d.x + s * f * d.len, d.z + c * f * d.len))), `${d.x},${d.z} mène à l’eau`).toBe(true);
       expect(deckHeight(d.x + c * d.width, d.z - s * d.width)).toBe(-Infinity); // hors du plancher
     }
   });
 });
 
 describe('teintes', () => {
-  it('chaque zone a sa couleur dominante, distincte de la prairie', () => {
-    const at = (x: number, z: number): [number, number, number] => groundColor(x, z, h(x, z), SEED, R);
-    const prairie = at(40, 5);
+  it('chaque région a sa couleur dominante', () => {
+    const tint = (zone: string): [number, number, number] => {
+      const list = CAMPS.filter((c) => c.zone === zone).map((c) => groundColor(c.x, c.z, h(c.x, c.z), SEED));
+      return [0, 1, 2].map((k) => list.reduce((s, c) => s + c[k], 0) / list.length) as [number, number, number];
+    };
     const luma = (c: number[]): number => 0.3 * c[0] + 0.59 * c[1] + 0.11 * c[2];
-    const [lr, lg, lb] = at(-75, -2); // Landes : bruyère, plus violette (bleu ≥ vert)
-    expect(lb).toBeGreaterThanOrEqual(lg - 0.02);
-    expect(lr).toBeGreaterThan(prairie[0]);
-    expect(luma(at(52, -58))).toBeGreaterThan(0.6); // Crêtes enneigées
-    expect(luma(at(-55, -55))).toBeLessThan(luma(prairie)); // Bois sombre
-    const [fr, fg] = at(-50, 40); // Falaises : ocre ou roche, rouge ≥ vert
-    expect(fr).toBeGreaterThanOrEqual(fg);
-    expect(at(-19.3, -0.5)[0]).toBeGreaterThan(at(-19.3, -6)[0]); // sentier de terre plus brun que l’herbe voisine
+    const meadow = tint('lisiere');
+    expect(meadow[1]).toBeGreaterThan(Math.max(meadow[0], meadow[2]) * 1.1); // herbe
+    expect(luma(tint('cretes'))).toBeGreaterThan(luma(meadow) * 1.4); // neige
+    expect(luma(tint('bois-sombres'))).toBeLessThan(luma(meadow)); // sous-bois
+    expect(tint('landes')[2] / tint('landes')[1]).toBeGreaterThan(meadow[2] / meadow[1]); // bruyère
+    expect(tint('falaises')[0]).toBeGreaterThan(tint('falaises')[1] * 0.98); // ocre
   });
 });

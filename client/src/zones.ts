@@ -12,8 +12,11 @@ export interface ZoneShape {
   from?: string;
 }
 
-/** Taille d'une cellule d'exploration (unités de monde). */
-export const EXPLORE_CELL = 4;
+/**
+ * Taille d'une cellule d'exploration (unités de monde). La grille compte 2 × rayon / cellule = 50 cellules de côté :
+ * ce nombre est inscrit dans les sauvegardes (un bit par cellule), il ne doit pas changer avec la taille du monde.
+ */
+export const EXPLORE_CELL = 12;
 /** Part des cellules d'une zone à explorer pour déverrouiller la zone suivante. */
 export const UNLOCK_RATIO = 0.5;
 

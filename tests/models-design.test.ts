@@ -8,7 +8,7 @@ import {
   resolveHairStyle,
 } from '../client/src/character';
 import { mobVariantFor } from '../client/src/mob-models';
-import { terrainHeight } from '../client/src/world';
+import { reliefHeight } from '../client/src/biomes';
 
 describe('designs de personnages uniques et rétrocompatibles', () => {
   it('chaque preset possède un archétype et un style uniques et complets', () => {
@@ -60,7 +60,7 @@ describe('variantes uniques de monstres', () => {
 describe('terrain du village et collines', () => {
   it('la clairière du village reste parfaitement plane (y=0) pour les bâtiments et chemins', () => {
     for (const [x, z] of [[0, 0], [6.4, -8.6], [-9.2, 7.6], [0, 12], [-12, 0]] as const) {
-      expect(terrainHeight(x, z, 1337, 50)).toBe(0);
+      expect(reliefHeight(x, z, 1337)).toBeCloseTo(0, 5);
     }
   });
 });

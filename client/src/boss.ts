@@ -16,9 +16,8 @@ import { CreatePlane } from '@babylonjs/core/Meshes/Builders/planeBuilder';
 import { CreatePolyhedron } from '@babylonjs/core/Meshes/Builders/polyhedronBuilder';
 import { CreateSphere } from '@babylonjs/core/Meshes/Builders/sphereBuilder';
 import { CreateTorus } from '@babylonjs/core/Meshes/Builders/torusBuilder';
-import { glowMaterial } from './world';
 import { BOSS_TELEGRAPH_MS } from './combat';
-import { brushedMetalTexture, stoneBlocksTexture } from './textures';
+import { brushedMetalTexture, glowMaterial, stoneBlocksTexture } from './textures';
 
 export interface BossRenderer {
   apply(opts: {

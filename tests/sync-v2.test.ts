@@ -157,7 +157,7 @@ describe('prédiction v2 face au moteur', () => {
     const r = play({
       seconds: 9, up: () => 40, down: () => 60,
       // Immobile pour le combat ; la touche « est » est enfoncée pendant la mort et le reste.
-      keys: (t) => (t < 1500 ? STILL : t < 8000 ? { x: 1, z: 0 } : STILL),
+      keys: (t) => (t < 2500 ? STILL : t < 8000 ? { x: 1, z: 0 } : STILL),
       start: (mobs) => {
         const boar = mobs.filter((m) => m.type === 'sanglier' && Math.hypot(m.x, m.z) > 23)[0];
         return { x: boar.x - 1.5, z: boar.z, hp: 1 };

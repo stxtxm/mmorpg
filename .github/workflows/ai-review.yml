@@ -9,9 +9,9 @@ run-name: "${{ inputs.dry_run && format('AI review (dry-run) PR {0}', inputs.pr)
 # - publish (GITHUB_TOKEN) : lit ce fichier comme une donnée, attend les checks requis, applique les
 #   garde-fous d'auto-merge (scripts/ai/merge-guard.mjs), puis squash-merge EXACTEMENT le commit relu et
 #   lance les déploiements, ou renvoie à ai-dev, ou demande une revue humaine.
-# PR d'équilibrage seulement (label `equilibrage` sur la PR ou sur son issue) : le job sim (aucun jeton,
-# aucun secret) joue la simulation sur la base et sur la tête, en parallèle du modèle ; publish en juge
-# l'effet (garde-fou 7).
+# PR d'équilibrage (label `equilibrage` sur la PR ou sur son issue), ou grosse PR faite seulement de modules de
+# contenu : le job sim (aucun jeton, aucun secret) joue la simulation sur la base et sur la tête, en parallèle
+# du modèle ; publish en juge l'effet (garde-fou 7).
 # La CI du commit est lancée par ai-dev après son push : elle tourne pendant la review.
 # Jamais sur une PR de fork ni sur un brouillon. `dry_run` : publish affiche ce qu'il ferait, sans rien écrire.
 on:
@@ -59,6 +59,7 @@ jobs:
       balance: ${{ steps.prep.outputs.balance }}
       balance_target: ${{ steps.prep.outputs.balance_target }}
       scenario: ${{ steps.prep.outputs.scenario }}
+      kind: ${{ steps.prep.outputs.kind }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -90,6 +91,7 @@ jobs:
           # Scripts et fourchettes de master, figés avant de poser le code de la PR dans l'arbre.
           cp scripts/ai/parity-check.sh scripts/ai/trust.mjs scripts/bots/balance-targets.json "$RUNNER_TEMP/"
           chmod +x "$RUNNER_TEMP/parity-check.sh"
+          CONTENT_RUN=$(node scripts/ai/merge-guard.mjs content "$PR_NUMBER")
           # Sans jeton : le dépôt est public.
           git fetch -q origin "+refs/pull/$PR_NUMBER/head:refs/remotes/origin/pr-head"
           git checkout -q --detach origin/pr-head
@@ -100,8 +102,9 @@ jobs:
           gh pr view "$PR_NUMBER" --json files -q '.files[].path' > "$RUNNER_TEMP/pr-changed.txt"
           ISSUES=$(grep -oiE '#[0-9]+' <<< "$PR_BODY" | tr -d '#' | sort -u || true)
 
-          # Équilibrage (garde-fou 7) : label `equilibrage` sur la PR ou sur son issue → simulation A/B entre
-          # le point de départ de la PR et sa tête, dans le scénario du constat visé (empreinte `id:chemin`).
+          # Garde-fou 7 : simulation A/B entre le point de départ de la PR et sa tête. Label `equilibrage` sur la PR
+          # ou sur son issue → dans le scénario du constat visé (empreinte `id:chemin`) ; grosse PR de contenu →
+          # aucun indicateur visé, aucun ne doit sortir de sa fourchette (`regression`).
           BASE_SHA=$(git merge-base origin/master HEAD)
           BALANCE=$(gh pr view "$PR_NUMBER" --json labels -q '[.labels[].name] | index("equilibrage") != null')
           LINKED=""
@@ -111,11 +114,16 @@ jobs:
             LINKED=$(grep -oiE '(closes|fixes|resolves) #[0-9]+' <<< "$PR_BODY" | grep -oE '[0-9]+' | head -1 || true)
           fi
           TARGET=""
+          KIND=""
           if [ -n "$LINKED" ]; then
-            if [ "$(gh issue view "$LINKED" --json labels -q '[.labels[].name] | index("equilibrage") != null')" = "true" ]; then
-              BALANCE=true
-            fi
+            LINKED_LABELS=$(gh issue view "$LINKED" --json labels -q '.labels[].name')
+            if grep -qx equilibrage <<< "$LINKED_LABELS"; then BALANCE=true; fi
+            KIND=$(grep -xE 'extension|contenu|bug' <<< "$LINKED_LABELS" | head -1 || true)
             TARGET=$(gh issue view "$LINKED" --json body -q '.body // ""' | grep -oE 'fp:equilibrage:[a-z0-9_.-]+:[a-z0-9_.-]+' | head -1 | cut -d: -f3- || true)
+          fi
+          if [ "$BALANCE" != "true" ] && [ "$CONTENT_RUN" = "true" ]; then
+            BALANCE=true
+            TARGET=regression
           fi
           # Rejouer l'A/B à la main (ou l'essayer sur une branche) : l'indicateur donné au dispatch l'emporte.
           if [[ "${INPUT_BALANCE_TARGET:-}" =~ ^[a-z0-9_.-]+:[a-z0-9_.-]+$ ]]; then
@@ -124,6 +132,15 @@ jobs:
           fi
           SCENARIO=$(TARGETS="$RUNNER_TEMP/balance-targets.json" ID="${TARGET%%:*}" \
             node -p '(require(process.env.TARGETS).targets.find((t) => t.id.toLowerCase() === process.env.ID) ?? { scenario: "solo" }).scenario')
+
+          # Une copie identique à son original (parité contrôlée plus bas) n'est pas relue deux fois.
+          DIFF_PATHS=(':!*.png' ':!package-lock.json')
+          while read -r F; do
+            case "$F" in
+              server/cloudflare/src/*|client/src/geography.ts)
+                if cmp -s "$F" "server/src/$(basename "$F")"; then DIFF_PATHS+=(":!$F"); fi ;;
+            esac
+          done < "$RUNNER_TEMP/pr-changed.txt"
 
           mkdir -p "$RUNNER_TEMP/ai"
           {
@@ -141,18 +158,18 @@ jobs:
               echo "## Issue(s) référencée(s)"
               for N in $ISSUES; do
                 # Texte d'auteurs de confiance uniquement (scripts/ai/trust.mjs).
-                node "$RUNNER_TEMP/trust.mjs" issue "$N" 2>/dev/null | head -n 80 || true
+                node "$RUNNER_TEMP/trust.mjs" issue "$N" 2>/dev/null | head -c 45000 || true
                 echo ""
               done
             fi
             echo "## Contrôle automatique de parité Node vs Cloudflare (fichiers modifiés)"
             "$RUNNER_TEMP/parity-check.sh" "$RUNNER_TEMP/pr-changed.txt"
             echo ""
-            echo "## Diff complet (origin/master...HEAD, max 28 Ko)"
+            echo "## Diff (origin/master...HEAD, copies identiques omises, 60 Ko au plus : au-delà, lire les fichiers)"
             # `|| true` indispensable : sous pipefail, head qui ferme le pipe tôt
             # tue git diff par SIGPIPE (exit 141) et le step entier avec lui dès
-            # que le diff dépasse 28 Ko (constaté sur la PR #129 elle-même).
-            git diff origin/master...HEAD -- ':!*.png' ':!package-lock.json' | head -c 28000 || true
+            # que le diff dépasse la limite (constaté sur la PR #129 elle-même).
+            git diff origin/master...HEAD -- "${DIFF_PATHS[@]}" | head -c 60000 || true
           } > "$RUNNER_TEMP/ai/ai-review-context.md"
 
           {
@@ -163,6 +180,7 @@ jobs:
             echo "balance=$BALANCE"
             echo "balance_target=$TARGET"
             echo "scenario=$SCENARIO"
+            echo "kind=$KIND"
           } >> "$GITHUB_OUTPUT"
       - uses: actions/upload-artifact@v4
         if: steps.prep.outputs.skip == 'false'
@@ -176,7 +194,8 @@ jobs:
     needs: prepare
     if: needs.prepare.outputs.skip == 'false'
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    # Au-dessus du budget de la chaîne (10 min, 25 pour une extension), installation comprise.
+    timeout-minutes: ${{ needs.prepare.outputs.kind == 'extension' && 35 || 15 }}
     permissions:
       contents: read
     env:
@@ -187,15 +206,15 @@ jobs:
       # exécuter son code au démarrage (.opencode/plugin) — vérifié sur le binaire 2.4.6.
       OPENCODE_CONFIG: /tmp/opencode.json
       OPENCODE_DISABLE_PROJECT_CONFIG: '1'
-      OPENCODE_TIMEOUT_MIN: '6'
-      OPENCODE_IDLE_S: '60'
-      # La chaîne ne doit pas survivre au job (15 min) : budget global 10 min.
-      OPENCODE_BUDGET_S: '600'
+      OPENCODE_TIMEOUT_MIN: ${{ needs.prepare.outputs.kind == 'extension' && '12' || '6' }}
+      OPENCODE_IDLE_S: ${{ needs.prepare.outputs.kind == 'extension' && '120' || '60' }}
+      OPENCODE_BUDGET_S: ${{ needs.prepare.outputs.kind == 'extension' && '1500' || '600' }}
       # Un modèle qui termine sans écrire son verdict n'a pas abouti : la chaîne passe au suivant.
       OPENCODE_EXPECT_FILE: '.git/ai-review-output.md'
       OPENCODE_EXPECT_RE: '^[[:space:]*_>#-]*VERDICT[[:space:]]*:[[:space:]*_]*(APPROVE|REQUEST[ _]CHANGES)'
       CONTEXT_FILE: '.git/ai-review-context.md'
       REVIEWED_SHA: ${{ needs.prepare.outputs.head }}
+      KIND: ${{ needs.prepare.outputs.kind }}
       GIT_TERMINAL_PROMPT: '0'
     steps:
       - uses: actions/checkout@v4
@@ -219,7 +238,9 @@ jobs:
           cp opencode.json /tmp/opencode.json
           cp scripts/ai/run-opencode.sh /tmp/run-opencode.sh
           chmod +x /tmp/run-opencode.sh
-          { cat scripts/ai/review.md; printf '\n\n---\n# AGENTS.md (règles du projet, version de master)\n\n'; cat AGENTS.md; } > /tmp/review.md
+          PROMPT=(scripts/ai/review.md AGENTS.md)
+          case "$KIND" in extension|contenu) PROMPT+=(docs/CONTENU.md docs/UNIVERS.md) ;; esac
+          awk 'FNR == 1 && NR > 1 { print "\n---\n" } { print }' "${PROMPT[@]}" > /tmp/review.md
 
           git fetch -q origin "+refs/pull/$PR_NUMBER/head:refs/remotes/origin/pr-head"
           if [ "$(git rev-parse origin/pr-head)" != "$REVIEWED_SHA" ]; then
@@ -247,7 +268,7 @@ jobs:
           if-no-files-found: ignore
           retention-days: 3
 
-  # PR d'équilibrage seulement : le scénario du constat visé (scripts/bots/balance-targets.json, même graine) sur la
+  # PR d'équilibrage ou grosse PR de contenu : un scénario de scripts/bots/balance-targets.json (même graine) sur la
   # base et sur la tête, en parallèle du modèle. Le code de la PR tourne ici sans jeton, sans secret ni cache partagé.
   sim:
     name: simulation A/B d'équilibrage (${{ matrix.side }})
@@ -310,7 +331,7 @@ jobs:
         with:
           name: review-output
           path: ${{ runner.temp }}/review
-      # PR d'équilibrage : les balance.json de la base et de la tête (des données ; absents = non confirmée).
+      # PR simulée : les balance.json de la base et de la tête (des données ; absents = non confirmée).
       - uses: actions/download-artifact@v4
         if: needs.prepare.outputs.balance == 'true'
         continue-on-error: true
@@ -402,9 +423,10 @@ jobs:
           CHECKS_OUTCOME: ${{ steps.checks.outcome || 'skipped' }}
           BALANCE: ${{ needs.prepare.outputs.balance }}
           BALANCE_TARGET: ${{ needs.prepare.outputs.balance_target }}
+          BUG: ${{ needs.prepare.outputs.kind == 'bug' }}
         run: |
           set -euo pipefail
-          # PR d'équilibrage : la simulation A/B juge l'effet (garde-fou 7) ; ailleurs la règle est ignorée.
+          # PR simulée : l'A/B juge l'effet (garde-fou 7) ; ailleurs la règle est ignorée.
           if [ "$BALANCE" = "true" ]; then export BALANCE_AB="$RUNNER_TEMP/ab"; fi
           node scripts/ai/merge-guard.mjs decide "$PR_NUMBER" "$VERDICT" "$CHECKS_OUTCOME" "$REVIEWED_SHA" | tee -a "$GITHUB_OUTPUT"
       - name: demander une revue humaine (garde-fou)
@@ -498,7 +520,19 @@ jobs:
                 exit 0
                 ;;
               *)
-                # BLOCKED / UNKNOWN : checks en cours ou état de fusion pas encore calculé.
+                # BLOCKED / UNKNOWN : checks en cours ou état de fusion pas encore calculé. Ou, depuis juin 2026, runs
+                # `pull_request` d'une PR ouverte avec GITHUB_TOKEN : GitHub les retient jusqu'au clic d'un humain, et la
+                # PR reste BLOCKED même avec les checks requis verts. Rien à attendre ici : on le demande, une fois par
+                # head ; la CI ainsi libérée réveille le watchdog, qui relance la review puis le merge.
+                if [ "$MSS" = "BLOCKED" ] && [ "$(gh api "repos/${GITHUB_REPOSITORY}/actions/runs?event=pull_request&status=action_required&head_sha=$EXPECTED" -q .total_count || echo 0)" != "0" ]; then
+                  MARK="<!-- ai-approve:$EXPECTED -->"
+                  if [ "$(gh pr view "$PR_NUMBER" --json comments -q "[.comments[] | select(.body | contains(\"$MARK\"))] | length")" = "0" ]; then
+                    gh pr comment "$PR_NUMBER" --body "$MARK"$'\n'"Review approuvée, checks verts, garde-fous passés : il ne manque qu'un clic humain. En bas de cette PR, **Approve workflows to run** (GitHub l'exige pour toute PR ouverte par un bot) ; le merge suivra seul."
+                  fi
+                  echo "::notice::PR #$PR_NUMBER prête : en attente de « Approve workflows to run »."
+                  echo "result=needs_approval" >> "$GITHUB_OUTPUT"
+                  exit 0
+                fi
                 sleep 10
                 ;;
             esac

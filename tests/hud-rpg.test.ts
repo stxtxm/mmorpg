@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { forgeSlot, gearBonus, homeSheetEntries, pickPotion, untilReset } from '../client/src/hud';
+import { forgeSlot, gearBonus, homeSheetEntries, pickPotion, spreadTags, untilReset } from '../client/src/hud';
 import { GEAR, ITEMS, POTIONS, SELL, canBuildHome, homeCatalog, upgradeGear } from '../server/src/gameplay';
 
 const name = (id: string): string => ITEMS[id]?.name ?? id;
@@ -25,15 +25,15 @@ describe('forge : état d\'une amélioration', () => {
       .toBe(`Il te manque 6 × ${name('griffe-d-ours')}`);
   });
 
-  it('palier 5 : palier maximal, sans coût ni bouton', () => {
-    const f = forgeSlot('armor', GEAR.armor, 5, 16, 0, {}, name);
+  it('dernier palier : sans coût ni bouton', () => {
+    const f = forgeSlot('armor', GEAR.armor, GEAR.armor.length, 16, 0, {}, name);
     expect(f.next).toBeNull();
     expect(f.cost).toEqual([]);
-    expect(f.current?.name).toBe(GEAR.armor[4].name);
+    expect(f.current?.name).toBe(GEAR.armor.at(-1)!.name);
   });
 
   it('« possible » exactement quand le serveur accepte (upgradeGear)', () => {
-    for (const slot of ['weapon', 'armor'] as const) for (let tier = 0; tier <= 5; tier++) {
+    for (const slot of ['weapon', 'armor'] as const) for (let tier = 0; tier <= GEAR[slot].length; tier++) {
       for (const level of [1, 5, 8, 16]) for (const gold of [0, 600, 5000]) for (const n of [0, 15, 40]) {
         const items = Object.fromEntries(Object.keys(SELL).map((id) => [id, n]));
         const ui = forgeSlot(slot, GEAR[slot], tier, level, gold, items, name);
@@ -115,5 +115,26 @@ describe('foyer : feuille et serveur d’accord sur l’état des boutons', () =
     const rich = homeSheetEntries(cat, { rooms: ['halte'], furniture: [] }, 16, 5000, {}, 40, name);
     expect(rich.furniture.find((f) => f.id === 'etabli-de-fortune')!.why).toBe('Construis d’abord : Atelier d’artisan.');
     expect(rich.furniture.find((f) => f.id === 'lit-de-paille')!.why).toBe(`Il te manque 4 × ${name('defense-sanglier')}.`);
+  });
+});
+
+describe('étiquettes d\'habitants : la plus proche reste lisible', () => {
+  type Tag = Parameters<typeof spreadTags>[0][number];
+  const tag = (x: number, y: number, w = 130): Tag => ({ x, y, w, h: 28, dy: 0 });
+  const clash = (a: Tag, b: Tag): boolean => a.dy !== null && b.dy !== null && Math.abs(a.x - b.x) < (a.w + b.w) / 2 && Math.abs(a.y + a.dy - b.y - b.dy) < a.h;
+
+  it('au centre du village, le maire garde sa place et ses deux voisines passent au-dessus', () => {
+    const [mayor, crier, smith] = [tag(422, 124, 110), tag(343, 121), tag(493, 121, 140)];
+    spreadTags([mayor, crier, smith]);
+    expect([mayor.dy, crier.dy, smith.dy]).toEqual([0, -25, -25]);
+  });
+
+  it('jamais deux étiquettes l\'une sur l\'autre, la première toujours à sa place', () => {
+    for (let n = 0; n < 300; n++) {
+      const tags = Array.from({ length: 9 }, (_, i) => tag((n * 37 + i * i * 61) % 400, (n * 13 + i * 29) % 120));
+      spreadTags(tags);
+      expect(tags[0].dy).toBe(0);
+      expect(tags.some((a, i) => tags.slice(0, i).some((b) => clash(a, b)))).toBe(false);
+    }
   });
 });

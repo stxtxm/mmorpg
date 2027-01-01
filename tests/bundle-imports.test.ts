@@ -4,7 +4,7 @@ import { createRequire } from 'node:module';
 import { basename, resolve } from 'node:path';
 
 // Garde-fou de taille de bundle : un seul import du barrel '@babylonjs/core' (ou de l'index d'un de
-// ses dossiers) annule le tree-shaking — chunk principal de 7,4 Mo au lieu de 1,8 Mo.
+// ses dossiers) annule le tree-shaking : 5,6 Mo de plus dans le chunk principal.
 // Convention et effets de bord à connaître : docs/ARCHITECTURE.md (« Imports Babylon.js »).
 const root = resolve(import.meta.dirname, '..');
 const srcDir = resolve(root, 'client/src');

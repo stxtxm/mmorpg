@@ -57,7 +57,8 @@ jobs:
           # sans regarder sa conclusion. Un run tué par timeout/quota (qui ne laissait
           # ni PR ni ai:blocked) masquait donc l'issue pour toujours.
           DEV_RUNS_JSON=$(gh run list --workflow ai-dev.yml --limit 30 --json displayTitle,createdAt,updatedAt,status,conclusion)
-          for ISSUE in $(gh issue list --state open --label ai:dev --json number -q '.[].number'); do
+          # Les bugs d'abord.
+          for ISSUE in $(gh issue list --state open --label ai:dev --limit 100 --json number,labels -q 'sort_by([.labels[].name] | index("bug") == null) | .[].number'); do
             BR="ai/issue-$ISSUE"
             [ "$(gh pr list --state open --head "$BR" --json number,isDraft -q '[.[] | select(.isDraft | not)] | length')" != "0" ] && continue
 
@@ -123,7 +124,6 @@ jobs:
 
           # ---------- 2) PR ai/* ouverte sans review AI récente sur son head ----------
           REV_RUNS_JSON=$(gh run list --workflow ai-review.yml --limit 30 --json displayTitle,createdAt,status,conclusion)
-          DEV_RUNS_ALL=$(gh run list --workflow ai-dev.yml --limit 20 --json displayTitle,status)
           # Jamais une PR de fork (son code n'est pas le nôtre), ni un brouillon (l'agent n'a pas fini),
           # ni une PR qu'un garde-fou a confiée à un humain (`ai:revue-humaine`).
           for PR in $(gh pr list --state open --base master --json number,headRefName,mergeStateStatus,labels,isCrossRepository,isDraft \
@@ -131,7 +131,7 @@ jobs:
             PR_ACTIVE=$(jq -r --arg pr "$PR" '[.[] | select((.displayTitle // "") | test("PR #" + $pr + "(\\b|$)")) | select(.status == "in_progress" or .status == "queued" or .status == "pending")] | length' <<< "$REV_RUNS_JSON")
             [ "${PR_ACTIVE:-0}" -gt 0 ] && continue
 
-            DEV_FIX_ACTIVE=$(jq -r --arg pr "$PR" '[.[] | select((.displayTitle // "") | test("PR #" + $pr + "(\\b|$)")) | select(.status == "in_progress" or .status == "queued" or .status == "pending")] | length' <<< "$DEV_RUNS_ALL")
+            DEV_FIX_ACTIVE=$(jq -r --arg pr "$PR" '[.[] | select((.displayTitle // "") | test("PR #" + $pr + "(\\b|$)")) | select(.status == "in_progress" or .status == "queued" or .status == "pending")] | length' <<< "$DEV_RUNS_JSON")
             [ "${DEV_FIX_ACTIVE:-0}" -gt 0 ] && continue
 
             HEAD_SHA=$(gh pr view "$PR" --json headRefOid -q .headRefOid)
@@ -144,17 +144,22 @@ jobs:
               continue
             fi
 
+            # Une review déjà approuvée sur ce head n'attendait qu'un clic (« Approve workflows to run ») : la PR n'est
+            # plus BLOCKED, donc il est fait. On conclut sans le cooldown ordinaire.
+            COOLDOWN=1800
+            if [ "$(gh pr view "$PR" --json comments -q "[.comments[] | select(.body | contains(\"<!-- ai-approve:$HEAD_SHA -->\"))] | length")" != "0" ]; then COOLDOWN=300; fi
+
             # Cooldown anti-boucle : une review vient de tourner (même en échec LLM)
             # il y a moins de 30 min → attendre plutôt que de relancer le même LLM
             # en boucle à chaque passage du watchdog.
             LAST_REV_AT=$(jq -r --arg pr "$PR" '[.[] | select((.displayTitle // "") | test("PR #" + $pr + "(\\b|$)"))] | map(.createdAt) | max // ""' <<< "$REV_RUNS_JSON")
-            if [ -n "$LAST_REV_AT" ] && [ $(( NOW - $(date -u -d "$LAST_REV_AT" +%s) )) -lt 1800 ]; then
-              echo "PR #$PR : review récente ($LAST_REV_AT) — cooldown de 30 min."
+            if [ -n "$LAST_REV_AT" ] && [ $(( NOW - $(date -u -d "$LAST_REV_AT" +%s) )) -lt "$COOLDOWN" ]; then
+              echo "PR #$PR : review récente ($LAST_REV_AT) — cooldown de $((COOLDOWN / 60)) min."
               continue
             fi
 
             PR_REV_OK=$(jq -r --arg pr "$PR" '[.[] | select(.conclusion == "success" and ((.displayTitle // "") | test("PR #" + $pr + "(\\b|$)")))] | map(.createdAt) | max // ""' <<< "$REV_RUNS_JSON")
-            if [ -n "$PR_REV_OK" ] && [ "$PR_REV_OK" '>' "$COMMIT_AT" ] && [ $(( NOW - $(date -u -d "$PR_REV_OK" +%s) )) -lt 1800 ]; then
+            if [ -n "$PR_REV_OK" ] && [ "$PR_REV_OK" '>' "$COMMIT_AT" ] && [ $(( NOW - $(date -u -d "$PR_REV_OK" +%s) )) -lt "$COOLDOWN" ]; then
               echo "PR #$PR : review réussie récemment ($PR_REV_OK) — ok."
               continue
             fi
@@ -162,6 +167,20 @@ jobs:
             echo "PR #$PR : en attente de review AI sur $HEAD_SHA → dispatch ai-review"
             gh workflow run ai-review.yml -f pr="$PR"
             sleep 2
+          done
+
+          # ---------- 2b) PR ai/issue-* en conflit avec master : ai-dev y reporte le travail ----------
+          # Même confiée à un humain : une grosse PR attend sa relecture pendant que master avance.
+          for PR in $(gh pr list --state open --base master --json number,headRefName,mergeStateStatus,labels,isCrossRepository,isDraft \
+            -q '.[] | select(.headRefName | startswith("ai/issue-")) | select(.isCrossRepository | not) | select(.isDraft | not) | select((.labels | map(.name) | index("ai:blocked")) | not) | select(.mergeStateStatus == "DIRTY") | .number'); do
+            LAST_DEV_AT=$(jq -r --arg pr "$PR" '[.[] | select((.displayTitle // "") | test("PR #" + $pr + "(\\b|$)"))] | map(.createdAt) | max // ""' <<< "$DEV_RUNS_JSON")
+            if [ -n "$LAST_DEV_AT" ] && [ $(( NOW - $(date -u -d "$LAST_DEV_AT" +%s) )) -lt 14400 ]; then
+              echo "PR #$PR : en conflit, ai-dev déjà lancé ($LAST_DEV_AT) — cooldown de 4 h."
+              continue
+            fi
+            echo "PR #$PR : en conflit avec master → dispatch ai-dev"
+            gh workflow run ai-dev.yml -f pr="$PR"
+            break # une par passage, comme les issues
           done
 
           # ---------- 3) Rapport bot urgent non trié ----------
@@ -220,5 +239,14 @@ jobs:
           if [ -z "$LAST_PROBE" ] || [ $(( NOW - $(date -u -d "$LAST_PROBE" +%s) )) -gt 86400 ]; then
             echo "dernière sonde des modèles : ${LAST_PROBE:-jamais} (> 24 h) → dispatch ai-models-probe"
             gh workflow run ai-models-probe.yml || true
+          fi
+
+          # ---------- 7) Atelier quotidien (une extension conçue, un module audité) ----------
+          # Un dry-run n'a rien publié : il ne compte pas. Un échec est retenté au bout de 4 h.
+          read -r LAST_OK LAST_TRY <<< "$(gh run list --workflow ai-research.yml --limit 20 --json conclusion,createdAt,displayTitle \
+            -q 'map(select((.displayTitle // "") | contains("dry-run") | not)) | [(map(select(.conclusion == "success") | .createdAt) | max // "1970-01-01T00:00:00Z"), (map(.createdAt) | max // "1970-01-01T00:00:00Z")] | join(" ")')"
+          if [ -n "$LAST_TRY" ] && [ $(( NOW - $(date -u -d "$LAST_OK" +%s) )) -gt 86400 ] && [ $(( NOW - $(date -u -d "$LAST_TRY" +%s) )) -gt 14400 ]; then
+            echo "dernier atelier réussi : $LAST_OK (> 24 h) → dispatch ai-research"
+            gh workflow run ai-research.yml || true
           fi
           echo 'watchdog terminé.'
