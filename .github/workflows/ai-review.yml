@@ -133,11 +133,12 @@ jobs:
           SCENARIO=$(TARGETS="$RUNNER_TEMP/balance-targets.json" ID="${TARGET%%:*}" \
             node -p '(require(process.env.TARGETS).targets.find((t) => t.id.toLowerCase() === process.env.ID) ?? { scenario: "solo" }).scenario')
 
-          # Une copie identique à son original (parité contrôlée plus bas) n'est pas relue deux fois.
-          DIFF_PATHS=(':!*.png' ':!package-lock.json')
+          # Une copie identique à son original (parité contrôlée plus bas) n'est pas relue deux fois, et un fichier
+          # généré (solids-data.ts, contrôlé par tests/solids.test.ts) pas du tout.
+          DIFF_PATHS=(':!*.png' ':!package-lock.json' ':!server/src/solids-data.ts' ':!server/cloudflare/src/solids-data.ts' ':!client/src/solids-data.ts')
           while read -r F; do
             case "$F" in
-              server/cloudflare/src/*|client/src/geography.ts)
+              server/cloudflare/src/*|client/src/geography.ts|client/src/solids.ts)
                 if cmp -s "$F" "server/src/$(basename "$F")"; then DIFF_PATHS+=(":!$F"); fi ;;
             esac
           done < "$RUNNER_TEMP/pr-changed.txt"
@@ -455,7 +456,7 @@ jobs:
           # Un merge par GITHUB_TOKEN ne déclenche aucun workflow `push` : on lance les
           # déploiements concernés, selon les mêmes chemins que leurs filtres `paths`.
           DEPLOYS=""
-          if grep -qE '^(client/|package\.json$|package-lock\.json$|scripts/gen-icons\.mjs$|\.github/workflows/pages\.yml$)' "$RUNNER_TEMP/pr-files.txt"; then
+          if grep -qE '^(client/|package\.json$|package-lock\.json$|\.github/workflows/pages\.yml$)' "$RUNNER_TEMP/pr-files.txt"; then
             DEPLOYS="pages.yml"
           fi
           if grep -qE '^(server/cloudflare/|\.github/workflows/deploy-cloudflare\.yml$)' "$RUNNER_TEMP/pr-files.txt"; then

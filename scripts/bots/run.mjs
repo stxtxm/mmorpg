@@ -16,6 +16,7 @@ import { basename, dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { WebSocket } from 'ws';
 import { buildTriageDigest, evaluateTriageNeed, judgeTickSignal, normalizeAnomalies } from './triage-helper.mjs';
+import { around } from './walk.mjs';
 import {
   DEFAULT_WORLD_RADIUS, MOB_WORLD_RADIUS, isOutOfBounds, resolveWorldRadius, xpToNextMismatch, zoneAt,
 } from './world-bounds.mjs';
@@ -415,8 +416,8 @@ class Bot {
       this.send({ t: 'input', dx: Number.NaN, dz: 999, seq: ++this.seq });
       return;
     }
-    const action = this.decide();
-    this.send({ t: 'input', dx: action.move.dx, dz: action.move.dz, seq: ++this.seq });
+    const move = around(this, this.me, this.decide().move);
+    this.send({ t: 'input', dx: move.dx, dz: move.dz, seq: ++this.seq });
     if (now >= this.nextPingAt) {
       this.nextPingAt = now + 5000;
       this.send({ t: 'ping', ts: now });

@@ -318,11 +318,12 @@ function posted(id: string): Pick<NpcDef, 'id' | 'x' | 'z' | 'zone'> {
 export const NPCS: NpcDef[] = [
   {
     id: 'npc-maire', name: 'Maire Aldric', role: 'Bourgmestre', x: 0, z: -4.5,
-    greeting: 'Bienvenue à Clairière-du-Vent, voyageur. Le village a besoin de bras solides.',
+    greeting: 'Bienvenue, voyageur. Les bêtes descendent vers nous, nul ne sait pourquoi, et le village manque de bras. Tu tombes bien.',
     dialogues: [
       { minReputation: 100, text: 'Edda ne dit que du bien de toi, ce qui ne lui ressemble pas. Le village ajoutera cinq pièces pour cent à tes primes.' },
     ],
     story: [
+      { after: 'q-rapport-rowan', text: 'Rowan compte ses bêtes mieux que moi mes écus : six de moins, et le pont redevient sûr. Il te faut une vraie lame, maintenant.' },
       { after: 'q-lame', text: 'Te revoilà. La lame est au mur, et mes plis ont enfin trouvé des jambes. Reste un peu : il y a encore du travail.' },
       { after: 'q-rapport-cael', text: 'Tes rapports remplissent une étagère. Le bois, la lande, les falaises : trois routes que nos marchands osent reprendre.' },
       { after: 'q-noms', text: 'J’ai lu les noms de Valombre sur la place, jusqu’au dernier. Personne n’a bougé. Nous avions vu le feu ; nous le savons, maintenant.' },
@@ -335,6 +336,7 @@ export const NPCS: NpcDef[] = [
       { minReputation: 25, text: 'Avec 25 points de réputation, vos potions coûtent 10 % moins cher chez moi.' },
     ],
     story: [
+      { after: 'q-bienvenue', text: 'Aldric écrit que tu as de bons bras. Alors va voir Rowan, à deux pas d’ici : les sangliers ne le laissent plus dormir.' },
       { after: 'q-farine', text: 'Du pain, du vrai ! Tout le village a fait la queue. J’ai raconté que tu l’avais porté seul ; j’ai peut-être ajouté un loup.' },
       { after: 'q-grigris-mira', text: 'Mes gri-gris partent comme des petits pains. Je jure à tout le monde que tu as arraché chaque croc à mains nues. Ne me démens pas.' },
     ],
@@ -366,7 +368,7 @@ export const NPCS: NpcDef[] = [
   },
   {
     id: 'npc-crieuse', name: 'Edda la crieuse', role: 'Crieuse publique', x: 5.5, z: -6,
-    greeting: 'Oyez ! Trois contrats par jour, payés rubis sur l’ongle. Reviens demain : il y en aura d’autres.',
+    greeting: 'Oyez ! Trois contrats par jour pour qui a fait ses preuves, payés rubis sur l’ongle. Et demain, trois autres.',
     dialogues: [
       { minReputation: 25, text: 'Mira, Odon, Maëlle, Halvard : je leur ai crié ton nom. Dix pour cent de moins sur leurs potions, et c’est à moi qu’on dit merci.' },
       { minReputation: 50, text: 'Et pour toi, un quatrième, que je n’affiche pas : demande-moi le défi du jour.' },
@@ -577,7 +579,7 @@ const r5 = (v: number): number => Math.round(v / 5) * 5;
 
 /** Réserve des contrats : trois par zone, récompenses indexées sur le niveau `lvl` de la zone. */
 export const DAILY_QUESTS: QuestDef[] = [
-  { zone: 'lisiere', min: 1, max: 4, lvl: 2, mob: 'sanglier', mobs: 'sangliers', drop: 'defense-sanglier', drops: 'défenses de sanglier', npc: 'npc-eclaireur', who: 'Perrin' },
+  { zone: 'lisiere', min: 3, max: 4, lvl: 3, mob: 'sanglier', mobs: 'sangliers', drop: 'defense-sanglier', drops: 'défenses de sanglier', npc: 'npc-eclaireur', who: 'Perrin' },
   { zone: 'bois-sombres', min: 4, max: 7, lvl: 5, mob: 'loup-gris', mobs: 'loups gris', drop: 'croc-de-loup', drops: 'crocs de loup', npc: 'npc-garde', who: 'Tomas' },
   { zone: 'landes', min: 6, max: 9, lvl: 7, mob: 'loup-de-brume', mobs: 'loups de brume', drop: 'essence-de-brume', drops: 'essences de brume', npc: 'npc-ermite', who: 'Ysolde' },
   { zone: 'falaises', min: 8, max: 11, lvl: 9, mob: 'harfang', mobs: 'harfangs', drop: 'plume-de-harfang', drops: 'plumes de harfang', npc: 'npc-guetteur', who: 'Cael' },
@@ -654,14 +656,14 @@ export const EDDA_BONUS_DAILIES: QuestDef[] = [
   {
     id: 'daily-defi-edda', title: 'Défi du jour',
     summary: 'Edda lance un défi aux habitués : abats douze sangliers avant la nuit.',
-    giver: 'npc-crieuse', turnIn: 'npc-crieuse', zone: 'lisiere', minLevel: 1,
+    giver: 'npc-crieuse', turnIn: 'npc-crieuse', zone: 'lisiere', minLevel: 3,
     objectives: [{ kind: 'kill', target: 'sanglier', count: 12, label: 'Vaincre des sangliers' }],
     rewards: { xp: 120, gold: 30 }, daily: true,
   },
   {
     id: 'daily-compagnon-edda', title: REPUTATION_TITLE,
     summary: 'Contrat de confiance réservé aux compagnons d’Edda : rapporte huit défenses de sanglier.',
-    giver: 'npc-crieuse', turnIn: 'npc-crieuse', zone: 'lisiere', minLevel: 1,
+    giver: 'npc-crieuse', turnIn: 'npc-crieuse', zone: 'lisiere', minLevel: 3,
     objectives: [{ kind: 'collect', target: 'defense-sanglier', count: 8, label: 'Récupérer des défenses de sanglier' }],
     rewards: { xp: 300, gold: 80 }, daily: true,
   },
@@ -682,7 +684,7 @@ export interface BountyTemplate {
 }
 export interface BountyState { id: string; progress: number; acceptedAt: number; }
 const BOUNTY_ROWS: Array<[string, number, number, number, string, string, number]> = [
-  ['lisiere', 1, 4, 2, 'sanglier', 'sangliers', 6],
+  ['lisiere', 3, 4, 3, 'sanglier', 'sangliers', 6],
   ['bois-sombres', 4, 7, 5, 'loup-gris', 'loups gris', 8],
   ['landes', 6, 9, 7, 'loup-de-brume', 'loups de brume', 8],
   ['falaises', 8, 11, 9, 'harfang', 'harfangs', 6],
@@ -713,11 +715,19 @@ export function recordBountyKill(state: BountyState, mob: string): BountyState {
   return { ...state, progress: state.progress + 1 };
 }
 
+/** Ce qui s'ouvre au village à un niveau donné : le message de montée de niveau l'annonce. */
+export const LEVEL_NEWS: Record<number, string> = {
+  2: 'Ton foyer t’attend au village : à toi de le meubler.',
+  3: 'Edda te confie ses contrats du jour, et Rowan ses primes de chasse.',
+};
+
+// Le début se dévoile pas à pas (testé) : une seule piste à la fois jusqu'à la lame du village, qui mène chez Aldric,
+// Mira, Rowan puis Bruni ; Edda et Sylvie ensuite, et les routes de Perrin et d'Odon après elles.
 export const QUESTS: QuestDef[] = [
   {
     id: 'q-bienvenue',
     title: 'Bienvenue à Clairière-du-Vent',
-    summary: 'Le maire Aldric te remet une lettre cachetée pour Mira la marchande.',
+    summary: 'Porte cette lettre à Mira, la marchande, de l’autre côté de la place. Elle sait qui a besoin de quoi : ici, on commence toujours par elle.',
     giver: 'npc-maire',
     turnIn: 'npc-marchande',
     startItems: [{ id: 'lettre-du-maire', count: 1 }],
@@ -734,7 +744,7 @@ export const QUESTS: QuestDef[] = [
     summary: 'Le maire Aldric te confie sa proclamation à porter à Edda la crieuse, qui affiche les contrats du jour.',
     giver: 'npc-maire',
     turnIn: 'npc-crieuse',
-    requires: ['q-bienvenue'],
+    requires: ['q-lame'],
     minLevel: 1,
     startItems: [{ id: 'proclamation-du-maire', count: 1 }],
     objectives: [
@@ -749,7 +759,7 @@ export const QUESTS: QuestDef[] = [
     summary: 'Mira la marchande te confie un sachet de graines à porter à Sylvie la jardinière, au village.',
     giver: 'npc-marchande',
     turnIn: 'npc-jardiniere',
-    requires: ['q-bienvenue'],
+    requires: ['q-proclamation-edda'],
     minLevel: 1,
     startItems: [{ id: 'sachet-de-graines', count: 1 }],
     objectives: [
@@ -779,7 +789,7 @@ export const QUESTS: QuestDef[] = [
     summary: 'Mira la marchande confie un colis de marchandises à porter à Perrin l’éclaireur, sur la Lisière.',
     giver: 'npc-marchande',
     turnIn: 'npc-eclaireur',
-    requires: ['q-bienvenue'],
+    requires: ['q-graines-sylvie'],
     minLevel: 2,
     startItems: [{ id: 'colis-de-mira', count: 1 }],
     objectives: [
@@ -794,6 +804,7 @@ export const QUESTS: QuestDef[] = [
     summary: 'Rowan veut que tu éclaircisses la harde de la Lisière : passe le Pont des Saules, à l’ouest du village, et choisis bien tes coups.',
     giver: 'npc-chasseur',
     turnIn: 'npc-chasseur',
+    requires: ['q-bienvenue'],
     zone: 'lisiere',
     objectives: [
       { kind: 'kill', target: 'sanglier', count: 6, label: 'Vaincre des sangliers' },
@@ -818,10 +829,10 @@ export const QUESTS: QuestDef[] = [
   {
     id: 'q-bon-bruni',
     title: 'Un bon pour la forge',
-    summary: 'Le maire Aldric te confie un bon de commande à porter à Bruni la forgeronne.',
+    summary: 'Aldric signe un bon pour Bruni, la forgeronne : chez elle, l’or et le butin des bêtes deviennent de meilleures armes. Porte-le-lui.',
     giver: 'npc-maire',
     turnIn: 'npc-forgeron',
-    requires: ['q-bienvenue', 'q-rapport-rowan'],
+    requires: ['q-rapport-rowan'],
     minLevel: 1,
     startItems: [{ id: 'bon-de-commande', count: 1 }],
     objectives: [
@@ -848,19 +859,19 @@ export const QUESTS: QuestDef[] = [
   {
     id: 'q-defenses',
     title: 'Les défenses du forgeron',
-    summary: 'Bruni la forgeronne a besoin de défenses de sanglier pour son travail.',
+    summary: 'Bruni veut forger une lame pour le village. Il lui faut quatre défenses de sanglier, entières : les bêtes de la Lisière en laissent souvent.',
     giver: 'npc-forgeron',
     turnIn: 'npc-forgeron',
-    requires: ['q-sangliers'],
+    requires: ['q-bon-bruni'],
     objectives: [
       { kind: 'collect', target: 'defense-sanglier', count: 4, label: 'Récupérer des défenses de sanglier' },
     ],
-    rewards: { xp: 120, gold: 18 },
+    rewards: { xp: 90, gold: 18 },
   },
   {
     id: 'q-lame',
     title: 'La lame du village',
-    summary: 'Bruni a forgé une lame pour le maire. Porte-la lui.',
+    summary: 'La lame du village est prête, encore tiède. Porte-la au maire Aldric : il veut la voir au mur avant ce soir.',
     giver: 'npc-forgeron',
     turnIn: 'npc-maire',
     requires: ['q-defenses'],
@@ -868,7 +879,7 @@ export const QUESTS: QuestDef[] = [
     objectives: [
       { kind: 'deliver', target: 'lame-du-village', count: 1, label: 'Remettre la lame au maire' },
     ],
-    rewards: { xp: 150, gold: 25, items: [{ id: 'potion-soin', count: 1 }] },
+    rewards: { xp: 60, gold: 25, items: [{ id: 'potion-soin', count: 1 }] },
   },
   {
     id: 'q-ordre-tomas',
@@ -895,7 +906,7 @@ export const QUESTS: QuestDef[] = [
     objectives: [
       { kind: 'kill', target: 'loup-gris', count: 6, label: 'Vaincre des loups gris' },
     ],
-    rewards: { xp: 290, gold: 20 },
+    rewards: { xp: 335, gold: 20 },
   },
   {
     id: 'q-renfort',
@@ -904,12 +915,12 @@ export const QUESTS: QuestDef[] = [
     giver: 'npc-garde',
     turnIn: 'npc-garde',
     zone: 'bois-sombres',
-    minLevel: 4,
+    minLevel: 6,
+    requires: ['q-loups'],
     objectives: [
       { kind: 'kill', target: 'loup-gris', count: 8, label: 'Vaincre des loups gris' },
     ],
-    // Réglage d’équilibrage du niveau 4 (levels.4.minutes) : un pas de −15 %, arrondi au pas de 5.
-    rewards: { xp: 245, gold: 20 },
+    rewards: { xp: 650, gold: 35 },
   },
   {
     id: 'q-crocs',
@@ -922,7 +933,7 @@ export const QUESTS: QuestDef[] = [
     objectives: [
       { kind: 'collect', target: 'croc-de-loup', count: 5, label: 'Récupérer des crocs de loup' },
     ],
-    rewards: { xp: 290, gold: 22 },
+    rewards: { xp: 335, gold: 22 },
   },
   {
     id: 'q-ours',
@@ -1049,22 +1060,20 @@ export const QUESTS: QuestDef[] = [
     objectives: [
       { kind: 'kill', target: 'ours-des-falaises', count: 4, label: 'Vaincre des ours des falaises' },
     ],
-    // Réglage d’équilibrage du niveau 9 (levels.9.minutes) : le pas de −15 % (648 → 551) place la cible
-    // dans sa fourchette (mesure de référence 10,02 min pour 9,8 à 20,3) ; un pas de plus en sort levels.2.
-    rewards: { xp: 551, gold: 60, items: [{ id: 'potion-soin', count: 2 }] },
+    rewards: { xp: 1458, gold: 60, items: [{ id: 'potion-soin', count: 2 }] },
   },
   // --- Lisière (1-3) : Perrin l'éclaireur
   {
     id: 'q-eclaireur', title: 'Tenir la lisière', summary: 'Perrin l’éclaireur veut une lisière dégagée avant la nuit. Éclaircis encore la harde.',
     giver: 'npc-eclaireur', turnIn: 'npc-eclaireur', zone: 'lisiere', minLevel: 2, requires: ['q-sangliers'],
     objectives: [{ kind: 'kill', target: 'sanglier', count: 10, label: 'Vaincre des sangliers' }],
-    rewards: { xp: 229, gold: 15, items: [{ id: 'potion-soin', count: 1 }] },
+    rewards: { xp: 265, gold: 15, items: [{ id: 'potion-soin', count: 1 }] },
   },
   {
     id: 'q-solitaire', title: 'Le Vieux Solitaire', summary: 'Un vieux mâle balafré retourne la lisière chaque nuit. Perrin te prévient : celui-là ne tombe pas en trois coups.',
     giver: 'npc-eclaireur', turnIn: 'npc-eclaireur', zone: 'lisiere', minLevel: 3, requires: ['q-eclaireur'],
     objectives: [{ kind: 'kill', target: 'vieux-solitaire', count: 1, label: 'Vaincre le Vieux Solitaire' }],
-    rewards: { xp: 270, gold: 30, items: [{ id: 'potion-soin', count: 2 }] },
+    rewards: { xp: 310, gold: 30, items: [{ id: 'potion-soin', count: 2 }] },
   },
   {
     id: 'q-rapport-perrin', title: 'Le rapport de l’éclaireur', summary: 'La lisière est tenue. Perrin te confie son rapport sur la Lisière, à remettre au maire Aldric.',
@@ -1324,16 +1333,16 @@ export const QUESTS: QuestDef[] = [
   // --- Hameau du Gué (2-11) : Odon et Jehanne
   {
     id: 'q-sel-odon', title: 'Du sel pour l’auberge', summary: 'Odon ne sale plus sa soupe depuis que la Marie-Grise s’est échouée. Mira lui garde un sac de sel : suis la route du sud jusqu’au Hameau du Gué.',
-    giver: 'npc-marchande', turnIn: 'npc-aubergiste', minLevel: 2, requires: ['q-bienvenue'],
+    giver: 'npc-marchande', turnIn: 'npc-aubergiste', minLevel: 3, requires: ['q-colis-eclaireur'],
     startItems: [{ id: 'sac-de-sel', count: 1 }],
     objectives: [{ kind: 'deliver', target: 'sac-de-sel', count: 1, label: 'Remettre le sel à Odon' }],
-    rewards: { xp: 40, gold: 10 },
+    rewards: { xp: 90, gold: 15 },
   },
   {
     id: 'q-moulin', title: 'Les ailes du moulin', summary: 'Jehanne la meunière n’a rien livré depuis trois jours. Odon te demande de pousser jusqu’au moulin, voir si les ailes tournent encore.',
-    giver: 'npc-aubergiste', turnIn: 'npc-meuniere', minLevel: 2, requires: ['q-sel-odon'],
+    giver: 'npc-aubergiste', turnIn: 'npc-meuniere', minLevel: 3, requires: ['q-sel-odon'],
     objectives: [{ kind: 'visit', target: 'moulin-du-gue', count: 1, label: 'Aller au Moulin du Gué' }],
-    rewards: { xp: 40, gold: 10 },
+    rewards: { xp: 90, gold: 15 },
   },
   {
     id: 'q-farine', title: 'Le pain du village', summary: 'La charrette de Jehanne a perdu une roue, et le village attend son pain. Porte un sac de farine à Mira : c’est elle qui paiera le charron.',
@@ -1346,7 +1355,7 @@ export const QUESTS: QuestDef[] = [
     id: 'q-verger', title: 'Le Vieux Verger', summary: 'Les sangliers retournent le Vieux Verger et mangent les pommes avant Odon. Il voudrait refaire du cidre cette année : huit bêtes de moins, et c’est possible.',
     giver: 'npc-aubergiste', turnIn: 'npc-aubergiste', zone: 'lisiere', minLevel: 3, requires: ['q-sel-odon'],
     objectives: [{ kind: 'kill', target: 'sanglier', count: 8, label: 'Vaincre des sangliers' }],
-    rewards: { xp: 160, gold: 20, items: [{ id: 'potion-soin', count: 1 }] },
+    rewards: { xp: 185, gold: 20, items: [{ id: 'potion-soin', count: 1 }] },
   },
   {
     id: 'q-ormeaux', title: 'La table des Ormeaux', summary: 'Les Ormeaux apportaient leur grain chaque mois. Plus rien depuis l’automne. Va voir la ferme, au nord-est du moulin : Jehanne veut savoir, même si elle s’en doute.',
@@ -1382,7 +1391,7 @@ export const QUESTS: QuestDef[] = [
   // --- Lieux-dits : une raison de parcourir l'île
   {
     id: 'q-piece-au-vif', title: 'Une pièce pour le Vif', summary: 'Les anciens jetaient une pièce au Vif avant la chasse. Rowan n’y croit pas, mais il ne l’oublie jamais. Passe le Pont des Saules, puis va voir Perrin.',
-    giver: 'npc-chasseur', turnIn: 'npc-eclaireur', minLevel: 1, requires: ['q-bienvenue'],
+    giver: 'npc-chasseur', turnIn: 'npc-eclaireur', minLevel: 1, requires: ['q-couteau-rowan'],
     objectives: [{ kind: 'visit', target: 'pont-des-saules', count: 1, label: 'Passer le Pont des Saules' }],
     rewards: { xp: 15, gold: 8 },
   },
@@ -1394,9 +1403,9 @@ export const QUESTS: QuestDef[] = [
   },
   {
     id: 'q-neuf-pierres', title: 'Neuf pierres debout', summary: 'Edda a crié que le Cercle des Anciens compte dix pierres ; un colporteur jure qu’il y en a neuf. Pars du Chêne Père, et va les compter toi-même.',
-    giver: 'npc-crieuse', turnIn: 'npc-crieuse', minLevel: 4, requires: ['q-proclamation-edda'],
+    giver: 'npc-crieuse', turnIn: 'npc-crieuse', minLevel: 5, requires: ['q-proclamation-edda'],
     objectives: [{ kind: 'visit', target: 'chene-pere', count: 1, label: 'Passer au Chêne Père' }, { kind: 'visit', target: 'cercle-des-anciens', count: 1, label: 'Compter les pierres du Cercle' }],
-    rewards: { xp: 160, gold: 20 },
+    rewards: { xp: 250, gold: 25 },
   },
   {
     id: 'q-route-ouest', title: 'La route de l’ouest', summary: 'Perrin voit une flamme à l’ouest chaque nuit, et personne n’en descend jamais. Passe par les cabanes, pousse jusqu’au phare, et dis-lui qui veille.',
@@ -1581,9 +1590,7 @@ export function dailyOffers(level: number, day: number, unlocked: readonly strin
     return pool.length > 0 ? [pool[Math.abs(day + k) % pool.length]] : [];
   });
   const tier = reputationLevel(reputation);
-  if (tier >= 3 && !takenToday.has(EDDA_BONUS_DAILIES[0].id)) offers.push(EDDA_BONUS_DAILIES[0]);
-  if (tier >= 5 && !takenToday.has(EDDA_BONUS_DAILIES[1].id)) offers.push(EDDA_BONUS_DAILIES[1]);
-  return offers;
+  return offers.concat(EDDA_BONUS_DAILIES.filter((q, i) => tier >= [3, 5][i] && level >= q.minLevel! && !takenToday.has(q.id)));
 }
 
 /**

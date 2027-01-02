@@ -1,5 +1,18 @@
 # Notes de patch
 
+## 2027-01-02 · Un monde solide et une vraie arrivée (#387)
+
+- On ne passe plus au travers de rien : murs, meubles, clôtures, charrettes, troncs, rochers et habitants arrêtent ton personnage, qui glisse le long. On entre dans une maison par sa porte, on passe sous les arches, on traverse buissons et fougères.
+- Monstres et joueurs ont un corps : on bute dessus et on les contourne. Une meute t'entoure au lieu de s'empiler, les bêtes évitent les arbres, et cerné de toutes parts tu passes quand même : personne ne peut t'enfermer.
+- Nouvelle arrivée : quelques phrases devant l'île vue d'en haut, puis la vue descend jusqu'à ton personnage, à la porte du village.
+- Fini l'avalanche de quêtes : au début, une seule à la fois, qui te présente le village un habitant après l'autre. Le foyer s'ouvre au niveau 2, les contrats d'Edda et les primes de Rowan au niveau 3.
+- Quatre conseils courts, chacun au moment où il sert, avec tes propres touches. Sans quête en cours, le suivi te dit qui a besoin de toi et la flèche y mène.
+- L'écran d'accueil présente le jeu à qui vient pour la première fois, et les étiquettes des habitants n'encombrent plus la vue : de loin, on ne voit que ceux qui ont quelque chose à te dire.
+- Nouvelle icône dans l'onglet et sur l'écran d'accueil : une épée dont la lame est une feuille.
+- Débuts retouchés : les sangliers laissent une défense trois fois sur quatre, les contrats et primes de la Lisière paient mieux, et Tomas ne demande plus trois chasses au loup en même temps. Les quêtes que tu avais acceptées se rendent comme avant.
+- Plus loin, les ours des falaises laissent plus souvent leurs griffes, leur première chasse paie autant que les autres, les meutes de harfangs et de lynx s'éveillent d'un peu moins loin, et le Roi déchu a un peu moins de vie (1 400 PV au lieu de 1 500).
+- Corrigé : en reculant ou en tournant la vue sans marcher, des pans de forêt manquaient au bord de l'écran.
+
 ## 2027-01-01 · Chaîne de modèles : budget partagé, modèles morts remplacés
 
 - Chaque modèle restant de la chaîne réserve sa part du budget (`OPENCODE_MIN_SHARE_S`, 420 s) : fini les modèles expédiés en 3 s sur un mur de quota, qui ont fait échouer l'atelier de recherche du 1er janvier.
@@ -23,6 +36,7 @@
 - Plus fluide : le monde se construit autour de toi à l'arrivée, la carte graphique reçoit environ deux à cinq fois moins d'ordres de dessin, et le serveur envoie jusqu'à deux fois moins de données par joueur, tout en montrant plus loin devant toi.
 - Monter de niveau demande plus d'XP qu'avant, mais monstres et quêtes en donnent plus. Niveaux, or, objets, quêtes et zones ouvertes de tes personnages sont conservés.
 - Pipeline d'auto-développement : chaque jour, un atelier conçoit une extension complète (zone, hameau, chaîne de quêtes, élite, fonctionnalité) et un audit cherche des bugs prouvés par un test.
+
 ## 2027-01-01 · Des graines pour Sylvie : quête d'introduction Mira → Sylvie (#374)
 - Nouvelle quête de livraison `q-graines-sylvie` : après « Bienvenue à Clairière-du-Vent », Mira la marchande confie un sachet de graines à remettre à Sylvie la jardinière (15 XP, 8 or, barème des livraisons d'introduction niveau 1).
 - Objet de quête `sachet-de-graines` (non vendable, non revendable, sans soin), remis à l'acceptation et consommé au rendu ; copie Cloudflare identique.

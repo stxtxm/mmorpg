@@ -5,7 +5,7 @@ on:
     branches: [master]
     # Seuls ces chemins changent le site. ai-review applique la même liste quand il dispatche
     # ce workflow après un merge du bot (un merge par GITHUB_TOKEN ne déclenche pas `push`).
-    paths: ['client/**', 'package.json', 'package-lock.json', 'scripts/gen-icons.mjs', '.github/workflows/pages.yml']
+    paths: ['client/**', 'package.json', 'package-lock.json', '.github/workflows/pages.yml']
   workflow_dispatch:
 
 permissions:
@@ -28,7 +28,6 @@ jobs:
           node-version: '22'
           cache: 'npm'
       - run: npm ci
-      - run: npm run gen:icons
       - name: build client (PWA)
         env:
           VITE_WS_URL: ${{ vars.VITE_WS_URL || 'wss://mmorpg-socket.sitizstorm.workers.dev' }}

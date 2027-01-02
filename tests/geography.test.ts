@@ -1,10 +1,9 @@
 import { describe, it, expect } from 'vitest';
-import {
-  CAMPS, HAMLETS, OUTPOSTS, PATHS, POIS, SOLIDS, WORLD_RADIUS, ZONE_POLYS, pushOut,
-} from '../server/src/geography';
+import { CAMPS, HAMLETS, OUTPOSTS, PATHS, POIS, WORLD_RADIUS, ZONE_POLYS } from '../server/src/geography';
 import { NPCS, QUESTS, VILLAGE_SAFE_RADIUS, ZONES, npcById, zoneById } from '../server/src/gameplay';
 import { MOB_TYPES } from '../server/src/mobs';
-import { SPEED, applyMove } from '../server/src/movement';
+import { SPEED, applyMove, skirt } from '../server/src/movement';
+import { freeSpot, isFree } from '../server/src/solids';
 import { EXPLORE_CELL, cellIndexAt, lockedAt, makeExploreGrid, pointInPolygon, zoneIdAt } from '../server/src/zones';
 
 type P = readonly [number, number];
@@ -21,13 +20,17 @@ function toLine(x: number, z: number, line: ReadonlyArray<P>): number {
   return best;
 }
 
-/** Marche en ligne droite, cap corrigé à chaque pas (comme un bot) : secondes mises pour arriver, ou null s'il cale. */
-function walk(from: { x: number; z: number }, to: { x: number; z: number; solid?: number }, dt: number, blocked?: (x: number, z: number) => boolean): number | null {
-  const reach = (to.solid ?? 0) + 3.2, limit = (d(from, to) / SPEED) * 1.3 + 15;
-  let pos = { x: from.x, z: from.z };
+/** À quelle distance on y est : à portée de voix d'un PNJ, dans la cellule d'un lieu, dans un camp. */
+const reachOf = (to: { id: string; r?: number }): number => (to.id.startsWith('npc') ? 3.4 : Math.min(6, to.r ?? 6));
+
+/** Marche d'un bot, droit au but en contournant ce qui le barre : secondes mises pour arriver, ou null s'il cale. */
+function walk(from: { x: number; z: number }, to: { x: number; z: number }, reach: number, blocked?: (x: number, z: number) => boolean): number | null {
+  const dt = 0.05, limit = (d(from, to) / SPEED) * 2 + 30;
+  let pos = freeSpot(from.x, from.z), turn = 0;
   for (let t = 0; t < limit; t += dt) {
-    if (d(pos, to) <= reach) return t;
-    pos = applyMove(pos, to.x - pos.x, to.z - pos.z, dt, SPEED, WORLD_RADIUS, blocked);
+    const far = d(pos, to);
+    if (far <= reach) return t;
+    ({ turn, ...pos } = skirt(pos, (to.x - pos.x) / far, (to.z - pos.z) / far, SPEED * dt, turn, (dx, dz) => applyMove(pos, dx, dz, dt, SPEED, WORLD_RADIUS, blocked)));
   }
   return null;
 }
@@ -85,32 +88,39 @@ describe('géographie du monde', () => {
     expect(new Set(POIS.map((p) => p.id)).size).toBe(POIS.length);
   });
 
-  it('PNJ, routes et point d’apparition hors des obstacles ; PNJ espacés', () => {
-    expect(pushOut(0, 0)).toEqual({ x: 0, z: 0 });
+  it('point d’apparition libre, routes dégagées, PNJ abordables et espacés', () => {
+    expect(isFree(0, 0)).toBe(true);
     for (const n of NPCS) {
-      for (const s of SOLIDS) expect(d(n, s), n.id).toBeGreaterThan(s.r + 0.4);
+      const near = freeSpot(n.x, n.z);
+      expect(d(near, n), n.id).toBeLessThan(1.1);
       for (const o of NPCS) if (o !== n) expect(d(n, o), `${n.id} / ${o.id}`).toBeGreaterThan(3);
       expect(zoneIdAt(ZONES, n.x, n.z)).toBe(n.zone ?? null);
     }
-    for (const s of SOLIDS) for (const path of PATHS) expect(toLine(s.x, s.z, path), JSON.stringify(s)).toBeGreaterThan(s.r + 0.5);
-    for (const c of CAMPS) for (const s of SOLIDS) expect(d(c, s), c.id).toBeGreaterThan(s.r + 1);
-  });
-
-  it('un marcheur en ligne droite n’est jamais coincé, d’un PNJ à tout autre PNJ, lieu ou camp', () => {
-    const goals = [...NPCS, ...POIS, ...CAMPS];
-    for (const from of [{ id: 'apparition', x: 0, z: 0 }, ...NPCS]) {
-      for (const to of goals) for (const dt of [0.05, 0.5]) expect(walk(from, to, dt), `${from.id} → ${to.id} (pas de ${dt} s)`).not.toBeNull();
+    for (const path of PATHS) {
+      for (let i = 1; i < path.length; i += 1) {
+        const [ax, az] = path[i - 1], [bx, bz] = path[i], n = Math.ceil(Math.hypot(bx - ax, bz - az));
+        for (let k = 0; k <= n; k += 1) {
+          const at = { x: ax + ((bx - ax) * k) / n, z: az + ((bz - az) * k) / n };
+          expect(d(freeSpot(at.x, at.z), at), `route en ${at.x.toFixed(0)}, ${at.z.toFixed(0)}`).toBeLessThan(1.6);
+        }
+      }
     }
   });
 
-  it('zones encore fermées : le village rejoint en ligne droite tout lieu ouvert, et inversement (le crochet d’un bot barré)', () => {
-    const village = { x: 0, z: 0, solid: VILLAGE_SAFE_RADIUS - 3.2 };
+  it('un bot arrive toujours, d’un PNJ à tout autre PNJ, lieu ou camp', () => {
+    for (const from of [{ id: 'apparition', x: 0, z: 0 }, ...NPCS]) {
+      for (const to of [...NPCS, ...POIS, ...CAMPS]) expect(walk(from, to, reachOf(to)), `${from.id} → ${to.id}`).not.toBeNull();
+    }
+  });
+
+  it('zones encore fermées : du village à tout lieu ouvert, et inversement (le crochet d’un bot barré)', () => {
+    const village = { x: 0, z: 0 };
     for (let n = 1; n <= ZONES.length; n += 1) {
-      const open = ZONES.slice(0, n).map((z) => z.id), blocked = lockedAt(ZONES, open);
+      const blocked = lockedAt(ZONES, ZONES.slice(0, n).map((z) => z.id));
       for (const e of [...NPCS, ...POIS, ...CAMPS]) {
         if (blocked(e.x, e.z)) continue;
-        expect(walk(village, e, 0.1, blocked), `${n} zones : village → ${e.id}`).not.toBeNull();
-        expect(walk(e, village, 0.1, blocked), `${n} zones : ${e.id} → village`).not.toBeNull();
+        expect(walk(village, e, reachOf(e), blocked), `${n} zones : village → ${e.id}`).not.toBeNull();
+        expect(walk(e, village, VILLAGE_SAFE_RADIUS, blocked), `${n} zones : ${e.id} → village`).not.toBeNull();
       }
     }
   });
@@ -124,10 +134,10 @@ describe('géographie du monde', () => {
       for (const o of q.objectives) {
         const poi = POIS.find((p) => p.id === o.target)!;
         expect(poi, `${q.id} → ${o.target}`).toBeDefined();
-        expect(walk(at, poi, 0.05, lockedAt(ZONES, open)), `${q.id} → ${o.target}`).not.toBeNull();
+        expect(walk(at, poi, 6, lockedAt(ZONES, open)), `${q.id} → ${o.target}`).not.toBeNull();
         at = poi;
       }
-      expect(walk(at, npcById(q.turnIn)!, 0.05, lockedAt(ZONES, open)), `${q.id} : retour`).not.toBeNull();
+      expect(walk(at, npcById(q.turnIn)!, 3.4, lockedAt(ZONES, open)), `${q.id} : retour`).not.toBeNull();
     }
   });
 });

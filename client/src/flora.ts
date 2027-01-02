@@ -11,9 +11,11 @@ import { Color3 } from '@babylonjs/core/Maths/math.color';
 import { Mesh } from '@babylonjs/core/Meshes/mesh';
 import { VertexData } from '@babylonjs/core/Meshes/mesh.vertexData';
 import { biomeMix, pathDistance, pickBiome, type BiomeId, type Rgb } from './biomes';
-import { CAMPS, DECKS, HAMLETS, OUTPOSTS, POIS, SOLIDS, WATER_LEVEL } from './geography';
+import { CAMPS, OUTPOSTS, POIS, WATER_LEVEL } from './geography';
 import { SHORTCUTS } from './shortcuts';
 import { DITHER, SEE_THROUGH, ShaderPatch } from './shader-patch';
+import { isFree } from './solids';
+import { PLANTS } from './solids-data';
 import { TILE, type Terrain } from './terrain';
 import { fbm, hash2, hypot, mulberry32, paintOnce, smoothstep } from './textures';
 
@@ -338,7 +340,7 @@ interface Species {
 }
 const FLOWER_HUES: ReadonlyArray<Rgb> = [[1, 0.97, 0.9], [1, 0.78, 0.25], [0.72, 0.58, 1], [1, 0.45, 0.42], [0.55, 0.72, 1]];
 const STONE_HUES: ReadonlyArray<Rgb> = [[0.92, 0.9, 0.86], [0.8, 0.82, 0.86], [1, 0.96, 0.88]];
-const SPECIES = {
+export const SPECIES = {
   chene: {
     range: 0, shade: 3, tall: 1, casts: true, size: [0.85, 1.35], hues: [[0.94, 1, 0.8], [1.08, 1.05, 0.72], [0.82, 0.94, 0.72]],
     build: (s, near) => broadleaf(s, near, { cell: 'feuilles', bark: 'ecorce', barkTint: OLD_BARK, h: 6.6, trunk: 0.34, tint: [0.56, 0.68, 0.32], dark: 0.5, puffs: [[0.2, 5.9, 0, 1.75], [1.75, 4.6, 0.5, 1.45], [-1.65, 4.75, -0.5, 1.5], [0.3, 4.55, -1.75, 1.35], [-0.35, 4.45, 1.75, 1.4], [1, 6.2, -0.95, 1.15]] }),
@@ -444,17 +446,16 @@ const SPECIES = {
 } satisfies Record<string, Species>;
 export type SpeciesId = keyof typeof SPECIES;
 
-/** Ce qui pousse où : arbres et rochers [espèce, poids], leur densité en clairière et en bosquet, puis le sous-bois. */
-interface BiomeFlora { trees: ReadonlyArray<readonly [SpeciesId, number]>; open: number; grove: number; under: ReadonlyArray<readonly [SpeciesId, number]>; low: number }
-const BIOME_FLORA: Record<BiomeId, BiomeFlora> = {
-  prairie: { trees: [['chene', 5], ['bouleau', 2], ['buisson', 3], ['rocher', 1.1]], open: 0.035, grove: 0.6, under: [['fleurs', 6], ['herbes-hautes', 5], ['buisson', 0.6], ['fougere', 0.6]], low: 0.42 },
-  lisiere: { trees: [['bouleau', 5], ['roux', 3], ['chene', 2], ['buisson', 3], ['souche', 0.5]], open: 0.12, grove: 0.62, under: [['fleurs', 4], ['fougere', 4], ['herbes-hautes', 3], ['champignons', 0.7]], low: 0.5 },
-  'bois-sombres': { trees: [['sapin', 9], ['chene', 1.6], ['arbre-mort', 0.6], ['souche', 0.6], ['tronc-couche', 0.6], ['rocher', 0.5]], open: 0.24, grove: 0.62, under: [['fougere', 8], ['champignons', 2], ['buisson', 0.8]], low: 0.55 },
-  landes: { trees: [['ajonc', 8], ['rocher', 1.2], ['aiguille', 0.5], ['pin', 0.7], ['arbre-mort', 0.4]], open: 0.1, grove: 0.82, under: [['ajonc', 3], ['herbes-hautes', 5], ['fleurs', 0.6]], low: 0.5 },
-  falaises: { trees: [['pin', 5], ['rocher', 3], ['aiguille', 1.4], ['buisson', 1.4]], open: 0.09, grove: 0.42, under: [['herbes-hautes', 5], ['fleurs', 1], ['buisson', 0.4]], low: 0.3 },
-  marais: { trees: [['saule', 5], ['arbre-mort', 2.4], ['buisson', 1.4], ['tronc-couche', 0.8]], open: 0.1, grove: 0.45, under: [['fougere', 2], ['herbes-hautes', 4], ['champignons', 0.8], ['roseau', 2]], low: 0.42 },
-  cretes: { trees: [['sapin-neige', 7], ['rocher', 1.7], ['aiguille', 0.7], ['arbre-mort', 0.3]], open: 0.06, grove: 0.6, under: [], low: 0 },
-  ruines: { trees: [['arbre-mort', 5], ['buisson', 1], ['rocher', 1.6], ['aiguille', 0.6]], open: 0.07, grove: 0.34, under: [['herbes-hautes', 5], ['champignons', 0.6], ['fleurs', 0.4]], low: 0.26 },
+/** Sous-bois de chaque région : [espèce, poids] et densité. Les arbres et les rochers, solides, viennent de solids-data.ts. */
+const UNDERGROWTH: Record<BiomeId, { under: ReadonlyArray<readonly [SpeciesId, number]>; low: number }> = {
+  prairie: { under: [['fleurs', 6], ['herbes-hautes', 5], ['buisson', 0.6], ['fougere', 0.6]], low: 0.42 },
+  lisiere: { under: [['fleurs', 4], ['fougere', 4], ['herbes-hautes', 3], ['champignons', 0.7]], low: 0.5 },
+  'bois-sombres': { under: [['fougere', 8], ['champignons', 2], ['buisson', 0.8]], low: 0.55 },
+  landes: { under: [['ajonc', 3], ['herbes-hautes', 5], ['fleurs', 0.6]], low: 0.5 },
+  falaises: { under: [['herbes-hautes', 5], ['fleurs', 1], ['buisson', 0.4]], low: 0.3 },
+  marais: { under: [['fougere', 2], ['herbes-hautes', 4], ['champignons', 0.8], ['roseau', 2]], low: 0.42 },
+  cretes: { under: [], low: 0 },
+  ruines: { under: [['herbes-hautes', 5], ['champignons', 0.6], ['fleurs', 0.4]], low: 0.26 },
 };
 const pickSpecies = (list: ReadonlyArray<readonly [SpeciesId, number]>, roll: number): SpeciesId => {
   let acc = roll * list.reduce((a, [, w]) => a + w, 0);
@@ -462,30 +463,25 @@ const pickSpecies = (list: ReadonlyArray<readonly [SpeciesId, number]>, roll: nu
   return list[0][0];
 };
 
-/** Lieux dégagés [x, z, rayon sans arbre, rayon sans herbe]. */
-const CLEAR: ReadonlyArray<readonly [number, number, number, number]> = [
-  [0, 0, 18.5, 0], // la place a ses propres pavés : seule l'herbe s'arrête aux avenues
-  ...HAMLETS.map((h) => [h.x, h.z, h.r + 3, 0] as const),
-  ...OUTPOSTS.map((o) => [o.x, o.z, 9, 3.2] as const),
-  ...POIS.map((p) => [p.x, p.z, p.kind === 'cathedrale' ? 15 : p.kind === 'epave' ? 14 : p.kind === 'ossements' ? 13 : 9, 2.4] as const),
-  ...CAMPS.map((c) => [c.x, c.z, Math.max(8, c.r * 0.8), 2] as const),
-  ...SHORTCUTS.flatMap((s) => [s.a, s.b]).map((e) => [e.x, e.z, 8, 1.5] as const),
-  ...DECKS.map((d) => [d.x, d.z, d.len / 2 + 2, 0] as const),
-  ...SOLIDS.map((s) => [s.x, s.z, s.r + 3, s.r + 0.3] as const),
+/** Terre battue au milieu des lieux : [x, z, rayon sans herbe]. */
+const TRODDEN: ReadonlyArray<readonly [number, number, number]> = [
+  ...OUTPOSTS.map((o) => [o.x, o.z, 3.2] as const), ...POIS.map((p) => [p.x, p.z, 2.4] as const), ...CAMPS.map((c) => [c.x, c.z, 2] as const),
+  ...SHORTCUTS.flatMap((s) => [s.a, s.b]).map((e) => [e.x, e.z, 1.5] as const),
 ];
-const clearAt = (x: number, z: number, k: 2 | 3): boolean => CLEAR.some((c) => { const dx = x - c[0], dz = z - c[1]; return dx * dx + dz * dz < c[k] * c[k]; });
+/** Rien ne pousse en (x, z) : terre battue, ou pied d'un mur, d'une caisse, d'un arbre. */
+const bareAt = (x: number, z: number): boolean => !isFree(x, z, 0.1) || TRODDEN.some(([cx, cz, r]) => { const dx = x - cx, dz = z - cz; return dx * dx + dz * dz < r * r; });
 /** Pavés du village (place et avenues). */
 const onPaving = (x: number, z: number): boolean => { const d = hypot(x, z); return d < 15.6 && (d < 3.8 || Math.abs(x) < 1.6 || Math.abs(z) < 1.6); };
 
 // ── Rendu ────────────────────────────────────────────────────────────────────────────────────────────────────────────
 
-export interface FloraOptions { seed: number; terrain: Terrain; treeRange: number; treeDensity: number; grassPerCell: number; atlas: number; reducedMotion?: boolean }
+export interface FloraOptions { seed: number; terrain: Terrain; treeRange: number; undergrowth: number; grassPerCell: number; atlas: number; reducedMotion?: boolean }
 export interface Flora {
   /** Peuple une dalle de terrain (centre) ; `refresh` suivant l'affichera. */
   scatter(x: number, z: number): void;
   /** Un sujet remarquable, posé à la main (chêne géant d'un lieu-dit). */
   plant(id: SpeciesId, x: number, z: number, scale: number): void;
-  /** Suit le joueur : réécrit les instances visibles s'il a avancé ou si une dalle vient d'arriver. */
+  /** Suit le joueur : réécrit les instances visibles si lui ou la caméra a bougé, ou si une dalle vient d'arriver. */
   refresh(x: number, z: number, view: { eyeX: number; eyeZ: number; halfWidth: number }): void;
   /** Meshes proches qui projettent une ombre. */
   casters: Mesh[];
@@ -615,41 +611,34 @@ export function createFlora(scene: Scene, opts: FloraOptions): Flora {
   let total = 0, dirty = true;
   const scatter = (cx: number, cz: number): void => {
     const lists: number[][] = ids.map(() => []);
-    const plant = (id: SpeciesId, x: number, y: number, z: number, roll: number, dim = 1): void => {
-      const k = ids.indexOf(id), def: Species = SPECIES[id];
-      const scale = (def.size[0] + hash2(x, z, seed + 71) ** 1.4 * (def.size[1] - def.size[0])) * dim, a = hash2(x, z, seed + 72) * Math.PI * 2;
-      lists[k].push(x, y, z, scale, Math.cos(a), Math.sin(a), Math.floor(roll * def.hues.length), 0.9 + hash2(x, z, seed + 73) * 0.22);
+    const half = TILE / 2;
+    const put = (id: SpeciesId, x: number, y: number, z: number, scale: number): void => {
+      const def: Species = SPECIES[id], a = hash2(x, z, seed + 72) * Math.PI * 2;
+      lists[ids.indexOf(id)].push(x, y, z, scale, Math.cos(a), Math.sin(a), Math.floor(hash2(x, z, seed + 74) * def.hues.length), 0.9 + hash2(x, z, seed + 73) * 0.22);
       if (def.shade) terrain.shade(x, z, def.shade * scale, 0.62);
       total++;
     };
-    const step = 4.2 / Math.sqrt(opts.treeDensity);
-    const half = TILE / 2;
+    const slopeAt = (x: number, z: number): number => hypot(terrain.groundAt(x + 1, z) - terrain.groundAt(x - 1, z), terrain.groundAt(x, z + 1) - terrain.groundAt(x, z - 1)) / 2;
+    // Arbres et rochers : les mêmes pour tous, puisqu'on s'y cogne
+    for (const id of ids) for (const [x, z, scale] of PLANTS[id] ?? []) if (x >= cx - half && x < cx + half && z >= cz - half && z < cz + half) put(id, x, terrain.groundAt(x, z) - slopeAt(x, z) * 0.45, z, scale);
+    // Sous-bois, roseaux et nénuphars : du décor, plus clairsemé en qualité basse
+    const step = 4.2 / Math.sqrt(opts.undergrowth);
+    const sow = (id: SpeciesId, x: number, y: number, z: number): void => { const [lo, hi] = SPECIES[id].size; put(id, x, y, z, lo + hash2(x, z, seed + 71) ** 1.4 * (hi - lo)); };
     for (let gx = Math.ceil((cx - half) / step); gx * step < cx + half; gx++) {
       for (let gz = Math.ceil((cz - half) / step); gz * step < cz + half; gz++) {
         const r = (k: number): number => hash2(gx, gz, seed + 60 + k);
         const x = (gx + (r(0) - 0.5) * 0.95) * step, z = (gz + (r(1) - 0.5) * 0.95) * step;
         const y = terrain.groundAt(x, z);
         if (y < WATER_LEVEL - 1.4 || x * x + z * z > 304 * 304) continue;
-        const mix = biomeMix(x, z), biome = pickBiome(mix, r(2)), f = BIOME_FLORA[biome];
-        const grove = smoothstep(0.44, 0.6, fbm(x * 0.026 + 31, z * 0.026 + 31, seed + 77, 2));
-        const slope = hypot(terrain.groundAt(x + 1, z) - terrain.groundAt(x - 1, z), terrain.groundAt(x, z + 1) - terrain.groundAt(x, z - 1)) / 2;
+        const mix = biomeMix(x, z), biome = pickBiome(mix, r(2)), f = UNDERGROWTH[biome];
         if (y < WATER_LEVEL + 0.3) { // au bord de l'eau : roseaux ; plus loin dans les étangs calmes : nénuphars
           const shallow = y > WATER_LEVEL - 0.45;
-          if (shallow && r(3) < 0.5 && hypot(x, z) < 262) plant('roseau', x, y - 0.05, z, r(4));
-          else if (!shallow && mix.marais > 0.5 && r(3) < 0.4) plant('nenuphar', x, WATER_LEVEL + 0.03, z, r(4));
+          if (shallow && r(3) < 0.5 && hypot(x, z) < 262) sow('roseau', x, y - 0.05, z);
+          else if (!shallow && mix.marais > 0.5 && r(3) < 0.4) sow('nenuphar', x, WATER_LEVEL + 0.03, z);
           continue;
         }
         const beach = y < 1.5 && terrain.lookAt(x, z).fine > 0.4 && biome !== 'cretes';
-        const road = pathDistance(x, z, 5);
-        if (road > 3.4 && !clearAt(x, z, 2)) {
-          const chance = beach ? 0.05 : f.open + (f.grove - f.open) * grove;
-          if (r(3) < chance) {
-            const id = beach ? (r(5) < 0.55 ? 'pin' : 'rocher') : pickSpecies(f.trees, r(5));
-            const rocky = id === 'rocher' || id === 'aiguille';
-            if (rocky || slope < 0.62) { plant(id, x, y - slope * 0.5, z, r(4)); continue; }
-          } else if (slope > 0.75 && r(5) < 0.3) { plant('rocher', x, y - slope * 0.4, z, r(4), 0.8); continue; }
-        }
-        if (road > 1.7 && slope < 0.7 && !clearAt(x, z, 3) && !onPaving(x, z) && r(6) < (beach ? 0.12 : f.low)) plant(beach ? 'herbes-hautes' : pickSpecies(f.under, r(7)), x, y, z, r(8));
+        if (pathDistance(x, z, 5) > 1.7 && r(6) < (beach ? 0.12 : f.low) && slopeAt(x, z) < 0.7 && !bareAt(x, z) && !onPaving(x, z)) sow(beach ? 'herbes-hautes' : pickSpecies(f.under, r(7)), x, y, z);
       }
     }
     plots.push({ x: cx, z: cz, bySpecies: lists.map((l) => (l.length ? Float32Array.from(l) : undefined)) });
@@ -680,7 +669,7 @@ export function createFlora(scene: Scene, opts: FloraOptions): Flora {
       if (y < WATER_LEVEL + 0.12 || onPaving(x, z)) continue;
       const look = terrain.lookAt(x, z);
       const bare = Math.max(look.fine * 1.1, look.rock, look.dirt * 0.8);
-      if (r(2) < bare || pathDistance(x, z, 3) < 1.9 + r(3) * 0.8 || clearAt(x, z, 3)) continue;
+      if (r(2) < bare || pathDistance(x, z, 3) < 1.9 + r(3) * 0.8 || bareAt(x, z)) continue;
       const a = r(4) * Math.PI * 2, s = 0.75 + r(5) * 0.65, k = 0.96 + r(6) * 0.3, dry = r(7) * 0.16;
       push(scratch, x, y, z, s, s * (0.75 + r(8) * 0.6), Math.cos(a), Math.sin(a), look.rgb[0] * (k + dry), look.rgb[1] * k, look.rgb[2] * (k - dry), GRASS_REACH);
     }
@@ -713,11 +702,11 @@ export function createFlora(scene: Scene, opts: FloraOptions): Flora {
     flush(grass);
   };
 
-  let lx = NaN, lz = NaN, lw = NaN;
+  let lx = NaN, lz = NaN, lex = NaN, lez = NaN, lw = NaN;
   const refresh = (x: number, z: number, view: { eyeX: number; eyeZ: number; halfWidth: number }): void => {
     refreshGrass(x, z);
-    if (!dirty && Math.hypot(x - lx, z - lz) < 4 && view.halfWidth === lw) return;
-    dirty = false; lx = x; lz = z; lw = view.halfWidth;
+    if (!dirty && Math.hypot(x - lx, z - lz) < 4 && Math.hypot(view.eyeX - lex, view.eyeZ - lez) < 4 && view.halfWidth === lw) return;
+    dirty = false; lx = x; lz = z; lex = view.eyeX; lez = view.eyeZ; lw = view.halfWidth;
     for (const s of species) { s.near.n = 0; s.far.n = 0; }
     const far = opts.treeRange, margin = 10, slope = view.halfWidth;
     const seen = (px: number, pz: number, pad: number): boolean => { const ahead = view.eyeZ - pz + 5; return ahead > -pad && Math.abs(px - view.eyeX) < Math.max(0, ahead) * slope + margin + pad; };
