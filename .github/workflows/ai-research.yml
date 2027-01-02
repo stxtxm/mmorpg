@@ -82,8 +82,8 @@ jobs:
     name: ${{ matrix.subject }} par opencode (sans jeton)
     needs: prepare
     runs-on: ubuntu-latest
-    # Au-dessus du budget de la chaîne (45 min), installation comprise.
-    timeout-minutes: 60
+    # Au-dessus du budget de la chaîne (50 min), installation comprise.
+    timeout-minutes: 65
     permissions:
       contents: read
     strategy:
@@ -101,7 +101,7 @@ jobs:
       # Une fiche de 15 Ko s'écrit d'un trait : plusieurs minutes sans une ligne de journal, sans être figé.
       OPENCODE_IDLE_S: '300'
       OPENCODE_LIMIT_RETRIES: '0'
-      OPENCODE_BUDGET_S: '2700'
+      OPENCODE_BUDGET_S: '3000'
       # Fait par triage-publish.mjs à partir des fichiers de `propositions/` ; absent, la chaîne passe au modèle suivant.
       OPENCODE_EXPECT_FILE: research-output.json
       SUBJECT: ${{ matrix.subject }}
