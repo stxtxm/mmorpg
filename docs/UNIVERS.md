@@ -59,6 +59,11 @@ finit à la mer.
 - **L'île a eu plus de monde.** Les Ormeaux sont partis en courant, une nuit d'automne. La Marie-Grise s'est échouée ;
   la sœur d'Odon devait être à bord, et les lettres sont illisibles. Le dernier bac du ponton des Adieux a emmené le mari
   de Jehanne : les fleurs sont d'elle.
+- **Le Phare du Ponant avait un gardien.** Rémi l'a quitté il y a trois hivers, quand l'eau est montée trop vite autour
+  des cabanes, et vit depuis au Hameau du Gué ; il doit la vie à Perrin, qui l'a tiré du Vif autrefois. Perrin le savait
+  et n'en disait rien, pour tenir sa promesse ; il trouve que Rémi s'entête. La flamme, elle, brûle encore.
+- **Rowan a relevé des empreintes près des Cabanes du Couchant** : quatre pattes, pas de sabot. Il pense que Perrin
+  enjolive le danger. L'eau est montée anormalement autour des cabanes, mais ce qui a fait fuir les pêcheurs reste ouvert.
 
 ## Fils ouverts
 
@@ -71,8 +76,8 @@ est établi ».
 | D'où vient la brume | les flacons d'Ysolde vont vers le nord ; Isaure a ouvert un cahier neuf | sa source, au-delà de Valombre |
 | Mine de Fer-Noir | « ce n'est pas le vent » ; Bruni ira avec une masse, et sans lampe | ce qui souffle les lampes, et le minerai qui lui manque |
 | Ferme des Ormeaux | la table mise, la porte ouverte, des traces de loup de brume ; une lampe à la fenêtre | où ils sont, et ce qu'ils ont entendu |
-| Phare du Ponant | la flamme brûle sans gardien depuis trois hivers ; Perrin la surveille de loin | qui la nourrit |
-| Cabanes du Couchant | des pêcheurs jamais loin, ni jamais là | ce qui les fait fuir |
+| Phare du Ponant | Rémi a laissé la flamme seule depuis trois hivers, et elle brûle encore | qui la nourrit |
+| Cabanes du Couchant | des pêcheurs jamais loin, ni jamais là ; des traces à quatre pattes dans la vase, pas de sabot ; l'eau est montée trop vite | ce qui les fait fuir |
 | Épave de la Marie-Grise | Odon garde la chaise de sa sœur au coin du feu | si elle était à bord |
 | Vigie du Sud | une autre île ; Cael a tourné sa chaise vers le sud | son nom, et qui y vit |
 | Ossements du Dragon | vingt pas du crâne à la queue ; les bergers détournent les yeux | ce qui l'a tué |
@@ -91,7 +96,7 @@ est établi ».
 | **Bruni**, forgeronne naine | village | directe, parle matière et trempe | éprouver chaque butin, os de Valombre compris ; le bon minerai lui manque |
 | **Edda**, crieuse | village | théâtrale, « Oyez ! », paie rubis sur l'ongle | les contrats du jour ; sa réputation est la seule du jeu |
 | **Sylvie**, jardinière | village | patiente, plante d'abord, parle ensuite | une fleur de chaque région ; un brin vert trouvé entre deux dalles de Valombre |
-| **Perrin**, éclaireur | Lisière | vif, parle de vent et de distance | une palissade à tenir avant la nuit |
+| **Perrin**, éclaireur | Lisière | vif, parle de vent et de distance | une palissade à tenir avant la nuit ; il cache Rémi et sa dette |
 | **Tomas**, garde | Bois | sec, militaire, protecteur | la meute, et les lanternes des bûcherons |
 | **Ysolde**, ermite | Landes | lente, à demi-mot | la brume ; un galet sur l'autel par nuit sans hurlement |
 | **Cael**, guetteuse | Falaises | brève, ironique | ses flèches, et le col à rouvrir avant l'hiver |
@@ -100,12 +105,14 @@ est établi ».
 | **Isaure**, chroniqueuse | Ruines | voix basse, exacte, humour noir | recopier les noms des morts de Valombre |
 | **Odon**, aubergiste | Gué | rond, généreux, entend passer toute la route | sa soupe, son cidre du Vieux Verger, la chaise vide de sa sœur |
 | **Jehanne**, meunière | Gué | parle en travaillant, pas de temps pour les curieux ; tendre par accident | le grain de la vallée ; son mari, parti par le dernier bac |
+| **Rémi**, gardien du phare | Gué | sec, sur la défensive, ne dit pas tout | la flamme du Phare du Ponant, qu'il a laissée seule ; les cabanes vides |
 
 **Liens.** Aldric et ses avant-postes (ordres, rapports). Tomas → Ysolde → Cael → Maëlle → Halvard : la chaîne
 des avertissements. Ysolde et Mira (herbes), Ysolde et Cael (baume), Cael et Bruni (pointes), Bruni et Rowan
 (couteaux), Aldric et Halvard (la médaille), Halvard et Isaure (les lumières de Valombre), Isaure et Aldric (les noms),
 Odon et Mira (le sel), Odon et Maëlle (le cidre), Jehanne et les Ormeaux (le grain), Sylvie et Jehanne (les fleurs du
-ponton).
+ponton). Perrin et Rémi (une dette, le Vif, l'huile du phare), Perrin et Rowan (le croquis des traces), Rowan et Rémi
+(les Cabanes du Couchant).
 
 ## Qui vit là
 

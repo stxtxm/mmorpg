@@ -1,5 +1,12 @@
 # Notes de patch
 
+## 2027-01-02 · La flamme que Perrin n’avouait pas (#379)
+
+- Rémi, le gardien du Phare du Ponant, s'est réfugié au Hameau du Gué. Perrin le savait, et n'en disait rien.
+- Trois quêtes sans combat, du niveau 3 au niveau 5 : une fiole d'huile à porter au hameau, un croquis d'empreintes que Rowan veut montrer à Perrin, et une flamme à vérifier au bout de la côte.
+- Perrin et Rowan se souviennent de presque tout ce que tu as fait pour eux, et te parlent autrement quand ta réputation monte.
+- « La route de l'ouest » s'ouvre maintenant après la livraison de l'huile. Si tu l'avais déjà prise, tu la gardes.
+
 ## 2027-01-02 · La reine sous l'eau (#382)
 
 - Au Marais du Couchant, Maëlle se repère à la statue engloutie. Après « Plaques pour le bac », au niveau 12, elle te demande d'aller voir jusqu'où l'eau est montée.
