@@ -155,7 +155,7 @@ describe('IA des mobs', () => {
     expect(tuned).toEqual({
       sanglier: [2, 0], 'vieux-solitaire': [12, 0],
       'loup-gris': [11, 0], 'ours-brun': [16, 0], 'croc-noir': [13, 5],
-      'loup-de-brume': [13, 8], 'oeil-pale': [17, 0],
+      'loup-de-brume': [10, 2], 'oeil-pale': [17, 0],
       harfang: [12, 9], 'ours-des-falaises': [16, 0], patriarche: [14, 0],
       'vipere-des-roseaux': [16, 0], 'tortue-des-vases': [22, 0], 'vieille-ecaille': [25, 0],
       'lynx-des-neiges': [18, 10], 'cerf-de-givre': [24, 0], 'griffe-blanche': [24, 0],
@@ -244,7 +244,7 @@ describe('IA des mobs', () => {
     const pack = [hit, wolf('a', 0.9), wolf('b', 1.1), wolf('busy', 1, { targetId: 'p2', state: 'chase' }), wolf('back', 1, { state: 'return' }), mob({ id: 'boar', x: 1, z: 0 })];
     // Le loup gris n'a plus d'appel de meute (équilibrage Bois des Ombres) : frapper un loup n'attire personne.
     expect(node.packAssist(pack, hit)).toEqual([]);
-    // Un sanglier frappé n'appelle personne ; un loup de brume, ceux de son rayon.
+    // Un sanglier frappé n'appelle personne ; un loup de brume appelle ses congénères au repos dans son rayon (2 u).
     expect(node.packAssist([mob({ id: 'boar' }), wolf('a', 20.5)], mob({ id: 'boar' }))).toEqual([]);
     const mist = node.makeMob('mist', 'loup-de-brume', 0, 0);
     const call = node.mobType('loup-de-brume').assistRange!;

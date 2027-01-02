@@ -21,6 +21,9 @@
 - Nouvelle quête de livraison `q-graines-sylvie` : après « Bienvenue à Clairière-du-Vent », Mira la marchande confie un sachet de graines à remettre à Sylvie la jardinière (15 XP, 8 or, barème des livraisons d'introduction niveau 1).
 - Objet de quête `sachet-de-graines` (non vendable, non revendable, sans soin), remis à l'acceptation et consommé au rendu ; copie Cloudflare identique.
 - Table des quêtes de `docs/GAMEPLAY.md` mise à jour et tests de contenu/parité ajoutés.
+## 2027-01-01 · Équilibrage des Landes de Brume : dégâts du loup de brume réduits (#372)
+- Dégâts du loup de brume ramenés de 11 à 10 (−1, un pas, `server/src/mobs.ts` + copie identique `server/cloudflare/src/mobs.ts`) pour réduire `zones.landes.deathsPerHour` (4,16, fourchette ≤ 4). Le rayon de meute reste à 2 u (valeur de base) : les tentatives de baisse du rayon (2 → 1 → 0) n'ont pas réduit l'indicateur en simulation A/B (4,16 → 4,21).
+- Test d'équilibrage et doc (`tests/mobs.test.ts`, `docs/GAMEPLAY.md`) mis à jour avec la nouvelle valeur.
 
 ## 2026-12-31 · Foyer personnel : aménager sa maison avec l'or et le butin (#256)
 - Nouveau foyer personnel à Clairière-du-Vent : 4 pièces (halte, atelier, salle des trophées, jardin) et 12 meubles/trophées payés en or et en matériaux excédentaires (butin des zones, potions), sans aucun bonus de combat.
