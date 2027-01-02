@@ -1,6 +1,6 @@
 # Notes de patch
 
-## 2027-01-02 · Un monde solide et une vraie arrivée
+## 2027-01-02 · Un monde solide et une vraie arrivée (#387)
 
 - On ne passe plus au travers de rien : murs, meubles, clôtures, charrettes, troncs, rochers et habitants arrêtent ton personnage, qui glisse le long. On entre dans une maison par sa porte, on passe sous les arches, on traverse buissons et fougères.
 - Monstres et joueurs ont un corps : on bute dessus et on les contourne. Une meute t'entoure au lieu de s'empiler, les bêtes évitent les arbres, et cerné de toutes parts tu passes quand même : personne ne peut t'enfermer.

@@ -1,6 +1,6 @@
 # Reprise du développement
 
-État au **2027-01-01**, pour l'agent ou la personne qui reprend le travail sur une autre machine (NAS ou PC). Les règles permanentes du dépôt sont dans [`AGENTS.md`](../AGENTS.md) ; ce fichier donne l'état du moment : PR ouvertes, ordre de fusion, travaux restants. Il vieillit : vérifier l'état réel avec les commandes de la section 2.
+État au **2027-01-02**, pour l'agent ou la personne qui reprend le travail sur une autre machine (NAS ou PC). Les règles permanentes du dépôt sont dans [`AGENTS.md`](../AGENTS.md) ; ce fichier donne l'état du moment : PR ouvertes, ordre de fusion, travaux restants. Il vieillit : vérifier l'état réel avec les commandes de la section 2.
 
 ## 1. Préparer la machine
 
@@ -27,10 +27,14 @@ gh pr checks <N> -R stxtxm/mmorpg                 # checks requis : « typecheck
 
 | PR | Branche | Contenu | État |
 |---|---|---|---|
-| #379 | `ai/issue-378` | Extension du pipeline : Rémi le gardien du phare et trois quêtes | approuvée par la revue, attend le clic « Approve workflows to run ». À fusionner après « Un monde solide » : y ramener `master` (conflits dans `PATCH_NOTES.md` et `docs/GAMEPLAY.md`), faire suivre « De l'huile pour la flamme » du rapport de Perrin (`requires: ['q-rapport-perrin']`, et dans son test : sinon six quêtes s'offrent au niveau 3), puis `npx vitest run tests/solids.test.ts -u`, un habitant de plus étant un obstacle de plus |
-| #376, #377 | `ai/issue-372`, `ai/issue-373` | Équilibrage des Landes et des Falaises de l'ancien monde | **ne pas fusionner**, à fermer avec les issues #372 et #373 : #371 refait tous ces réglages |
+| #379 | `ai/issue-378` | Extension : Rémi le gardien du phare et trois quêtes | faire suivre « De l'huile pour la flamme » du rapport de Perrin (`requires: ['q-rapport-perrin']`, et dans son test) : sinon six quêtes s'offrent au niveau 3, un test le refuse. Un habitant de plus est un obstacle de plus : `npx vitest run tests/solids.test.ts -u` |
+| #382 | `ai/issue-381` | Quête « La reine sous l'eau » (Maëlle, niveau 12) | rien à adapter |
+| #384 | `ai/issue-383` | Bug : de l'herbe pousse dans les bâtiments du village | toujours vrai après #387 ; `CLEAR` y est devenu `TRODDEN` (`client/src/flora.ts`) |
+| #385 | `ai/issue-380` | Équilibrage : potions 15 % moins chères | sans doute inutile : 3,5 potions achetées par heure mesurées avec #387, pour 3 au moins |
 
-Fusionnées le 2027-01-01, dans l'ordre : #364 (médaille des Crêtes), #368 (Edda), #359 (primes de Rowan), #361 (jardin), #358 (foyer), #371 (le grand monde, qui les reprend toutes), #375 (les graines de Sylvie). Fermées sans fusion : #369 et #370, qui n'amélioraient pas assez l'indicateur visé (règle 7 de la revue).
+Ces quatre PR du pipeline datent d'avant #387 : le watchdog les reporte lui-même sur `master`, puis chacune attend le clic « Approve workflows to run ».
+
+Fusionnées le 2027-01-01, dans l'ordre : #364 (médaille des Crêtes), #368 (Edda), #359 (primes de Rowan), #361 (jardin), #358 (foyer), #371 (le grand monde, qui les reprend toutes), #375 (les graines de Sylvie). Le 2027-01-02 : #386 (budget des modèles), #387 (un monde solide et une vraie arrivée). Fermées sans fusion : #369 et #370, qui n'amélioraient pas assez l'indicateur visé (règle 7 de la revue), #376 et #377, que #387 remplace.
 
 **Qui fusionne** : le propriétaire, ou un agent à qui il le demande explicitement. Jamais sans les checks requis verts. Fusion en **squash** (convention du dépôt et du pipeline). Après chaque fusion, les PR suivantes peuvent être en retard ou en conflit : `git merge origin/master` dans leur branche, résoudre, `npm run ci`, pousser, attendre les checks.
 
