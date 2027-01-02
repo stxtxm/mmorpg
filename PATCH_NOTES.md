@@ -1,5 +1,11 @@
 # Notes de patch
 
+## 2027-01-01 · Chaîne de modèles : budget partagé, modèles morts remplacés
+
+- Chaque modèle restant de la chaîne réserve sa part du budget (`OPENCODE_MIN_SHARE_S`, 420 s) : fini les modèles expédiés en 3 s sur un mur de quota, qui ont fait échouer l'atelier de recherche du 1er janvier.
+- Deux modèles retirés du catalogue Kilo sont remplacés dans les chaînes par défaut : `z-ai/glm-5.3:free` et `nvidia/nemotron-3-ultra-550b-a55b:free` cèdent la place à `nvidia/nemotron-3.5-super-vl:free`.
+- L'atelier de recherche dispose de 50 min de budget (65 min de job) au lieu de 45.
+
 ## 2027-01-01 · Le grand monde (#371)
 
 - L'île passe de 200 à 600 m de large : la traverser à pied prend plus d'une minute et demie. Elle est ronde, avec ses plages, une rivière, des étangs, deux kilomètres de routes et un horizon de montagnes.

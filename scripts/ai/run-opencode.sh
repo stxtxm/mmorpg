@@ -20,7 +20,7 @@ set -uo pipefail
 # (0 run abouti sur 12 dans l'historique, 0 sur 4 à la sonde du 2026-12-12).
 KILO_LIGHTNING="kilo-free/nvidia/nemotron-3.5-lightning:free"
 KILO_FAST="$KILO_LIGHTNING kilo-free/stealth/glyph-cluster"
-KILO_CANDIDATES="kilo-free/upstage/solar-mini-4-5-free kilo-free/z-ai/glm-5.3:free kilo-free/nvidia/nemotron-3-ultra-550b-a55b:free"
+KILO_CANDIDATES="kilo-free/upstage/solar-mini-4-5-free kilo-free/nvidia/nemotron-3.5-super-vl:free"
 case "${OPENCODE_ROLE:-}" in
   dev)      DEFAULT_CHAIN="opencode/deepseek-v4.1-flash-free opencode/big-pickle $KILO_FAST $KILO_CANDIDATES kilo-free/recursive/flint-v1.1:free opencode/nemotron-3.5-lightning-free" ;;
   # Nemotron Lightning passe après les autres pour écrire longtemps : figé 8 fois sur 9 en triage et en recherche
@@ -65,6 +65,12 @@ CHAIN_START=$(date +%s)
 # Temps max sans croissance du fichier log avant de considérer le modèle figé.
 IDLE_S="${OPENCODE_IDLE_S:-150}"
 [ "$IDLE_S" -ge 15 ] 2>/dev/null || IDLE_S=150
+
+# Plancher de la part de budget attribuée à un modèle (secondes) : sous ce seuil, un modèle
+# n'a pas le temps d'écrire sa fiche et son échec ne dit rien de lui.
+MIN_SHARE_S="${OPENCODE_MIN_SHARE_S:-420}"
+case "$MIN_SHARE_S" in (*[!0-9]*|'') MIN_SHARE_S=420 ;; esac
+[ "$MIN_SHARE_S" -ge 10 ] || MIN_SHARE_S=10
 
 if [ ! -f "$PROMPT_FILE" ]; then
   echo "::error::prompt introuvable : $PROMPT_FILE"
@@ -195,6 +201,10 @@ for MODEL in "${MODELS[@]}"; do
   fi
   # Budget global : ne jamais laisser le timeout du job GitHub tuer le runner en
   # pleine tentative (le travail déjà fait ne serait plus publié).
+  # Une part MIN_SHARE_S est réservée à chaque modèle restant : sans cela, deux tentatives
+  # qui vont jusqu'au timeout (900 s chacune, run 53174788864) mangeaient les 2700 s du budget
+  # et les modèles suivants, expédiés en quelques secondes, étaient perdus sur un mur de
+  # quota au lieu d'être réellement tentés.
   EFFECTIVE_TIMEOUT_S="$TIMEOUT_S"
   if [ "$BUDGET_S" -gt 0 ]; then
     REMAINING_S=$(( BUDGET_S - ($(date +%s) - CHAIN_START) ))
@@ -202,7 +212,16 @@ for MODEL in "${MODELS[@]}"; do
       echo "::error::budget global épuisé (${BUDGET_S}s) avant $MODEL — arrêt de la chaîne"
       break
     fi
-    [ "$REMAINING_S" -lt "$TIMEOUT_S" ] && EFFECTIVE_TIMEOUT_S="$REMAINING_S"
+    # Une part est mise de côté pour chaque modèle restant, majorée du temps de surveillance
+    # (~2 s par tentative) : sans cette marge, le dernier modèle tombait sous la part promise.
+    # Le modèle courant reçoit le reste, plafonné au timeout nominal ; un modèle rapide rend
+    # du temps aux suivants.
+    RESERVE_S=$(( (ATTEMPTS - n) * (MIN_SHARE_S + 5) ))
+    SHARE_S=$(( REMAINING_S - RESERVE_S ))
+    [ "$SHARE_S" -lt "$MIN_SHARE_S" ] && SHARE_S="$MIN_SHARE_S"
+    [ "$SHARE_S" -gt "$TIMEOUT_S" ] && SHARE_S="$TIMEOUT_S"
+    [ "$SHARE_S" -gt "$REMAINING_S" ] && SHARE_S="$REMAINING_S"
+    EFFECTIVE_TIMEOUT_S="$SHARE_S"
   fi
   tries=0
   while :; do
