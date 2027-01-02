@@ -2,7 +2,7 @@
 
 ## 2027-01-02 · Le conseil ne cache plus le maire (#388)
 
-- Sur un téléphone tenu debout, les conseils des premiers pas s'affichent sous ton personnage : le premier cachait le maire Aldric et son point d'exclamation, qu'il te disait pourtant de rejoindre.
+- Sur un téléphone tenu debout ou dans une petite fenêtre, les conseils des premiers pas ne s'affichent plus au milieu, en haut : le premier cachait le maire Aldric et son point d'exclamation, qu'il te disait pourtant de rejoindre.
 
 ## 2027-01-02 · La reine sous l'eau (#382)
 

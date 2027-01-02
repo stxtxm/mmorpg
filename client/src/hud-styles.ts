@@ -625,7 +625,7 @@ export const HUD_CSS = `
   /* Une cible prend la place du suivi : en combat, c'est elle qu'on lit. */
   #hud .target:not([hidden]) ~ .tracker{display:none}
   #hud .top{top:calc(var(--t) + 162px);left:var(--l);right:62px;width:auto;margin:0}
-  #hud .advice{position:static;width:auto;font-size:13.5px;line-height:1.4}
+  #hud .advice{left:auto;right:var(--r);top:calc(var(--t) + 150px);width:240px;font-size:13.5px;line-height:1.4} /* jamais au milieu en haut : il y cachait le point d'exclamation dont il parle */
   #hud .place{--fade:18px;padding-block:4px}
   #hud .place b{font-size:21px}
   #hud .place span{font-size:13px}
@@ -675,11 +675,11 @@ export const HUD_CSS = `
 }
 @media (max-height:500px) and (pointer:coarse){
   #hud .interact{bottom:calc(var(--b) + 6px)}
-  #hud .advice{position:fixed;left:calc(var(--l) + 132px);right:calc(var(--r) + 168px);top:auto;bottom:calc(var(--b) + 60px)} /* entre le joystick et les boutons */
+  #hud .advice{left:calc(var(--l) + 132px);right:calc(var(--r) + 168px);top:auto;bottom:calc(var(--b) + 60px);width:auto} /* entre le joystick et les boutons */
 }
-/* Téléphone debout : le conseil passe sous le joueur ; en haut, il cachait le point d'exclamation dont il parle. */
-@media (max-width:599px) and (min-height:501px) and (pointer:coarse){
-  #hud .advice{position:fixed;left:var(--l);right:var(--r);top:auto;bottom:calc(var(--b) + 178px)}
+/* Écran étroit et haut, comme un téléphone debout : le conseil passe sous le joueur. */
+@media (max-width:599px) and (min-height:501px){
+  #hud .advice{left:var(--l);top:auto;bottom:calc(var(--b) + 178px);width:auto}
   #hud:has(.interact[data-on="true"]) .advice{bottom:calc(var(--b) + 234px)} /* au-dessus de « Parler » */
 }
 @media (max-width:359px){
