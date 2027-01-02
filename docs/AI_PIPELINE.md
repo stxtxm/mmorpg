@@ -144,9 +144,11 @@ La review d'une extension ou d'un contenu relit la fiche point par point : fidé
 | triage | Zen, Kilo | 8 min | 90 s | 12 min | 20 min |
 | review | Kilo (le palier gratuit de Zen refuse la review) | 6 min | 60 s | 10 min | 15 min |
 | review, extension | mêmes modèles | 12 min | 120 s | 25 min | 35 min |
-| research, un job par sujet | Zen, Kilo | 15 min | 300 s | 45 min | 60 min |
+| research, un job par sujet | Zen, Kilo | 15 min | 300 s | 50 min | 65 min |
 
 Le dépôt est public : les minutes d'Actions sont gratuites, et la vraie limite est le quota des modèles. Un job dure toujours plus longtemps que ses budgets (vérifié par `tests/pipeline.test.ts`), sinon il serait tué sans rien publier.
+
+Le budget d'une chaîne est partagé : chaque modèle restant se voit réserver `OPENCODE_MIN_SHARE_S` (420 s par défaut) avant que le modèle courant ne reçoive le reste, plafonné à son timeout nominal. Sans cette réserve, deux tentatives qui vont jusqu'au timeout mangeaient tout le budget et les modèles suivants étaient expédiés en quelques secondes, jamais jugés (run 53174788864 : 3 s pour les modèles 4 à 7, tous sur un mur de quota).
 
 Un mur de quota (dont « Sign up for free to continue » de Kilo) fait sauter les autres modèles du même fournisseur. Un modèle qui termine sans écrire la sortie attendue (verdict, propositions) n'a pas abouti : la chaîne passe au suivant. Exception en review, où un modèle affichait parfois sa review sans l'écrire (run 49061526993) : sa dernière réponse est reprise si sa dernière ligne est le verdict et qu'elle ne contient aucune commande shell, dont la sortie pourrait recopier une ligne `VERDICT` du diff. `ai-models-probe.yml`, lancé par le watchdog toutes les 24 h, vérifie depuis un runner que chaque modèle existe, reste gratuit et sait appeler un outil, et ouvre une issue sinon.
 
