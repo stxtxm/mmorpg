@@ -11,7 +11,7 @@ import { Color3 } from '@babylonjs/core/Maths/math.color';
 import { Mesh } from '@babylonjs/core/Meshes/mesh';
 import { VertexData } from '@babylonjs/core/Meshes/mesh.vertexData';
 import { biomeMix, pathDistance, pickBiome, type BiomeId, type Rgb } from './biomes';
-import { CAMPS, OUTPOSTS, POIS, WATER_LEVEL } from './geography';
+import { CAMPS, OUTPOSTS, POIS, VILLAGE_HOUSES, WATER_LEVEL } from './geography';
 import { SHORTCUTS } from './shortcuts';
 import { DITHER, SEE_THROUGH, ShaderPatch } from './shader-patch';
 import { isFree } from './solids';
@@ -467,6 +467,7 @@ const pickSpecies = (list: ReadonlyArray<readonly [SpeciesId, number]>, roll: nu
 const TRODDEN: ReadonlyArray<readonly [number, number, number]> = [
   ...OUTPOSTS.map((o) => [o.x, o.z, 3.2] as const), ...POIS.map((p) => [p.x, p.z, 2.4] as const), ...CAMPS.map((c) => [c.x, c.z, 2] as const),
   ...SHORTCUTS.flatMap((s) => [s.a, s.b]).map((e) => [e.x, e.z, 1.5] as const),
+  ...VILLAGE_HOUSES.map((h) => [h.x, h.z, h.r + 1.5] as const),
 ];
 /** Rien ne pousse en (x, z) : terre battue, ou pied d'un mur, d'une caisse, d'un arbre. */
 const bareAt = (x: number, z: number): boolean => !isFree(x, z, 0.1) || TRODDEN.some(([cx, cz, r]) => { const dx = x - cx, dz = z - cz; return dx * dx + dz * dz < r * r; });

@@ -18,6 +18,8 @@
 - Chaque modèle restant de la chaîne réserve sa part du budget (`OPENCODE_MIN_SHARE_S`, 420 s) : fini les modèles expédiés en 3 s sur un mur de quota, qui ont fait échouer l'atelier de recherche du 1er janvier.
 - Deux modèles retirés du catalogue Kilo sont remplacés dans les chaînes par défaut : `z-ai/glm-5.3:free` et `nvidia/nemotron-3-ultra-550b-a55b:free` cèdent la place à `nvidia/nemotron-3.5-super-vl:free`.
 - L'atelier de recherche dispose de 50 min de budget (65 min de job) au lieu de 45.
+## 2027-01-01 · Plus d'herbe qui traverse les maisons du village (#383)
+- L'herbe ne pousse plus dans les maisons du village ni contre leurs murs : la forge, l'échoppe, le manoir et les autres bâtiments sont désormais dégagés comme les pavés.
 
 ## 2027-01-01 · Le grand monde (#371)
 
