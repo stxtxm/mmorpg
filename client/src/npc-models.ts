@@ -774,8 +774,8 @@ scalp(r, 0.03, p.hair);
       // Barbe salée courte
       buildBeard(r, p.hair, p.hair, 0.28, false);
       // Fiole d'huile à la ceinture
-      const vpos = torso.at(1.2, -0.02, 0.08);
-      vial(r, r.hips, vpos.x, vpos.y - 0.04, vpos.z, oil, 1.1);
+      const vpos = torso.at(1.2, 0.03, 0.02);
+      vial(r, body, vpos.x, vpos.y, vpos.z, oil, 1.1);
       // Lanterne de veille dans la main droite
       lantern(r, r.weaponPivot, 0, -0.02, 0.06, 1.05);
     },
