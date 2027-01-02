@@ -1870,7 +1870,7 @@ describe('boutique & potions', () => {
   it('achat : or, objet, refus si pauvre ou objet inconnu', () => {
     const ok = node.buyItem('npc-marchande', 'potion-soin', 20, {});
     expect(ok.ok).toBe(true);
-    expect(ok.gold).toBe(8);
+    expect(ok.gold).toBe(10);
     expect(node.countItem(ok.items, 'potion-soin')).toBe(1);
     const poor = node.buyItem('npc-marchande', 'potion-soin', 1, {});
     expect(poor.ok).toBe(false);
@@ -1898,8 +1898,8 @@ describe('boutique & potions', () => {
 
   it('Halvard tient le dépôt marchand des Crêtes : mêmes entrées, achat et revente, parité Node / Cloudflare', () => {
     const expected = [
-      { item: 'potion-soin', price: 12 },
-      { item: 'potion-majeure', price: 40 },
+      { item: 'potion-soin', price: 10 },
+      { item: 'potion-majeure', price: 34 },
       { item: 'pierre-rappel', price: 30 },
     ];
     expect(node.shopFor('npc-veilleur')).toEqual(expected);
@@ -1909,14 +1909,14 @@ describe('boutique & potions', () => {
     expect(cf.SHOPS['npc-veilleur']).toEqual(node.SHOPS['npc-veilleur']);
     for (const npc of ['npc-maire', 'npc-forgeron', 'npc-inconnu']) expect(node.shopFor(npc)).toEqual([]);
     // Achat près d'Halvard via la règle existante, remise de réputation d'Edda comprise.
-    expect(node.buyItem('npc-veilleur', 'potion-soin', 12, {})).toEqual({ ok: true, gold: 0, items: { 'potion-soin': 1 } });
-    expect(node.buyItem('npc-veilleur', 'potion-majeure', 40, {})).toEqual({ ok: true, gold: 0, items: { 'potion-majeure': 1 } });
+    expect(node.buyItem('npc-veilleur', 'potion-soin', 10, {})).toEqual({ ok: true, gold: 0, items: { 'potion-soin': 1 } });
+    expect(node.buyItem('npc-veilleur', 'potion-majeure', 34, {})).toEqual({ ok: true, gold: 0, items: { 'potion-majeure': 1 } });
     expect(node.buyItem('npc-veilleur', 'pierre-rappel', 30, {})).toEqual({ ok: true, gold: 0, items: { 'pierre-rappel': 1 } });
-    expect(node.buyPrice(node.shopFor('npc-veilleur')[0], 25)).toBe(11);
-    expect(node.buyPrice(node.shopFor('npc-veilleur')[1], 25)).toBe(36);
+    expect(node.buyPrice(node.shopFor('npc-veilleur')[0], 25)).toBe(9);
+    expect(node.buyPrice(node.shopFor('npc-veilleur')[1], 25)).toBe(31);
     expect(node.buyPrice(node.shopFor('npc-veilleur')[2], 25)).toBe(30);
-    expect(node.buyItem('npc-veilleur', 'potion-soin', 11, {}, 25)).toEqual({ ok: true, gold: 0, items: { 'potion-soin': 1 } });
-    expect(cf.buyItem('npc-veilleur', 'potion-majeure', 36, {}, 25)).toEqual({ ok: true, gold: 0, items: { 'potion-majeure': 1 } });
+    expect(node.buyItem('npc-veilleur', 'potion-soin', 9, {}, 25)).toEqual({ ok: true, gold: 0, items: { 'potion-soin': 1 } });
+    expect(cf.buyItem('npc-veilleur', 'potion-majeure', 31, {}, 25)).toEqual({ ok: true, gold: 0, items: { 'potion-majeure': 1 } });
     // Revente au même barème que Maëlle, sans modifier SELL.
     expect(node.sellItem('npc-veilleur', 'fourrure-de-givre', 2, 10, { 'fourrure-de-givre': 3 })).toEqual({
       ok: true, gold: 18, items: { 'fourrure-de-givre': 1 }, sold: 2,
@@ -2106,15 +2106,15 @@ describe('réputation d’Edda', () => {
   });
 
   it('potions : −10 % au palier 2 dans les trois boutiques, prix entier et refus sans or suffisant', () => {
-    expect(node.buyPrice({ item: 'potion-soin', price: 12 }, 24)).toBe(12);
-    expect(node.buyPrice({ item: 'potion-soin', price: 12 }, 25)).toBe(11);
-    expect(node.buyPrice({ item: 'potion-majeure', price: 40 }, 25)).toBe(36);
+    expect(node.buyPrice({ item: 'potion-soin', price: 10 }, 24)).toBe(10);
+    expect(node.buyPrice({ item: 'potion-soin', price: 10 }, 25)).toBe(9);
+    expect(node.buyPrice({ item: 'potion-majeure', price: 34 }, 25)).toBe(31);
     expect(node.buyPrice({ item: 'croc-de-loup', price: 10 }, 25)).toBe(10);
     for (const npc of ['npc-marchande', 'npc-passeuse', 'npc-veilleur']) {
-      expect(node.buyItem(npc, 'potion-soin', 11, {}, 25)).toEqual({ ok: true, gold: 0, items: { 'potion-soin': 1 } });
-      expect(node.buyItem(npc, 'potion-majeure', 35, {}, 25)).toEqual({ ok: false, gold: 35, items: {}, reason: 'Il te faut 36 or.' });
-      expect(node.buyItem(npc, 'potion-soin', 11, {}, 24)).toEqual({ ok: false, gold: 11, items: {}, reason: 'Il te faut 12 or.' });
-      expect(cf.buyItem(npc, 'potion-soin', 11, {}, 25)).toEqual({ ok: true, gold: 0, items: { 'potion-soin': 1 } });
+      expect(node.buyItem(npc, 'potion-soin', 9, {}, 25)).toEqual({ ok: true, gold: 0, items: { 'potion-soin': 1 } });
+      expect(node.buyItem(npc, 'potion-majeure', 30, {}, 25)).toEqual({ ok: false, gold: 30, items: {}, reason: 'Il te faut 31 or.' });
+      expect(node.buyItem(npc, 'potion-soin', 9, {}, 24)).toEqual({ ok: false, gold: 9, items: {}, reason: 'Il te faut 10 or.' });
+      expect(cf.buyItem(npc, 'potion-soin', 9, {}, 25)).toEqual({ ok: true, gold: 0, items: { 'potion-soin': 1 } });
     }
   });
 

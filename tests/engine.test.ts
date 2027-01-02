@@ -749,16 +749,16 @@ describe('moteur : combat, quêtes, boutique', () => {
     const a = w.join('Ana', KEY, profile({ gold: 100, ...beside('npc-veilleur'), items: { 'croc-de-loup': 2 } }));
     const welcome = w.last(a, 'welcome');
     expect(welcome.catalog?.shops.find((s) => s.npc === 'npc-veilleur')?.items).toEqual([
-      { item: 'potion-soin', price: 12 },
-      { item: 'potion-majeure', price: 40 },
+      { item: 'potion-soin', price: 10 },
+      { item: 'potion-majeure', price: 34 },
       { item: 'pierre-rappel', price: 30 },
     ]);
     expect(welcome.catalog?.shops.find((s) => s.npc === 'npc-maire')).toBeUndefined();
     w.say(a, { t: 'shop', item: 'potion-soin', npc: 'npc-veilleur' });
-    expect(w.last(a, 'progress').progress).toMatchObject({ gold: 88, items: { 'potion-soin': 1, 'croc-de-loup': 2 } });
+    expect(w.last(a, 'progress').progress).toMatchObject({ gold: 90, items: { 'potion-soin': 1, 'croc-de-loup': 2 } });
     expect(w.toasts(a).at(-1)).toBe('Achat : Potion de soin.');
     w.say(a, { t: 'shop', action: 'sell', item: 'croc-de-loup', count: 1, npc: 'npc-veilleur' });
-    expect(w.last(a, 'progress').progress).toMatchObject({ gold: 89, items: { 'potion-soin': 1, 'croc-de-loup': 1 } });
+    expect(w.last(a, 'progress').progress).toMatchObject({ gold: 91, items: { 'potion-soin': 1, 'croc-de-loup': 1 } });
     expect(w.toasts(a).at(-1)).toBe('Vendu : Croc de loup ×1 · +1 or.');
     w.say(a, { t: 'shop', item: 'potion-soin', npc: 'npc-maire' }); // PNJ sans boutique : refusé même à portée de Halvard
     expect(w.toasts(a).at(-1)).toBe('Approche-toi de la marchande.');
@@ -790,7 +790,7 @@ describe('moteur : combat, quêtes, boutique', () => {
     // Acheter puis revendre perd de l'or : pas de boucle à or.
     w.say(a, { t: 'shop', item: 'potion-soin', npc: 'npc-marchande' });
     w.say(a, { t: 'shop', action: 'sell', item: 'potion-soin', count: 2, npc: 'npc-marchande' });
-    expect(w.last(a, 'progress').progress.gold).toBe(14 - 12 + 2 * 4);
+    expect(w.last(a, 'progress').progress.gold).toBe(14 - 10 + 2 * 4);
   });
 
   it('équipement : amélioré dans l’ordre chez la forgeronne, contre or et matériaux', () => {
@@ -961,11 +961,11 @@ describe('moteur : combat, quêtes, boutique', () => {
 
   it('achat en boutique : or débité, objet reçu, refus loin de la marchande ou sans or', () => {
     const w = makeWorld();
-    const a = w.join('Ana', KEY, profile({ gold: 20, x: -1.8, z: 4.2 }));
+    const a = w.join('Ana', KEY, profile({ gold: 15, x: -1.8, z: 4.2 }));
     w.say(a, { t: 'shop', action: 'buy', item: 'potion-soin', npc: 'npc-marchande' });
-    expect(w.last(a, 'progress').progress).toMatchObject({ gold: 8, items: { 'potion-soin': 1 } });
+    expect(w.last(a, 'progress').progress).toMatchObject({ gold: 5, items: { 'potion-soin': 1 } });
     w.say(a, { t: 'shop', action: 'buy', item: 'potion-soin', npc: 'npc-marchande' });
-    expect(w.toasts(a).at(-1)).toBe('Il te faut 12 or.');
+    expect(w.toasts(a).at(-1)).toBe('Il te faut 10 or.');
     const b = w.join('Bob', undefined, profile({ x: 20, z: 0 }));
     w.say(b, { t: 'shop', action: 'buy', item: 'potion-soin', npc: 'npc-marchande' });
     expect(w.toasts(b).at(-1)).toBe('Approche-toi de la marchande.');
@@ -1670,7 +1670,7 @@ describe('moteur : persistance des joueurs', () => {
     const a = w.join('Ana', KEY, profile({ gold: 20, x: -1.8, z: 4.2 }));
     expect(w.engine.takeDirtyProfiles(w.now())).toEqual([]);
     w.say(a, { t: 'shop', action: 'buy', item: 'potion-soin', npc: 'npc-marchande' });
-    expect(w.engine.takeDirtyProfiles(w.now())).toMatchObject([{ key: KEY, profile: { gold: 8, items: { 'potion-soin': 1 } } }]);
+    expect(w.engine.takeDirtyProfiles(w.now())).toMatchObject([{ key: KEY, profile: { gold: 10, items: { 'potion-soin': 1 } } }]);
     expect(w.engine.takeDirtyProfiles(w.now())).toEqual([]);
   });
 });
@@ -1922,9 +1922,9 @@ describe('moteur : réputation d’Edda', () => {
     p().reputation = 25;
     w.walk(a, -1.8, 4.2, 2);
     w.say(a, { t: 'shop', action: 'buy', item: 'potion-soin', npc: 'npc-marchande' });
-    expect(w.toasts(a).at(-1)).not.toBe('Il te faut 12 or.');
-    expect(w.last(a, 'progress').progress).toMatchObject({ gold: 89, items: { 'potion-soin': 1, 'defense-sanglier': 13 } });
-    // Palier 4 (100) : +5 % d’or sur un contrat du jour (22 → 23), et Défi du jour proposé.
+    expect(w.toasts(a).at(-1)).not.toBe('Il te faut 10 or.');
+    expect(w.last(a, 'progress').progress).toMatchObject({ gold: 91, items: { 'potion-soin': 1, 'defense-sanglier': 13 } });
+    // Palier 4 (100) : +5 % d'or sur un contrat du jour (22 → 23), et Défi du jour proposé.
     p().reputation = 100;
     eng.progress(p());
     expect(w.last(a, 'progress').progress.dailies).toContain('daily-defi-edda');
@@ -1933,8 +1933,8 @@ describe('moteur : réputation d’Edda', () => {
     w.say(a, { t: 'quest', action: 'turnin', id: 'daily-recolte-lisiere', npc: 'npc-crieuse' });
     expect(w.toasts(a).some((t) => t.includes('+23 or'))).toBe(true);
     expect(p().reputation).toBe(103);
-    expect(w.last(a, 'progress').progress.gold).toBe(112);
-    // Palier 5 (200) : contrat exclusif « Compagnon d’Edda » proposé, rendu avec le bonus d’or (80 → 84).
+    expect(w.last(a, 'progress').progress.gold).toBe(114);
+    // Palier 5 (200) : contrat exclusif « Compagnon d'Edda » proposé, rendu avec le bonus d'or (80 → 84).
     p().reputation = 200;
     eng.progress(p());
     const offers = w.last(a, 'progress').progress.dailies!;
@@ -1947,7 +1947,7 @@ describe('moteur : réputation d’Edda', () => {
     expect(afterAccept.quests.find((q) => q.id === 'daily-compagnon-edda')?.completedAt).toBeUndefined();
     w.say(a, { t: 'quest', action: 'turnin', id: 'daily-compagnon-edda', npc: 'npc-crieuse' });
     expect(w.toasts(a).some((t) => t.includes('+84 or'))).toBe(true);
-    expect(w.last(a, 'progress').progress.gold).toBe(196);
+    expect(w.last(a, 'progress').progress.gold).toBe(198);
     expect(p().reputation).toBe(203);
     // Ré-connexion dans le même processus : la réputation en mémoire suit la clé de profil.
     const left = w.engine.leave(a, w.now())!;

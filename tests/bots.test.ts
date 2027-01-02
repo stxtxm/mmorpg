@@ -24,7 +24,7 @@ const mob = (id: string, x: number, over: Partial<node.BotMobView> = {}): node.B
 const attacker = (id: string, x: number, over: Partial<node.BotMobView> = {}): node.BotMobView => mob(id, x, { state: 'chase', targetId: 'b1', ...over });
 const MIRA = { id: 'npc-marchande', x: 1.5, z: 0 };
 const BRUNI = { id: 'npc-forgeron', x: -1.5, z: 0 };
-const SHOPS = [{ npc: 'npc-marchande', items: [{ item: 'potion-soin', price: 12 }, { item: 'potion-majeure', price: 40 }] }];
+const SHOPS = [{ npc: 'npc-marchande', items: [{ item: 'potion-soin', price: 10 }, { item: 'potion-majeure', price: 34 }] }];
 
 const mem = () => node.createBotMemory();
 
@@ -167,12 +167,12 @@ describe('bots habitants : bot de référence', () => {
   });
 
   it('courses : refait le plein de potions sous 2 s’il peut en payer trois, jusqu’à 5 ; grandes potions dès le niveau 8', () => {
-    const view = (over: Partial<node.BotWorldView> = {}) => baseView({ items: { 'potion-soin': 1 }, gold: 36, shops: SHOPS, npcs: [MIRA], ...over });
+    const view = (over: Partial<node.BotWorldView> = {}) => baseView({ items: { 'potion-soin': 1 }, gold: 30, shops: SHOPS, npcs: [MIRA], ...over });
     const r = node.botTick(view(), mem(), NOW, seeded(2));
     expect(r.action).toMatchObject({ buy: { item: 'potion-soin', npc: 'npc-marchande' }, talk: 'npc-marchande' });
     expect(r.memory.errand).toBe('potions');
     // Pas de quoi en payer trois, ou déjà deux en poche : pas de course.
-    expect(node.botTick(view({ gold: 35 }), mem(), NOW, seeded(2)).action.buy).toBeUndefined();
+    expect(node.botTick(view({ gold: 29 }), mem(), NOW, seeded(2)).action.buy).toBeUndefined();
     expect(node.botTick(view({ items: { 'potion-soin': 2 } }), mem(), NOW, seeded(2)).action.buy).toBeUndefined();
     // Course en cours : il complète jusqu'à cinq, puis la course est finie.
     const shopping = { ...mem(), errand: 'potions' as const };
@@ -198,8 +198,8 @@ describe('bots habitants : bot de référence', () => {
     expect(r.memory.errand).toBe('sell');
     // 80 − 12 (équipement) − 4 (collecte de la quête) défenses ; 45 − 40 crocs ; ni potion ni objet de quête.
     expect(r.action.sell).toEqual({ npc: 'npc-marchande', items: [{ item: 'defense-sanglier', count: 64 }, { item: 'croc-de-loup', count: 5 }] });
-    // Trop peu pour le déplacement (seuil : 30 + 12 × niveau) : il garde son butin.
-    expect(node.botTick({ ...view, items: { 'defense-sanglier': 50 } }, mem(), NOW, seeded(2)).action.sell).toBeUndefined();
+    // Trop peu pour le déplacement (seuil : 30 + 12 × niveau) et pas de quoi payer 3 potions : il garde son butin.
+    expect(node.botTick({ ...view, items: { 'defense-sanglier': 45 } }, mem(), NOW, seeded(2)).action.sell).toBeUndefined();
   });
 
   it('courses : améliore son équipement chez la forgeronne dès que niveau, matériaux et or (surplus compris) suffisent', () => {

@@ -1743,23 +1743,23 @@ export interface ShopEntry { item: string; price: number; }
 /** Boutiques par PNJ (or gagné en quêtes / mobs). */
 export const SHOPS: Record<string, ShopEntry[]> = {
   'npc-marchande': [
-    { item: 'potion-soin', price: 12 },
-    { item: 'potion-majeure', price: 40 },
+    { item: 'potion-soin', price: 10 },
+    { item: 'potion-majeure', price: 34 },
     { item: RECALL_ITEM, price: 30 },
   ],
   'npc-passeuse': [
-    { item: 'potion-soin', price: 12 },
-    { item: 'potion-majeure', price: 40 },
+    { item: 'potion-soin', price: 10 },
+    { item: 'potion-majeure', price: 34 },
     { item: RECALL_ITEM, price: 30 },
   ],
   'npc-veilleur': [
-    { item: 'potion-soin', price: 12 },
-    { item: 'potion-majeure', price: 40 },
+    { item: 'potion-soin', price: 10 },
+    { item: 'potion-majeure', price: 34 },
     { item: RECALL_ITEM, price: 30 },
   ],
   'npc-aubergiste': [
-    { item: 'potion-soin', price: 12 },
-    { item: 'potion-majeure', price: 40 },
+    { item: 'potion-soin', price: 10 },
+    { item: 'potion-majeure', price: 34 },
     { item: RECALL_ITEM, price: 30 },
   ],
 };

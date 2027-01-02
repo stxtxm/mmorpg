@@ -1,5 +1,10 @@
 # Notes de patch
 
+## 2027-01-02 · Potions moins chères chez les marchands (#380)
+
+- La potion de soin passe à 10 or (au lieu de 12) et la grande potion à 34 or (au lieu de 40) chez Mira, Odon, Maëlle et Halvard ; la remise de réputation d'Edda suit (9 or et 31 or).
+- Les barèmes de revente du butin restent inchangés, et les aventuriers retrouvent un rythme d'achat de potions dans la fourchette d'équilibrage.
+
 ## 2027-01-01 · Le grand monde (#371)
 
 - L'île passe de 200 à 600 m de large : la traverser à pied prend plus d'une minute et demie. Elle est ronde, avec ses plages, une rivière, des étangs, deux kilomètres de routes et un horizon de montagnes.
