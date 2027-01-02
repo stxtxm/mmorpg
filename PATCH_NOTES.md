@@ -1,5 +1,9 @@
 # Notes de patch
 
+## 2027-01-02 · Le niveau 6 s’enchaîne un peu plus vite (#390)
+
+- « Renfort aux Bois des Ombres » rapporte désormais 865 XP au lieu de 750 : le niveau 6 durait encore un peu plus que prévu, cette quête principale le ramène dans les temps.
+
 ## 2027-01-02 · Le conseil ne cache plus le maire (#388)
 
 - Sur un téléphone tenu debout ou dans une petite fenêtre, les conseils des premiers pas ne s'affichent plus au milieu, en haut : le premier cachait le maire Aldric et son point d'exclamation, qu'il te disait pourtant de rejoindre.

@@ -958,7 +958,8 @@ export const QUESTS: QuestDef[] = [
     objectives: [
       { kind: 'kill', target: 'loup-gris', count: 8, label: 'Vaincre des loups gris' },
     ],
-    rewards: { xp: 650, gold: 35 },
+    // Réglage d’équilibrage du niveau 6 (levels.6.minutes) : quête principale du niveau, XP remontée d’un pas de +15 % (750 → 865).
+    rewards: { xp: 865, gold: 35 },
   },
   {
     id: 'q-crocs',
