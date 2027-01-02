@@ -78,7 +78,7 @@ est établi ».
 | Ossements du Dragon | vingt pas du crâne à la queue ; les bergers détournent les yeux | ce qui l'a tué |
 | Cercle des Anciens | neuf pierres debout, une couchée | qui l'a renversée |
 | Arbre aux Lanternes | la dernière lanterne, au bout de la branche, n'a pas de nom | à qui elle est |
-| Statue engloutie | une reine de pierre, son diadème pour perchoir | son lien avec Valombre |
+| Statue engloutie | une reine de pierre, son diadème pour perchoir ; Maëlle y lit la hauteur de l'eau | son lien avec Valombre |
 | Arche de Givre, Sources fumantes | la même porte chaque hiver ; une eau qui soigne tout, sauf l'ennui | personne n'y envoie encore le joueur |
 
 ## Personnages

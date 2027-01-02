@@ -1,5 +1,9 @@
 # Notes de patch
 
+## 2027-01-02 · La reine sous l'eau (#382)
+
+- Au Marais du Couchant, Maëlle se repère à la statue engloutie. Après « Plaques pour le bac », au niveau 12, elle te demande d'aller voir jusqu'où l'eau est montée.
+
 ## 2027-01-02 · Plus d'herbe dans la forge ni contre les maisons du village (#384)
 
 - L'herbe ne pousse plus sous l'auvent de la forge, ni contre les murs des maisons du village.
