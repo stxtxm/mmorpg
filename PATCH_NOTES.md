@@ -1,5 +1,9 @@
 # Notes de patch
 
+## 2027-01-02 · Le conseil ne cache plus le maire (#388)
+
+- Sur un téléphone tenu debout, les conseils des premiers pas s'affichent sous ton personnage : le premier cachait le maire Aldric et son point d'exclamation, qu'il te disait pourtant de rejoindre.
+
 ## 2027-01-02 · La reine sous l'eau (#382)
 
 - Au Marais du Couchant, Maëlle se repère à la statue engloutie. Après « Plaques pour le bac », au niveau 12, elle te demande d'aller voir jusqu'où l'eau est montée.

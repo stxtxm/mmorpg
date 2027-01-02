@@ -677,6 +677,11 @@ export const HUD_CSS = `
   #hud .interact{bottom:calc(var(--b) + 6px)}
   #hud .advice{position:fixed;left:calc(var(--l) + 132px);right:calc(var(--r) + 168px);top:auto;bottom:calc(var(--b) + 60px)} /* entre le joystick et les boutons */
 }
+/* Téléphone debout : le conseil passe sous le joueur ; en haut, il cachait le point d'exclamation dont il parle. */
+@media (max-width:599px) and (min-height:501px) and (pointer:coarse){
+  #hud .advice{position:fixed;left:var(--l);right:var(--r);top:auto;bottom:calc(var(--b) + 178px)}
+  #hud:has(.interact[data-on="true"]) .advice{bottom:calc(var(--b) + 234px)} /* au-dessus de « Parler » */
+}
 @media (max-width:359px){
   #hud #hud-xp-num{display:none}
   #hud .cells{gap:4px}

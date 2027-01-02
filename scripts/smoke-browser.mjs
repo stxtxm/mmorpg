@@ -361,6 +361,7 @@ const inks = (sel) => evalJs(`(() => { const c = document.querySelector('${sel}'
 }
 await shot('02b-hud');
 await auditLayout('hud');
+if (await evalJs(`(() => { const [a, b] = ['#hud .advice', '#hud .npc-label:not([data-off="true"])'].map((s) => document.querySelector(s)?.getBoundingClientRect()); return !b || (a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom); })()`)) errors.push('le premier conseil cache l’étiquette du maire, dont il parle');
 {
   // Potion rapide : quatrième bouton d'action, nommé, avec sa touche ; grisé sans potion (nouveau personnage).
   const p = await evalJs(`(() => { const b = document.querySelector('#hud .ability[data-ability="potion"]'); return b && { label: b.getAttribute('aria-label'), keys: b.getAttribute('aria-keyshortcuts'), disabled: b.getAttribute('aria-disabled') }; })()`);
