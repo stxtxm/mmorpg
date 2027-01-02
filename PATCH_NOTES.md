@@ -1,5 +1,9 @@
 # Notes de patch
 
+## 2027-01-02 · Plus d'herbe dans la forge ni contre les maisons du village (#384)
+
+- L'herbe ne pousse plus sous l'auvent de la forge, ni contre les murs des maisons du village.
+
 ## 2027-01-02 · Un monde solide et une vraie arrivée (#387)
 
 - On ne passe plus au travers de rien : murs, meubles, clôtures, charrettes, troncs, rochers et habitants arrêtent ton personnage, qui glisse le long. On entre dans une maison par sa porte, on passe sous les arches, on traverse buissons et fougères.
