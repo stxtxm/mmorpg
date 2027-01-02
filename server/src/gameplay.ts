@@ -944,7 +944,8 @@ export const QUESTS: QuestDef[] = [
     objectives: [
       { kind: 'kill', target: 'loup-gris', count: 6, label: 'Vaincre des loups gris' },
     ],
-    rewards: { xp: 335, gold: 20 },
+    // Réglage d’équilibrage du niveau 4 (levels.4.minutes) : XP augmentée d’un pas de +15 % (335 → 385, arrondi au pas de 5).
+    rewards: { xp: 385, gold: 20 },
   },
   {
     id: 'q-renfort',

@@ -255,7 +255,7 @@ objets de départ et redevient disponible.
 | Le Vieux Solitaire | Perrin | 3 | Tenir la lisière | vaincre le Vieux Solitaire | 310 XP, 30 or, 2 potions de soin |
 | Le rapport de l’éclaireur | Perrin → Aldric | 3 | Le Vieux Solitaire | remettre le rapport de Perrin | 90 XP, 15 or |
 | Piquets pour la lisière | Perrin | 3 | Tenir la lisière | rapporter 6 défenses de sanglier | 162 XP, 20 or |
-| La meute des Ombres | Tomas | 4 | — | vaincre 6 loups gris | 335 XP, 20 or |
+| La meute des Ombres | Tomas | 4 | — | vaincre 6 loups gris | 385 XP, 20 or |
 | Renfort aux Bois des Ombres | Tomas | 6 | La meute des Ombres | vaincre 8 loups gris | 650 XP, 35 or |
 | Trophées de meute | Tomas | 4 | — | rapporter 5 crocs de loup | 335 XP, 22 or |
 | Sentiers sûrs | Tomas | 5 | La meute des Ombres | vaincre 8 loups gris et 3 ours bruns | 450 XP, 30 or |
@@ -331,13 +331,13 @@ objets de départ et redevient disponible.
 | Un galet pour le silence | Ysolde | 9 | Œil-Pâle | visiter l’Autel de Brume et l’Obélisque des Vents | 810 XP, 35 or |
 | Ce qu’on voit du col | Cael | 10 | Le Patriarche | visiter les Ossements du Dragon et la Vigie du Sud | 1 000 XP, 40 or |
 
-Les 91 quêtes rapportent 102 142 XP, la moitié du chemin jusqu'au niveau 16. Règle pour le contenu
+Les 91 quêtes rapportent 102 192 XP, la moitié du chemin jusqu'au niveau 16. Règle pour le contenu
 futur, en fonction du niveau requis n : quête ordinaire = 18 × n², quête d'élite = 30 × n², livraison ou visite =
 10 × n² (11, 19 et 6 % de `xpToNext(n)`). Aux Ruines, la moitié : le niveau 16 est tout proche, l'or prend le relais.
 Exceptions réglées par la simulation : les livraisons d’introduction du village (« Bienvenue à Clairière-du-Vent »,
 « La voix du village » et « Des graines pour Sylvie ») à 15 XP, les deux élites de niveau 9 (Œil-Pâle, le Patriarche)
 à 1 756, et un pas de +15 % sur « Tenir la lisière », « Le Vieux Solitaire »,
-« Le Vieux Verger », « La meute des Ombres » et « Trophées de meute ».
+« Le Vieux Verger » et « Trophées de meute », plus un second pas sur « La meute des Ombres » (290 → 335 → 385).
 
 Trois fils ajoutés avec le grand monde : la **chaîne d'Isaure** aux Ruines (dix quêtes, du pli d'Halvard aux noms
 rapportés au maire), le **Hameau du Gué** (neuf quêtes de niveaux 2 à 11 entre le village, le hameau et le bac) et les
@@ -579,6 +579,10 @@ quêtes du village s'ouvrent une à une) :
 | XP du « Repaire des vieux ours » | 551 → 1 458 | même raison ; retour au barème (les cinq baisses dataient d'un niveau 9 trop court) |
 | PV du Roi déchu | 1 500 → 1 400 | duel de 25,5 s, pour 25 au plus |
 | Rayon de meute | harfang 9 → 8 u · lynx 10 → 9 u | une meute entoure maintenant sa proie, et la frappe puissante n'en touche plus qu'une partie : Falaises à 5,9 morts par heure en foule, Crêtes à 4,1 en solo, pour 4 au plus |
+
+Réglage du 2 janvier : la durée du niveau 4 dépassait de peu sa fourchette (7,27 min pour 7,2 au plus) ;
+l'XP de sa quête principale « La meute des Ombres » monte d'un pas de +15 % (335 → 385), sans rien changer
+d'autre au barème.
 
 Fourchettes recentrées, parce que la structure du monde a changé et non pour excuser un écart :
 

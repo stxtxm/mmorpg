@@ -1,5 +1,9 @@
 # Notes de patch
 
+## 2027-01-02 · Équilibrage : le niveau 4 retrouve son rythme (#389)
+
+- « La meute des Ombres » rapporte un peu plus d’expérience (385 au lieu de 335) : le niveau 4 se traverse à un rythme plus juste, sans changer le reste de la progression.
+
 ## 2027-01-02 · Le conseil ne cache plus le maire (#388)
 
 - Sur un téléphone tenu debout ou dans une petite fenêtre, les conseils des premiers pas ne s'affichent plus au milieu, en haut : le premier cachait le maire Aldric et son point d'exclamation, qu'il te disait pourtant de rejoindre.
