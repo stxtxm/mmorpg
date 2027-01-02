@@ -256,7 +256,7 @@ objets de départ et redevient disponible.
 | Le rapport de l’éclaireur | Perrin → Aldric | 3 | Le Vieux Solitaire | remettre le rapport de Perrin | 90 XP, 15 or |
 | Piquets pour la lisière | Perrin | 3 | Tenir la lisière | rapporter 6 défenses de sanglier | 162 XP, 20 or |
 | La meute des Ombres | Tomas | 4 | — | vaincre 6 loups gris | 335 XP, 20 or |
-| Renfort aux Bois des Ombres | Tomas | 6 | La meute des Ombres | vaincre 8 loups gris | 650 XP, 35 or |
+| Renfort aux Bois des Ombres | Tomas | 6 | La meute des Ombres | vaincre 8 loups gris | 865 XP, 35 or |
 | Trophées de meute | Tomas | 4 | — | rapporter 5 crocs de loup | 335 XP, 22 or |
 | Sentiers sûrs | Tomas | 5 | La meute des Ombres | vaincre 8 loups gris et 3 ours bruns | 450 XP, 30 or |
 | Des crocs pour la forge | Bruni | 5 | La lame du village, Sentiers sûrs | rapporter 6 crocs de loup | 450 XP, 30 or |
@@ -331,13 +331,13 @@ objets de départ et redevient disponible.
 | Un galet pour le silence | Ysolde | 9 | Œil-Pâle | visiter l’Autel de Brume et l’Obélisque des Vents | 810 XP, 35 or |
 | Ce qu’on voit du col | Cael | 10 | Le Patriarche | visiter les Ossements du Dragon et la Vigie du Sud | 1 000 XP, 40 or |
 
-Les 91 quêtes rapportent 102 142 XP, la moitié du chemin jusqu'au niveau 16. Règle pour le contenu
+Les 91 quêtes rapportent 102 242 XP, la moitié du chemin jusqu'au niveau 16. Règle pour le contenu
 futur, en fonction du niveau requis n : quête ordinaire = 18 × n², quête d'élite = 30 × n², livraison ou visite =
 10 × n² (11, 19 et 6 % de `xpToNext(n)`). Aux Ruines, la moitié : le niveau 16 est tout proche, l'or prend le relais.
 Exceptions réglées par la simulation : les livraisons d’introduction du village (« Bienvenue à Clairière-du-Vent »,
 « La voix du village » et « Des graines pour Sylvie ») à 15 XP, les deux élites de niveau 9 (Œil-Pâle, le Patriarche)
 à 1 756, et un pas de +15 % sur « Tenir la lisière », « Le Vieux Solitaire »,
-« Le Vieux Verger », « La meute des Ombres » et « Trophées de meute ».
+« Le Vieux Verger », « La meute des Ombres », « Trophées de meute » et « Renfort aux Bois des Ombres ».
 
 Trois fils ajoutés avec le grand monde : la **chaîne d'Isaure** aux Ruines (dix quêtes, du pli d'Halvard aux noms
 rapportés au maire), le **Hameau du Gué** (neuf quêtes de niveaux 2 à 11 entre le village, le hameau et le bac) et les
@@ -572,7 +572,7 @@ quêtes du village s'ouvrent une à une) :
 | Défense de sanglier | 65 → 75 % | les détours sortaient trois niveaux de leur fourchette : 5,7 min au 3 (5,4 au plus), 7,2 au 4 et 14,4 au 5 (14,3 au plus) |
 | XP de « Tenir la lisière », « Le Vieux Solitaire », « Le Vieux Verger », « La meute des Ombres », « Trophées de meute » | + 15 % (229 → 265, 270 → 310, 160 → 185, 290 → 335 deux fois) | même raison |
 | XP de « Les défenses du forgeron » et « La lame du village » | 120 → 90, 150 → 60 | la chaîne du village se fait maintenant d'une traite : le niveau 2 tombait à 1,2 min, pour 1,4 au moins |
-| « Renfort aux Bois des Ombres » | niveau 4, 245 XP → niveau 6 après « La meute des Ombres », 650 XP | trois chasses au loup gris s'ouvraient en même temps ; XP au barème de son nouveau niveau |
+| « Renfort aux Bois des Ombres » | niveau 4, 245 XP → niveau 6 après « La meute des Ombres », 650 XP → 750 XP → 865 XP | trois chasses au loup gris s'ouvraient en même temps ; XP au barème de son nouveau niveau, puis deux pas de +15 % pour le niveau 6 (13,8 min pour 13,5 au plus) |
 | « Neuf pierres debout » | niveau 4, 160 XP → niveau 5, 250 XP | une visite de moins au niveau 4 ; XP au barème |
 | « Du sel pour l’auberge », « Les ailes du moulin » et contrats de la Lisière | niveaux 2 et 1 → 3, XP au barème du niveau 3 | la première sortie d'abord, les à-côtés ensuite |
 | Griffe d'ours | 60 → 75 % | niveau 9 à 21,6 min, pour 20,3 au plus : la moitié de ce temps passait à chercher les griffes du palier 3 |
