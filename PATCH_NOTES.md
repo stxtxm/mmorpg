@@ -1,5 +1,10 @@
 # Notes de patch
 
+## 2027-01-02 · Potions moins chères chez les marchands (#380)
+
+- La potion de soin passe à 10 or (au lieu de 12) et la grande potion à 34 or (au lieu de 40) chez Mira, Odon, Maëlle et Halvard ; la remise de réputation d'Edda suit (9 or et 31 or).
+- Les barèmes de revente du butin restent inchangés, et les aventuriers retrouvent un rythme d'achat de potions dans la fourchette d'équilibrage.
+
 ## 2027-01-01 · Chaîne de modèles : budget partagé, modèles morts remplacés
 
 - Chaque modèle restant de la chaîne réserve sa part du budget (`OPENCODE_MIN_SHARE_S`, 420 s) : fini les modèles expédiés en 3 s sur un mur de quota, qui ont fait échouer l'atelier de recherche du 1er janvier.

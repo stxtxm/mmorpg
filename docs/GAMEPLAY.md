@@ -354,7 +354,7 @@ Perrin.
 
 - La réputation se gagne en jouant : **+1 par monstre tué**, **+5 par quête rendue**, **+3 par
   contrat du jour rendu**. Elle baisse de **1 point par jour d'inactivité** (plancher 0).
-- Paliers : **25 pts** = potions 10 % moins chères chez Mira, Maëlle, Halvard et Odon (11 or et 36 or) ;
+- Paliers : **25 pts** = potions 10 % moins chères chez Mira, Maëlle, Halvard et Odon (9 or et 31 or) ;
   **50 pts** = contrat bonus « Défi du jour » proposé par Edda ; **100 pts** = +5 % d'or sur les
   quêtes rendues ; **200 pts** = contrat quotidien exclusif « Compagnon d'Edda » et titre associé.
 - Les contrats bonus s'ajoutent aux trois contrats ordinaires sans fermer leur genre ; ils se
@@ -377,7 +377,7 @@ Perrin.
 
 - L'or vient des monstres, des quêtes, des contrats et de la revente.
 - **Mira** (village), **Odon** (Hameau du Gué), **Maëlle** (Marais) et **Halvard** (Crêtes) vendent la potion de soin
-  (12 or), la grande potion (40 or) et la pierre de rappel (30 or), et **rachètent le butin** :
+  (10 or), la grande potion (34 or) et la pierre de rappel (30 or), et **rachètent le butin** :
   défense, croc 1 or · essence, plume, griffe 2 · écaille, plaque 3 · fourrure, bois de cerf 4 · ossement, voile 5 ·
   potion de soin 4 · grande potion 13 · pierre de rappel 10. Les objets de quête ne se vendent
   pas ; tout prix de rachat est inférieur au prix d'achat. Halvard tient le dépôt marchand des
