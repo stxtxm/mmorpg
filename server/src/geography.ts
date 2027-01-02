@@ -79,34 +79,34 @@ export const CAMPS: readonly Camp[] = [
   { id: 'salle-du-trone', zone: 'ruines', name: 'La Salle du Trône', x: -26, z: -268, r: 4, spawns: [{ type: 'roi-dechu', count: 1 }] },
 ];
 
-/** Lieux-dits à découvrir : `kind` choisit le décor (client/src/places.ts), `solid` le rayon que l'on contourne. */
+/** Lieux-dits à découvrir : `kind` choisit le décor (client/src/places.ts), d'où viennent les obstacles (solids-data.ts). */
 export type PoiKind = 'pont' | 'croisee' | 'chene' | 'cercle' | 'tour' | 'ferme' | 'phare' | 'epave' | 'cabanes' | 'mine' | 'moulin'
   | 'cimetiere' | 'cathedrale' | 'arche' | 'ossements' | 'autel' | 'sources' | 'lanternes' | 'statue' | 'belvedere' | 'ponton' | 'obelisque' | 'bivouac';
-export interface Poi { id: string; name: string; kind: PoiKind; x: number; z: number; text: string; solid?: number }
+export interface Poi { id: string; name: string; kind: PoiKind; x: number; z: number; text: string }
 /** À ±3 u du centre d'une cellule d'exploration (12k + 6) : on découvre un lieu en y arrivant, d'où que l'on vienne. */
 export const POIS: readonly Poi[] = [
   { id: 'pont-des-saules', name: 'Pont des Saules', kind: 'pont', x: 41, z: 6, text: 'Trois arches moussues sur le Vif. Les anciens y laissaient une pièce avant la chasse.' },
   { id: 'croisee', name: 'Croisée des Quatre Vents', kind: 'croisee', x: -90, z: -6, text: 'Ici la route se partage : le bois au nord, la lande devant, les falaises au sud.' },
-  { id: 'chene-pere', name: 'Le Chêne Père', kind: 'chene', x: -18, z: -90, solid: 1.7, text: 'Dix hommes n’en feraient pas le tour. Le village lui doit son nom, dit-on, et ses poutres.' },
+  { id: 'chene-pere', name: 'Le Chêne Père', kind: 'chene', x: -18, z: -90, text: 'Dix hommes n’en feraient pas le tour. Le village lui doit son nom, dit-on, et ses poutres.' },
   { id: 'cercle-des-anciens', name: 'Cercle des Anciens', kind: 'cercle', x: 18, z: -114, text: 'Neuf pierres debout, une couchée. Nul ne sait qui les a dressées, ni qui a renversé la dixième.' },
-  { id: 'tour-effondree', name: 'Tour effondrée', kind: 'tour', x: -66, z: -66, solid: 2.4, text: 'On y allumait un feu quand Valombre était en danger. Le dernier n’a pas suffi.' },
+  { id: 'tour-effondree', name: 'Tour effondrée', kind: 'tour', x: -66, z: -66, text: 'On y allumait un feu quand Valombre était en danger. Le dernier n’a pas suffi.' },
   { id: 'ferme-des-ormeaux', name: 'Ferme des Ormeaux', kind: 'ferme', x: -54, z: 54, text: 'La table est encore mise. Les Ormeaux sont partis en une nuit, sans fermer la porte.' },
-  { id: 'phare-du-ponant', name: 'Phare du Ponant', kind: 'phare', x: 270, z: 18, solid: 2.4, text: 'Sa flamme brûle sans gardien depuis trois hivers.' },
+  { id: 'phare-du-ponant', name: 'Phare du Ponant', kind: 'phare', x: 270, z: 18, text: 'Sa flamme brûle sans gardien depuis trois hivers.' },
   { id: 'epave-marie-grise', name: 'Épave de la Marie-Grise', kind: 'epave', x: 270, z: -54, text: 'Elle portait du sel et des lettres. Le sel a fondu.' },
   { id: 'cabanes-du-couchant', name: 'Cabanes du Couchant', kind: 'cabanes', x: 162, z: 42, text: 'Filets, nasses et poisson fumé : les pêcheurs ne sont jamais loin, ni jamais là.' },
-  { id: 'mine-de-fer-noir', name: 'Mine de Fer-Noir', kind: 'mine', x: -90, z: 66, solid: 3, text: 'Bruni en tirait son meilleur minerai. Quelque chose a soufflé les lampes, au fond.' },
-  { id: 'moulin-du-gue', name: 'Moulin du Gué', kind: 'moulin', x: -30, z: 102, solid: 2.4, text: 'Jehanne y moud le grain de toute la vallée. Les ailes chantent quand le vent tourne.' },
+  { id: 'mine-de-fer-noir', name: 'Mine de Fer-Noir', kind: 'mine', x: -90, z: 66, text: 'Bruni en tirait son meilleur minerai. Quelque chose a soufflé les lampes, au fond.' },
+  { id: 'moulin-du-gue', name: 'Moulin du Gué', kind: 'moulin', x: -30, z: 102, text: 'Jehanne y moud le grain de toute la vallée. Les ailes chantent quand le vent tourne.' },
   { id: 'cimetiere-de-valombre', name: 'Cimetière de Valombre', kind: 'cimetiere', x: -42, z: -198, text: 'Les tombes sont ouvertes de l’intérieur.' },
   { id: 'cathedrale-sans-toit', name: 'Cathédrale sans toit', kind: 'cathedrale', x: -30, z: -246, text: 'Le roi y fut couronné, puis enterré. Il n’a accepté que la première cérémonie.' },
   { id: 'arche-de-givre', name: 'Arche de Givre', kind: 'arche', x: 162, z: -174, text: 'Le vent y sculpte la même porte chaque hiver.' },
   { id: 'ossements-du-dragon', name: 'Ossements du Dragon', kind: 'ossements', x: -246, z: 102, text: 'Vingt pas du crâne à la queue. Les bergers détournent les yeux.' },
   { id: 'autel-de-brume', name: 'Autel de Brume', kind: 'autel', x: -186, z: -42, text: 'Ysolde y dépose un galet par nuit sans hurlement. Le tas est petit.' },
   { id: 'sources-fumantes', name: 'Sources fumantes', kind: 'sources', x: 102, z: -174, text: 'Une eau chaude sous la neige : Halvard jure qu’elle soigne tout, sauf l’ennui.' },
-  { id: 'arbre-aux-lanternes', name: 'Arbre aux Lanternes', kind: 'lanternes', x: -150, z: -210, solid: 1, text: 'Une lanterne par bûcheron perdu. Tomas les rallume chaque soir.' },
-  { id: 'statue-engloutie', name: 'Statue engloutie', kind: 'statue', x: 114, z: 174, solid: 1.4, text: 'Une reine de pierre, de l’eau jusqu’à la taille. Son diadème sert de perchoir.' },
-  { id: 'vigie-du-sud', name: 'Vigie du Sud', kind: 'belvedere', x: -66, z: 246, solid: 1.8, text: 'Par temps clair, on voit une autre île. Personne n’en est revenu pour dire son nom.' },
+  { id: 'arbre-aux-lanternes', name: 'Arbre aux Lanternes', kind: 'lanternes', x: -150, z: -210, text: 'Une lanterne par bûcheron perdu. Tomas les rallume chaque soir.' },
+  { id: 'statue-engloutie', name: 'Statue engloutie', kind: 'statue', x: 114, z: 174, text: 'Une reine de pierre, de l’eau jusqu’à la taille. Son diadème sert de perchoir.' },
+  { id: 'vigie-du-sud', name: 'Vigie du Sud', kind: 'belvedere', x: -66, z: 246, text: 'Par temps clair, on voit une autre île. Personne n’en est revenu pour dire son nom.' },
   { id: 'ponton-des-adieux', name: 'Ponton des Adieux', kind: 'ponton', x: 30, z: 282, text: 'Le bac ne passe plus. Quelqu’un, pourtant, y dépose des fleurs.' },
-  { id: 'obelisque-des-vents', name: 'Obélisque des Vents', kind: 'obelisque', x: -258, z: -114, solid: 1.2, text: 'Ses runes s’éclairent quand le vent vient de Valombre.' },
+  { id: 'obelisque-des-vents', name: 'Obélisque des Vents', kind: 'obelisque', x: -258, z: -114, text: 'Ses runes s’éclairent quand le vent vient de Valombre.' },
   { id: 'bivouac-des-chasseurs', name: 'Bivouac des chasseurs', kind: 'bivouac', x: 126, z: -42, text: 'Le feu est encore tiède. Rowan y a gravé son nom, et le compte de ses sangliers.' },
 ];
 
@@ -149,9 +149,9 @@ export const PATHS: ReadonlyArray<ReadonlyArray<Pt>> = [
   [[-90, -6], [-98, 28], [-106, 60], [-122, 92], [-144, 132]],
   [[0, 14.6], [3, 42], [-4, 76], [0, 104], [0, 118], [6, 146], [14, 200], [26, 246], [30, 276]],
   [[0, 118], [24, 126], [52, 132], [74, 137], [93, 135]],
-  [[0, 104], [-22, 96], [-40, 74], [-54, 54], [-74, 22], [-90, -6]],
+  [[0, 104], [-22, 96], [-40, 74], [-45, 54], [-74, 22], [-90, -6]],
   [[14, 200], [-26, 222], [-62, 243]],
-  [[0, -14.6], [-6, -44], [-8, -76], [-10, -102], [-16, -136], [-14, -172], [-16, -204], [-24, -230], [-30, -246]],
+  [[0, -14.6], [-6, -44], [-8, -76], [-10, -102], [-16, -136], [-14, -172], [-16, -204], [-29, -229], [-30, -246]],
   [[-8, -76], [-36, -74], [-62, -66]],
 ];
 
@@ -177,23 +177,3 @@ export const DECKS: readonly Deck[] = [
   { x: 96.4, z: 138.8, rot: Math.PI / 4, len: 6, width: 1.5, top: 0.12, rise: 0 },
   { x: 30.6, z: 284, rot: 0.1, len: 16, width: 2, top: 0.6, rise: 0 },
 ];
-
-/** Obstacles ronds que l'on contourne (maisons, puits, monuments). */
-export const SOLIDS: ReadonlyArray<{ x: number; z: number; r: number }> = [
-  ...VILLAGE_HOUSES, ...HAMLETS.flatMap((h) => h.houses), { x: -2.8, z: -2.6, r: 0.9 },
-  ...POIS.flatMap((p) => (p.solid ? [{ x: p.x, z: p.z, r: p.solid }] : [])),
-].map(({ x, z, r }) => ({ x, z, r }));
-
-/** Repousse un point hors des obstacles : on glisse le long d'une maison au lieu de la traverser. */
-export function pushOut(x: number, z: number): { x: number; z: number } {
-  for (const s of SOLIDS) {
-    const dx = x - s.x, dz = z - s.z;
-    const d2 = dx * dx + dz * dz;
-    if (d2 >= s.r * s.r) continue;
-    const d = Math.sqrt(d2);
-    // Pile au centre (téléporté, sauvegarde d'avant les murs) : on sort vers le sud.
-    x = d > 1e-6 ? s.x + (dx / d) * s.r : s.x;
-    z = d > 1e-6 ? s.z + (dz / d) * s.r : s.z + s.r;
-  }
-  return { x, z };
-}

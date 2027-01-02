@@ -52,8 +52,10 @@ finit à la mer.
 - **La brume change ce qui la respire.** Ysolde l'étudie : l'essence des loups de brume est du brouillard devenu
   solide ; la nuit, ses flacons bougent vers le nord. L'obélisque des Vents s'éclaire quand le vent vient de Valombre.
   Mais elle n'est pas partie avec le roi : elle vient de plus loin.
-- **Quelque chose déplace les bêtes.** Bois, Landes, Falaises, Marais, Crêtes : chaque avant-poste tenu
-  envoie un avertissement au suivant, et un rapport à Aldric. Personne n'a encore dit pourquoi.
+- **Quelque chose déplace les bêtes**, depuis le printemps. Bois, Landes, Falaises, Marais, Crêtes : chaque avant-poste
+  tenu envoie un avertissement au suivant, et un rapport à Aldric. Personne n'a encore dit pourquoi.
+- **Le joueur arrive à pied, par la route du sud**, parce qu'Aldric a fait passer le mot qu'il cherche des bras. D'où il
+  vient, personne ne le demande (prologue : `PROLOGUE`, `client/src/hud.ts`).
 - **L'île a eu plus de monde.** Les Ormeaux sont partis en courant, une nuit d'automne. La Marie-Grise s'est échouée ;
   la sœur d'Odon devait être à bord, et les lettres sont illisibles. Le dernier bac du ponton des Adieux a emmené le mari
   de Jehanne : les fleurs sont d'elle.
@@ -76,7 +78,7 @@ est établi ».
 | Ossements du Dragon | vingt pas du crâne à la queue ; les bergers détournent les yeux | ce qui l'a tué |
 | Cercle des Anciens | neuf pierres debout, une couchée | qui l'a renversée |
 | Arbre aux Lanternes | la dernière lanterne, au bout de la branche, n'a pas de nom | à qui elle est |
-| Statue engloutie | une reine de pierre, son diadème pour perchoir | son lien avec Valombre |
+| Statue engloutie | une reine de pierre, son diadème pour perchoir ; Maëlle y lit la hauteur de l'eau | son lien avec Valombre |
 | Arche de Givre, Sources fumantes | la même porte chaque hiver ; une eau qui soigne tout, sauf l'ennui | personne n'y envoie encore le joueur |
 
 ## Personnages

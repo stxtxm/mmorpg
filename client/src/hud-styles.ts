@@ -150,7 +150,7 @@ select.ui-field option{background:#1a110a;color:var(--text)}
 
 /** Mouvement réduit : mêmes règles pour la préférence du système et pour le réglage du menu. */
 const reduced = (hud: string): string => `
-  ${hud} :is(.toast,.place,.status::before,.bar i,.map-zone,.npc-label){animation:none;transition:none}
+  ${hud} :is(.toast,.advice,.prologue p,.place,.status::before,.bar i,.map-zone,.npc-label){animation:none;transition:none}
   ${hud} .float{animation-duration:.5s}
   ${hud} .hurt{display:none} /* pas de flash rouge plein écran : barre de vie, nombre et journal le disent */
 `;
@@ -287,6 +287,24 @@ export const HUD_CSS = `
 #hud .toast[data-kind="loot"] .ic{color:#b5dc92}
 #hud .toast[data-kind="chat"] .ic,#hud .toast[data-kind="info"] .ic{color:#a9d3ea}
 @keyframes toastIn{from{opacity:0;translate:0 -6px}}
+
+/* Conseil des premiers pas : un billet épinglé sous le cadre du joueur, qui reste tant qu'il sert. */
+#hud .advice{position:fixed;left:var(--l);top:calc(var(--t) + 100px);width:300px;display:flex;align-items:center;gap:10px;padding:9px 8px 9px 15px;font:600 14.5px/1.5 var(--serif);animation:toastIn .25s ease-out}
+#hud .advice kbd{display:inline-grid;place-items:center;min-width:23px;height:23px;margin:0 1px;padding:0 6px;border-radius:5px;font:700 12.5px/1 var(--sans);color:var(--brass-hi);background:#33231a;box-shadow:0 2px 0 #160d07}
+#hud .advice .ui-close{flex:none;pointer-events:auto}
+
+/* ---------------- Prologue : première arrivée, l'île vue de haut ---------------- */
+#hud:has(.prologue) > :not(.modal){visibility:hidden}
+#hud .modal:has(.prologue){padding:0;background:none}
+#hud .prologue{
+  width:100%;height:100%;display:flex;flex-direction:column;align-items:center;justify-content:flex-end;gap:10px;text-align:center;
+  padding:max(24px,env(safe-area-inset-top)) max(20px,env(safe-area-inset-right)) max(28px,env(safe-area-inset-bottom)) max(20px,env(safe-area-inset-left));
+  background:linear-gradient(180deg,rgba(14,8,4,.72),transparent 30% 38%,rgba(14,8,4,.9) 72%);
+}
+#hud .prologue h2{margin:0 0 auto;font:700 clamp(32px,6vw,62px)/1.1 var(--serif);color:var(--brass-hi);text-shadow:0 3px 14px #000,0 0 3px #000}
+#hud .prologue p{max-width:56ch;margin:0 auto 9px;font:500 clamp(16px,1.9vw,20px)/1.45 var(--serif);text-wrap:balance;text-shadow:0 1px 4px #000;animation:verse 1.2s calc(.5s + var(--i)*1.9s) ease-out both}
+#hud .prologue .ui-btn{min-height:52px;margin-top:8px;padding:10px 30px;font-size:18px}
+@keyframes verse{from{opacity:0;translate:0 10px}}
 
 /* ---------------- Barre d'action ---------------- */
 #hud .abilities{
@@ -607,6 +625,7 @@ export const HUD_CSS = `
   /* Une cible prend la place du suivi : en combat, c'est elle qu'on lit. */
   #hud .target:not([hidden]) ~ .tracker{display:none}
   #hud .top{top:calc(var(--t) + 162px);left:var(--l);right:62px;width:auto;margin:0}
+  #hud .advice{position:static;width:auto;font-size:13.5px;line-height:1.4}
   #hud .place{--fade:18px;padding-block:4px}
   #hud .place b{font-size:21px}
   #hud .place span{font-size:13px}
@@ -616,7 +635,7 @@ export const HUD_CSS = `
   #hud .chat{display:none;left:var(--l);right:var(--r);bottom:var(--b);width:auto;padding:10px;border-radius:9px;background:rgba(27,18,11,.97);box-shadow:inset 0 0 0 1px var(--brass),0 12px 30px rgba(0,0,0,.6)}
   #hud .chat[data-open="true"]{display:flex;pointer-events:auto}
   #hud .chat[data-open="true"] .chat-feed{max-height:120px}
-  #hud:has(.chat[data-open="true"]) :is(.touch,.abilities,.interact){display:none}
+  #hud:has(.chat[data-open="true"]) :is(.touch,.abilities,.interact,.advice){display:none}
   #hud .status[data-state="online"]{display:none}
 
   /* Feuilles : tout l'écran, cadre affiné ; un dialogue ne prend que sa place, en bas, sous le pouce. */
@@ -654,7 +673,10 @@ export const HUD_CSS = `
   #hud .map-side{padding-left:10px}
   #hud .map-tools{top:10px;bottom:auto;grid-auto-flow:row}
 }
-@media (max-height:500px) and (pointer:coarse){#hud .interact{bottom:calc(var(--b) + 6px)}}
+@media (max-height:500px) and (pointer:coarse){
+  #hud .interact{bottom:calc(var(--b) + 6px)}
+  #hud .advice{position:fixed;left:calc(var(--l) + 132px);right:calc(var(--r) + 168px);top:auto;bottom:calc(var(--b) + 60px)} /* entre le joystick et les boutons */
+}
 @media (max-width:359px){
   #hud #hud-xp-num{display:none}
   #hud .cells{gap:4px}

@@ -263,7 +263,7 @@ export type SnapshotV2 = {
   t: 's';
   /** Horloge serveur (ms). */
   ts: number;
-  /** Seulement si un champ autre que `ackMs` a changé. */
+  /** Si un champ autre que `ackMs` a changé, et tant que le joueur tient une direction. */
   me?: SelfV2;
   /** Journal de collection, seulement quand il a changé. */
   cl?: CollectionLogView;

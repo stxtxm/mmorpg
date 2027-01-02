@@ -4,7 +4,7 @@ import { resolve } from 'node:path';
 import * as node from '../server/src/gameplay';
 import * as cf from '../server/cloudflare/src/gameplay';
 import * as mobs from '../server/src/mobs';
-import { ARMOR_HP, WEAPON_BONUS, awardXp, deathFee, groupXpBonus, killShares, maxHpForLevel as nodeMaxHp, minShare, rollHit } from '../server/src/combat';
+import { ARMOR_HP, WEAPON_BONUS, awardXp, deathFee, groupXpBonus, killShares, maxHpForLevel as nodeMaxHp, minShare, rollHit, xpToNext } from '../server/src/combat';
 import * as cfCombat from '../server/cloudflare/src/combat';
 import { pointInPolygon } from '../server/src/zones';
 import { HAMLETS, POIS, WORLD_RADIUS } from '../server/src/geography';
@@ -350,24 +350,22 @@ describe('contenu RPG (village, objets, PNJ, quêtes)', () => {
     expect(rewarded).toMatchObject({ level: 13, xp: 1690, gold: 55, items: {} });
   });
 
-  it('quête Le repaire des vieux ours : niveau 9, récompense ajustée par la simulation (cinq pas de −15 %)', () => {
+  it('quête Le repaire des vieux ours : niveau 9, au barème', () => {
     const q = node.questById('q-falaises')!;
     expect(q).toMatchObject({
       giver: 'npc-guetteur', turnIn: 'npc-guetteur', zone: 'falaises', minLevel: 9, requires: ['q-harfangs'],
       objectives: [{ kind: 'kill', target: 'ours-des-falaises', count: 4, label: 'Vaincre des ours des falaises' }],
     });
-    // Réglage d’équilibrage du niveau 9 (docs/GAMEPLAY.md) : XP réduite de cinq pas (−15 % répété, arrondi).
-    expect(q.rewards).toEqual({ xp: 551, gold: 60, items: [{ id: 'potion-soin', count: 2 }] });
-    expect(q.rewards.xp).toBe(Math.round(1241 * 0.85 * 0.85 * 0.85 * 0.85 * 0.85));
+    expect(q.rewards).toEqual({ xp: 18 * 9 ** 2, gold: 60, items: [{ id: 'potion-soin', count: 2 }] });
     expect(cf.questById('q-falaises')).toEqual(q);
   });
 
-  it('quête La meute des Ombres : quête principale du niveau 4, au barème', () => {
+  it('quête La meute des Ombres : quête principale du niveau 4, un pas de +15 % sur le barème', () => {
     const q = node.questById('q-loups')!;
     expect(q).toMatchObject({
       giver: 'npc-garde', turnIn: 'npc-garde', zone: 'bois-sombres', minLevel: 4,
       objectives: [{ kind: 'kill', target: 'loup-gris', count: 6 }],
-      rewards: { xp: 290, gold: 20 },
+      rewards: { xp: 335, gold: 20 },
     });
     expect(cf.questById('q-loups')).toEqual(q);
   });
@@ -413,25 +411,23 @@ describe('contenu RPG (village, objets, PNJ, quêtes)', () => {
     expect(rewarded.items).toEqual({ 'potion-soin': 1 });
   });
 
-  it('Renfort aux Bois des Ombres : Tomas, niveau 4, 8 loups gris, 245 XP (−15 %) et 20 or, hors contrats du jour', () => {
+  it('Renfort aux Bois des Ombres : Tomas, niveau 6 après la première meute, 8 loups gris, au barème, hors contrats du jour', () => {
     const q = node.questById('q-renfort')!;
     expect(q).toMatchObject({
-      title: 'Renfort aux Bois des Ombres', giver: 'npc-garde', turnIn: 'npc-garde', zone: 'bois-sombres', minLevel: 4,
-      objectives: [{ kind: 'kill', target: 'loup-gris', count: 8 }], rewards: { xp: 245, gold: 20 },
+      title: 'Renfort aux Bois des Ombres', giver: 'npc-garde', turnIn: 'npc-garde', zone: 'bois-sombres', minLevel: 6,
+      objectives: [{ kind: 'kill', target: 'loup-gris', count: 8 }], rewards: { xp: 650, gold: 35 },
     });
-    // Réglage d’équilibrage du niveau 4 (levels.4.minutes) : un pas de −15 % sur la quête, arrondi au pas de 5.
-    expect(q.rewards.xp).toBe(Math.round(290 * 0.85 / 5) * 5);
-    expect(q.rewards.xp).toBeLessThan(290);
     expect(q.daily).toBeUndefined();
-    expect(q.requires).toBeUndefined();
+    expect(q.requires).toEqual(['q-loups']);
     expect(cf.questById('q-renfort')).toEqual(q);
     expect(node.ALL_DAILY_QUESTS.map((x) => x.id)).not.toContain('q-renfort');
-    expect(node.canAcceptQuest(q, [], 3).ok).toBe(false);
-    expect(node.canAcceptQuest(q, [], 4).ok).toBe(true);
-    expect(node.questOffers('npc-garde', [], 4).map((x) => x.id)).toContain('q-renfort');
-    expect(node.questOffers('npc-garde', [], 3).map((x) => x.id)).not.toContain('q-renfort');
+    const wolvesDone = [{ id: 'q-loups', progress: [6], acceptedAt: 1, completedAt: 2 }];
+    expect(node.canAcceptQuest(q, wolvesDone, 5).ok).toBe(false);
+    expect(node.canAcceptQuest(q, wolvesDone, 6).ok).toBe(true);
+    expect(node.questOffers('npc-garde', wolvesDone, 6).map((x) => x.id)).toContain('q-renfort');
+    expect(node.questOffers('npc-garde', [], 6).map((x) => x.id)).not.toContain('q-renfort');
     for (let day = 0; day < 10; day++) {
-      expect(node.dailyOffers(4, day, ['lisiere', 'bois-sombres'], []).map((x) => x.id)).not.toContain('q-renfort');
+      expect(node.dailyOffers(6, day, ['lisiere', 'bois-sombres'], []).map((x) => x.id)).not.toContain('q-renfort');
     }
     let quests = node.acceptQuest([], q, {}, 1).quests;
     for (let i = 0; i < 8; i++) quests = node.recordKill(quests, 'loup-gris').quests;
@@ -440,20 +436,20 @@ describe('contenu RPG (village, objets, PNJ, quêtes)', () => {
     expect(node.questTurnIns('npc-garde', quests, {}).map((x) => x.id)).toContain('q-renfort');
     const turned = node.turnInQuest(quests, q, {}, 2);
     expect(turned.quests[0].completedAt).toBe(2);
-    const rewarded = node.applyQuestRewards(q, 4, 0, 0, {});
-    expect(rewarded.gold).toBe(20);
-    expect(awardXp(4, 0, 245).xp).toBe(rewarded.xp);
+    const rewarded = node.applyQuestRewards(q, 6, 0, 0, {});
+    expect(rewarded.gold).toBe(35);
+    expect(awardXp(6, 0, 650).xp).toBe(rewarded.xp);
   });
 
-  it('quête Tenir la lisière : quête principale du niveau 2, XP ajustée par la simulation (trois pas de +15 %)', () => {
+  it('quête Tenir la lisière : quête principale du niveau 2, XP ajustée par la simulation (quatre pas de +15 %)', () => {
     const q = node.questById('q-eclaireur')!;
     expect(q).toMatchObject({
       title: 'Tenir la lisière', giver: 'npc-eclaireur', turnIn: 'npc-eclaireur', zone: 'lisiere', minLevel: 2, requires: ['q-sangliers'],
       objectives: [{ kind: 'kill', target: 'sanglier', count: 10 }],
-      rewards: { xp: 229, gold: 15, items: [{ id: 'potion-soin', count: 1 }] },
+      rewards: { xp: 265, gold: 15, items: [{ id: 'potion-soin', count: 1 }] },
     });
-    // Réglage d’équilibrage : niveau 2 trop long (levels.2.minutes), trois pas de +15 % sur la quête principale.
-    expect(q.rewards.xp).toBe(Math.round(Math.round(Math.round(150 * 1.15) * 1.15) * 1.15));
+    // Réglage d’équilibrage : niveaux 2 puis 3 trop longs (levels.*.minutes), trois pas de +15 % (150 → 229) puis un quatrième, arrondi au pas de 5.
+    expect(q.rewards.xp).toBe(Math.round((229 * 1.15) / 5) * 5);
     expect(cf.questById('q-eclaireur')).toEqual(q);
   });
 
@@ -1227,6 +1223,19 @@ describe('grand monde : Valombre, Hameau du Gué, lieux-dits', () => {
     expect(items).toEqual({});
   });
 
+  it('premiers pas : une seule quête proposée au niveau 1, puis un choix qui reste court', () => {
+    const most = [0, 1, 4, 5]; // au plus, tous PNJ confondus, par niveau
+    const quests: node.QuestState[] = [];
+    for (let level = 1, xp = 0; level < most.length;) {
+      const open = ordinary.filter((q) => node.canAcceptQuest(q, quests, level).ok), next = open[0];
+      expect(open.length, `niveau ${level}, après ${quests.at(-1)?.id} : ${open.map((q) => q.id)}`).toBeLessThanOrEqual(most[level]);
+      if (next) quests.push({ id: next.id, progress: next.objectives.map((o) => o.count), acceptedAt: 1, completedAt: 2 });
+      // Les bêtes d'une chasse, ou celles qu'il faut pour récolter, rapportent aussi ; rien à faire : on chasse jusqu'au niveau suivant.
+      const hunt = (next?.objectives ?? []).reduce((n, o) => n + (o.kind === 'kill' || o.kind === 'collect' ? o.count * mobs.MOB_TYPES.sanglier.xp : 0), 0);
+      ({ level, xp } = awardXp(level, xp, next ? next.rewards.xp + hunt : xpToNext(level) - xp));
+    }
+  });
+
   it('chaîne d’Isaure : dix quêtes, d’un pli d’Halvard aux noms rendus au maire', () => {
     const isaure = ordinary.filter((q) => [q.giver, q.turnIn].includes('npc-chroniqueuse'));
     expect(isaure).toHaveLength(10);
@@ -1380,7 +1389,7 @@ describe('cycle des quêtes', () => {
 
 describe('quête du colis de Mira pour Perrin (#193)', () => {
   const colis = node.questById('q-colis-eclaireur')!;
-  const welcomeDone = [{ id: 'q-bienvenue', progress: [1], acceptedAt: 1, completedAt: 2 }];
+  const before = [{ id: 'q-graines-sylvie', progress: [1], acceptedAt: 1, completedAt: 2 }];
 
   it('objet de quête lisible, ni soin ni vendable', () => {
     const item = node.ITEMS['colis-de-mira'];
@@ -1394,22 +1403,22 @@ describe('quête du colis de Mira pour Perrin (#193)', () => {
     }
   });
 
-  it('Mira la propose après « Bienvenue » au niveau 2, Perrin la reçoit', () => {
+  it('Mira la propose après les graines de Sylvie, au niveau 2, Perrin la reçoit', () => {
     expect(colis).toMatchObject({
-      giver: 'npc-marchande', turnIn: 'npc-eclaireur', minLevel: 2, requires: ['q-bienvenue'],
+      giver: 'npc-marchande', turnIn: 'npc-eclaireur', minLevel: 2, requires: ['q-graines-sylvie'],
       startItems: [{ id: 'colis-de-mira', count: 1 }],
       objectives: [{ kind: 'deliver', target: 'colis-de-mira', count: 1 }],
     });
     expect(colis.zone).toBeUndefined();
     expect(node.questOffers('npc-marchande', [], 2).map((q) => q.id)).not.toContain('q-colis-eclaireur');
-    expect(node.questOffers('npc-marchande', welcomeDone, 1).map((q) => q.id)).not.toContain('q-colis-eclaireur');
-    expect(node.questOffers('npc-marchande', welcomeDone, 2).map((q) => q.id)).toContain('q-colis-eclaireur');
+    expect(node.questOffers('npc-marchande', before, 1).map((q) => q.id)).not.toContain('q-colis-eclaireur');
+    expect(node.questOffers('npc-marchande', before, 2).map((q) => q.id)).toContain('q-colis-eclaireur');
   });
 
   it('livraison : 10 % de questScale(2), colis consommé au rendu', () => {
     expect(colis.rewards).toEqual({ xp: 40, gold: 10 });
     expect(colis.rewards.xp).toBe(Math.round(0.1 * questScale(2)));
-    const accepted = node.acceptQuest(welcomeDone, colis, {}, 10);
+    const accepted = node.acceptQuest(before, colis, {}, 10);
     expect(node.countItem(accepted.items, 'colis-de-mira')).toBe(1);
     const state = accepted.quests.find((q) => q.id === 'q-colis-eclaireur')!;
     expect(node.questReady(colis, state, accepted.items)).toBe(true);
@@ -1422,9 +1431,9 @@ describe('quête du colis de Mira pour Perrin (#193)', () => {
   });
 });
 
-describe('quête La voix du village : Aldric → Edda après « Bienvenue » (#285)', () => {
+describe('quête La voix du village : Aldric → Edda après « La lame du village » (#285)', () => {
   const quest = node.questById('q-proclamation-edda')!;
-  const welcomeDone = [{ id: 'q-bienvenue', progress: [1], acceptedAt: 1, completedAt: 2 }];
+  const before = [{ id: 'q-lame', progress: [1], acceptedAt: 1, completedAt: 2 }];
 
   it('objet de quête lisible, ni soin ni vendable, et texte qui cite les contrats du jour', () => {
     const item = node.itemById('proclamation-du-maire')!;
@@ -1439,9 +1448,9 @@ describe('quête La voix du village : Aldric → Edda après « Bienvenue » (#2
     }
   });
 
-  it('proposée par Aldric après « Bienvenue » au niveau 1, rendue à Edda', () => {
+  it('proposée par Aldric après la lame du village, rendue à Edda', () => {
     expect(quest).toMatchObject({
-      giver: 'npc-maire', turnIn: 'npc-crieuse', minLevel: 1, requires: ['q-bienvenue'],
+      giver: 'npc-maire', turnIn: 'npc-crieuse', minLevel: 1, requires: ['q-lame'],
       startItems: [{ id: 'proclamation-du-maire', count: 1 }],
       objectives: [{ kind: 'deliver', target: 'proclamation-du-maire', count: 1 }],
       rewards: { xp: 15, gold: 8 },
@@ -1450,15 +1459,15 @@ describe('quête La voix du village : Aldric → Edda après « Bienvenue » (#2
     expect(quest.daily).toBeUndefined();
     expect(node.canAcceptQuest(quest, [], 1).ok).toBe(false);
     expect(node.questOffers('npc-maire', [], 1).map((q) => q.id)).not.toContain('q-proclamation-edda');
-    expect(node.questOffers('npc-maire', welcomeDone, 1).map((q) => q.id)).toContain('q-proclamation-edda');
-    expect(node.questOffers('npc-crieuse', welcomeDone, 1).map((q) => q.id)).not.toContain('q-proclamation-edda');
+    expect(node.questOffers('npc-maire', before, 1).map((q) => q.id)).toContain('q-proclamation-edda');
+    expect(node.questOffers('npc-crieuse', before, 1).map((q) => q.id)).not.toContain('q-proclamation-edda');
     const full = Array.from({ length: node.MAX_ACTIVE_QUESTS }, (_, i) => ({ id: `x${i}`, progress: [], acceptedAt: 0 }));
     expect(node.canAcceptQuest(quest, full, 1).ok).toBe(false);
   });
 
   it('livraison : l’objet est remis au départ, consommé au rendu, récompense créditée', () => {
     expect(quest.rewards).toEqual({ xp: 15, gold: 8 });
-    const accepted = node.acceptQuest(welcomeDone, quest, {}, 10);
+    const accepted = node.acceptQuest(before, quest, {}, 10);
     expect(node.countItem(accepted.items, 'proclamation-du-maire')).toBe(1);
     const state = accepted.quests.find((q) => q.id === 'q-proclamation-edda')!;
     expect(node.questReady(quest, state, accepted.items)).toBe(true);
@@ -1475,9 +1484,9 @@ describe('quête La voix du village : Aldric → Edda après « Bienvenue » (#2
   });
 });
 
-describe('quête Des graines pour Sylvie : Mira → Sylvie après « Bienvenue » (#374)', () => {
+describe('quête Des graines pour Sylvie : Mira → Sylvie après « La voix du village » (#374)', () => {
   const quest = node.questById('q-graines-sylvie')!;
-  const welcomeDone = [{ id: 'q-bienvenue', progress: [1], acceptedAt: 1, completedAt: 2 }];
+  const before = [{ id: 'q-proclamation-edda', progress: [1], acceptedAt: 1, completedAt: 2 }];
 
   it('objet de quête lisible, ni soin ni vendable', () => {
     const item = node.itemById('sachet-de-graines')!;
@@ -1493,9 +1502,9 @@ describe('quête Des graines pour Sylvie : Mira → Sylvie après « Bienvenue �
     }
   });
 
-  it('proposée par Mira après « Bienvenue » au niveau 1, rendue à Sylvie', () => {
+  it('proposée par Mira après « La voix du village », rendue à Sylvie', () => {
     expect(quest).toMatchObject({
-      giver: 'npc-marchande', turnIn: 'npc-jardiniere', minLevel: 1, requires: ['q-bienvenue'],
+      giver: 'npc-marchande', turnIn: 'npc-jardiniere', minLevel: 1, requires: ['q-proclamation-edda'],
       startItems: [{ id: 'sachet-de-graines', count: 1 }],
       objectives: [{ kind: 'deliver', target: 'sachet-de-graines', count: 1 }],
       rewards: { xp: 15, gold: 8 },
@@ -1504,14 +1513,14 @@ describe('quête Des graines pour Sylvie : Mira → Sylvie après « Bienvenue �
     expect(quest.daily).toBeUndefined();
     expect(node.canAcceptQuest(quest, [], 1).ok).toBe(false);
     expect(node.questOffers('npc-marchande', [], 1).map((q) => q.id)).not.toContain('q-graines-sylvie');
-    expect(node.questOffers('npc-marchande', welcomeDone, 1).map((q) => q.id)).toContain('q-graines-sylvie');
-    expect(node.questOffers('npc-jardiniere', welcomeDone, 1).map((q) => q.id)).not.toContain('q-graines-sylvie');
+    expect(node.questOffers('npc-marchande', before, 1).map((q) => q.id)).toContain('q-graines-sylvie');
+    expect(node.questOffers('npc-jardiniere', before, 1).map((q) => q.id)).not.toContain('q-graines-sylvie');
     const full = Array.from({ length: node.MAX_ACTIVE_QUESTS }, (_, i) => ({ id: `x${i}`, progress: [], acceptedAt: 0 }));
     expect(node.canAcceptQuest(quest, full, 1).ok).toBe(false);
   });
 
   it('livraison : le sachet est remis au départ, consommé au rendu, récompense créditée', () => {
-    const accepted = node.acceptQuest(welcomeDone, quest, {}, 10);
+    const accepted = node.acceptQuest(before, quest, {}, 10);
     expect(accepted.items).toEqual({ 'sachet-de-graines': 1 });
     const state = accepted.quests.find((q) => q.id === 'q-graines-sylvie')!;
     expect(node.objectiveProgress(quest, state, accepted.items)).toEqual([1]);
@@ -1581,13 +1590,9 @@ describe('quête Avis pour la lisière : Edda → Perrin après « La voix du vi
   });
 });
 
-describe('quête Un bon pour la forge : Aldric → Bruni après « Bienvenue » (#297)', () => {
+describe('quête Un bon pour la forge : Aldric → Bruni après le rapport de Rowan (#297)', () => {
   const quest = node.questById('q-bon-bruni')!;
-  const prerequisitesDone = [
-    { id: 'q-bienvenue', progress: [1], acceptedAt: 1, completedAt: 2 },
-    { id: 'q-rapport-rowan', progress: [1], acceptedAt: 3, completedAt: 4 },
-  ];
-  const welcomeDone = prerequisitesDone.slice(0, 1);
+  const prerequisitesDone = [{ id: 'q-rapport-rowan', progress: [1], acceptedAt: 3, completedAt: 4 }];
 
   it('objet de quête lisible, ni soin ni vendable', () => {
     const item = node.itemById('bon-de-commande')!;
@@ -1602,9 +1607,9 @@ describe('quête Un bon pour la forge : Aldric → Bruni après « Bienvenue » 
     }
   });
 
-  it('proposée par Aldric après « Bienvenue » et son rapport au niveau 1, rendue à Bruni', () => {
+  it('proposée par Aldric après le rapport de Rowan, rendue à Bruni', () => {
     expect(quest).toMatchObject({
-      giver: 'npc-maire', turnIn: 'npc-forgeron', minLevel: 1, requires: ['q-bienvenue', 'q-rapport-rowan'],
+      giver: 'npc-maire', turnIn: 'npc-forgeron', minLevel: 1, requires: ['q-rapport-rowan'],
       startItems: [{ id: 'bon-de-commande', count: 1 }],
       objectives: [{ kind: 'deliver', target: 'bon-de-commande', count: 1 }],
       rewards: { xp: 40, gold: 8 },
@@ -1613,7 +1618,6 @@ describe('quête Un bon pour la forge : Aldric → Bruni après « Bienvenue » 
     expect(quest.daily).toBeUndefined();
     expect(node.canAcceptQuest(quest, [], 1).ok).toBe(false);
     expect(node.questOffers('npc-maire', [], 1).map((q) => q.id)).not.toContain('q-bon-bruni');
-    expect(node.questOffers('npc-maire', welcomeDone, 1).map((q) => q.id)).not.toContain('q-bon-bruni');
     expect(node.questOffers('npc-maire', prerequisitesDone, 1).map((q) => q.id)).toContain('q-bon-bruni');
     expect(node.questOffers('npc-forgeron', prerequisitesDone, 1).map((q) => q.id)).not.toContain('q-bon-bruni');
     const full = Array.from({ length: node.MAX_ACTIVE_QUESTS }, (_, i) => ({ id: `x${i}`, progress: [], acceptedAt: 0 }));
@@ -1805,13 +1809,14 @@ describe('contrats du jour', () => {
       expect(node.DAILY_QUESTS.filter((q) => q.zone === z.id).map((q) => q.objectives[0].kind), z.id).toEqual(['kill', 'collect', 'deliver']);
     }
     const hunts = node.DAILY_QUESTS.filter((q) => q.objectives[0].kind === 'kill').map((q) => q.rewards);
-    expect(hunts.map((r) => r.xp)).toEqual([50, 320, 625, 1035, 1550, 2510, 2880]); // 8 % du niveau de la zone
-    expect(hunts.map((r) => r.gold)).toEqual([22, 40, 52, 64, 76, 94, 100]);
+    expect(hunts.map((r) => r.xp)).toEqual([115, 320, 625, 1035, 1550, 2510, 2880]); // 8 % du niveau de la zone
+    expect(hunts.map((r) => r.gold)).toEqual([28, 40, 52, 64, 76, 94, 100]);
     expect(cf.DAILY_QUESTS).toEqual(node.DAILY_QUESTS);
   });
 
-  it('trois offres à tout niveau de 1 à 16, une par genre, toujours dans la tranche et dans une zone ouverte', () => {
-    for (let level = 1; level <= 16; level += 1) {
+  it('trois offres à tout niveau de 3 à 16, une par genre, toujours dans la tranche et dans une zone ouverte', () => {
+    for (const level of [1, 2]) expect(node.dailyOffers(level, DAY, ALL, [])).toEqual([]); // les premiers pas d'abord
+    for (let level = 3; level <= 16; level += 1) {
       for (let d = DAY; d < DAY + 7; d += 1) {
         const offers = node.dailyOffers(level, d, ALL, []);
         expect(offers.map((q) => q.objectives[0].kind), `niveau ${level}`).toEqual(['kill', 'collect', 'deliver']);
@@ -1828,18 +1833,18 @@ describe('contrats du jour', () => {
 
   it('un genre par jour : pris ou terminé aujourd’hui, il n’est plus proposé, même après un changement de tranche', () => {
     const taken: node.QuestState[] = [{ id: 'daily-chasse-lisiere', progress: [3], acceptedAt: at(10) }];
-    expect(node.dailyOffers(2, DAY, ['lisiere'], taken).map((q) => q.id)).toEqual(['daily-recolte-lisiere', 'daily-pli-lisiere']);
+    expect(node.dailyOffers(3, DAY, ['lisiere'], taken).map((q) => q.id)).toEqual(['daily-recolte-lisiere', 'daily-pli-lisiere']);
     expect(node.dailyOffers(5, DAY, ALL, taken).map((q) => q.objectives[0].kind)).toEqual(['collect', 'deliver']);
     const done = [{ ...taken[0], completedAt: at(11) }];
-    expect(node.dailyOffers(2, DAY, ['lisiere'], done).map((q) => q.id)).toEqual(['daily-recolte-lisiere', 'daily-pli-lisiere']);
+    expect(node.dailyOffers(3, DAY, ['lisiere'], done).map((q) => q.id)).toEqual(['daily-recolte-lisiere', 'daily-pli-lisiere']);
     // Le lendemain, le contrat de la veille ne bloque plus rien.
-    expect(node.dailyOffers(2, DAY + 1, ['lisiere'], taken).length).toBe(3);
+    expect(node.dailyOffers(3, DAY + 1, ['lisiere'], taken).length).toBe(3);
     // canAcceptQuest : un contrat ne s'accepte que s'il figure dans l'offre fournie.
     const def = node.questById('daily-chasse-lisiere')!;
-    expect(node.canAcceptQuest(def, [], 2)).toEqual({ ok: false, reason: 'Ce contrat n’est pas proposé aujourd’hui.' });
-    expect(node.canAcceptQuest(def, [], 2, node.dailyOffers(2, DAY, ['lisiere'], []))).toEqual({ ok: true });
-    expect(node.canAcceptQuest(def, done, 2, node.dailyOffers(2, DAY, ['lisiere'], done)).reason).toBe('Quête déjà terminée.');
-    expect(node.questOffers('npc-crieuse', [], 2)).toEqual([]);
+    expect(node.canAcceptQuest(def, [], 3)).toEqual({ ok: false, reason: 'Ce contrat n’est pas proposé aujourd’hui.' });
+    expect(node.canAcceptQuest(def, [], 3, node.dailyOffers(3, DAY, ['lisiere'], []))).toEqual({ ok: true });
+    expect(node.canAcceptQuest(def, done, 3, node.dailyOffers(3, DAY, ['lisiere'], done)).reason).toBe('Quête déjà terminée.');
+    expect(node.questOffers('npc-crieuse', [], 3)).toEqual([]);
   });
 
   it('bascule à minuit UTC, en millisecondes', () => {
@@ -2127,13 +2132,14 @@ describe('réputation d’Edda', () => {
   });
 
   it('contrats bonus : Défi du jour à 50, exclusif à 200, sans bloquer les genres ordinaires', () => {
-    const base = node.dailyOffers(2, DAY, ['lisiere'], []);
+    const base = node.dailyOffers(3, DAY, ['lisiere'], []);
     expect(base.map((q) => q.id)).toEqual(['daily-chasse-lisiere', 'daily-recolte-lisiere', 'daily-pli-lisiere']);
-    expect(node.dailyOffers(2, DAY, ['lisiere'], [], 49).map((q) => q.id)).toEqual(base.map((q) => q.id));
-    const tier3 = node.dailyOffers(2, DAY, ['lisiere'], [], 50);
+    expect(node.dailyOffers(3, DAY, ['lisiere'], [], 49).map((q) => q.id)).toEqual(base.map((q) => q.id));
+    expect(node.dailyOffers(2, DAY, ['lisiere'], [], 200)).toEqual([]); // la réputation ne dispense pas du niveau
+    const tier3 = node.dailyOffers(3, DAY, ['lisiere'], [], 50);
     expect(tier3.map((q) => q.id)).toEqual([...base.map((q) => q.id), 'daily-defi-edda']);
-    expect(node.dailyOffers(2, DAY, ['lisiere'], [], 199).map((q) => q.id)).toEqual(tier3.map((q) => q.id));
-    const tier5 = node.dailyOffers(2, DAY, ['lisiere'], [], 200);
+    expect(node.dailyOffers(3, DAY, ['lisiere'], [], 199).map((q) => q.id)).toEqual(tier3.map((q) => q.id));
+    const tier5 = node.dailyOffers(3, DAY, ['lisiere'], [], 200);
     expect(tier5.map((q) => q.id)).toEqual([...tier3.map((q) => q.id), 'daily-compagnon-edda']);
     expect(node.questById('daily-defi-edda')).toMatchObject({ title: 'Défi du jour', giver: 'npc-crieuse', daily: true });
     expect(node.questById('daily-compagnon-edda')).toMatchObject({ title: 'Compagnon d’Edda', giver: 'npc-crieuse', daily: true });
@@ -2141,15 +2147,15 @@ describe('réputation d’Edda', () => {
     expect(node.QUESTS.filter((q) => q.daily).length).toBe(node.ALL_DAILY_QUESTS.length);
     // Un bonus accepté aujourd'hui n'est plus proposé, mais ne ferme pas le contrat ordinaire du même genre.
     const taken = [{ id: 'daily-defi-edda', progress: [0], acceptedAt: at(10) }];
-    const after = node.dailyOffers(2, DAY, ['lisiere'], taken, 200);
+    const after = node.dailyOffers(3, DAY, ['lisiere'], taken, 200);
     expect(after.map((q) => q.id)).toContain('daily-chasse-lisiere');
     expect(after.map((q) => q.id)).toContain('daily-compagnon-edda');
     expect(after.map((q) => q.id)).not.toContain('daily-defi-edda');
     expect(after.length).toBe(4);
     // Le lendemain, le bonus redevient disponible.
     const yesterday = [{ id: 'daily-defi-edda', progress: [0], acceptedAt: (DAY - 1) * node.DAY_MS + 1000 }];
-    expect(node.dailyOffers(2, DAY, ['lisiere'], yesterday, 50).map((q) => q.id)).toContain('daily-defi-edda');
-    expect(cf.dailyOffers(2, DAY, ['lisiere'], [], 200).map((q) => q.id)).toEqual(tier5.map((q) => q.id));
+    expect(node.dailyOffers(3, DAY, ['lisiere'], yesterday, 50).map((q) => q.id)).toContain('daily-defi-edda');
+    expect(cf.dailyOffers(3, DAY, ['lisiere'], [], 200).map((q) => q.id)).toEqual(tier5.map((q) => q.id));
   });
 });
 
@@ -2295,8 +2301,9 @@ describe('primes de chasse de Rowan (#286)', () => {
       expect(b.minLevel).toBeLessThanOrEqual(b.maxLevel);
     }
     // Chaque tranche de niveau a une prime dans sa zone, et les zones verrouillées sont ignorées.
-    expect(node.bountyOffers(1, ['lisiere']).map((b) => b.id)).toEqual(['prime-lisiere']);
-    expect(node.bountyOffers(1, [])).toEqual([]);
+    expect(node.bountyOffers(2, ['lisiere'])).toEqual([]); // les premiers pas d'abord
+    expect(node.bountyOffers(3, ['lisiere']).map((b) => b.id)).toEqual(['prime-lisiere']);
+    expect(node.bountyOffers(3, [])).toEqual([]);
     expect(node.bountyOffers(5, ['lisiere'])).toEqual([]);
     expect(node.bountyOffers(5, ['lisiere', 'bois-sombres']).map((b) => b.id)).toEqual(['prime-bois-sombres']);
     expect(node.bountyOffers(16, ['cretes']).map((b) => b.id)).toEqual(['prime-cretes']);

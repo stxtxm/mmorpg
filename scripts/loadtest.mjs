@@ -91,14 +91,15 @@ const send = (c, msg, isInput) => {
 const input = (c) => send(c, JSON.stringify({ t: 'input', dx: c.dx, dz: c.dz, seq: ++c.seq }), true);
 
 if (SPREAD) {
-  // Dispersion : chaque client marche dans sa direction (angle d'or), d'autant plus longtemps que
-  // son rang est élevé, pour couvrir un disque de ~90 u. Les zones verrouillées en arrêtent certains.
-  const walkMs = (i) => Math.sqrt((i + 0.5) / N) * 15_000;
+  // Dispersion : chaque client sort par l'une des quatre portes (tout droit, les maisons l'arrêteraient), puis s'écarte,
+  // d'autant plus longtemps que son rang est élevé, pour couvrir un disque de ~90 u. Les zones verrouillées en arrêtent certains.
+  const head = (c, a) => { c.dx = Math.cos(a); c.dz = Math.sin(a); input(c); };
+  const outMs = 3200, walkMs = (i) => Math.max(outMs, Math.sqrt((i + 0.5) / N) * 15_000);
   clients.forEach((c, i) => {
-    const a = i * 2.399963;
-    c.dx = Math.cos(a); c.dz = Math.sin(a);
-    input(c);
-    setTimeout(() => { c.dx = 0; c.dz = 0; if (c.ws.readyState === WebSocket.OPEN) input(c); }, walkMs(i));
+    const gate = (i % 4) * Math.PI / 2;
+    head(c, gate + 0.04); // d'un cheveu de biais : le maire se tient dans l'axe de la porte nord
+    setTimeout(() => head(c, gate + (((i * 0.618) % 1) - 0.5) * 2.1), outMs);
+    setTimeout(() => { c.dx = 0; c.dz = 0; input(c); }, walkMs(i));
   });
   await sleep(15_500);
 }

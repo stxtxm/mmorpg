@@ -4,6 +4,9 @@ import * as cf from '../server/cloudflare/src/mobs';
 import { VILLAGE_SAFE_RADIUS, ZONES } from '../server/src/gameplay';
 import { CAMPS } from '../server/src/geography';
 import { SLAM_WINDUP_MS } from '../server/src/protocol';
+import { applyMove, skirt } from '../server/src/movement';
+import { isFree } from '../server/src/solids';
+import { PLANTS } from '../server/src/solids-data';
 import { pointInPolygon } from '../server/src/zones';
 
 // IA des mobs : passifs tant qu'on ne les attaque pas, riposte bornée (leash),
@@ -104,6 +107,34 @@ describe('IA des mobs', () => {
     expect(cur.hp).toBe(cur.maxHp); // soigné au bercail
   });
 
+  it('poursuite : la bête et un joueur qui la cherche ne tournent pas sans fin autour du même rocher', () => {
+    // Relevé en simulation : tous deux longent ce rocher isolé dans le même sens, à 2,5 u l'un de l'autre.
+    let lynx = { ...node.makeMob('m', 'lynx-des-neiges', 120.66, -110.71), state: 'chase', targetId: 'p1', turn: -1.2 } as node.Mob;
+    let hunter = { x: 118.14, z: -110.83, turn: -0.6 }, t = 0;
+    const rng = seeded(2), gap = (): number => Math.hypot(lynx.x - hunter.x, lynx.z - hunter.z);
+    for (; gap() > node.mobType(lynx.type).attackRange && t < 30_000; t += 50) {
+      const dx = (lynx.x - hunter.x) / gap(), dz = (lynx.z - hunter.z) / gap();
+      hunter = skirt(hunter, dx, dz, 0.3, hunter.turn, (x, z) => applyMove(hunter, x, z, 0.05));
+      lynx = node.stepMob(lynx, [player(hunter)], NOW + t, 0.05, rng).mob;
+    }
+    expect(t).toBeLessThan(30_000);
+  });
+
+  it('poursuite : contourne un arbre, et la meute entoure sa proie au lieu de s’empiler', () => {
+    // Un chêne isolé, hors du village : la meute d'un côté, la proie de l'autre.
+    const [x, z] = PLANTS.chene.find(([tx, tz]) => Math.hypot(tx, tz) > 40 && [-3, 0, 3].every((dz) => isFree(tx - 6, tz + dz, 0.5) && isFree(tx + 4, tz + dz, 0.5)))!;
+    let wolves = [-3, -1, 1, 3].map((dz, i) => ({ ...node.makeMob(`m${i}`, 'loup-gris', x - 6, z + dz), state: 'chase' as const, targetId: 'p1' }) as node.Mob);
+    const prey = player({ x: x + 4, z });
+    for (let t = 0; t < 8000; t += 50) {
+      wolves = wolves.map((m) => node.stepMob(m, [prey], NOW + t, 0.05, seeded(1), undefined, [...wolves, prey]).mob);
+      for (const m of wolves) expect(isFree(m.x, m.z, 0.49), `loup dans l'arbre en ${m.x}, ${m.z}`).toBe(true);
+    }
+    for (const m of wolves) {
+      expect(Math.hypot(m.x - prey.x, m.z - prey.z)).toBeLessThanOrEqual(node.mobType('loup-gris').attackRange);
+      for (const o of wolves) if (o !== m) expect(Math.hypot(m.x - o.x, m.z - o.z)).toBeGreaterThan(0.9);
+    }
+  });
+
   it('n\'entre JAMAIS dans la zone sûre du village', () => {
     const m = mob({ x: VILLAGE_SAFE_RADIUS + 1, z: 0 });
     const aggro = node.damageMob(m, 1, 'p1', NOW).mob;
@@ -156,9 +187,9 @@ describe('IA des mobs', () => {
       sanglier: [2, 0], 'vieux-solitaire': [12, 0],
       'loup-gris': [11, 0], 'ours-brun': [16, 0], 'croc-noir': [13, 5],
       'loup-de-brume': [13, 8], 'oeil-pale': [17, 0],
-      harfang: [12, 9], 'ours-des-falaises': [16, 0], patriarche: [14, 0],
+      harfang: [12, 8], 'ours-des-falaises': [16, 0], patriarche: [14, 0],
       'vipere-des-roseaux': [16, 0], 'tortue-des-vases': [22, 0], 'vieille-ecaille': [25, 0],
-      'lynx-des-neiges': [18, 10], 'cerf-de-givre': [24, 0], 'griffe-blanche': [24, 0],
+      'lynx-des-neiges': [18, 9], 'cerf-de-givre': [24, 0], 'griffe-blanche': [24, 0],
       revenant: [28, 0], spectre: [20, 7], 'roi-dechu': [27, 0],
     });
   });

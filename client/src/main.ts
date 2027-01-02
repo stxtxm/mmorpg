@@ -27,6 +27,7 @@ import { goalView, placeAt, questGoal, type Goal, type MapData, type MapLive } f
 import { POIS, VILLAGE_HOUSES, WATER_LEVEL, WORLD_RADIUS } from './geography';
 import { Launch, rememberLevel } from './launch';
 import { Menu } from './menu';
+import { advise, loadSeen, saveSeen, type Tip } from './tips';
 import { summarizeFrames, recommendQuality, describeSample, qualityLabel, shouldRemeasure, adaptiveDowngrade, MEASURE_MS } from './perf';
 import { addEntry, formatEntry, recentEntries, type CombatLogEntry } from './combatlog';
 import { createWorld, type World } from './world';
@@ -48,11 +49,12 @@ import {
 } from './protocol';
 import {
   applyMove, reconcile, pushSnapshot, sampleSnapshot, interpRenderTime, type PendingInput, type Snapshot,
-  clockOffset, damp, glideDelay, integrateMove, noteLate, pushSample, quantizeIntent, reconcileIntents, shouldSendIntent,
-  INTERP_DELAY_V2_MS, SNAP_DISTANCE, type ClockSample, type IntentEntry, type RenderDelay,
+  clockOffset, damp, glideDelay, integrateMove, noteLate, pushSample, quantizeIntent, reconcileIntents, shouldSendIntent, steer,
+  INTERP_DELAY_V2_MS, SNAP_DISTANCE, type Body, type ClockSample, type IntentEntry, type RenderDelay,
 } from './net/sync';
 import { UNLOCK_RATIO, cellIndexAt, decodeBits, discoverAt, exploreBitsSize, lockedAtFrom, makeExploreGrid, zoneIdAt, zoneProgress, type ExploreGrid } from './zones';
 import { SHORTCUT_PREFIX, nearestShortcut } from './shortcuts';
+import { BODY } from './solids';
 import { registerSW } from 'virtual:pwa-register';
 import { installChunkReload } from './chunk-reload';
 
@@ -97,7 +99,11 @@ function showLoading(text: string): void {
   loadingEl.hidden = false;
   loadingEl.querySelector('[role="status"]')!.textContent = text;
 }
-function hideLoading(): void { loadingEl.hidden = true; }
+function hideLoading(): void {
+  if (loadingEl.hidden) return;
+  loadingEl.hidden = true;
+  if (altitude === 1) hud?.openPrologue(); // avec le voile : le texte commence quand on voit l'île
+}
 
 let settings: GameSettings = loadSettings();
 
@@ -420,7 +426,7 @@ async function enterWorld(design: CharacterDesign, name: string, token: string):
   hud.setVitals(myHp, myMaxHp, myLevel, myXp, myXpToNext);
   updateAbilityKeys();
 }
-/** Résolue dès que la position du joueur est connue, ou que la connexion échoue. */
+/** Résolue dès que la position du joueur est connue, ou que la connexion échoue ; `null` une fois le serveur entendu. */
 let located: (() => void) | null = null;
 
 /** Libellés de touches sur la barre de compétences (mis à jour après remap). */
@@ -463,9 +469,14 @@ function followPlayer(dt: number): void {
   aimPoint.set(x, y + 1.25, z);
   const lift = clearView(aimPoint.y, y + cameraOff.y, (f) => groundY(x, z + cameraOff.z * f)) - y - cameraOff.y;
   cameraLift = snap ? lift : cameraLift + (lift - cameraLift) * damp(6, dt);
-  camera.position.set(x, y + cameraOff.y + cameraLift, z + cameraOff.z);
+  if (altitude > 0 && !hud?.isPrologueOpen && loadingEl.hidden) altitude = settings.reducedMotion ? 0 : Math.max(0, altitude - scene!.getEngine().getDeltaTime() / 2800); // `dt` est borné : trop lent sur une machine qui rame
+  const high = altitude * altitude * (3 - 2 * altitude);
+  camera.position.set(x + 16 * high, y + cameraOff.y + cameraLift + 30 * high, z + cameraOff.z + 18 * high);
+  aimPoint.z -= 10 * high; // de là-haut, on regarde le village, au-dessus du texte
   camera.setTarget(aimPoint);
 }
+/** Arrivée d'un nouveau venu : 1 = vue de haut, tant que le prologue est ouvert ; 0 = caméra de jeu. */
+let altitude = 0;
 const aimPoint = new Vector3();
 let cameraLift = 0; // hauteur ajoutée pour passer au-dessus d'une butte
 
@@ -518,7 +529,7 @@ function leaveWorld(): void {
   bossInfo = null;
   mobSystem?.dispose(); mobSystem = null;
   npcSystem?.dispose(); npcSystem = null;
-  catalog = null; myGold = 0; myItems = {}; myQuests = []; myProgress = null; myClog = null; lastMobs = []; currentNpcId = null; myEncounter = null; npcMarkers = {};
+  catalog = null; myGold = 0; myItems = {}; myQuests = []; myProgress = null; myClog = null; lastMobs = []; currentNpcId = null; myEncounter = null; npcMarkers = {}; altitude = 0;
   exploreGrid = null; explored = new Uint8Array(0); trackedGoals = []; npcLabels = []; place = '-'; placeShown.clear(); rememberedLevel = 0;
   world?.dispose();
   world = null;
@@ -559,7 +570,8 @@ function onFrame(): void {
   const modalOpen = hud.isModalOpen;
   const chatTyping = document.activeElement?.id === 'hud-chat-input';
   const blocked = menuOpen || isDead || modalOpen || chatTyping;
-  const move = blocked ? { x: 0, z: 0 } : input.getMove();
+  const held = blocked ? { x: 0, z: 0 } : input.getMove();
+  const move = held.x || held.z ? steer(predicted, held.x, held.z, bodies()) : held;
   const moving = Math.hypot(move.x, move.z) > 0.001;
 
   // Actions d'UI (clavier) : chat, journal, interaction. Jamais pendant une saisie de chat.
@@ -1022,10 +1034,15 @@ function onServerMessage(raw: string): void {
       for (const id of pendingRemotes.keys()) if (!ids.has(id)) pendingRemotes.delete(id);
       const count = msg.online ?? msg.players.length;
       hud?.setStatus(`En ligne, ${count} joueur${count > 1 ? 's' : ''}`, 'online');
-      if (!COARSE_POINTER) hud?.toast('info', 'ZQSD / flèches pour bouger, Échap pour le menu.'); // la pastille ne dit que la connexion
       if (msg.boss) applyBoss(msg.boss);
       startPing();
+      // Première réponse à un nouveau venu : l'île vue de haut et le prologue, puis la caméra descend jusqu'à lui.
+      if (located && myLevel === 1 && myXp === 0 && myQuests.length === 0) {
+        altitude = 1;
+        if (loadingEl.hidden) hud?.openPrologue(); // réponse tardive : le voile est déjà tombé
+      }
       located?.();
+      located = null;
       break;
     }
     case 'join': upsertRemote(msg.player); break;
@@ -1160,9 +1177,18 @@ function applySelfState(me: ServerPlayer): void {
     hud?.flashHurt();
   }
   if (hp !== myHp || maxHp !== myMaxHp || level !== myLevel || xp !== myXp || xpToNext !== myXpToNext) {
+    const leveled = level !== myLevel;
     myHp = hp; myMaxHp = maxHp; myLevel = level; myXp = xp; myXpToNext = xpToNext;
     hud?.setVitals(myHp, myMaxHp, myLevel, myXp, myXpToNext);
+    if (leveled && myProgress) applyProgress(myProgress); // `progress` arrive avant le niveau, qui ouvre d'autres quêtes
   }
+}
+
+/** Ce que le joueur contourne en plus du décor : monstres, autres joueurs, colporteur de passage. */
+function bodies(): Body[] {
+  const people: Array<{ x: number; z: number }> = [...remotes.values()].filter((a) => !a.dead).map((a) => a.root.position);
+  if (myEncounter) people.push(myEncounter);
+  return [...(mobSystem?.bodies() ?? []), ...people.map(({ x, z }) => ({ x, z, r: 2 * BODY }))];
 }
 
 /** v2 : avance la position prédite jusqu'à `now` avec la dernière intention envoyée. */
@@ -1232,6 +1258,7 @@ function showDamage(events: DamageEvent[]): void {
       crit: e.crit,
       ability: e.ability,
     };
+    if (e.attacker === selfId) hits += 1;
     const mine = e.attacker === selfId || e.target === selfId; // seuls les coups du joueur, pas ceux de tout le serveur
     if (mine) combatLog = addEntry(combatLog, entry);
     if (mine) hud?.pushCombatLine(formatEntry(entry), e.target === selfId ? 'in' : e.crit ? 'crit' : 'out');
@@ -1557,6 +1584,8 @@ function gardenView(): GardenView | undefined {
 }
 
 const questDone = (id: string): boolean => myQuests.some((q) => q.id === id && q.completedAt !== undefined);
+/** À prendre en ce moment : ni prise ni faite, au niveau du joueur, ses préalables terminés. */
+const offered = (q: QuestView): boolean => !myQuests.some((s) => s.id === q.id) && (q.minLevel ?? 1) <= myLevel && (q.requires ?? []).every(questDone);
 
 function npcDialogView(npcId: string): NpcDialogView | null {
   const npc = npcDef(npcId);
@@ -1567,12 +1596,7 @@ function npcDialogView(npcId: string): NpcDialogView | null {
     .filter((v): v is { def: NonNullable<ReturnType<typeof questDef>>; view: QuestFullView } => v !== null);
   const turnIns = views.filter((v) => v.def.turnIn === npcId && v.view.ready).map((v) => v.view);
   const inProgress = views.filter((v) => (v.def.giver === npcId || v.def.turnIn === npcId) && !(v.def.turnIn === npcId && v.view.ready)).map((v) => v.view);
-  const offers = (catalog?.quests ?? [])
-    .filter((d) => d.giver === npcId
-      && !myQuests.some((q) => q.id === d.id)
-      && (d.requires ?? []).every((r) => myQuests.some((q) => q.id === r && q.completedAt !== undefined))
-      && (d.minLevel ?? 1) <= myLevel)
-    .map((d) => questViewFrom(d));
+  const offers = (catalog?.quests ?? []).filter((d) => d.giver === npcId && offered(d)).map((d) => questViewFrom(d));
   const shop = (catalog?.shops.find((s) => s.npc === npcId)?.items ?? []).map((e) => ({
     item: e.item,
     name: itemDef(e.item)?.name ?? e.item,
@@ -1588,7 +1612,9 @@ function npcDialogView(npcId: string): NpcDialogView | null {
   });
   const forge = catalog?.gear?.npc === npcId ? gearSlots() : undefined;
   const daily = (catalog?.dailies ?? []).filter((d) => d.giver === npcId);
+  const from = Math.min(...daily.map((d) => d.minLevel ?? 1));
   const contracts = daily.length === 0 ? undefined : {
+    from: from > myLevel ? from : undefined,
     offers: daily.filter((d) => myProgress?.dailies?.includes(d.id)).map((d) => questViewFrom(d)),
     resetIn: untilReset((myProgress?.dailyResetAt ?? 0) - serverNow()),
   };
@@ -1604,20 +1630,6 @@ function npcDialogView(npcId: string): NpcDialogView | null {
 
 function updateQuestUi(): void {
   hud?.setGold(myGold);
-  // Quêtes suivies : la plus proche d'abord, avec l'endroit où l'avancer
-  const loots = Object.fromEntries(Object.entries(myClog?.bestiary ?? {}).map(([type, b]) => [type, b.loots]));
-  const tracked: Array<{ view: QuestFullView; goal: Goal | null }> = [];
-  for (const q of myQuests) {
-    const def = q.completedAt === undefined ? questDef(q.id) : undefined;
-    if (!def) continue;
-    const goal = questGoal(def, def.objectives.map((o, i) => objectiveHave(q, i, o)), predicted, catalog?.npcs ?? [], loots);
-    tracked.push({ view: questViewFrom(def, q), goal });
-  }
-  const far = (g: Goal | null): number => (g ? Math.hypot(g.x - predicted.x, g.z - predicted.z) : Infinity);
-  tracked.sort((a, b) => far(a.goal) - far(b.goal));
-  trackedGoals = tracked.map((t) => t.goal);
-  hud?.setQuestTracker(tracked.map((t) => t.view));
-
   if (!catalog) return;
   const markers: Record<string, MarkerState> = {};
   for (const npc of catalog.npcs) {
@@ -1628,14 +1640,32 @@ function updateQuestUi(): void {
       if (!d) return false;
       return d.turnIn === npc.id && questViewFrom(d, q).ready;
     });
-    const offer = catalog.quests.some((d) => d.giver === npc.id
-      && !myQuests.some((q) => q.id === d.id)
-      && (d.requires ?? []).every((r) => myQuests.some((q) => q.id === r && q.completedAt !== undefined))
-      && (d.minLevel ?? 1) <= myLevel)
+    const offer = catalog.quests.some((d) => d.giver === npc.id && offered(d))
       || (catalog.dailies ?? []).some((d) => d.giver === npc.id && (myProgress?.dailies ?? []).includes(d.id))
       || (npc.id === BOUNTY_NPC && myProgress?.bounty?.accepted === false && (myProgress.bounty.readyAt ?? 0) <= serverNow());
     markers[npc.id] = turnIn ? 'turnin' : offer ? 'available' : 'none';
   }
+  // Quêtes suivies : la plus proche d'abord, avec l'endroit où l'avancer
+  const loots = Object.fromEntries(Object.entries(myClog?.bestiary ?? {}).map(([type, b]) => [type, b.loots]));
+  const tracked: Array<{ view: QuestFullView; goal: Goal | null }> = [];
+  for (const q of myQuests) {
+    const def = q.completedAt === undefined ? questDef(q.id) : undefined;
+    if (!def) continue;
+    const goal = questGoal(def, def.objectives.map((o, i) => objectiveHave(q, i, o)), predicted, catalog.npcs, loots);
+    tracked.push({ view: questViewFrom(def, q), goal });
+  }
+  const far = (g: { x: number; z: number } | null): number => (g ? Math.hypot(g.x - predicted.x, g.z - predicted.z) : Infinity);
+  tracked.sort((a, b) => far(a.goal) - far(b.goal));
+  const count = tracked.length;
+  if (count === 0) { // rien en cours : qui aller voir, au plus près, une quête avant un contrat ou une prime
+    const open = catalog.npcs.filter((n) => !isLockedAtFrom(predicted.x, predicted.z, n.x, n.z)).sort((a, b) => far(a) - far(b));
+    const to = open.find((n) => catalog!.quests.some((q) => q.giver === n.id && offered(q))) ?? open.find((n) => markers[n.id] !== 'none');
+    const title = 'On a besoin de toi';
+    if (to) tracked.push({ goal: { x: to.x, z: to.z, r: 0, label: to.name, quest: title }, view: { id: '', title, summary: '', giverName: '', turnInName: '', objectives: [], rewards: [], ready: false } });
+  }
+  trackedGoals = tracked.map((t) => t.goal);
+  hud?.setQuestTracker(tracked.map((t) => t.view), count);
+
   if (myEncounter) markers[myEncounter.id] = 'available';
   npcMarkers = markers;
   npcSystem?.setMarkers(markers);
@@ -1656,11 +1686,11 @@ function updateNpcLabels(): void {
   shownLabels.length = 0;
   for (const l of npcLabels) {
     const d = Math.hypot(l.at.x - predicted.x, l.at.z - predicted.z);
-    if (d > 34) continue;
+    l.marker = npcMarkers[l.id] ?? 'none';
+    if (d > (l.marker === 'none' ? 12 : 34) || (l.id === 'foyer' && !homeOpen())) continue; // de loin, seuls ceux qui ont à faire avec toi
     l.at.y = groundY(l.at.x, l.at.z) + 3.05; // la progression arrive avant que le monde soit construit
     const p = Vector3.ProjectToRef(l.at, identityMatrix, matrix, labelViewport, labelPoint);
     if (p.z < 0 || p.z > 1 || p.x < -40 || p.x > w + 40 || p.y < -40 || p.y > h + 40) continue;
-    l.marker = npcMarkers[l.id] ?? 'none';
     l.dist = d;
     l.x = p.x; l.y = p.y;
     shownLabels.push(l);
@@ -1709,6 +1739,7 @@ function updateLiveHud(now: number): void {
   const type = aim && catalog.mobs.find((m) => m.type === aim.type);
   hud.setTarget(aim ? { name: type?.name ?? 'Monstre', level: aim.level, hp: aim.hp, maxHp: aim.maxHp, elite: type?.elite === true, levelDelta: aim.level - myLevel, windup: aim.state === 'windup' } : null);
   hud.setGoals(trackedGoals.map((g) => g && goalView(predicted, g)));
+  guide();
 
   const here = placeAt(catalog.zones, catalog.village.safeRadius, x, z);
   if (here.id !== place) { place = here.id; placeSince = now; }
@@ -1727,6 +1758,24 @@ function updateLiveHud(now: number): void {
     announce(`!${wall.id}`, 20_000, { title: wall.name, subtitle: `Verrouillée : explore ${from?.name ?? wall.from} à ${UNLOCK_RATIO * 100} % (${Math.floor(zoneProgress(exploreGrid, explored, wall.from) * 100)} % pour l’instant).`, tone: 'danger' });
   }
 }
+
+/** Premiers pas (tips.ts) : un conseil à la fois, jusqu'au niveau 3. Cinq fois par seconde, jamais derrière une feuille. */
+function guide(): void {
+  if (!hud || hud.isModalOpen || altitude > 0) return;
+  walked += Math.min(2, Math.hypot(predicted.x - lastStep.x, predicted.z - lastStep.z)); // un transport n'est pas une marche
+  lastStep.x = predicted.x; lastStep.z = predicted.z;
+  tipShown += 0.2;
+  const next = myLevel > 2 ? undefined : advise(tip, tipsSeen, {
+    walked, hits, shown: tipShown,
+    questing: myQuests.some((q) => q.completedAt === undefined),
+    prey: lastMobs.some((m) => m.hp > 0 && Math.hypot(m.x - predicted.x, m.z - predicted.z) < 12),
+    hurt: !isDead && myHp < myMaxHp / 2,
+  });
+  if (next !== tip) { tip = next; tipShown = 0; saveSeen(tipsSeen); }
+  hud.setAdvice(tip ? (COARSE_POINTER ? tip.touch : tip.keys) : null, () => { if (tip) tipsSeen.add(tip.id); });
+}
+const tipsSeen = loadSeen(), lastStep = { x: 0, z: 0 };
+let tip: Tip | undefined, tipShown = 0, walked = 0, hits = 0;
 
 /** Zones accessibles (exploration) : reçues du serveur, bloquent la prédiction comme le serveur. */
 let unlockedZoneIds: string[] | null = null;
@@ -1813,7 +1862,7 @@ function mapData(): MapData | null {
     npcs: cat.npcs.map((n) => ({ id: n.id, name: n.name, role: n.role, x: n.x, z: n.z, marker: npcMarkers[n.id] ?? 'none' })),
     quests: cat.quests.map((q) => ({
       title: q.title, zone: q.zone,
-      state: questDone(q.id) ? 'done' : myQuests.some((o) => o.id === q.id) ? 'active' : (q.minLevel ?? 1) <= myLevel && (q.requires ?? []).every(questDone) ? 'open' : 'later',
+      state: questDone(q.id) ? 'done' : myQuests.some((o) => o.id === q.id) ? 'active' : offered(q) ? 'open' : 'later',
     })),
     visitor: myEncounter,
     goals: trackedGoals.filter((g) => g !== null),
@@ -1850,7 +1899,9 @@ function toggleJournal(): void {
 
 /** La chaumière du village est le foyer du joueur : sa feuille s'ouvre à sa porte, au clavier ou depuis le menu. */
 const HOME = VILLAGE_HOUSES.find((h) => h.style === 'chaumiere')!;
-const atHome = (): boolean => catalog?.home !== undefined && Math.hypot(predicted.x - HOME.x, predicted.z - HOME.z) < HOME.r + 2;
+/** Rien à y faire avant le niveau de sa première pièce : ni étiquette ni bouton. */
+const homeOpen = (): boolean => (catalog?.home?.rooms[0]?.minLevel ?? Infinity) <= myLevel;
+const atHome = (): boolean => homeOpen() && Math.hypot(predicted.x - HOME.x, predicted.z - HOME.z) < HOME.r + 2;
 
 function homeSheetView(): HomeSheetView | null {
   if (!catalog?.home) return null;

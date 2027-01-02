@@ -1,7 +1,9 @@
 import { describe, it, expect } from 'vitest';
 import { GameEngine, type EngineHost, type PlayerProfile } from '../server/src/engine';
 import type { MobView, ServerPlayer, ServerToClient } from '../server/src/protocol';
-import { SOLIDS } from '../server/src/geography';
+import { applyMove, skirt } from '../server/src/movement';
+import { freeSpot, isFree } from '../server/src/solids';
+import { PLANTS } from '../server/src/solids-data';
 import { WORLD_RADIUS } from '../server/src/movement';
 import { MAX_LEVEL, RESPAWN_MS, maxHpForLevel, xpToNext } from '../server/src/combat';
 import { encodeBits, zoneIdAt } from '../server/src/zones';
@@ -29,13 +31,16 @@ const BOAR = MOB_TYPES.sanglier;
 const beside = (id: string): { x: number; z: number } => { const n = NPCS.find((e) => e.id === id)!; return { x: n.x + 1, z: n.z }; };
 /** Début des mondes de test : 14 novembre 2023, 22 h 13 UTC. */
 const T0 = 1_700_000_000_000;
-/** Progression d'un joueur neuf ce jour-là : rien en poche, les trois contrats de la Lisière proposés. */
+/** Progression d'un joueur neuf ce jour-là : rien en poche, ni contrat ni prime avant le niveau 3. */
 const FRESH = {
   gold: 0, items: {}, quests: [], unlocked: ['lisiere'], gear: { weapon: 0, armor: 0 },
-  dailies: ['daily-chasse-lisiere', 'daily-recolte-lisiere', 'daily-pli-lisiere'], dailyResetAt: Date.UTC(2023, 10, 15),
-  bounty: { id: 'prime-lisiere', label: 'Vaincre des sangliers', target: 'sanglier', zoneName: 'Lisière de Clairière', count: 6, progress: 0, xp: 40, gold: 16, accepted: false, ready: false },
+  dailies: [] as string[], dailyResetAt: Date.UTC(2023, 10, 15),
   home: { rooms: [], furniture: [] },
 };
+/** Les trois contrats de la Lisière. */
+const DAILIES = ['daily-chasse-lisiere', 'daily-recolte-lisiere', 'daily-pli-lisiere'];
+/** Quête déjà terminée, dans un profil sauvegardé. */
+const done = (id: string): PlayerProfile['quests'][number] => ({ id, progress: [1], acceptedAt: 1, completedAt: 2 });
 
 function makeWorld(opts: { bots?: number; seed?: number; saved?: unknown; now?: number; boss?: boolean; mobs?: number; decide?: number } = {}) {
   const inbox = new Map<string, ServerToClient[]>();
@@ -50,6 +55,7 @@ function makeWorld(opts: { bots?: number; seed?: number; saved?: unknown; now?: 
   };
   let now = opts.now ?? T0;
   let seq = 0;
+  const turns = new Map<string, number>();
   const placed = new Set<string>();
   const engine = new GameEngine(host, { server: 'node', bots: opts.bots ?? 0, bossEnabled: opts.boss ?? false, rng: seeded(opts.seed ?? 7), now, mobs: opts.mobs, botDecideTicks: opts.decide }, opts.saved);
   const w = {
@@ -120,14 +126,20 @@ function makeWorld(opts: { bots?: number; seed?: number; saved?: unknown; now?: 
     mobs(id: string): MobView[] {
       return w.all(id, 'state').findLast((m) => m.mobs)?.mobs ?? w.last(id, 'welcome').mobs ?? [];
     },
+    /** Pousse vers (x, z) pendant un pas, en contournant ce qui barre la route comme le ferait un joueur. */
+    push(id: string, x: number, z: number): void {
+      const p = w.me(id), d = Math.hypot(x - p.x, z - p.z);
+      const to = skirt(p, (x - p.x) / d, (z - p.z) / d, 0.3, turns.get(id) ?? 0, (dx, dz) => applyMove(p, dx, dz, 0.05));
+      turns.set(id, to.turn);
+      w.say(id, { t: 'input', dx: (to.x - p.x) / 0.3, dz: (to.z - p.z) / 0.3, seq: ++seq });
+    },
     /** Marche jusqu'à `reach` unités de (x, z) : entrées envoyées comme un client, 20 fois par seconde. */
-    walk(id: string, x: number, z: number, reach = 0.3): void {
+    walk(id: string, x: number, z: number, reach = 1.2): void {
       w.run(0.05);
       for (let i = 0; i < 2400; i += 1) {
         const p = w.me(id);
-        const d = Math.hypot(x - p.x, z - p.z);
-        if (d <= reach) { w.say(id, { t: 'input', dx: 0, dz: 0, seq: ++seq }); w.run(0.05); return; }
-        w.say(id, { t: 'input', dx: (x - p.x) / d, dz: (z - p.z) / d, seq: ++seq });
+        if (Math.hypot(x - p.x, z - p.z) <= reach) { w.say(id, { t: 'input', dx: 0, dz: 0, seq: ++seq }); w.run(0.05); return; }
+        w.push(id, x, z);
         w.run(0.05);
       }
       throw new Error(`destination (${x}, ${z}) jamais atteinte`);
@@ -146,9 +158,8 @@ function makeWorld(opts: { bots?: number; seed?: number; saved?: unknown; now?: 
         if (!mob) return; // les mobs morts ne sont plus diffusés
         const p = w.me(id);
         const d = Math.hypot(mob.x - p.x, mob.z - p.z);
-        const near = d <= 2.4;
-        w.say(id, { t: 'input', dx: near ? 0 : (mob.x - p.x) / d, dz: near ? 0 : (mob.z - p.z) / d, seq: ++seq });
-        if (near) w.say(id, { t: 'attack', ability: 'basic' });
+        if (d > 2.4) w.push(id, mob.x, mob.z);
+        else { w.say(id, { t: 'input', dx: 0, dz: 0, seq: ++seq }); w.say(id, { t: 'attack', ability: 'basic' }); }
         w.run(0.05);
       }
       throw new Error(`mob ${mobId} jamais vaincu`);
@@ -185,7 +196,7 @@ describe('moteur : connexion', () => {
     expect(welcome.boss).toBeNull();
     expect(welcome.players.map((p) => p.id)).toEqual(['b1', 'b2', a, b]);
     const self = welcome.players.find((p) => p.id === b)!;
-    expect(self).toMatchObject({ name: 'Bob le très très très lo', x: 0, z: 0, hp: 100, maxHp: 100, level: 1, xp: 0, dead: false });
+    expect(self).toMatchObject({ name: 'Bob le très très très lo', x: 0, z: 20, hp: 100, maxHp: 100, level: 1, xp: 0, dead: false });
     expect(welcome.me).toEqual(FRESH);
     expect(welcome.catalog?.quests.length).toBeGreaterThan(3);
     expect(welcome.mobs?.length).toBeGreaterThan(50);
@@ -222,10 +233,11 @@ describe('moteur : mouvement autoritaire', () => {
     w.run(1);
     expect(w.me(a).x).toBeCloseTo(6, 1);
     expect(w.me(a).ackSeq).toBe(3);
-    w.say(a, { t: 'input', dx: 1, dz: 0, seq: 4 });
-    w.run(50);
-    expect(w.me(a).x).toBe(WORLD_RADIUS);
-    expect(w.me(a).z).toBe(0);
+    const b = w.join('Bob', KEY, profile({ x: 280 }));
+    w.say(b, { t: 'input', dx: 1, dz: 0, seq: 4 });
+    w.run(5);
+    expect(w.me(b).x).toBe(WORLD_RADIUS);
+    expect(w.me(b).z).toBe(0);
   });
 
   it('mouvement sur l’horloge : ni 100 entrées par seconde ni la gigue des ticks ne changent la vitesse', () => {
@@ -299,7 +311,7 @@ function withoutMobs(w: ReturnType<typeof makeWorld>): void {
  */
 function quietSpot(w: ReturnType<typeof makeWorld>): { x: number; z: number } {
   withoutMobs(w);
-  return { x: 70, z: 10 };
+  return { x: 90, z: 12 }; // rien sur 30 u vers l'est et vers le nord
 }
 
 describe('moteur : protocole v2 (zone d’intérêt, delta, 10 Hz)', () => {
@@ -347,17 +359,17 @@ describe('moteur : protocole v2 (zone d’intérêt, delta, 10 Hz)', () => {
     const bob = w.join('Bob', 'cle-bob', profile({ x: spot.x - 75, z: cz }));
     w.run(0.2);
     expect(w.seen(eye).players.size).toBe(0);
-    w.walk(bob, spot.x - 62, cz);
+    w.walk(bob, spot.x - 62, cz, 0.3);
     expect(w.seen(eye).players.has(bob)).toBe(false);
-    w.walk(bob, spot.x - 59, cz);
+    w.walk(bob, spot.x - 59, cz, 0.3);
     w.run(0.1);
     expect(w.seen(eye).players.get(bob)).toMatchObject({ name: 'Bob', hp: 100 });
     expect(w.seen(eye).players.get(bob)!.x).toBeCloseTo(spot.x - 59, 0);
     // Entre 60 et 68 u : toujours suivi (pas de clignotement à la frontière).
-    w.walk(bob, spot.x - 66, cz);
+    w.walk(bob, spot.x - 66, cz, 0.3);
     w.run(0.1);
     expect(w.seen(eye).players.get(bob)!.x).toBeCloseTo(spot.x - 66, 0);
-    w.walk(bob, spot.x - 69, cz);
+    w.walk(bob, spot.x - 69, cz, 0.3);
     w.run(0.1);
     expect(w.seen(eye).players.has(bob)).toBe(false);
     // Le disque est décalé vers −Z (la caméra regarde par là) : 80 u devant est vu, 40 u derrière non.
@@ -538,10 +550,10 @@ describe('moteur : protocole v2 (zone d’intérêt, delta, 10 Hz)', () => {
 describe('moteur : combat, quêtes, boutique', () => {
   it('attaque → dégâts → mort du mob → XP, butin, progression de quête', () => {
     const w = makeWorld();
-    const a = w.join('Ana');
+    const a = w.join('Ana', KEY, profile({ quests: [done('q-bienvenue')] }));
     w.walk(a, 6, 4.5, 2); // Rowan le chasseur
     w.say(a, { t: 'quest', action: 'accept', id: 'q-sangliers', npc: 'npc-chasseur' });
-    expect(w.last(a, 'progress').progress.quests).toMatchObject([{ id: 'q-sangliers', progress: [0] }]);
+    expect(w.last(a, 'progress').progress.quests).toMatchObject([{ id: 'q-bienvenue' }, { id: 'q-sangliers', progress: [0] }]);
 
     // Dans le village : pas de combat.
     w.say(a, { t: 'attack', ability: 'basic' });
@@ -557,7 +569,7 @@ describe('moteur : combat, quêtes, boutique', () => {
     expect(w.toasts(a).some((t) => t.includes(`Sanglier des bois vaincu · +${BOAR.xp} XP`))).toBe(true);
     const progress = w.last(a, 'progress').progress;
     expect(progress.gold).toBeGreaterThanOrEqual(1);
-    expect(progress.quests).toMatchObject([{ id: 'q-sangliers', progress: [1] }]);
+    expect(progress.quests).toMatchObject([{ id: 'q-bienvenue' }, { id: 'q-sangliers', progress: [1] }]);
     // Le sanglier a riposté : dégâts décidés serveur, diffusés avec la cible.
     expect(w.all(a, 'damage').flatMap((m) => m.events).some((e) => e.target === a && e.ability === 'mob' && e.amount === BOAR.damage)).toBe(true);
   });
@@ -586,13 +598,12 @@ describe('moteur : combat, quêtes, boutique', () => {
 
   it('colis de Mira : accepté chez Mira, l’abandon retire le colis', () => {
     const w = makeWorld();
-    const welcomeDone = [{ id: 'q-bienvenue', progress: [1], acceptedAt: 1, completedAt: 2 }];
-    const a = w.join('Ana', KEY, profile({ level: 2, x: -1.8, z: 4.2, quests: welcomeDone }));
+    const a = w.join('Ana', KEY, profile({ level: 2, x: -1.8, z: 4.2, quests: [done('q-graines-sylvie')] }));
     w.say(a, { t: 'quest', action: 'accept', id: 'q-colis-eclaireur', npc: 'npc-marchande' });
     expect(w.last(a, 'progress').progress.items).toEqual({ 'colis-de-mira': 1 });
     w.say(a, { t: 'quest', action: 'abandon', id: 'q-colis-eclaireur' });
     expect(w.last(a, 'progress').progress.items).toEqual({});
-    expect(w.last(a, 'progress').progress.quests.map((q) => q.id)).toEqual(['q-bienvenue']);
+    expect(w.last(a, 'progress').progress.quests.map((q) => q.id)).toEqual(['q-graines-sylvie']);
     // L'abandon rend la quête disponible et le colis repart avec une nouvelle acceptation.
     w.say(a, { t: 'quest', action: 'accept', id: 'q-colis-eclaireur', npc: 'npc-marchande' });
     expect(w.last(a, 'progress').progress.items).toEqual({ 'colis-de-mira': 1 });
@@ -925,21 +936,29 @@ describe('moteur : combat, quêtes, boutique', () => {
     expect(w.last(a, 'progress').progress.gold).toBe(reward.gold);
   });
 
+  it('ce qui était déjà accepté se rend, même si ses préalables ou son niveau ont changé depuis', () => {
+    const w = makeWorld();
+    const ids = ['q-proclamation-edda', 'daily-recolte-lisiere'];
+    const a = w.join('Ana', KEY, profile({ ...beside('npc-crieuse'), items: { 'proclamation-du-maire': 1, 'defense-sanglier': 5 }, quests: ids.map((id) => ({ id, progress: [0], acceptedAt: T0 })) }));
+    for (const id of ids) w.say(a, { t: 'quest', action: 'turnin', id });
+    expect(w.last(a, 'progress').progress.quests.filter((q) => q.completedAt).map((q) => q.id)).toEqual(ids);
+  });
+
   it('contrats du jour : à minuit UTC, ceux de la veille disparaissent avec le pli non remis ; l’offre revient', () => {
     const w = makeWorld({ now: Date.UTC(2027, 0, 4, 23, 59, 50) });
-    const a = w.join('Ana', KEY, profile({ level: 2, hp: 120, x: 5.5, z: -6, items: { 'defense-sanglier': 5 } }));
-    expect(w.last(a, 'welcome').me).toMatchObject({ dailies: FRESH.dailies, dailyResetAt: Date.UTC(2027, 0, 5) });
-    for (const id of FRESH.dailies) w.say(a, { t: 'quest', action: 'accept', id });
+    const a = w.join('Ana', KEY, profile({ level: 3, hp: 120, x: 5.5, z: -6, items: { 'defense-sanglier': 5 } }));
+    expect(w.last(a, 'welcome').me).toMatchObject({ dailies: DAILIES, dailyResetAt: Date.UTC(2027, 0, 5) });
+    for (const id of DAILIES) w.say(a, { t: 'quest', action: 'accept', id });
     w.say(a, { t: 'quest', action: 'turnin', id: 'daily-recolte-lisiere' });
     w.walk(a, 0, -4.5, 2);
     w.say(a, { t: 'quest', action: 'accept', id: 'q-bienvenue' });
     const eve = w.last(a, 'progress').progress;
     expect(eve.quests.map((q) => q.id)).toEqual(['daily-chasse-lisiere', 'daily-recolte-lisiere', 'daily-pli-lisiere', 'q-bienvenue']);
-    expect(eve).toMatchObject({ gold: 22, items: { 'pli-scelle': 1, 'lettre-du-maire': 1 }, dailies: [] });
+    expect(eve).toMatchObject({ gold: 28, items: { 'pli-scelle': 1, 'lettre-du-maire': 1 }, dailies: [] });
     w.run(12); // minuit passe
     const morning = w.last(a, 'progress').progress;
     expect(morning.quests.map((q) => q.id)).toEqual(['q-bienvenue']);
-    expect(morning).toMatchObject({ gold: 22, items: { 'lettre-du-maire': 1 }, dailies: FRESH.dailies, dailyResetAt: Date.UTC(2027, 0, 6) });
+    expect(morning).toMatchObject({ gold: 28, items: { 'lettre-du-maire': 1 }, dailies: DAILIES, dailyResetAt: Date.UTC(2027, 0, 6) });
     expect(morning.items['pli-scelle']).toBeUndefined();
     // Le contrat de la veille ne se rend plus ; celui du jour se reprend.
     w.walk(a, 5.5, -6, 2);
@@ -956,7 +975,7 @@ describe('moteur : combat, quêtes, boutique', () => {
     const back = later.last(b, 'welcome').me!;
     expect(back.quests.map((q) => q.id)).toEqual(['q-bienvenue']);
     expect(back.items).toEqual({ 'lettre-du-maire': 1 });
-    expect(back.dailies).toEqual(FRESH.dailies);
+    expect(back.dailies).toEqual(DAILIES);
   });
 
   it('achat en boutique : or débité, objet reçu, refus loin de la marchande ou sans or', () => {
@@ -1098,7 +1117,7 @@ describe('moteur : combat, quêtes, boutique', () => {
     players.get(a)!.iframesUntil = w.now() + 60_000;
     w.say(a, { t: 'use', item: 'waypoint:inconnue' });
     expect(w.toasts(a).at(-1)).toBe('Zone inconnue.');
-    const c = zoneCenter(ZONES.find((z) => z.id === 'falaises')!);
+    const middle = zoneCenter(ZONES.find((z) => z.id === 'falaises')!), c = freeSpot(middle.x, middle.z); // à côté de l'arbre, s'il y en a un
     w.say(a, { t: 'use', item: 'waypoint:falaises' });
     expect(w.toasts(a).at(-1)).toBe('Waypoint : Falaises du Sud.');
     w.run(0.05);
@@ -1608,7 +1627,7 @@ describe('moteur : persistance des joueurs', () => {
     const welcome = w.last(id, 'welcome');
     // 950 XP au niveau 2 : convertis en niveaux → niveau 3, le reste gardé.
     expect(welcome.players.find((p) => p.id === id)).toMatchObject({ level: 3, xp: 950 - xpToNext(2), hp: 140, maxHp: 140, x: WORLD_RADIUS, z: -WORLD_RADIUS });
-    expect(welcome.me).toEqual({ ...FRESH, gold: 12, items: { 'potion-soin': 2 }, quests: [{ id: 'q-sangliers', progress: [6], acceptedAt: 1 }] });
+    expect(welcome.me).toEqual({ ...FRESH, dailies: DAILIES, bounty: welcome.me!.bounty, gold: 12, items: { 'potion-soin': 2 }, quests: [{ id: 'q-sangliers', progress: [6], acceptedAt: 1 }] });
     // Équipement d'un profil : absent, illisible ou hors bornes → ramené dans les paliers existants.
     for (const [gear, want] of [[undefined, { weapon: 0, armor: 0 }], ['x', { weapon: 0, armor: 0 }], [{ weapon: 2.9, armor: -4 }, { weapon: 2, armor: 0 }], [{ weapon: 99, armor: 'x' }, { weapon: GEAR.weapon.length, armor: 0 }]] as const) {
       const p = w.join('Bob', undefined, { ...profile(), gear });
@@ -1802,16 +1821,18 @@ describe('moteur : bots habitants et rapport', () => {
   ])('bots à 20 Hz, cadence %i : %s', (every) => {
     const w = makeWorld({ bots: 8, seed: 3, decide: every === 4 ? undefined : every });
     const eye = w.join('Œil');
-    // Un bot ne change de direction (`rot`) qu'à une décision : on relève à quels ticks cela arrive.
+    // Un bot ne change de cap qu'à une décision (contourner un obstacle n'en est pas une) : on relève à quels ticks cela arrive.
     const phases = new Map<string, Set<number>>();
-    const rot = new Map<string, number>();
+    const course = new Map<string, string>();
+    const bodies = (w.engine as unknown as { players: Map<string, { dx: number; dz: number }> }).players;
     for (let n = 0; n < 600; n += 1) {
       w.run(0.05);
       const state = w.last(eye, 'state');
       state.players.filter((p) => p.bot).forEach((p, i) => {
         // Décision du bot de rang i au tick T-1 (le tick diffusé est celui d'après le pas) si (T-1+i) % 4 = 0.
-        if (rot.has(p.id) && rot.get(p.id) !== p.rot) phases.set(p.id, (phases.get(p.id) ?? new Set()).add((state.tick - 1 + i) % 4));
-        rot.set(p.id, p.rot);
+        const { dx, dz } = bodies.get(p.id)!, now = `${dx} ${dz}`;
+        if (course.has(p.id) && course.get(p.id) !== now) phases.set(p.id, (phases.get(p.id) ?? new Set()).add((state.tick - 1 + i) % 4));
+        course.set(p.id, now);
       });
     }
     expect(phases.size).toBe(8); // tous ont tourné au moins une fois en 30 s
@@ -1903,7 +1924,7 @@ describe('moteur : réputation d’Edda', () => {
     w.say(a, { t: 'quest', action: 'accept', id: 'daily-recolte-lisiere', npc: 'npc-crieuse' });
     w.say(a, { t: 'quest', action: 'turnin', id: 'daily-recolte-lisiere', npc: 'npc-crieuse' });
     expect(p().reputation).toBe(8);
-    expect(w.last(a, 'progress').progress.gold).toBe(30);
+    expect(w.last(a, 'progress').progress.gold).toBe(36);
     // Monstre : +1.
     const boar = w.boar(a);
     w.walk(a, boar.x, boar.z, 6);
@@ -1924,16 +1945,16 @@ describe('moteur : réputation d’Edda', () => {
     w.say(a, { t: 'shop', action: 'buy', item: 'potion-soin', npc: 'npc-marchande' });
     expect(w.toasts(a).at(-1)).not.toBe('Il te faut 12 or.');
     expect(w.last(a, 'progress').progress).toMatchObject({ gold: 89, items: { 'potion-soin': 1, 'defense-sanglier': 13 } });
-    // Palier 4 (100) : +5 % d’or sur un contrat du jour (22 → 23), et Défi du jour proposé.
+    // Palier 4 (100) : +5 % d’or sur un contrat du jour (28 → 29), et Défi du jour proposé.
     p().reputation = 100;
     eng.progress(p());
     expect(w.last(a, 'progress').progress.dailies).toContain('daily-defi-edda');
     w.walk(a, 5.5, -6, 2);
     w.say(a, { t: 'quest', action: 'accept', id: 'daily-recolte-lisiere', npc: 'npc-crieuse' });
     w.say(a, { t: 'quest', action: 'turnin', id: 'daily-recolte-lisiere', npc: 'npc-crieuse' });
-    expect(w.toasts(a).some((t) => t.includes('+23 or'))).toBe(true);
+    expect(w.toasts(a).some((t) => t.includes('+29 or'))).toBe(true);
     expect(p().reputation).toBe(103);
-    expect(w.last(a, 'progress').progress.gold).toBe(112);
+    expect(w.last(a, 'progress').progress.gold).toBe(118);
     // Palier 5 (200) : contrat exclusif « Compagnon d’Edda » proposé, rendu avec le bonus d’or (80 → 84).
     p().reputation = 200;
     eng.progress(p());
@@ -1947,7 +1968,7 @@ describe('moteur : réputation d’Edda', () => {
     expect(afterAccept.quests.find((q) => q.id === 'daily-compagnon-edda')?.completedAt).toBeUndefined();
     w.say(a, { t: 'quest', action: 'turnin', id: 'daily-compagnon-edda', npc: 'npc-crieuse' });
     expect(w.toasts(a).some((t) => t.includes('+84 or'))).toBe(true);
-    expect(w.last(a, 'progress').progress.gold).toBe(196);
+    expect(w.last(a, 'progress').progress.gold).toBe(202);
     expect(p().reputation).toBe(203);
     // Ré-connexion dans le même processus : la réputation en mémoire suit la clé de profil.
     const left = w.engine.leave(a, w.now())!;
@@ -1992,7 +2013,7 @@ describe('moteur : réputation d’Edda', () => {
 describe('journal de collection (moteur)', () => {
   it('welcome contient le journal et un kill débloque la fiche + butin de la Lisière', () => {
     const w = makeWorld({ seed: 1 });
-    const id = w.join('Ana', KEY, null, 2); // v2 : le journal voyage dans le snapshot s
+    const id = w.join('Ana', KEY, profile(), 2); // v2 : le journal voyage dans le snapshot s
     const welcome = w.last(id, 'welcome');
     expect(welcome.clog?.zones).toBe(ZONES.length);
     expect(welcome.clog?.entries).toBeGreaterThan(0);
@@ -2018,7 +2039,7 @@ describe('journal de collection (moteur)', () => {
 
   it('le journal est persisté dans le profil et restauré à la reconnexion', () => {
     const w = makeWorld({ seed: 2 });
-    const id = w.join('Ana', KEY, null);
+    const id = w.join('Ana', KEY, profile());
     // Placement du mob AVANT de déplacer le joueur.
     const mobId = w.place('sanglier', 20.8, 0);
     // Mouvement du joueur hors du village sûr.
@@ -2117,11 +2138,12 @@ describe('rencontres itinérantes : colporteur égaré', () => {
   it('ne se pose jamais dans un obstacle', () => {
     const w = makeWorld();
     const p = playerOf(w, w.join('Ana'));
-    const tree = SOLIDS.find((s) => zoneIdAt(ZONES, s.x, s.z) === 'bois-sombres')!;
-    Object.assign(p, { x: tree.x + ENCOUNTER_SPAWN_DISTANCE, z: tree.z });
+    const [x, z] = PLANTS.sapin.find((s) => zoneIdAt(ZONES, s[0], s[1]) === 'bois-sombres' && isFree(s[0] + ENCOUNTER_SPAWN_DISTANCE, s[1]))!;
+    Object.assign(p, { x: x + ENCOUNTER_SPAWN_DISTANCE, z });
     (w.engine as unknown as { opts: { rng: () => number } }).opts.rng = () => 0.5; // cap tiré : en plein sur l'arbre
     w.run(ENCOUNTER_SPAWN_MS / 1000 + 1);
-    expect(Math.hypot(p.encounter!.x - tree.x, p.encounter!.z - tree.z)).toBeCloseTo(tree.r, 5);
+    expect(Math.hypot(p.encounter!.x - x, p.encounter!.z - z)).toBeGreaterThan(0.5);
+    expect(isFree(p.encounter!.x, p.encounter!.z)).toBe(true);
   });
 
   it('offre déterministe : présent sous le plafond, sinon conseil de zone', () => {
@@ -2141,7 +2163,8 @@ describe('primes de chasse de Rowan', () => {
 
   it('offre adaptée au niveau et aux zones déverrouillées, acceptation près de Rowan, une seule active', () => {
     const w = makeWorld();
-    const a = w.join('Ana', KEY);
+    expect(w.last(w.join('Zoé', 'cle-zoe', profile({ level: 2 })), 'welcome').me?.bounty).toBeUndefined(); // à partir du niveau 3
+    const a = w.join('Ana', KEY, profile({ level: 3 }));
     expect(w.last(a, 'welcome').me?.bounty).toMatchObject({ id: 'prime-lisiere', target: 'sanglier', count: 6, progress: 0, accepted: false, ready: false });
     // Loin de Rowan : refus.
     w.say(a, { t: 'bounty', action: 'accept' });
@@ -2151,14 +2174,14 @@ describe('primes de chasse de Rowan', () => {
     w.walk(a, ROWAN.x, ROWAN.z, 2);
     w.say(a, { t: 'bounty', action: 'accept' });
     let pr = w.last(a, 'progress').progress;
-    expect(pr.bounty).toMatchObject({ id: 'prime-lisiere', count: 6, progress: 0, accepted: true, ready: false, xp: 40, gold: 16 });
+    expect(pr.bounty).toMatchObject({ id: 'prime-lisiere', count: 6, progress: 0, accepted: true, ready: false, xp: 85, gold: 20 });
     expect(w.toasts(a).at(-1)).toBe('Prime acceptée : Vaincre des sangliers (0/6).');
     const seq = JSON.stringify(pr.bounty);
     w.say(a, { t: 'bounty', action: 'accept' });
     expect(w.toasts(a).at(-1)).toBe('Tu as déjà une prime en cours.');
     expect(JSON.stringify(w.last(a, 'progress').progress.bounty)).toBe(seq);
     // Les contrats d'Edda restent proposés en parallèle.
-    expect(pr.dailies).toEqual(FRESH.dailies);
+    expect(pr.dailies).toEqual(DAILIES);
     // Niveau 16 : prime des Crêtes uniquement si la zone est déverrouillée.
     const high = w.join('Bob', 'cle-bob', profile({ level: 16, xp: 0 }));
     expect(w.last(high, 'welcome').me?.bounty).toBeUndefined();
@@ -2185,17 +2208,17 @@ describe('primes de chasse de Rowan', () => {
     w.say(a, { t: 'bounty', action: 'turnin' });
     expect(w.toasts(a).at(-1)).toBe('Approche-toi de Rowan le chasseur.');
     expect(w.last(a, 'progress').progress.gold).toBe(beforeGold);
-    // Rendre près de Rowan : +16 or et +40 XP, une seule fois.
+    // Rendre près de Rowan : +20 or et +85 XP, une seule fois.
     w.walk(a, ROWAN.x, ROWAN.z, 2);
     const state = (w.engine as unknown as { players: Map<string, { xp: number; level: number }> }).players;
     const beforeXp = state.get(a)!.xp, beforeLevel = state.get(a)!.level;
     w.say(a, { t: 'bounty', action: 'turnin' });
     pr = w.last(a, 'progress').progress;
-    expect(pr.gold).toBe(beforeGold + 16);
+    expect(pr.gold).toBe(beforeGold + 20);
     const after = state.get(a)!;
-    expect(after.xp + (after.level > beforeLevel ? xpToNext(beforeLevel) : 0)).toBe(beforeXp + 40);
+    expect(after.xp + (after.level > beforeLevel ? xpToNext(beforeLevel) : 0)).toBe(beforeXp + 85);
     expect(pr.bounty).toMatchObject({ accepted: false, progress: 0, id: 'prime-lisiere' });
-    expect(w.toasts(a).at(-1)).toBe('Prime rendue : Vaincre des sangliers · +40 XP · +16 or.');
+    expect(w.toasts(a).at(-1)).toBe('Prime rendue : Vaincre des sangliers · +85 XP · +20 or.');
     w.say(a, { t: 'bounty', action: 'turnin' });
     expect(w.toasts(a).at(-1)).toBe('Aucune prime active.');
     expect(w.last(a, 'progress').progress.gold).toBe(pr.gold);
@@ -2206,7 +2229,7 @@ describe('primes de chasse de Rowan', () => {
 
   it('abandon : réinitialise et applique un délai anti-abus avant de reprendre', () => {
     const w = makeWorld();
-    const a = w.join('Ana', KEY, profile({ x: ROWAN.x, z: ROWAN.z }));
+    const a = w.join('Ana', KEY, profile({ level: 3, x: ROWAN.x, z: ROWAN.z }));
     w.say(a, { t: 'bounty', action: 'accept' });
     w.walk(a, ROWAN.x + 12, ROWAN.z, 3);
     w.say(a, { t: 'bounty', action: 'abandon' }); // depuis le journal, n'importe où
@@ -2247,10 +2270,10 @@ describe('primes de chasse de Rowan', () => {
     expect(w.last(c, 'welcome').me?.bounty).toMatchObject({ accepted: false, progress: 0 });
     expect(w.last(c, 'welcome').me?.bounty?.readyAt).toBe(saved.profile.bountyReadyAt);
     // Un délai aberrant (horloge déréglée) est ramené à une minute au plus.
-    const far = w.join('Dora', 'cle-dora', { ...profile({ level: 2 }), bountyReadyAt: w.now() + 1e12 });
+    const far = w.join('Dora', 'cle-dora', { ...profile({ level: 3 }), bountyReadyAt: w.now() + 1e12 });
     expect(w.last(far, 'welcome').me?.bounty?.readyAt).toBe(w.now() + 60_000);
     // Profil avec prime inconnue ou progression aberrante : nettoyé sans plantage.
-    const bad = w.join('Bob', 'cle-bob', { ...profile({ level: 2 }), bounty: { id: 'prime-inconnue', progress: 99 }, bountySeq: 'x', bountyReadyAt: -5 });
+    const bad = w.join('Bob', 'cle-bob', { ...profile({ level: 3 }), bounty: { id: 'prime-inconnue', progress: 99 }, bountySeq: 'x', bountyReadyAt: -5 });
     expect(w.last(bad, 'welcome').me?.bounty).toMatchObject({ id: 'prime-lisiere', accepted: false, progress: 0 });
     const clamp = w.join('Carl', 'cle-carl', { ...profile({ level: 2 }), bounty: { id: 'prime-lisiere', progress: 999, acceptedAt: w.now() } });
     expect(w.last(clamp, 'welcome').me?.bounty).toMatchObject({ id: 'prime-lisiere', progress: 6, accepted: true, ready: true });

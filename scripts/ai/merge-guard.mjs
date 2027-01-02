@@ -19,7 +19,7 @@ const PROTECTED = [
   /^server\/cloudflare\/wrangler\.toml$/, /^server\/Dockerfile/, /^deploy\//,
   /^tests\/pipeline/, /^scripts\/test-server-ci\.mjs$/, /^scripts\/bots\/(triage-helper\.mjs|balance-targets\.json)$/,
   // Les juges : ce qui teste ou mesure une PR ne peut pas être modifié par elle (smoke : règle 6 ; simulation : règle 7).
-  /^scripts\/smoke-browser\.mjs$/, /^tests\/(server-ws\.mjs|parity\.test\.ts|balance\.test\.ts)$/, /^server\/src\/sim\.ts$/,
+  /^scripts\/(smoke-browser|bots\/walk)\.mjs$/, /^tests\/(server-ws\.mjs|(parity|balance|solids)\.test\.ts|bake-solids\.ts)$/, /^server\/src\/sim\.ts$/,
   // Les hôtes : aucune règle de jeu n'y a sa place, et une erreur y coupe la production ou fait sauter le quota gratuit.
   /^server\/src\/(server|index)\.ts$/, /^server\/cloudflare\/src\/(index|lifecycle)\.ts$/,
   // Ce qui part dans le navigateur de chaque joueur hors code du jeu.
@@ -29,7 +29,7 @@ export const isProtectedPath = (path) => PROTECTED.some((re) => re.test(path));
 
 // Modules de contenu : zones, quêtes, dialogues, monstres, camps et leurs modèles. Les tests du jeu en vérifient les
 // invariants et la simulation en mesure l'effet : une PR qui ne touche qu'à eux peut être bien plus longue.
-const CONTENT = /^(server\/(cloudflare\/)?src\/(gameplay|mobs|geography)|client\/src\/(geography|biomes|npc-models|mob-models))\.ts$/;
+const CONTENT = /^(server\/(cloudflare\/)?src\/(gameplay|mobs|geography|solids-data)|client\/src\/(geography|solids-data|biomes|npc-models|mob-models))\.ts$/;
 
 const isCode = (path) => /^(client\/src\/|server\/(.*\/)?src\/|scripts\/bots\/)/.test(path);
 const isProse = (path) => /^(tests|docs)\//.test(path) || path.endsWith('.md');
@@ -37,11 +37,13 @@ const lines = (files, keep) => files.filter((f) => keep(f.filename)).reduce((n, 
 // Une règle de jeu vit en deux copies identiques, `server/src/X.ts` et `server/cloudflare/src/X.ts` (parité contrôlée
 // par la review et par les tests) : quand la PR contient les deux, seule la première est comptée. Les `index.ts`,
 // propres à chaque hôte, sont protégés (règle 2) et n'arrivent jamais jusqu'au comptage.
-// `geography.ts` a une troisième copie, dans le client.
-export const originalOf = (path) => path.replace(/^server\/cloudflare\/src\/|^client\/src\/(?=geography\.ts$)/, 'server/src/');
+// `geography.ts` et `solids.ts` ont une troisième copie, dans le client.
+export const originalOf = (path) => path.replace(/^server\/cloudflare\/src\/|^client\/src\/(?=(geography|solids)\.ts$)/, 'server/src/');
+/** Écrit par une commande depuis le décor, contrôlé par son test : ni compté, ni audité. */
+export const isGenerated = (path) => /^(server|server\/cloudflare|client)\/src\/solids-data\.ts$/.test(path);
 function withoutCopies(files) {
   const names = new Set(files.map((f) => f.filename));
-  return files.filter((f) => originalOf(f.filename) === f.filename || !names.has(originalOf(f.filename)));
+  return files.filter((f) => !isGenerated(f.filename) && (originalOf(f.filename) === f.filename || !names.has(originalOf(f.filename))));
 }
 const countedLines = (files) => lines(withoutCopies(files), (p) => !isProse(p));
 
