@@ -18,8 +18,9 @@ affiche, prédit son déplacement et envoie des intentions. Les nombres viennent
   **Ysolde l'ermite** (Landes), **Cael la guetteuse** (Falaises), **Maëlle la passeuse** (Marais),
   **Halvard le veilleur** (Crêtes) et **Isaure la chroniqueuse** (Ruines).
 - Le **Hameau du Gué**, à 118 u au sud du village (20 s de marche) : **Odon l'aubergiste** tient boutique,
-  **Jehanne la meunière** le moulin d'à côté. Ce n'est pas une zone sûre, mais aucun camp n'est en vue.
-- **Un PNJ se souvient** : à côté de son accueil (`greeting`), chacun a deux à quatre répliques d'histoire
+  **Jehanne la meunière** le moulin d'à côté et **Rémi le gardien du phare** s'y est réfugié. Ce n'est pas une zone
+  sûre, mais aucun camp n'est en vue.
+- **Un PNJ se souvient** : à côté de son accueil (`greeting`), chacun a deux à dix répliques d'histoire
   (`story`), chacune liée à la quête terminée qui la déclenche. La dernière débloquée remplace l'accueil ; les
   phrases de réputation s'y ajoutent.
 
@@ -321,13 +322,16 @@ objets de départ et redevient disponible.
 | Une pièce pour le Vif | Rowan → Perrin | 1 | Un couteau pour Rowan | visiter le Pont des Saules | 15 XP, 8 or |
 | Le compte de Rowan | Rowan | 3 | Sangliers en pagaille | visiter le Bivouac des chasseurs | 90 XP, 15 or |
 | Neuf pierres debout | Edda | 5 | La voix du village | visiter le Chêne Père et le Cercle des Anciens | 250 XP, 25 or |
-| La route de l’ouest | Perrin | 5 | Le Vieux Solitaire | visiter les Cabanes du Couchant et le Phare du Ponant | 250 XP, 25 or |
+| De l’huile pour la flamme | Perrin → Rémi | 3 | Le rapport de l’éclaireur | remettre la fiole d’huile de lampe | 90 XP, 15 or |
+| Des traces dans la vase | Rowan → Perrin | 4 | De l’huile pour la flamme | remettre le croquis de Rowan | 160 XP, 20 or |
+| La flamme tient encore | Rémi | 5 | De l’huile pour la flamme | vérifier le Phare du Ponant | 250 XP, 25 or |
+| La route de l’ouest | Perrin | 5 | De l’huile pour la flamme | visiter les Cabanes du Couchant et le Phare du Ponant | 250 XP, 25 or |
 | Une flamme par bûcheron | Tomas | 5 | La meute des Ombres | visiter l’Arbre aux Lanternes | 250 XP, 25 or |
 | Les lampes soufflées | Bruni | 8 | Des crocs pour la forge | visiter la Mine de Fer-Noir | 640 XP, 30 or |
 | Un galet pour le silence | Ysolde | 9 | Œil-Pâle | visiter l’Autel de Brume et l’Obélisque des Vents | 810 XP, 35 or |
 | Ce qu’on voit du col | Cael | 10 | Le Patriarche | visiter les Ossements du Dragon et la Vigie du Sud | 1 000 XP, 40 or |
 
-Les 88 quêtes rapportent 101 642 XP, la moitié du chemin jusqu'au niveau 16. Règle pour le contenu
+Les 91 quêtes rapportent 102 142 XP, la moitié du chemin jusqu'au niveau 16. Règle pour le contenu
 futur, en fonction du niveau requis n : quête ordinaire = 18 × n², quête d'élite = 30 × n², livraison ou visite =
 10 × n² (11, 19 et 6 % de `xpToNext(n)`). Aux Ruines, la moitié : le niveau 16 est tout proche, l'or prend le relais.
 Exceptions réglées par la simulation : les livraisons d’introduction du village (« Bienvenue à Clairière-du-Vent »,
@@ -339,6 +343,10 @@ Trois fils ajoutés avec le grand monde : la **chaîne d'Isaure** aux Ruines (di
 rapportés au maire), le **Hameau du Gué** (neuf quêtes de niveaux 2 à 11 entre le village, le hameau et le bac) et les
 **lieux-dits** (huit quêtes « visiter », chacune avec la raison d'y aller). Un lieu situé dans une zone n'est demandé
 qu'à un niveau où cette zone est ouverte.
+
+La **chaîne du phare** (trois quêtes, niveaux 3 à 5, sans combat) relie Perrin, Rowan et Rémi : Perrin, son rapport
+rendu, confie une fiole d'huile pour Rémi au Hameau du Gué ; Rowan fait porter son croquis d'empreintes à Perrin ; Rémi
+envoie vérifier que la flamme tient toujours. « La route de l’ouest » vient après l'huile, et se fait du même voyage.
 
 Une fois le village rencontré, « Avis pour la lisière » (Edda) puis « Un colis pour l’éclaireur » (Mira) envoient le joueur
 chez Perrin, à l'avant-poste de la Lisière, sa première région. « Du sel pour l’auberge » l'emmène ensuite au hameau.
@@ -378,8 +386,9 @@ chez Perrin, à l'avant-poste de la Lisière, sa première région. « Du sel po
   quêtes rendues ; **200 pts** = contrat quotidien exclusif « Compagnon d'Edda » et titre associé.
 - Les contrats bonus s'ajoutent aux trois contrats ordinaires sans fermer leur genre ; ils se
   retirent comme les autres à minuit UTC. La réputation reste un état serveur en mémoire.
-- Les paliers s'entendent : Mira, Rowan, Bruni, Maëlle, Halvard et Odon ajoutent une phrase à leur accueil dès
-  25 points, Edda à 25, 50 et 200, Aldric à 100. Sans autre effet que le dialogue.
+- Les paliers s'entendent : Mira, Rowan, Bruni, Maëlle, Halvard, Odon, Perrin et Rémi ajoutent une phrase à leur
+  accueil dès 25 points (Rowan, Perrin et Rémi une seconde à 50), Edda à 25, 50 et 200, Aldric à 100. Sans autre effet
+  que le dialogue.
 
 ### Rencontres itinérantes : le colporteur égaré
 
