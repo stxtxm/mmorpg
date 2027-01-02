@@ -1,5 +1,9 @@
 # Notes de patch
 
+## 2027-01-02 · Le conseil ne cache plus le maire (#388)
+
+- Sur un téléphone tenu debout ou dans une petite fenêtre, les conseils des premiers pas ne s'affichent plus au milieu, en haut : le premier cachait le maire Aldric et son point d'exclamation, qu'il te disait pourtant de rejoindre.
+
 ## 2027-01-02 · La flamme que Perrin n’avouait pas (#379)
 
 - Rémi, le gardien du Phare du Ponant, s'est réfugié au Hameau du Gué. Perrin le savait, et n'en disait rien.

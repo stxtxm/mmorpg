@@ -25,16 +25,11 @@ gh pr list -R stxtxm/mmorpg                       # état réel
 gh pr checks <N> -R stxtxm/mmorpg                 # checks requis : « typecheck + build + tests », « typecheck Cloudflare worker »
 ```
 
-| PR | Branche | Contenu | État |
-|---|---|---|---|
-| #379 | `ai/issue-378` | Extension : Rémi le gardien du phare et trois quêtes | faire suivre « De l'huile pour la flamme » du rapport de Perrin (`requires: ['q-rapport-perrin']`, et dans son test) : sinon six quêtes s'offrent au niveau 3, un test le refuse. Un habitant de plus est un obstacle de plus : `npx vitest run tests/solids.test.ts -u` |
-| #382 | `ai/issue-381` | Quête « La reine sous l'eau » (Maëlle, niveau 12) | rien à adapter |
-| #384 | `ai/issue-383` | Bug : de l'herbe pousse dans les bâtiments du village | toujours vrai après #387 ; `CLEAR` y est devenu `TRODDEN` (`client/src/flora.ts`) |
-| #385 | `ai/issue-380` | Équilibrage : potions 15 % moins chères | sans doute inutile : 3,5 potions achetées par heure mesurées avec #387, pour 3 au moins |
+Aucune PR ouverte au 2027-01-02. Une PR du pipeline (`ai/issue-N`) attend le clic « Approve workflows to run », ou une poussée d'un compte humain sur sa branche.
 
-Ces quatre PR du pipeline datent d'avant #387 : le watchdog les reporte lui-même sur `master`, puis chacune attend le clic « Approve workflows to run ».
+Fusionnées le 2027-01-01, dans l'ordre : #364 (médaille des Crêtes), #368 (Edda), #359 (primes de Rowan), #361 (jardin), #358 (foyer), #371 (le grand monde, qui les reprend toutes), #375 (les graines de Sylvie). Le 2027-01-02 : #386 (budget des modèles), #387 (un monde solide et une vraie arrivée), #384 (l'herbe de la forge), #382 (la reine sous l'eau), #379 (Rémi, le gardien du phare), #388 (le conseil sur téléphone). Fermées sans fusion : #369 et #370, qui n'amélioraient pas assez l'indicateur visé (règle 7 de la revue), #376 et #377, que #387 remplace, #385 (potions moins chères), dont l'indicateur était déjà revenu dans sa fourchette.
 
-Fusionnées le 2027-01-01, dans l'ordre : #364 (médaille des Crêtes), #368 (Edda), #359 (primes de Rowan), #361 (jardin), #358 (foyer), #371 (le grand monde, qui les reprend toutes), #375 (les graines de Sylvie). Le 2027-01-02 : #386 (budget des modèles), #387 (un monde solide et une vraie arrivée). Fermées sans fusion : #369 et #370, qui n'amélioraient pas assez l'indicateur visé (règle 7 de la revue), #376 et #377, que #387 remplace.
+À suivre en équilibrage : avec #379, la simulation solo dépasse de peu trois fourchettes (niveau 4 : 7,27 min pour 7,2 ; niveau 6 : 13,8 pour 13,5 ; part des quêtes : 46 % pour 45 %). Essayé sur une heure simulée : « La flamme tient encore » et « La route de l'ouest » au niveau 6 (360 XP) ramènent le niveau 6 à 13,1. Changer l'XP de l'huile et du croquis ne change rien au niveau 4.
 
 **Qui fusionne** : le propriétaire, ou un agent à qui il le demande explicitement. Jamais sans les checks requis verts. Fusion en **squash** (convention du dépôt et du pipeline). Après chaque fusion, les PR suivantes peuvent être en retard ou en conflit : `git merge origin/master` dans leur branche, résoudre, `npm run ci`, pousser, attendre les checks.
 
