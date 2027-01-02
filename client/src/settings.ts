@@ -22,7 +22,7 @@ export interface QualityPreset {
   view: number;           // distance de vue (u) : plan lointain, brouillard et ciel vont ensemble
   cell: number;           // maille du terrain (u)
   treeRange: number;      // distance d'affichage des arbres (u)
-  treeDensity: number;    // 1 = forêt pleine
+  undergrowth: number;    // 1 = sous-bois plein
   grass: number;          // touffes d'herbe par cellule de 6 u autour du joueur
   atlas: number;          // côté d'une case de l'atlas végétal (px)
   shadowMap: number;      // taille de la shadow map
@@ -31,13 +31,14 @@ export interface QualityPreset {
 
 // Presets réglés par la MESURE (docs/PERF_SYNC.md) : le coût suit d'abord les pixels rendus (hardware scaling), puis les
 // ombres portées, puis la végétation (découpe alpha). La distance de vue change ce que l'on voit, `treeRange` ce que ça coûte.
+// En bas, aucun arbre ne manque (on s'y cogne) : ils se montrent d'un peu moins loin, pour le même nombre à dessiner.
 // `dprCap` : mesuré, un écran HiDPI rendait jusqu'ici à 1× CSS (flou) ; on rend
 // maintenant entre 1× et `dprCap`× la taille CSS selon le preset, pour que la
 // netteté coûte ce que le preset peut se permettre.
 export const QUALITY_PRESETS: Record<Quality, QualityPreset> = {
-  low: { scale: 1.6, dprCap: 1, antialias: false, view: 190, cell: 3, treeRange: 110, treeDensity: 0.7, grass: 10, atlas: 128, shadowMap: 512, halo: 0.5 },
-  medium: { scale: 1.15, dprCap: 1.35, antialias: true, view: 260, cell: 2, treeRange: 165, treeDensity: 1, grass: 40, atlas: 128, shadowMap: 1024, halo: 0.85 },
-  high: { scale: 1, dprCap: 1.5, antialias: true, view: 330, cell: 1.5, treeRange: 225, treeDensity: 1, grass: 80, atlas: 256, shadowMap: 1536, halo: 1.25 },
+  low: { scale: 1.6, dprCap: 1, antialias: false, view: 190, cell: 3, treeRange: 92, undergrowth: 0.7, grass: 10, atlas: 128, shadowMap: 512, halo: 0.5 },
+  medium: { scale: 1.15, dprCap: 1.35, antialias: true, view: 260, cell: 2, treeRange: 165, undergrowth: 1, grass: 40, atlas: 128, shadowMap: 1024, halo: 0.85 },
+  high: { scale: 1, dprCap: 1.5, antialias: true, view: 330, cell: 1.5, treeRange: 225, undergrowth: 1, grass: 80, atlas: 256, shadowMap: 1536, halo: 1.25 },
 };
 
 /**

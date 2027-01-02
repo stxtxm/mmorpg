@@ -8,8 +8,10 @@
     <meta name="theme-color" content="#120c07" />
     <title>Clairière-du-Vent</title>
     <meta name="description" content="MMORPG d’heroic-fantasy dans le navigateur : une île, un village et sept zones de chasse. Au clavier ou au doigt." />
-    <link rel="icon" href="./icons/icon.svg" type="image/svg+xml" />
-    <link rel="apple-touch-icon" href="./icons/icon-192.png" />
+    <link rel="icon" href="./icons/embleme-192.png" sizes="192x192" type="image/png" />
+    <link rel="icon" href="./icons/embleme.svg" sizes="any" type="image/svg+xml" />
+    <!-- iOS peint la transparence en noir et arrondit lui-même : il lui faut le fond plein de l’icône masquable. -->
+    <link rel="apple-touch-icon" href="./icons/embleme-maskable-512.png" />
     <style>
       :root { color-scheme: dark; }
       html, body { margin: 0; height: 100%; overflow: hidden; background: #120c07; }
@@ -34,7 +36,7 @@
   <body>
     <canvas id="renderCanvas" aria-label="Zone de jeu 3D. Contrôles clavier : Z Q S D ou flèches pour bouger, Espace pour attaquer, Échap pour le menu. Mobile : joystick à gauche, bouton d'attaque à droite."></canvas>
     <div id="hud-root"></div>
-    <div id="mmo-loading"><b>Clairière-du-Vent</b><i aria-hidden="true"></i><span role="status">Chargement du jeu…</span></div>
+    <div id="mmo-loading"><img src="./icons/embleme.svg" width="112" height="112" alt="" /><b>Clairière-du-Vent</b><i aria-hidden="true"></i><span role="status">Chargement du jeu…</span></div>
     <noscript><style>#mmo-loading { display: none; }</style>Ce jeu nécessite JavaScript.</noscript>
     <script type="module" src="/src/main.ts"></script>
   </body>

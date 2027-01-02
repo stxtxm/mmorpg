@@ -725,6 +725,7 @@ describe('run-opencode.sh avec un faux opencode (stub PATH)', () => {
       'case "$MODEL" in',
       '  *quota-model*) echo "Error: Sign up for free to continue and explore 500 other models."; exit 1 ;;',
       '  *slow-model*) echo "thinking slowly"; sleep 30; exit 0 ;;',
+      '  *slow-*) echo "thinking slowly"; sleep 30; exit 0 ;;',
       '  *writer-model*) echo "VERDICT: APPROVE" > "$STUB_OUT"; echo "sortie écrite"; exit 0 ;;',
       '  *chatty-model*) echo "> build · chatty"; echo "Relu : rien à redire."; echo "VERDICT: APPROVE"; exit 0 ;;',
       '  *shell-model*) echo "> build · shell"; echo -e "\\033[0m\\$ \\033[0mcat diff.patch"; echo "VERDICT: APPROVE"; exit 0 ;;',
@@ -824,6 +825,35 @@ describe('run-opencode.sh avec un faux opencode (stub PATH)', () => {
     run('a/empty-output'); // Le repli explicite « aucune proposition » reste autorisé.
     expect(meta().model).toBe('a/empty-output');
   }, 60_000);
+
+  it('chaque modèle de la chaîne garde une part du budget : aucun modèle expédié en quelques secondes', () => {
+    const s = makeStub();
+    // Trois modèles lents, budget de 40 s, part plancher de 10 s : les trois doivent être tentés
+    // avec au moins leur part. Sans réserve (avant le correctif du run 53174788864), le premier
+    // prenait tout le budget et la chaîne s'arrêtait après lui.
+    let out = '';
+    try {
+      out = execFileSync('bash', [resolve(root, 'scripts/ai/run-opencode.sh'), s.prompt], {
+        cwd: s.dir,
+        env: envFor(s, {
+          OPENCODE_MODELS: 'other/slow-a:free other/slow-b:free other/slow-c:free',
+          OPENCODE_TIMEOUT_MIN: '2',
+          OPENCODE_MIN_SHARE_S: '10',
+          OPENCODE_BUDGET_S: '40',
+        }),
+        encoding: 'utf8',
+      });
+    } catch (e) {
+      out = String((e as { stdout?: string }).stdout ?? '');
+    }
+    const timeouts = [...out.matchAll(/modèle (\d)\/(\d), timeout (\d+)s/g)].map((m) => Number(m[3]));
+    // Les trois modèles ont été tentés et chacun a eu au moins sa part (10 s), pas 3 s.
+    expect(timeouts).toHaveLength(3);
+    for (const t of timeouts) expect(t).toBeGreaterThanOrEqual(10);
+    expect(readFileSync(s.stubLog, 'utf8').trim().split('\n')).toEqual([
+      'other/slow-a:free', 'other/slow-b:free', 'other/slow-c:free',
+    ]);
+  }, 120_000);
 
   it('budget global : la tentative en cours est tuée au budget, pas au timeout du job', () => {
     const s = makeStub();

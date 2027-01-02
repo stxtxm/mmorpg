@@ -15,7 +15,7 @@ import { VertexData } from '@babylonjs/core/Meshes/mesh.vertexData';
 import { VertexBuffer } from '@babylonjs/core/Buffers/buffer';
 // Effet de bord requis par createInstance (docs/ARCHITECTURE.md, « Imports Babylon.js »).
 import '@babylonjs/core/Meshes/instancedMesh';
-import { damp, pushSample, sampleSnapshot, INTERP_DELAY_V2_MS, type Snapshot } from './net/sync';
+import { damp, pushSample, sampleSnapshot, INTERP_DELAY_V2_MS, type Body, type Snapshot } from './net/sync';
 import { SLAM_WINDUP_MS, type MobView, type NpcView } from './protocol';
 import { buildUniqueMobModel, createMobSharedAssets, type UniqueMobModel } from './mob-models';
 import { buildQuestMarkers3D, createUniqueNpcModel, type UniqueNpcModel } from './npc-models';
@@ -119,6 +119,8 @@ export interface MobSystem {
   spawning(): boolean;
   nearest(x: number, z: number, maxDist?: number): { id: string; x: number; z: number; dist: number } | null;
   positionOf(id: string): Vector3 | null;
+  /** Monstres vivants affichés, que le joueur contourne. */
+  bodies(): Body[];
   flash(id: string): void;
   /** Recul visuel : le monstre est repoussé de (dx, dz) à l'affichage, sans changer sa position serveur. */
   kick(id: string, dx: number, dz: number): void;
@@ -369,6 +371,7 @@ export function createMobSystem(scene: Scene, groundY: GroundY, slamOf: (type: s
     spawning: () => pendingSpawns.size > 0,
     nearest,
     positionOf: (id) => { const a = actors.get(id); return a && !a.dead ? a.root.position.clone() : null; },
+    bodies: () => [...actors.values()].filter((a) => !a.dead).map((a) => ({ x: a.root.position.x, z: a.root.position.z, r: 0.95 * a.size.x })),
     flash: (id) => { const a = actors.get(id); if (a) a.flashUntil = performance.now() + 140; },
     kick: (id, dx, dz) => {
       const a = actors.get(id);

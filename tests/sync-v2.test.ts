@@ -152,6 +152,20 @@ describe('prédiction v2 face au moteur', () => {
     expect(dist(r.predicted, r.server)).toBeLessThan(ROUNDING);
   });
 
+  it('contre les murs du village : l’écran reste avec le serveur, qui répond tant qu’une direction est tenue', () => {
+    let held = STILL, until = 0, s = 3; // un cap au hasard, changé toutes les 0,5 à 1,5 s : murs, poteaux, meubles et coins
+    const pick = (): number => (s = (s * 16807) % 2147483647) / 2147483647;
+    const r = play({
+      seconds: 90, up: () => 40, down: () => 40, start: () => ({ x: 0, z: 5 }),
+      keys: (t) => {
+        if (t >= until) { const a = pick() * 2 * Math.PI; held = { x: Math.cos(a), z: Math.sin(a) }; until = t + 500 + pick() * 1000; }
+        return held;
+      },
+    });
+    expect(Math.max(...r.errors)).toBeLessThan(0.1); // 0,38 quand le serveur fait de plus longs pas que l'écran
+    expect(r.errors.length).toBeGreaterThan(880); // dix blocs `me` par seconde, même arrêté net par un mur
+  });
+
   it('mort puis réapparition : historique vidé, recalage d’un coup au village, la touche encore tenue repart', () => {
     // Un sanglier loin du village : le joueur (1 PV, la régénération en rend 6 par seconde) l'attaque, la riposte le tue.
     const r = play({

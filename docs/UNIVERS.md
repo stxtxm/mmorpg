@@ -52,14 +52,16 @@ finit à la mer.
 - **La brume change ce qui la respire.** Ysolde l'étudie : l'essence des loups de brume est du brouillard devenu
   solide ; la nuit, ses flacons bougent vers le nord. L'obélisque des Vents s'éclaire quand le vent vient de Valombre.
   Mais elle n'est pas partie avec le roi : elle vient de plus loin.
-- **Quelque chose déplace les bêtes.** Bois, Landes, Falaises, Marais, Crêtes : chaque avant-poste tenu
-  envoie un avertissement au suivant, et un rapport à Aldric. Personne n'a encore dit pourquoi.
+- **Quelque chose déplace les bêtes**, depuis le printemps. Bois, Landes, Falaises, Marais, Crêtes : chaque avant-poste
+  tenu envoie un avertissement au suivant, et un rapport à Aldric. Personne n'a encore dit pourquoi.
+- **Le joueur arrive à pied, par la route du sud**, parce qu'Aldric a fait passer le mot qu'il cherche des bras. D'où il
+  vient, personne ne le demande (prologue : `PROLOGUE`, `client/src/hud.ts`).
 - **L'île a eu plus de monde.** Les Ormeaux sont partis en courant, une nuit d'automne. La Marie-Grise s'est échouée ;
   la sœur d'Odon devait être à bord, et les lettres sont illisibles. Le dernier bac du ponton des Adieux a emmené le mari
   de Jehanne : les fleurs sont d'elle.
-- **La flamme du Phare du Ponant a un gardien.** Rémi la tient depuis trois hivers, réfugié au Hameau du Gué quand
-  l'eau est montée trop vite autour des cabanes ; il doit la vie à Perrin, qui l'a tiré du Vif autrefois. Perrin le
-  savait et a laissé croire que personne n'y vivait pour tenir sa promesse, trouvant que Rémi s'entête.
+- **Le Phare du Ponant avait un gardien.** Rémi l'a quitté il y a trois hivers, quand l'eau est montée trop vite autour
+  des cabanes, et vit depuis au Hameau du Gué ; il doit la vie à Perrin, qui l'a tiré du Vif autrefois. Perrin le savait
+  et n'en disait rien, pour tenir sa promesse ; il trouve que Rémi s'entête. La flamme, elle, brûle encore.
 - **Rowan a relevé des empreintes près des Cabanes du Couchant** : quatre pattes, pas de sabot. Il pense que Perrin
   enjolive le danger. L'eau est montée anormalement autour des cabanes, mais ce qui a fait fuir les pêcheurs reste ouvert.
 
@@ -74,13 +76,14 @@ est établi ».
 | D'où vient la brume | les flacons d'Ysolde vont vers le nord ; Isaure a ouvert un cahier neuf | sa source, au-delà de Valombre |
 | Mine de Fer-Noir | « ce n'est pas le vent » ; Bruni ira avec une masse, et sans lampe | ce qui souffle les lampes, et le minerai qui lui manque |
 | Ferme des Ormeaux | la table mise, la porte ouverte, des traces de loup de brume ; une lampe à la fenêtre | où ils sont, et ce qu'ils ont entendu |
+| Phare du Ponant | Rémi a laissé la flamme seule depuis trois hivers, et elle brûle encore | qui la nourrit |
 | Cabanes du Couchant | des pêcheurs jamais loin, ni jamais là ; des traces à quatre pattes dans la vase, pas de sabot ; l'eau est montée trop vite | ce qui les fait fuir |
 | Épave de la Marie-Grise | Odon garde la chaise de sa sœur au coin du feu | si elle était à bord |
 | Vigie du Sud | une autre île ; Cael a tourné sa chaise vers le sud | son nom, et qui y vit |
 | Ossements du Dragon | vingt pas du crâne à la queue ; les bergers détournent les yeux | ce qui l'a tué |
 | Cercle des Anciens | neuf pierres debout, une couchée | qui l'a renversée |
 | Arbre aux Lanternes | la dernière lanterne, au bout de la branche, n'a pas de nom | à qui elle est |
-| Statue engloutie | une reine de pierre, son diadème pour perchoir | son lien avec Valombre |
+| Statue engloutie | une reine de pierre, son diadème pour perchoir ; Maëlle y lit la hauteur de l'eau | son lien avec Valombre |
 | Arche de Givre, Sources fumantes | la même porte chaque hiver ; une eau qui soigne tout, sauf l'ennui | personne n'y envoie encore le joueur |
 
 ## Personnages
@@ -102,7 +105,7 @@ est établi ».
 | **Isaure**, chroniqueuse | Ruines | voix basse, exacte, humour noir | recopier les noms des morts de Valombre |
 | **Odon**, aubergiste | Gué | rond, généreux, entend passer toute la route | sa soupe, son cidre du Vieux Verger, la chaise vide de sa sœur |
 | **Jehanne**, meunière | Gué | parle en travaillant, pas de temps pour les curieux ; tendre par accident | le grain de la vallée ; son mari, parti par le dernier bac |
-| **Rémi**, gardien du phare | Gué | sec, sur la défensive, ne dit pas tout | la flamme du Phare du Ponant qu'il tient depuis trois hivers ; les cabanes vides |
+| **Rémi**, gardien du phare | Gué | sec, sur la défensive, ne dit pas tout | la flamme du Phare du Ponant, qu'il a laissée seule ; les cabanes vides |
 
 **Liens.** Aldric et ses avant-postes (ordres, rapports). Tomas → Ysolde → Cael → Maëlle → Halvard : la chaîne
 des avertissements. Ysolde et Mira (herbes), Ysolde et Cael (baume), Cael et Bruni (pointes), Bruni et Rowan

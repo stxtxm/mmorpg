@@ -767,10 +767,10 @@ scalp(r, 0.03, p.hair);
       for (const s of SIDES) bracer(r, s, p.leather, p.leatherDark, -0.52, -0.36);
       // Chapeau ciré à bord court
       hairUnder(r, 0, 0.74);
-      const hat = r.node(head, 0, 0.68 * u, -0.02 * u, -0.05);
-      brim(r, hat, 0.34 * u, 0.78 * u, (t) => (-0.1 + 0.04 * Math.cos(2 * t)) * u, tar, p.leatherDark, p.leatherDark);
-      r.at(loft([[0, -0.02 * u, 0, 0.36 * u, 0.4 * u], [0, 0.12 * u, 0, 0.33 * u, 0.37 * u], [0, 0.28 * u, -0.01 * u, 0.24 * u, 0.28 * u], [0, 0.32 * u, -0.02 * u, 0.08 * u, 0.12 * u]], 12), hat, 0, 0, 0, tar);
-      r.at(loft([[0, 0.0, 0, 0.365 * u, 0.405 * u], [0, 0.04 * u, 0, 0.38 * u, 0.42 * u], [0, 0.08 * u, 0, 0.36 * u, 0.4 * u]], 12), hat, 0, 0, 0, p.accent);
+      const hat = r.node(head, 0, 0.72 * u, -0.02 * u, -0.05);
+      brim(r, hat, 0.36 * u, 0.78 * u, (t) => (-0.1 + 0.04 * Math.cos(2 * t)) * u, tar, p.leatherDark, p.leatherDark);
+      r.at(loft([[0, -0.03 * u, 0, 0.38 * u, 0.43 * u], [0, 0.14 * u, 0, 0.37 * u, 0.41 * u], [0, 0.27 * u, -0.01 * u, 0.31 * u, 0.34 * u], [0, 0.33 * u, -0.01 * u, 0.16 * u, 0.18 * u]], 12), hat, 0, 0, 0, tar);
+      r.at(loft([[0, 0.0, 0, 0.385 * u, 0.435 * u], [0, 0.05 * u, 0, 0.4 * u, 0.45 * u], [0, 0.1 * u, 0, 0.375 * u, 0.425 * u]], 12), hat, 0, 0, 0, p.accent);
       // Barbe salée courte
       buildBeard(r, p.hair, p.hair, 0.28, false);
       // Fiole d'huile à la ceinture

@@ -12,11 +12,12 @@ import { BIOME_IDS, biomeMix, type BiomeId } from './biomes';
 import type { SkyState } from './daynight';
 import { buildHalos, decorKit, mason, type Mason } from './decor';
 import { createFlora } from './flora';
-import { HAMLETS, SOLIDS } from './geography';
+import { HAMLETS } from './geography';
 import { SITES, type Site } from './places';
 import { QUALITY_PRESETS, type Quality, type QualityPreset } from './settings';
 import { focusPoint } from './shader-patch';
 import { createSky } from './sky';
+import { FOOTPRINTS } from './solids-data';
 import { createTerrain, type TerrainTile } from './terrain';
 import { buildHamlet, buildVillage } from './village';
 
@@ -91,9 +92,9 @@ export function createWorld(scene: Scene, opts: WorldOptions): World {
   if (scene.activeCamera) scene.activeCamera.maxZ = q.view;
 
   const terrain = createTerrain(scene, { seed: WORLD_SEED, cell: q.cell, reducedMotion });
-  const flora = createFlora(scene, { seed: WORLD_SEED, terrain, treeRange: q.treeRange, treeDensity: q.treeDensity, grassPerCell: q.grass, atlas: q.atlas, reducedMotion });
+  const flora = createFlora(scene, { seed: WORLD_SEED, terrain, treeRange: q.treeRange, undergrowth: q.undergrowth, grassPerCell: q.grass, atlas: q.atlas, reducedMotion });
   const sky = createSky(scene, { radius: q.view * 0.97, reducedMotion });
-  for (const s of SOLIDS) terrain.shade(s.x, s.z, s.r + 1.6, 0.6);
+  for (const [x, z, w, d = w] of Object.values(FOOTPRINTS).flat()) if (w * d > 0.7) terrain.shade(x, z, Math.sqrt(w * d) + 1.6, 0.6); // pied des maisons et des monuments
   const shadows = sun && createShadows(sun, q);
   for (const m of [...flora.casters, ...(opts.hero ?? [])]) shadows?.addShadowCaster(m, false);
 
@@ -206,6 +207,7 @@ export function createWorld(scene: Scene, opts: WorldOptions): World {
       const haze: [number, number, number] = [s.fogColor[0] * mood[0], s.fogColor[1] * mood[1], s.fogColor[2] * mood[2]];
       scene.fogDensity = fogDensity * mood[3];
       scene.fogColor.set(...haze);
+      scene.clearColor.set(...haze, 1); // vu de haut, entre la fin du terrain et le bas du dôme
       sky.apply({ ...s, fogColor: haze });
       kit.night.v = s.night;
       const on = kit.halo.alpha > 0 && s.night > 0.18;

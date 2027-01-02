@@ -37,12 +37,8 @@ export default defineConfig({
       // Pas d'injection auto : on enregistre via virtual:pwa-register dans main.ts
       // pour bénéficier du vrai autoUpdate (reload quand un nouveau SW prend la main).
       injectRegister: null,
-      includeAssets: [
-        'icons/icon.svg',
-        'icons/icon-192.png',
-        'icons/icon-512.png',
-        'icons/icon-maskable-512.png',
-      ],
+      // Les PNG (300 Ko) ne servent qu'au système, à l'installation : rien à garder hors ligne.
+      includeManifestIcons: false,
       manifest: {
         name: 'Clairière-du-Vent',
         short_name: 'Clairière',
@@ -58,16 +54,16 @@ export default defineConfig({
         scope: '.',
         categories: ['games'],
         icons: [
-          { src: 'icons/icon-192.png', sizes: '192x192', type: 'image/png' },
-          { src: 'icons/icon-512.png', sizes: '512x512', type: 'image/png' },
-          { src: 'icons/icon-maskable-512.png', sizes: '512x512', type: 'image/png', purpose: 'maskable' },
-          { src: 'icons/icon.svg', sizes: 'any', type: 'image/svg+xml' },
+          { src: 'icons/embleme-192.png', sizes: '192x192', type: 'image/png' },
+          { src: 'icons/embleme-512.png', sizes: '512x512', type: 'image/png' },
+          { src: 'icons/embleme-maskable-512.png', sizes: '512x512', type: 'image/png', purpose: 'maskable' },
+          { src: 'icons/embleme.svg', sizes: 'any', type: 'image/svg+xml' },
         ],
       },
       workbox: {
         navigateFallback: 'index.html',
         cleanupOutdatedCaches: true,
-        globPatterns: ['**/*.{js,css,html,ico,png,svg,webp,json,woff2}'],
+        globPatterns: ['**/*.{js,css,html,svg,webp,json,woff2}'],
         // Plus gros fichier précaché ≈ 2,2 Mo (chunk principal, imports profonds Babylon). Au-delà de la
         // limite, vite-plugin-pwa fait échouer le build : filet contre un retour du barrel (7,4 Mo).
         maximumFileSizeToCacheInBytes: 3 * 1024 * 1024,

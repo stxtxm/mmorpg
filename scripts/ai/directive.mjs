@@ -6,7 +6,7 @@ import { execFileSync } from 'node:child_process';
 import { appendFileSync, readFileSync } from 'node:fs';
 import { registerHooks } from 'node:module';
 import { pathToFileURL } from 'node:url';
-import { isProtectedPath, originalOf } from './merge-guard.mjs';
+import { isGenerated, isProtectedPath, originalOf } from './merge-guard.mjs';
 import { apiAll, isTrusted } from './trust.mjs';
 
 const SRC = new URL('../../server/src/', import.meta.url).href;
@@ -184,7 +184,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
       if (path) churn.set(path, (churn.get(path) ?? 0) + (Number(added) || 0) + (Number(removed) || 0));
     }
     // Un module partagé n'est audité que dans `server/src` ; un chemin protégé n'est pas corrigé par un agent.
-    const files = git('ls-files', 'server/src/*.ts', 'client/src/*.ts').split('\n').filter((p) => p && !isProtectedPath(p) && originalOf(p) === p)
+    const files = git('ls-files', 'server/src/*.ts', 'client/src/*.ts').split('\n').filter((p) => p && !isProtectedPath(p) && !isGenerated(p) && originalOf(p) === p)
       .map((path) => ({ path, lines: readFileSync(path, 'utf8').split('\n').length, churn: churn.get(path) ?? 0 }));
     const { path, lines, churn: moved } = pickAudit(files, day);
     console.log(`# Audit du jour : \`${path}\`\n\n- ${lines} lignes, ${moved} modifiées depuis quatorze jours.\n- Derniers commits qui l'ont touché :\n${git('log', '-8', '--format=  - %h %ad %s', '--date=short', '--', path).trimEnd()}`);

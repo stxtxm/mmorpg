@@ -12,11 +12,12 @@ import {
   type QuestView, type ServerBoss, type ServerPlayer, type ServerToClient, type ToastKind,
 } from './protocol.js';
 import { POIS, type Poi } from './geography.js';
-import { applyMove, clamp, clampWorld, facingRot, finite, SPEED, TICK_HZ, WORLD_RADIUS } from './movement.js';
-import { applyBuildHome, collectionView, homeCatalog, homeView, retroCollectionLog, sanitizeCollectionLog, sanitizeHome, updateCollectionLog, HOME_BUILD_ACTION, HOME_PREFIX, type CollectionEvent, type CollectionLog, type HomeState } from './gameplay.js';
+import { applyMove, clamp, clampWorld, facingRot, finite, skirt, SPEED, TICK_HZ, WORLD_RADIUS, type Vec2 } from './movement.js';
+import { LEVEL_NEWS, applyBuildHome, collectionView, homeCatalog, homeView, retroCollectionLog, sanitizeCollectionLog, sanitizeHome, updateCollectionLog, HOME_BUILD_ACTION, HOME_PREFIX, type CollectionEvent, type CollectionLog, type HomeState } from './gameplay.js';
 import { zoneProgress } from './zones.js';
 import { SHORTCUT_CHANNEL_MS, SHORTCUT_PREFIX, shortcutById, shortcutEndNear, shortcutOther, shortcutRefusal, type ShortcutEnd } from './shortcuts.js';
 import { RateLimiter } from './ratelimit.js';
+import { freeSpot } from './solids.js';
 import {
   ABILITY, BOSS_WINDUP_MS, CLEAVE_RADIUS, CLEAVE_RATIO, MAX_LEVEL, REGEN_DELAY_MS, REGEN_RATIO, RESPAWN_MS, awardXp, canRespawn, canStartStrike,
   deathFee, dist, hitsAtImpact, killShares, leaderboard, makeBoss, maxHpForLevel, rollHit, xpFactor, xpReward, xpToNext,
@@ -356,6 +357,8 @@ interface Player {
   dirty: boolean;
   /** Anti-blocage des bots : position au début du pas et durée passée à pousser sans bouger. */
   fromX: number; fromZ: number; stuckMs: number;
+  /** Écart au cap d'un bot qui contourne un obstacle (`skirt`). */
+  turn: number;
   brain?: {
     memory: BotMemory; stats: BotStats; balance: BotBalance;
     /** Non sauvegardés : instant de la dernière décision ; duel en cours (monstre engagé à pleine vie). */
@@ -589,6 +592,8 @@ export class GameEngine {
     }
     p.key = hello.key;
     p.dirty = dirty;
+    // Un nouveau venu arrive par la route du sud : il voit le village avant d'y entrer.
+    if (p.key && !saved) { p.x = 0; p.z = 20; }
     // Rétroactivité : profil ancien sans journal -> pré-rempli à la volée (déterministe). Pas marqué dirty :
     // il sera sauvegardé au prochain changement ou à la déconnexion.
     // (saved && !saved.collectionLog) => collectionLog calculé dans makePlayer.
@@ -785,12 +790,14 @@ export class GameEngine {
     this.mobZones = null; // les mobs bougent : zones à recalculer à la prochaine décision de bot
     this.wake(now);
     const hits: DamageEvent[] = [];
+    const crowd: Vec2[] = this.mobs.filter((m) => m.state !== 'dead');
+    for (const p of this.players.values()) if (p.deadUntil <= 0) crowd.push(p);
     for (let i = 0; i < this.mobs.length; i += 1) {
       const mob = this.mobs[i];
       if (mob.state === 'idle' && !mob.targetId && this.awake[cellOf(mob.z) * CELLS + cellOf(mob.x)] === 0) continue;
       // stepMob ne lit que la cible du mob : inutile de lui passer tous les joueurs.
       const t = mob.targetId ? this.players.get(mob.targetId) : undefined;
-      const r = stepMob(mob, t && t.deadUntil <= 0 ? [{ id: t.id, x: t.x, z: t.z, dead: false }] : [], now, dt, this.opts.rng);
+      const r = stepMob(mob, t && t.deadUntil <= 0 ? [{ id: t.id, x: t.x, z: t.z, dead: false }] : [], now, dt, this.opts.rng, undefined, crowd);
       this.mobs[i] = r.mob;
       if (t && r.mob.targetId) t.lastThreatAt = now; // encore poursuivi : pas de régénération
       if (!r.attack) continue;
@@ -843,12 +850,13 @@ export class GameEngine {
 
   private move(p: Player, dt: number): void {
     if (p.dx === 0 && p.dz === 0) return;
-    const after = applyMove(p, p.dx, p.dz, dt, SPEED, WORLD_RADIUS, lockedAtFrom(ZONES, p.unlocked, p.x, p.z));
-    if (after.x === p.x && after.z === p.z) return;
-    const rot = facingRot(p.dx, p.dz);
-    if (!Number.isNaN(rot)) p.rot = rot;
-    p.x = after.x;
-    p.z = after.z;
+    const locked = lockedAtFrom(ZONES, p.unlocked, p.x, p.z);
+    const go = (dx: number, dz: number): Vec2 => applyMove(p, dx, dz, dt, SPEED, WORLD_RADIUS, locked);
+    const { x, z } = p;
+    // Un bot vise droit devant lui : à lui de contourner, quand un humain glisse le long du mur.
+    Object.assign(p, p.brain ? skirt(p, p.dx, p.dz, Math.min(1, Math.hypot(p.dx, p.dz)) * SPEED * dt, p.turn, go) : go(p.dx, p.dz));
+    if (p.x === x && p.z === z) return;
+    p.rot = p.brain ? facingRot(p.x - x, p.z - z) : facingRot(p.dx, p.dz);
     if (p.recallUntil > 0) this.cancelRecall(p, 'déplacement');
     if (p.shortcut) this.cancelShortcut(p, 'déplacement');
     this.discover(p);
@@ -887,8 +895,7 @@ export class GameEngine {
   private completeShortcut(p: Player, now: number): void {
     const to = p.shortcut!.to;
     p.shortcut = undefined;
-    p.x = to.x;
-    p.z = to.z;
+    Object.assign(p, freeSpot(to.x, to.z));
     p.dx = 0;
     p.dz = 0;
     p.teleportReadyAt = now + WAYPOINT_COOLDOWN_MS;
@@ -1314,7 +1321,7 @@ export class GameEngine {
       p.maxHp = maxHpForLevel(p.level, p.gear.armor);
       // Un contributeur mort est récompensé lui aussi : il reste à 0 PV et se relèvera au village.
       if (p.deadUntil <= 0) p.hp = p.maxHp;
-      this.toast(p, 'level', `Niveau ${p.level} atteint ! PV maximum ${p.maxHp}.`);
+      this.toast(p, 'level', `Niveau ${p.level} atteint ! PV maximum ${p.maxHp}. ${LEVEL_NEWS[p.level] ?? ''}`.trimEnd());
     }
   }
 
@@ -1483,8 +1490,7 @@ export class GameEngine {
     if (refusal) { this.toast(p, 'danger', refusal); return; }
     if (p.recallUntil > 0) this.cancelRecall(p, 'téléport waypoint');
     const c = zoneCenter(zone!);
-    p.x = c.x;
-    p.z = c.z;
+    Object.assign(p, freeSpot(c.x, c.z));
     p.dx = 0;
     p.dz = 0;
     p.teleportReadyAt = now + WAYPOINT_COOLDOWN_MS;
@@ -1831,8 +1837,7 @@ export class GameEngine {
     const day = dayIndex(now);
     const { quests, items } = purgeDailies(profile?.quests ?? [], profile?.items ?? {}, day);
     const explored = decodeBits(profile?.explored, GRID_BYTES);
-    const x = profile?.x ?? VILLAGE_CENTER.x;
-    const z = profile?.z ?? VILLAGE_CENTER.z;
+    const { x, z } = freeSpot(profile?.x ?? VILLAGE_CENTER.x, profile?.z ?? VILLAGE_CENTER.z);
     const collectionLog = profile?.collectionLog ?? retroCollectionLog(items, quests, Object.fromEntries(ZONES.map((zz) => [zz.id, Math.round(zoneProgress(GRID, explored, zz.id) * 100)])), gear);
     return {
       id, name, x, z, rot: 0, ackSeq: 0, dx: 0, dz: 0, movedAt: now, ackMs: 0,
@@ -1850,7 +1855,7 @@ export class GameEngine {
       explored, unlocked: unlockedZones(GRID, explored), cell: -1, lastChatAt: 0, lastWarnAt: 0, collectionLog,
       garden: sanitizeGarden(profile?.garden),
       home: sanitizeHome(profile?.home),
-      dirty: false, fromX: x, fromZ: z, stuckMs: 0,
+      dirty: false, fromX: x, fromZ: z, stuckMs: 0, turn: 0,
     };
   }
 
@@ -2016,8 +2021,9 @@ export class GameEngine {
     const head = `${round2(p.x)},${round2(p.z)},${p.ackSeq}`;
     const toNext = p.level >= MAX_LEVEL ? 0 : xpToNext(p.level); // 0 = niveau maximal, comme `pub`
     const tail = `${hp},${p.maxHp},${p.level},${p.xp},${toNext},${Math.max(0, Math.round(p.iframesUntil - now))},${Math.max(0, Math.round(p.deadUntil - now))}`;
-    // `ackMs` change à chaque tick : il ne suffit pas à justifier un envoi.
-    if (head + tail !== view.me) {
+    // `ackMs` change à chaque tick : il ne suffit pas à justifier un envoi. Une direction tenue, si : arrêté net par un mur
+    // que son écran n'a pas vu (ancien client, foulée d'une autre longueur), le joueur doit l'apprendre.
+    if (head + tail !== view.me || p.dx || p.dz) {
       view.me = head + tail;
       body += `,"me":[${head},${Math.round(p.ackMs)},${tail}]`;
     }

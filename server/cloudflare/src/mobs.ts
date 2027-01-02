@@ -8,7 +8,9 @@
 
 import { VILLAGE_SAFE_RADIUS, ZONES } from './gameplay.js';
 import { CAMPS, WORLD_RADIUS, type Camp } from './geography.js';
+import { skirt, type Vec2 } from './movement.js';
 import { SLAM_WINDUP_MS } from './protocol.js';
+import { freeSpot, pushOut } from './solids.js';
 import { pointInPolygon } from './zones.js';
 
 export interface MobDrop { item: string; chance: number; count: number; }
@@ -44,7 +46,7 @@ export const MOB_TYPES: Record<string, MobTypeDef> = {
   sanglier: {
     type: 'sanglier', name: 'Sanglier des bois', level: 2, maxHp: 120, damage: 2, speed: 3.1, aggroRange: 0,
     attackRange: 1.9, attackCooldownMs: 1300, leashRange: 14, xp: 26, goldMin: 1, goldMax: 3, respawnMs: 12000, wanderRadius: 5,
-    drops: [{ item: 'defense-sanglier', chance: 0.65, count: 1 }],
+    drops: [{ item: 'defense-sanglier', chance: 0.75, count: 1 }],
   },
   'vieux-solitaire': {
     type: 'vieux-solitaire', name: 'Vieux Solitaire', level: 3, maxHp: 380, damage: 12, speed: 3.0, aggroRange: 0,
@@ -77,14 +79,14 @@ export const MOB_TYPES: Record<string, MobTypeDef> = {
     drops: [{ item: 'essence-de-brume', chance: 1, count: 4 }, { item: 'potion-majeure', chance: 1, count: 1 }],
   },
   harfang: {
-    type: 'harfang', name: 'Harfang des falaises', level: 8, maxHp: 250, damage: 12, speed: 6.2, aggroRange: 0, assistRange: 9,
+    type: 'harfang', name: 'Harfang des falaises', level: 8, maxHp: 250, damage: 12, speed: 6.2, aggroRange: 0, assistRange: 8,
     attackRange: 2.1, attackCooldownMs: 1100, leashRange: 13, xp: 76, goldMin: 3, goldMax: 7, respawnMs: 16000, wanderRadius: 6,
     drops: [{ item: 'plume-de-harfang', chance: 0.7, count: 1 }],
   },
   'ours-des-falaises': {
     type: 'ours-des-falaises', name: 'Ours des falaises', level: 9, maxHp: 350, damage: 16, speed: 3.0, aggroRange: 0,
     attackRange: 2.4, attackCooldownMs: 1700, leashRange: 11, xp: 104, goldMin: 5, goldMax: 9, respawnMs: 24000, wanderRadius: 3,
-    drops: [{ item: 'griffe-d-ours', chance: 0.6, count: 1 }],
+    drops: [{ item: 'griffe-d-ours', chance: 0.75, count: 1 }],
   },
   patriarche: {
     type: 'patriarche', name: 'Patriarche des falaises', level: 10, maxHp: 900, damage: 14, speed: 3.1, aggroRange: 0,
@@ -109,7 +111,7 @@ export const MOB_TYPES: Record<string, MobTypeDef> = {
   },
   // --- Crêtes de Givre (13-16)
   'lynx-des-neiges': {
-    type: 'lynx-des-neiges', name: 'Lynx des neiges', level: 14, maxHp: 420, damage: 18, speed: 6.4, aggroRange: 7, assistRange: 10,
+    type: 'lynx-des-neiges', name: 'Lynx des neiges', level: 14, maxHp: 420, damage: 18, speed: 6.4, aggroRange: 7, assistRange: 9,
     attackRange: 2.0, attackCooldownMs: 1100, leashRange: 12, xp: 120, goldMin: 8, goldMax: 13, respawnMs: 16000, wanderRadius: 6,
     drops: [{ item: 'fourrure-de-givre', chance: 0.65, count: 1 }],
   },
@@ -135,7 +137,7 @@ export const MOB_TYPES: Record<string, MobTypeDef> = {
     drops: [{ item: 'voile-spectral', chance: 0.62, count: 1 }],
   },
   'roi-dechu': {
-    type: 'roi-dechu', name: 'Le Roi déchu', level: 17, maxHp: 1500, damage: 27, speed: 4.6, aggroRange: 0,
+    type: 'roi-dechu', name: 'Le Roi déchu', level: 17, maxHp: 1400, damage: 27, speed: 4.6, aggroRange: 0,
     attackRange: 2.6, attackCooldownMs: 1500, leashRange: 12, xp: 540, goldMin: 60, goldMax: 90, respawnMs: 240000, wanderRadius: 3, elite: true, slam: 6,
     drops: [{ item: 'os-grave', chance: 1, count: 4 }, { item: 'voile-spectral', chance: 1, count: 3 }, { item: 'potion-majeure', chance: 1, count: 3 }],
   },
@@ -149,6 +151,8 @@ export function mobType(type: string): MobTypeDef {
 export const MOB_WORLD_RADIUS = WORLD_RADIUS - 6;
 /** Marge de portée quand un joueur frappe un mob (rayon du corps). */
 export const MOB_HIT_RADIUS = 0.9;
+/** Rayon au sol d'une bête face aux obstacles, et distance qu'elle garde avec les autres corps. */
+const BULK = 0.5, SPACING = 1.1;
 
 /** Frappe lourde : une toutes les 9 s (la première à mi-temps), SLAM_POWER fois un coup normal, à tous les joueurs du rayon. */
 export const SLAM_EVERY_MS = 9000;
@@ -179,6 +183,8 @@ export interface Mob {
   contributors: Record<string, number>;
   /** Ajouté par la passe de densité (`rebalanceMobs`) : seul un tel monstre peut être retiré. */
   added?: true;
+  /** Écart au cap pendant qu'il contourne un obstacle (`skirt`). */
+  turn?: number;
 }
 
 export interface MobTarget { id: string; x: number; z: number; dead: boolean; }
@@ -200,12 +206,13 @@ export function makeMob(id: string, type: string, x: number, z: number): Mob {
 export function campPositions(camp: Pick<Camp, 'x' | 'z' | 'r'>, count: number, rng: () => number, taken: ReadonlyArray<{ x: number; z: number }> = []): Array<{ x: number; z: number }> {
   const out: Array<{ x: number; z: number }> = [];
   for (let i = 0; i < count; i += 1) {
-    let best = { x: camp.x, z: camp.z };
+    let best = freeSpot(camp.x, camp.z, BULK);
     let bestD = -1;
     for (let attempt = 0; attempt < 6; attempt += 1) {
       const a = rng() * Math.PI * 2;
       const r = Math.sqrt(rng()) * camp.r;
-      const c = { x: camp.x + Math.cos(a) * r, z: camp.z + Math.sin(a) * r };
+      const c = freeSpot(camp.x + Math.cos(a) * r, camp.z + Math.sin(a) * r, BULK);
+      if (Math.hypot(c.x - camp.x, c.z - camp.z) > camp.r) continue;
       let d = Infinity;
       for (const t of [...taken, ...out]) d = Math.min(d, Math.hypot(t.x - c.x, t.z - c.z));
       if (d > bestD) { bestD = d; best = c; }
@@ -437,12 +444,29 @@ export function stepMob(
   dt: number,
   rng: () => number,
   safeRadius = VILLAGE_SAFE_RADIUS,
+  crowd: readonly Vec2[] = [],
 ): MobStep {
-  const res = stepMobAi(mob, targets, now, dt, rng, safeRadius);
+  const res = stepMobAi(mob, targets, now, dt, rng, safeRadius, crowd);
   const r = Math.hypot(res.mob.x, res.mob.z);
   if (r <= MOB_WORLD_RADIUS) return res;
   const k = MOB_WORLD_RADIUS / r;
   return { ...res, mob: { ...res.mob, x: res.mob.x * k, z: res.mob.z * k } };
+}
+
+/** Une foulée vers (tx, tz) : la bête contourne les obstacles, ses congénères, les joueurs et la zone sûre du village. */
+function tread(mob: Mob, tx: number, tz: number, step: number, safeRadius: number, crowd: readonly Vec2[], turn = mob.turn ?? 0): Mob {
+  const d = Math.hypot(tx - mob.x, tz - mob.z) || 1;
+  const near = crowd.filter((o) => o !== mob && Math.abs(o.x - mob.x) < 2 && Math.abs(o.z - mob.z) < 2);
+  const next = skirt(mob, (tx - mob.x) / d, (tz - mob.z) / d, step, turn, (dx, dz) => {
+    let x = mob.x + dx * step, z = mob.z + dz * step;
+    for (const o of near) {
+      const gap = Math.hypot(x - o.x, z - o.z) || 1;
+      if (gap < SPACING) { x = o.x + ((x - o.x) / gap) * SPACING; z = o.z + ((z - o.z) / gap) * SPACING; }
+    }
+    const to = pushOut(x, z, BULK), r = Math.hypot(to.x, to.z) || 1;
+    return r < safeRadius ? { x: (to.x / r) * safeRadius, z: (to.z / r) * safeRadius } : to;
+  });
+  return { ...mob, ...next };
 }
 
 function stepMobAi(
@@ -452,6 +476,7 @@ function stepMobAi(
   dt: number,
   rng: () => number,
   safeRadius: number,
+  crowd: readonly Vec2[],
 ): MobStep {
   const def = mobType(mob.type);
   if (mob.state === 'dead') {
@@ -485,16 +510,9 @@ function stepMobAi(
       }
       return { mob, attack: null };
     }
-    const step = def.speed * dt;
-    let nx = mob.x + (dx / d) * step;
-    let nz = mob.z + (dz / d) * step;
-    // Zone sûre du village : on longe la limite au lieu d'y entrer.
-    const nr = Math.hypot(nx, nz);
-    if (nr < safeRadius) {
-      const k = safeRadius / (nr || 1);
-      nx *= k; nz *= k;
-    }
-    return { mob: { ...mob, x: nx, z: nz, state: 'chase' }, attack: null };
+    // De temps en temps il change de côté : sinon, lui et un joueur qui le cherche tourneraient sans fin autour du même rocher.
+    const turn = (rng() < dt / 2 ? -1 : 1) * (mob.turn ?? 0);
+    return { mob: { ...tread(mob, target.x, target.z, def.speed * dt, safeRadius, crowd, turn), state: 'chase' }, attack: null };
   }
 
   // Retour au bercail (déclenché par le leash, une cible disparue, ou un coup subi suivi d'une fuite).
@@ -505,11 +523,8 @@ function stepMobAi(
     if (homeDist < 0.4) {
       return { mob: { ...mob, x: mob.homeX, z: mob.homeZ, hp: mob.maxHp, state: 'idle', targetId: null }, attack: null };
     }
-    const step = def.speed * 0.8 * dt;
-    return {
-      mob: { ...mob, x: mob.x + (homeDx / homeDist) * step, z: mob.z + (homeDz / homeDist) * step, state: 'return' },
-      attack: null,
-    };
+    // Sans égard pour la foule : une bête arrêtée sur son gîte l'empêcherait d'y rentrer.
+    return { mob: { ...tread(mob, mob.homeX, mob.homeZ, def.speed * 0.8 * dt, safeRadius, []), state: 'return' }, attack: null };
   }
 
   // Errance paisible autour du point d'apparition.
@@ -520,15 +535,10 @@ function stepMobAi(
     let wz = mob.homeZ + Math.sin(a) * r;
     const wr = Math.hypot(wx, wz);
     if (wr < safeRadius) { const k = safeRadius / (wr || 1); wx *= k; wz *= k; }
-    return { mob: { ...mob, wanderX: wx, wanderZ: wz, wanderAt: now + 3000 + rng() * 4000 }, attack: null };
+    const to = freeSpot(wx, wz, BULK);
+    return { mob: { ...mob, wanderX: to.x, wanderZ: to.z, wanderAt: now + 3000 + rng() * 4000 }, attack: null };
   }
-  const dx = mob.wanderX - mob.x;
-  const dz = mob.wanderZ - mob.z;
-  const d = Math.hypot(dx, dz);
-  if (d > 0.3) {
-    const step = 1.1 * dt;
-    return { mob: { ...mob, x: mob.x + (dx / d) * step, z: mob.z + (dz / d) * step }, attack: null };
-  }
+  if (Math.hypot(mob.wanderX - mob.x, mob.wanderZ - mob.z) > 0.3) return { mob: tread(mob, mob.wanderX, mob.wanderZ, 1.1 * dt, safeRadius, crowd), attack: null };
   return { mob, attack: null };
 }
 
