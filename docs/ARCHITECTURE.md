@@ -17,6 +17,7 @@
 - **L'interface** est du DOM simple et du CSS en chaînes, sans framework ni fichier externe :
   - `hud-styles.ts` : la charte (bois sombre, laiton, parchemin, titres en police système à empattements), ses variables CSS, les pièces communes (`.ui-frame`, `.ui-btn`, `.ui-tabs`, `.ui-field`…) et les icônes SVG (`icon(nom)`). Tout écran neuf part de là ; un texte posé à même le monde se met sur `--plate`, seule à tenir 4,5:1 sur la neige.
   - `hud.ts` : cadre du joueur et de la cible, barre d'action, mini-carte, bandeaux de lieu, suivi de quêtes, chat, notifications ; et les fenêtres (journal, sac, dialogue, boutique, forge, collection, carte). `main.ts` lui passe des vues prêtes à afficher ; chaque valeur n'est écrite dans le DOM que si elle change.
+  - `tips.ts` : les conseils des premiers pas ; le choix est une fonction pure (`tests/tips.test.ts`), appelée cinq fois par seconde jusqu'au niveau 3.
   - `worldmap.ts` : la carte du monde et la mini-carte. Le relief est peint une seule fois, par tranches de quelques millisecondes pendant les temps morts, depuis `biomes.ts` ; ensuite la mini-carte n'est qu'une image décalée dix fois par seconde. Ses fonctions pures (cadrage, étiquettes, lieu courant, prochain objectif d'une quête) sont testées dans `tests/map-layout.test.ts`.
   - `launch.ts` : écran de lancement, emplacements de personnages (`localStorage['mmorpg.slots']`, jeton compris) et aperçu 3D. `menu.ts` : menu Échap, réglages, touches et tableau d'honneur (`leaderboard.ts`).
   - Le voile de chargement est dans `client/index.html` : il s'affiche avant même que le script soit lu.
@@ -25,7 +26,8 @@
 - `paint.ts` : modèles en couleurs par sommet sur deux matériaux partagés par scène (éclairé, lumineux) : `lathe` (volumes tournés, tubes, lames, avec une ambiance peinte dans les creux) et fusion d'un modèle entier en un seul mesh à os, dont se sert `mob-models.ts` (une silhouette par type de monstre, marques d'élite).
 - `character.ts` (joueurs, bots) et `npc-models.ts` (un modèle par PNJ du catalogue) : corps cousu directement dans quelques meshes à 21 os, coudes et genoux compris, sur les mêmes matériaux.
 - **Le monde affiché** :
-  - `geography.ts` (pur, **copie du serveur**) : la carte elle-même. Côtes, régions, routes, rivière, lacs, camps, avant-postes, lieux remarquables, obstacles, planchers. Tout le reste en découle, serveur compris.
+  - `geography.ts` (pur, **copie du serveur**) : la carte elle-même. Côtes, régions, routes, rivière, lacs, camps, avant-postes, lieux remarquables, planchers. Tout le reste en découle, serveur compris.
+  - `solids.ts` et `solids-data.ts` (purs, **copies du serveur**) : ce qui arrête un corps. Les données sont **générées depuis le décor affiché** (`tests/bake-solids.ts`) : chaque lieu est taillé pour de vrai, puis coupé à hauteur de jambe ; chaque pièce devient un rectangle ou un rond au sol. Les arbres y sont plantés une fois pour toutes, et `flora.ts` les dessine au même endroit quelle que soit la qualité. Un test échoue si le décor et les obstacles ne se correspondent plus.
   - `biomes.ts` (pur, testé) : relief, couleur et matière du sol en tout point, à partir de la géographie.
   - `terrain.ts` : sol et eau par dalles (matière peinte sur le GPU, éclaircie sous les arbres et les maisons), `heightAt` (là où se posent les pieds).
   - `flora.ts` : arbres, buissons, rochers, herbe et fleurs en instances ; vent et effacement devant le joueur calculés sur le GPU.
@@ -35,7 +37,8 @@
   - `shader-patch.ts` : ajoute quelques lignes de GLSL aux matériaux de Babylon (vent, matières du sol, effacement) sans réécrire leurs shaders.
 - `camera.ts` : champ et plongée de la caméra selon le zoom (pur, testé).
 - `net/sync.ts` : sync pur testé, v1 (`reconcile`, interpolation sur l'horloge du client) et v2 (intention quantifiée, `reconcileIntents`, interpolation sur l'horloge du serveur). `protocol.ts`, `combatlog.ts`, `settings.ts`, `daynight.ts`, `perf.ts`.
-- PWA : `vite-plugin-pwa`, `client/public/icons` (`scripts/gen-icons.mjs`).
+- PWA : `vite-plugin-pwa`, `client/public/icons` (`embleme.svg` est le dessin ; `npm run gen:icons` en rend les PNG versionnés ; Chrome
+  garde l'icône d'une appli installée tant que son URL ne change pas : un nouveau dessin prend un nouveau nom de fichier).
 - `chunk-reload.ts` : après un déploiement, les chunks de shaders de la version précédente n'existent plus sur Pages (leur nom change à chaque build) ; sur `vite:preloadError`, la page se recharge une fois (au plus une par minute) au lieu de rester sans matériaux.
 
 ### Imports Babylon.js (convention)
@@ -57,7 +60,7 @@
 - `index.ts` : point d'entrée (variables d'environnement, arrêt propre). `server.ts` : adaptateur — HTTP (`/bots/report`, `/health`), `ws`, tick `setInterval` 20 Hz, journaux.
 - Sauvegardes sur fichiers **seulement si `DATA_DIR` est défini** : un JSON par profil (`players/<sha256>.json`), `world.json` pour les bots, écriture atomique (fichier temporaire puis renommage). Profils modifiés au plus toutes les 60 s, à la déconnexion et à l'arrêt (`SIGTERM`/`SIGINT`).
 - Garde-fous réseau (serveur exposable sur Internet) : trame ≤ 4096 octets, `hello` exigé sous 10 s, battement de cœur `ws` toutes les 30 s, plafond `MAX_PLAYERS` (fermeture `1013` « Serveur plein »), anti-spam 120 messages/s par connexion (moteur).
-- Modules purs : `engine.ts`, `movement.ts`, `combat.ts`, `gameplay.ts` (objets/PNJ/quêtes/boutique/potions), `mobs.ts` (spawn + IA + butin), `geography.ts` (la carte : côtes, régions, routes, camps, lieux, obstacles), `zones.ts`, `shortcuts.ts` (raccourcis de terrain), `bots.ts` (IA des bots + audit du monde), `protocol.ts`, `ratelimit.ts`.
+- Modules purs : `engine.ts`, `movement.ts`, `combat.ts`, `gameplay.ts` (objets/PNJ/quêtes/boutique/potions), `mobs.ts` (spawn + IA + butin), `geography.ts` (la carte : côtes, régions, routes, camps, lieux), `solids.ts` et `solids-data.ts` (obstacles), `zones.ts`, `shortcuts.ts` (raccourcis de terrain), `bots.ts` (IA des bots + audit du monde), `protocol.ts`, `ratelimit.ts`.
 - Pas lancé sur NAS.
 
 ## Cloudflare (`server/cloudflare/`) — prod socket
@@ -67,7 +70,7 @@
 - **Stockage** : `world` (bots, compteurs, anomalies ; au plus toutes les 60 s) et `player:<sha256>` (profil modifié : au plus toutes les 60 s par joueur, et à la déconnexion). Les mobs ne sont pas persistés : harde fraîche au réveil.
 - Mêmes garde-fous que Node : plafond de connexions (`1013`), `hello` sous 10 s (balayage dans la boucle et l'alarme, sans timer par socket), message ≤ 4096 caractères, anti-spam.
 - `/bots/report` est une lecture passive : elle ne déclenche aucun tick.
-- Modules purs identiques à `server/src/` : `engine.ts`, `movement.ts`, `combat.ts`, `gameplay.ts`, `mobs.ts`, `geography.ts`, `zones.ts`, `shortcuts.ts`, `bots.ts`, `protocol.ts`, `ratelimit.ts` (parité testée).
+- Modules purs identiques à `server/src/` : `engine.ts`, `movement.ts`, `combat.ts`, `gameplay.ts`, `mobs.ts`, `geography.ts`, `solids.ts`, `solids-data.ts`, `zones.ts`, `shortcuts.ts`, `bots.ts`, `protocol.ts`, `ratelimit.ts` (parité testée).
 
 ## Sync & autorité
 - Le client n'envoie que des intentions (`input`, `attack`, `quest`, `use`, `shop`, `chat`).

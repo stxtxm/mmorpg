@@ -217,11 +217,11 @@ describe('garde-fous d\'auto-merge (scripts/ai/merge-guard.mjs)', () => {
       // Image du serveur tirée automatiquement par les machines auto-hébergées (docs/HEBERGEMENT.md).
       'server/Dockerfile', 'server/Dockerfile.dockerignore', 'deploy/compose.yml',
       // Les juges d'une PR : smoke (règle 6), test d'intégration, parité, simulation d'équilibrage (règle 7).
-      'scripts/smoke-browser.mjs', 'tests/server-ws.mjs', 'tests/parity.test.ts', 'tests/balance.test.ts', 'server/src/sim.ts',
+      'scripts/smoke-browser.mjs', 'scripts/bots/walk.mjs', 'tests/server-ws.mjs', 'tests/parity.test.ts', 'tests/balance.test.ts', 'server/src/sim.ts', 'tests/solids.test.ts', 'tests/bake-solids.ts',
       // Les hôtes : pas de règle de jeu, mais la production et le quota gratuit.
       'server/src/server.ts', 'server/src/index.ts', 'server/cloudflare/src/index.ts', 'server/cloudflare/src/lifecycle.ts',
       // Servi tel quel au navigateur de chaque joueur.
-      'client/index.html', 'client/vite.config.ts', 'client/public/manifest.webmanifest', 'client/public/icons/icon-192.png',
+      'client/index.html', 'client/vite.config.ts', 'client/public/manifest.webmanifest', 'client/public/icons/embleme-192.png',
     ]) {
       expect(isProtectedPath(path), path).toBe(true);
       expect(pr([...small, file(path)]), path).toMatchObject({ action: 'human', rule: 2 });
@@ -263,8 +263,12 @@ describe('garde-fous d\'auto-merge (scripts/ai/merge-guard.mjs)', () => {
       file('server/src/gameplay.ts', n - 60), file('server/cloudflare/src/gameplay.ts', n - 60),
       // Trois copies de la géographie : une seule est comptée.
       file('server/src/geography.ts', 40), file('server/cloudflare/src/geography.ts', 40), file('client/src/geography.ts', 40),
+      // Et un lieu neuf réécrit les obstacles, générés : aucun ne l'est.
+      ...['server/src', 'server/cloudflare/src', 'client/src'].map((dir) => file(`${dir}/solids-data.ts`, 400, 380)),
       file('client/src/npc-models.ts', 20), file('tests/gameplay.test.ts', 90), file('docs/UNIVERS.md', 60), file('PATCH_NOTES.md', 6),
     ];
+    // Le même nom ailleurs n'est pas le fichier généré : il compte.
+    expect(pr([file('client/src/net/solids-data.ts', MAX_LINES + 1), file('tests/solo.test.ts', 20)])).toMatchObject({ action: 'human', rule: 3 });
     const played = { balance: { confirmed: true, regression: true } };
     expect(needsContentRun(pack(MAX_LINES))).toBe(false);
     expect(needsContentRun(pack(MAX_LINES + 1))).toBe(true);

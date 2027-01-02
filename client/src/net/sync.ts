@@ -2,7 +2,8 @@
 // Utilisé par le client (prédiction + réconciliation + interpolation distante).
 // La logique de mouvement est IDENTIQUE au serveur (Node + Cloudflare) pour que la réconciliation converge.
 
-import { pushOut, WORLD_RADIUS } from '../geography';
+import { WORLD_RADIUS } from '../geography';
+import { pushOut } from '../solids';
 
 export type Vec2 = { x: number; z: number };
 
@@ -20,7 +21,13 @@ export function clampWorld(v: number, radius = WORLD_RADIUS): number {
   return clamp(v, -radius, radius);
 }
 
-/** Un pas de déplacement : dx/dz normalisés, magnitude plafonnée à 1, bornes monde. (miroir serveur) */
+/**
+ * Plus long pas d'un seul tenant. Plus long, on franchirait une clôture sans la toucher, et surtout le serveur (0,3 u par
+ * tick) buterait dans un coin où l'écran (0,1 u par image) glisse : les deux positions s'écarteraient.
+ */
+const STRIDE = 0.1;
+
+/** Un déplacement : on glisse le long des obstacles, de la côte et des zones fermées. (miroir serveur) */
 export function applyMove(
   pos: Vec2,
   dx: number,
@@ -31,19 +38,22 @@ export function applyMove(
   blocked?: (x: number, z: number) => boolean,
 ): Vec2 {
   const len = Math.hypot(dx, dz);
-  if (len <= 0.0001 || dt <= 0) return { x: pos.x, z: pos.z };
-  const mag = Math.min(len, 1);
-  const nx = dx / len;
-  const nz = dz / len;
-  let { x, z } = pushOut(pos.x + nx * mag * speed * dt, pos.z + nz * mag * speed * dt);
-  // Le monde est une île ronde : on longe la côte au lieu d'entrer dans la mer.
-  const r = Math.hypot(x, z);
-  if (r > radius) { x *= radius / r; z *= radius / r; }
-  if (!blocked || !blocked(x, z)) return { x, z };
-  // Cible verrouillée : glissement le long de la frontière, axe X seul, puis axe Z seul, sinon sur place.
-  if (!blocked(x, pos.z)) return { x, z: pos.z };
-  if (!blocked(pos.x, z)) return { x: pos.x, z };
-  return { x: pos.x, z: pos.z };
+  let { x, z } = pos;
+  if (len <= 0.0001 || dt <= 0) return { x, z };
+  const far = Math.min(len, 1) * speed * dt, n = Math.ceil(far / STRIDE - 1e-9), step = far / n / len;
+  for (let i = 0; i < n; i += 1) {
+    let to = pushOut(x + dx * step, z + dz * step);
+    if (to.stuck) to = pushOut(x, z); // coincé entre deux obstacles : on n'avance pas
+    // Le monde est une île ronde : on longe la côte au lieu d'entrer dans la mer.
+    const r = Math.hypot(to.x, to.z);
+    if (r > radius) { to.x *= radius / r; to.z *= radius / r; }
+    // Cible verrouillée : glissement le long de la frontière, axe X seul, puis axe Z seul, sinon sur place.
+    if (!blocked || !blocked(to.x, to.z)) { x = to.x; z = to.z; }
+    else if (!blocked(to.x, z)) x = to.x;
+    else if (!blocked(x, to.z)) z = to.z;
+    else break;
+  }
+  return { x, z };
 }
 
 /** Rotation Y pour qu'un nose +Z regarde le sens de déplacement. */
@@ -199,6 +209,28 @@ export function shouldSendIntent(sent: Vec2, want: Vec2, now: number, lastSentAt
   if (want.x === sent.x && want.z === sent.z) return false;
   if (want.x === 0 && want.z === 0) return true;
   return now - lastSentAt >= minGapMs;
+}
+
+/** Corps en mouvement à contourner, tel qu'affiché ; `r` : distance de contact entre centres. */
+export interface Body { x: number; z: number; r: number }
+/** Chemin parcouru à pleine vitesse pendant `INTENT_MIN_GAP_MS` : on ralentit à cette distance du contact. */
+const STEER_AHEAD = (SPEED * INTENT_MIN_GAP_MS) / 1000;
+
+/**
+ * Monstres et autres joueurs : l'intention est déviée le long de ceux qu'elle heurterait. De face on bute, de biais on
+ * glisse ; cerné par trois corps, on passe : rien ne doit pouvoir enfermer un joueur. Décidé ici, avant l'envoi : le serveur et la
+ * prédiction appliquent la même intention déviée, sans correction à rattraper.
+ */
+export function steer(pos: Vec2, dx: number, dz: number, bodies: readonly Body[]): Vec2 {
+  let x = dx, z = dz, near = 0;
+  for (const b of bodies) {
+    const bx = b.x - pos.x, bz = b.z - pos.z, dist = Math.hypot(bx, bz) || 1, gap = (dist - b.r) / STEER_AHEAD;
+    if (gap > 1) continue;
+    near += 1;
+    const excess = (x * bx + z * bz) / dist - Math.max(0, gap);
+    if (excess > 0) { x -= (bx / dist) * excess; z -= (bz / dist) * excess; }
+  }
+  return near > 2 && Math.hypot(x, z) < 0.25 ? { x: dx, z: dz } : { x, z };
 }
 
 /** Zone verrouillée vue depuis une position de départ (même règle que le serveur, réévaluée à chaque pas). */

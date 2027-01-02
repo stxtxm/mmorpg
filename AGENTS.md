@@ -14,10 +14,12 @@ Lis ce fichier + `README.md` + `docs/REPRISE.md` (état courant : PR ouvertes, o
 client/                 Babylon.js + Vite + PWA
   src/main.ts           scène + sync + HUD RPG + perf
   src/input.ts          clavier ZQSD AZERTY + flèches + tactile, remap (déplacement, capacités, parler/journal/chat)
-  src/hud.ts            HUD accessible + joystick + journal/sac + dialogue PNJ + chat + notifications
+  src/hud.ts            HUD accessible + joystick + journal/sac + dialogue PNJ + chat + notifications + prologue
+  src/tips.ts           conseils des premiers pas, un à la fois (pur, testé)
   src/entities.ts       rendu des monstres et des PNJ (marqueurs de quête)
   src/world.ts          le monde affiché, construit autour du joueur : terrain.ts (sol, eau), flora.ts (végétation), decor.ts (maçonnerie), village.ts et places.ts (lieux), sky.ts
-  src/geography.ts      LA CARTE, copie du serveur : régions, routes, camps, lieux, obstacles (biomes.ts en tire relief et couleurs, worldmap.ts la carte du joueur)
+  src/geography.ts      LA CARTE, copie du serveur : régions, routes, camps, lieux (biomes.ts en tire relief et couleurs, worldmap.ts la carte du joueur)
+  src/solids.ts         LES OBSTACLES, copie du serveur (solids-data.ts : généré depuis le décor, dont les arbres que plante flora.ts)
   src/character.ts  src/npc-models.ts  src/mob-models.ts   modèles peints par paint.ts
   src/net/sync.ts       sync PUR testé (applyMove/reconcile/interpolation ; v2 : intention quantifiée, rejeu de l'historique, horloge serveur)
   src/protocol.ts       protocole WS
@@ -26,11 +28,12 @@ server/                 serveur Node + ws autoritaire (alternative/LAN/VM, pas l
   src/server.ts         adaptateur Node : HTTP /health + /bots/report, ws, tick 20Hz, fichiers DATA_DIR, garde-fous réseau
   src/index.ts          point d'entrée (PORT, BOTS_IN_GAME, DATA_DIR, MAX_PLAYERS, arrêt propre)
   src/gameplay.ts       contenu RPG (zones, objets, PNJ, quêtes, contrats du jour, boutiques, revente, équipement, potions) + règles pures
-  src/geography.ts      LA CARTE : côtes, régions, routes, camps, avant-postes, lieux, obstacles, planchers (à recopier dans server/cloudflare/src ET client/src)
+  src/geography.ts      LA CARTE : côtes, régions, routes, camps, avant-postes, lieux, planchers (à recopier dans server/cloudflare/src ET client/src)
+  src/solids.ts         obstacles : pushOut, isFree, freeSpot (trois copies) ; solids-data.ts est GÉNÉRÉ depuis le décor affiché : `npx vitest run tests/solids.test.ts -u` dès qu'un lieu, une route, un camp, un PNJ ou un décor change, jamais à la main
   src/mobs.ts           dix-neuf types de monstres, apparition, IA (riposte, meute, attaque à vue), ciblage, densité selon la population, butin
   src/bots.ts           bot de référence de l'équilibrage (politique FIGÉE) + télémétrie `balance` + audit du monde (QA)
   src/sim.ts            simulation d'équilibrage : le vrai moteur à pas fixe de 50 ms (`npm run sim`, fourchettes scripts/bots/balance-targets.json)
-  src/movement.ts       applyMove pur (parité testée)
+  src/movement.ts       applyMove pur (parité testée) ; skirt : bots et monstres contournent
   src/protocol.ts  src/combat.ts  src/zones.ts  src/ratelimit.ts
 server/cloudflare/      Cloudflare Worker + Durable Objects (socket déployé)
   src/index.ts          adaptateur Cloudflare : sockets hibernables, boucle 20 Hz en mémoire, alarmes, stockage
@@ -69,14 +72,14 @@ Serveur CF : `cd server/cloudflare && npm ci && npx wrangler deploy` (auth CF ho
 - **`welcome` est envoyé après `hello`** : une socket muette n'entre jamais dans le monde et est fermée au bout de 10 s. `token` = jeton secret du personnage (16 à 64 caractères base64url, tiré par le client, gardé en `localStorage`) : le serveur sauvegarde le profil sous son SHA-256. **Jamais de jeton dans les logs, le stockage ou les messages diffusés.** Sans jeton : jeu normal, sans sauvegarde. `v: 2` demande le protocole v2 (ci-dessous).
 - **Une session par jeton** : la précédente est fermée avec le code `4001` (« Connecté ailleurs ») et le client ne se reconnecte pas seul. Autres codes : `1013` serveur plein, `1008` pas de `hello`, `1011` profil illisible.
 - `damage` = `{t:'damage',events:[{attacker,target,amount,crit,ability,x,z}]}` : dégâts décidés **serveur** (`rollHit`, critiques inclus) ; `target` = `'boss'` ou id joueur. Le client ne fait qu'afficher.
-- Serveur **autoritaire**, tick **20 Hz**, `SPEED=6`, île ronde de `WORLD_RADIUS=300`, obstacles (`pushOut`), sanitisation (message ≤ 4096 caractères, 120 messages/s par connexion).
+- Serveur **autoritaire**, tick **20 Hz**, `SPEED=6`, île ronde de `WORLD_RADIUS=300`, obstacles (`pushOut`, `server/src/solids.ts` : bâti, arbres, rochers, PNJ), sanitisation (message ≤ 4096 caractères, 120 messages/s par connexion).
 - `state` : `{t:'state',players,tick,serverTime,boss}` ; joueur `{id,name,x,z,rot,ackSeq,hp,maxHp,level,dead,respawnIn}`.
 - **Mort/Réapparition** : serveur seul décide (`RESPAWN_MS = 5000`, `canRespawn`) ; un mort ne bouge pas, n'attaque pas, n'est plus ciblé ; il revient 5 s plus tard au centre du village, à PV max, moins les frais de réapparition en or (jamais d'XP ni d'objet perdu).
 - **Deux protocoles, un moteur.** `hello.v = 2` → `welcome{v:2, players:[soi], online}` et session v2. Sans `v` → session v1, **comportement hérité inchangé** (`state` complet à 20 Hz, `join`/`leave`/`damage` globaux) : `tests/server-ws.mjs`, `scripts/bots/run.mjs` et les anciens clients en dépendent. Un client récent qui reçoit un `welcome` sans `v` (ancien serveur) reste sur son chemin v1 : ne pas supprimer le code marqué `// compat v1` de `client/src/main.ts` tant qu'un serveur v1 est déployé.
-- **v2, descendant** : `s` = `{t:'s',ts,me?,pn?,p?,pg?,mn?,m?,mg?,d?,boss?}`, par client, 10 Hz au plus, rien si rien n'a changé. Zone d'intérêt (disque de 60 u à l'entrée, 68 u à la sortie, centré 28 u devant le joueur), delta par version d'entité, tuple court `[id,x,z]` quand seule la position change, 48 joueurs et 40 monstres suivis au plus (les plus proches), `hp <= 0` = mort. Dégâts `d` : ceux du client (attaquant ou cible) au tick même, ceux des voisins avec le snapshot suivant. État d'un monstre et capacité d'un dégât = indices dans `MOB_STATES_V2` / `DAMAGE_ABILITIES_V2` (**n'ajouter qu'à la fin** : les indices sont sur le fil) ; `mn` = `[id, type, level, maxHp, flags]` (aucun drapeau défini, réservé : 1 = élite). Format : `SnapshotV2` dans `protocol.ts`, détail dans docs/PERF_SYNC.md.
+- **v2, descendant** : `s` = `{t:'s',ts,me?,pn?,p?,pg?,mn?,m?,mg?,d?,boss?}`, par client, 10 Hz au plus, rien si rien n'a changé (sauf `me`, envoyé tant qu'une direction est tenue). Zone d'intérêt (disque de 60 u à l'entrée, 68 u à la sortie, centré 28 u devant le joueur), delta par version d'entité, tuple court `[id,x,z]` quand seule la position change, 48 joueurs et 40 monstres suivis au plus (les plus proches), `hp <= 0` = mort. Dégâts `d` : ceux du client (attaquant ou cible) au tick même, ceux des voisins avec le snapshot suivant. État d'un monstre et capacité d'un dégât = indices dans `MOB_STATES_V2` / `DAMAGE_ABILITIES_V2` (**n'ajouter qu'à la fin** : les indices sont sur le fil) ; `mn` = `[id, type, level, maxHp, flags]` (aucun drapeau défini, réservé : 1 = élite). Format : `SnapshotV2` dans `protocol.ts`, détail dans docs/PERF_SYNC.md.
 - **v2, montant** : `input` seulement quand l'intention quantifiée change (10 par seconde au plus, arrêt immédiat). Le serveur intègre le mouvement des humains **sur l'horloge** (jamais par message : en envoyer plus ne fait pas aller plus vite) et accuse `ackSeq` + `ackMs` ; le client rejoue son historique (`reconcileIntents`). `ping` **toutes les secondes**, même direction tenue : sur Cloudflare c'est ce qui recharge le budget CPU du Durable Object. Ne pas descendre sous 1 Hz.
 - **Un message de plus par tick et par client coûte cher** : un envoi WebSocket prend au serveur ~30 à 45 µs quel que soit son poids (mesuré en boucle locale) ; à 300 clients, les envois font la moitié du temps occupé du serveur (`docs/PERF_SYNC.md`, « Profil »). Regrouper dans le snapshot plutôt qu'ajouter un message.
-- **`applyMove` identique** client/serveur Node/CF (**test de parité**), `geography.ts`, `zones.ts`, `shortcuts.ts` et `protocol.ts` recopiés à l'identique dans `client/src`. Client prédit + réconcilie ; remote interpolée.
+- **`applyMove` identique** client/serveur Node/CF (**test de parité**), `geography.ts`, `solids.ts`, `solids-data.ts`, `zones.ts`, `shortcuts.ts` et `protocol.ts` recopiés à l'identique dans `client/src`. Monstres et autres joueurs se contournent côté client seulement (`steer` dévie l'intention avant l'envoi) : aucune correction, aucun message de plus. Client prédit + réconcilie ; remote interpolée.
 - **Convergence vers le serveur**, pas parité bit-exacte ; voir limites honnêtes dans docs/PERF_SYNC.md.
 
 ## Résoudre un problème

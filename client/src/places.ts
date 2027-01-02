@@ -1,6 +1,6 @@
 // Lieux-dits, avant-postes, camps et planchers : chaque lieu est taillé avec l'atelier de decor.ts, en un seul mesh.
 // Repère d'un lieu : origine = sol au centre, +X à l'ouest (gauche de l'écran), +Z au sud (vers la caméra).
-// Le joueur ne contourne que `solid` (geography.ts) : tout autour, le décor se traverse (arches, ruines, piquets).
+// Ce qui est taillé ici arrête le joueur, arbres de `trees` compris : relancer « npx vitest run tests/solids.test.ts -u ».
 
 import { pathDistance, type Rgb } from './biomes';
 import type { Mason, Matter, V3 } from './decor';
@@ -656,7 +656,7 @@ const PLACES: Record<PoiKind, Decor> = {
       m.at(-2.32, 0.1, -2.9, RIGHT, () => { m.box(0.95, 1, 0.12, 0, 0, 0, BLACK); m.box(1.3, 0.16, 0.3, 0, 1.05, 0.08, wood, 'bois'); m.cyl(0.32, 0.2, 0.25, 0, 0.12, 0.2, IRON, 'uni', 8); });
       // Porte restée ouverte
       for (const s of [-1, 1]) m.box(0.2, 2.25, 0.26, s * 0.62, 0, 0.4, wood, 'bois'); m.box(1.5, 0.22, 0.28, 0, 2.2, 0.4, wood, 'bois');
-      m.at(0.54, 0.05, 0.5, -1.15, () => { m.box(1.05, 2.05, 0.08, -0.52, 0, 0, PLANK, 'bois'); for (const y of [0.4, 1.5]) m.box(0.9, 0.08, 0.11, -0.5, y, 0, IRON); });
+      m.at(0.54, 0.05, 0.5, -1.55, () => { m.box(1.05, 2.05, 0.08, -0.52, 0, 0, PLANK, 'bois'); for (const y of [0.4, 1.5]) m.box(0.9, 0.08, 0.11, -0.5, y, 0, IRON); });
       // La lampe de Jehanne, à la fenêtre
       m.pane(1.75, 1.5, -4.62, 0.8, OAK, [0.3, 0.42, 0.55]); lantern(m, 1.75, 0.98, -4.35, 1.1, 3.2);
       table(m, 1.1, 0.07, -2.3, 0, 2.1, 1, () => {

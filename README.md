@@ -26,7 +26,7 @@ Prérequis : **Node 22+**, npm. Dossier vide, pas besoin de git.
 
 ```bash
 npm install          # installe client + serveur (workspaces)
-npm run gen:icons    # (ré)génère les icônes PWA dans client/public/icons
+npm run gen:icons    # rend les PNG de la PWA depuis client/public/icons/embleme.svg (CHROME=…)
 
 # Terminal 1 — serveur WS (port 2567)
 npm run dev:server
@@ -86,14 +86,15 @@ server/src/
   server.ts    adaptateur Node : WS + HTTP (rapport des bots), tick 20 Hz, fichiers de sauvegarde, garde-fous réseau
   index.ts     point d'entrée (variables d'environnement, arrêt propre)
   gameplay.ts  contenu RPG (objets, PNJ, quêtes, boutique, potions) + règles pures
-  geography.ts la carte : régions, routes, camps, lieux, obstacles (copiée dans server/cloudflare/src et client/src)
+  geography.ts la carte : régions, routes, camps, lieux (copiée dans server/cloudflare/src et client/src)
+  solids.ts    les obstacles, tirés du décor affiché (mêmes copies)
   mobs.ts      apparition par camps + IA des mobs + butin
   bots.ts      IA des bots habitants + audit du monde (QA)
   combat.ts    combat pur (capacités, critiques, XP, boss)
   protocol.ts  types protocole WS (miroir)
   ratelimit.ts limiteur anti-spam
-client/public/icons/  PWA (générées par scripts/gen-icons.mjs, sans dépendance)
-scripts/gen-icons.mjs générateur PNG (zlib natif)
+client/public/icons/  emblème (SVG) et ses PNG pour la PWA
+scripts/gen-icons.mjs PNG de l'emblème, rendus par Chrome
 ```
 
 **Protocole WS (JSON).** Client→serveur : `hello{name,token?,v?}` (le serveur répond `welcome` ; `token` = jeton secret du personnage, clé de sa sauvegarde ; `v: 2` demande le protocole v2), `input{dx,dz,seq}`, `attack{ability}`, `quest{action,id,npc}`, `use{item}`, `shop{action,item,npc}`, `chat{text}`, `ping{ts}`.

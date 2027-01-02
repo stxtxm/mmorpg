@@ -7,8 +7,8 @@ affiche, prédit son déplacement et envoie des intentions. Les nombres viennent
 
 ## Le village et l'apparition
 
-- Apparition et réapparition **au centre du village** `(0, 0)`. Le village est une **zone sûre**
-  (rayon 16) : les monstres n'y entrent jamais, même en poursuite, et on ne peut pas s'y battre.
+- Un nouveau personnage arrive par la **porte sud** `(0, 20)`, la place devant lui. Ensuite, apparition et réapparition
+  **au centre du village** `(0, 0)`. Le village est une **zone sûre** (rayon 16) : les monstres n'y entrent jamais, même en poursuite, et on ne peut pas s'y battre.
 - Au village : **Maire Aldric**, **Mira la marchande**, **Rowan le chasseur**, **Bruni la
   forgeronne**, **Edda la crieuse** et **Sylvie la jardinière**. Un marqueur flotte au-dessus des PNJ : `!` = quête
   disponible, `?` = quête à rendre. Chaque PNJ proche porte aussi une **étiquette** (nom, rôle)
@@ -23,10 +23,24 @@ affiche, prédit son déplacement et envoie des intentions. Les nombres viennent
   (`story`), chacune liée à la quête terminée qui la déclenche. La dernière débloquée remplace l'accueil ; les
   phrases de réputation s'y ajoutent.
 
+### Premiers pas
+
+- **Prologue** : à la toute première entrée, quatre phrases sur l'île vue d'en haut, un bouton, et la caméra descend vers la
+  porte du village. Il ne revient ni à la reconnexion ni pour un personnage qui a commencé.
+- **Une chose à la fois** : au niveau 1, une seule quête est proposée dans tout le village. Elle mène d'Aldric à Mira, à
+  Rowan, à la première chasse, puis à Bruni. Edda, Sylvie, Perrin et Odon n'ont besoin de toi qu'après la lame du village.
+  Jamais plus de quatre quêtes offertes au niveau 2, cinq au niveau 3 (testé : `tests/gameplay.test.ts`).
+- **Ce qui s'ouvre plus tard** : le foyer au niveau 2, les contrats d'Edda et les primes de Rowan au niveau 3. Le message de
+  montée de niveau l'annonce.
+- **Toujours une direction** : sans quête en cours, le suivi dit qui a besoin de toi (une quête d'abord, sinon un
+  contrat ou une prime), avec la flèche dorée.
+- **Quatre conseils**, un à la fois, au moment où ils servent (marcher, suivre la flèche, frapper, souffler), avec tes
+  propres touches ou au doigt ; une seule fois par navigateur, et plus aucun au niveau 3 (`client/src/tips.ts`).
+
 ## Zones, exploration et carte
 
 Le monde est une **île ronde de 300 u de rayon** (100 s de marche d'une côte à l'autre), posée dans
-`server/src/geography.ts` : contours des zones, camps, lieux-dits, routes, eau et obstacles. **Sept zones aux
+`server/src/geography.ts` : contours des zones, camps, lieux-dits, routes et eau. **Sept zones aux
 contours propres** (polygones) y sont séparées par des terres sans danger. Chaque zone n'héberge que des monstres
 et des quêtes de sa fourchette de niveaux.
 
@@ -45,9 +59,15 @@ gauche de l'écran) et `+Z` au **sud** (en bas).
 
 - **Camps** : les monstres ne sont plus semés dans toute la zone, ils tiennent 25 camps nommés de 4 à 9 têtes
   (la Souille, les Chênes rouges, la Tanière des loups…) et un repaire par élite. Entre deux camps, on voyage.
-- **Obstacles** : maisons, puits, grands arbres et ruines sont des cylindres pleins ; on glisse autour, comme le
-  long de la côte. Un test pur vérifie qu'une ligne droite entre deux PNJ quelconques, ou d'un PNJ vers n'importe
-  quel lieu ou camp, ne coince jamais (`tests/geography.test.ts`).
+- **Obstacles** : tout ce qui se voit est solide. Murs, meubles, clôtures, charrettes, troncs, rochers et habitants
+  arrêtent le joueur, qui glisse le long ; on entre dans une maison par sa porte, on passe sous une arche, on enjambe une
+  marche ou un chou, on traverse buissons et fougères. Les empreintes sont tirées du décor affiché
+  (`server/src/solids.ts`).
+- **Corps en mouvement** : on bute sur un monstre ou un autre joueur et on glisse autour ; cerné par trois d'entre eux, on
+  passe, personne ne peut enfermer quelqu'un. Les monstres contournent les arbres et les murs, et une meute entoure sa
+  proie au lieu de s'empiler.
+- Bots et monstres longent ce qui les barre. Un test mène un bot d'un habitant à tout autre habitant, lieu ou camp, près
+  de 5 000 trajets, zones fermées comprises : aucun ne cale (`tests/geography.test.ts`).
 - **Lieux-dits** : 23 endroits (Pont des Saules, Chêne Père, Phare du Ponant, Ossements du Dragon…). Le premier
   passage dans la cellule d'un lieu l'inscrit sur la carte et rapporte 5 % du niveau en cours ; au niveau maximal,
   la découverte reste, sans XP.
@@ -112,25 +132,25 @@ gauche de l'écran) et `+Z` au **sud** (en bas).
 
 | Monstre | Niv. | PV | Dégâts / cadence | Vitesse | Comportement | XP | Or | Butin | Réapparition |
 |---|---|---|---|---|---|---|---|---|---|
-| Sanglier des bois | 2 | 120 | 2 / 1,3 s | 3,1 | passif | 26 | 1-3 | défense de sanglier (65 %) | 12 s |
+| Sanglier des bois | 2 | 120 | 2 / 1,3 s | 3,1 | passif | 26 | 1-3 | défense de sanglier (75 %) | 12 s |
 | **Vieux Solitaire** | 3 | 380 | 12 / 1,5 s | 3 | élite, passif, frappe lourde (4,5 u) | 90 | 8-14 | 3 défenses, potion de soin | 90 s |
 | Loup gris | 4 | 187 | 11 / 1,2 s | 4,2 | passif | 56 | 2-5 | croc de loup (81 %) | 14 s |
 | Ours brun | 6 | 260 | 16 / 1,6 s | 2,9 | passif | 86 | 4-8 | croc de loup (30 %) | 22 s |
 | **Croc-Noir, alpha de la meute** | 7 | 520 | 13 / 1,3 s | 4,4 | élite, passif, meute (5 u), frappe lourde (4,5 u) | 190 | 16-26 | 4 crocs, 2 potions de soin | 120 s |
 | Loup de brume | 7 | 230 | 13 / 1,15 s | 6,2 | passif, meute (8 u) | 66 | 3-6 | essence de brume (55 %), croc de loup (25 %) | 15 s |
 | **Œil-Pâle** | 9 | 700 | 17 / 1,2 s | 6,2 | élite, passif, frappe lourde (5 u) | 230 | 20-32 | 4 essences, grande potion | 150 s |
-| Harfang des falaises | 8 | 250 | 12 / 1,1 s | 6,2 | passif, meute (9 u) | 76 | 3-7 | plume de harfang (70 %) | 16 s |
-| Ours des falaises | 9 | 350 | 16 / 1,7 s | 3 | passif | 104 | 5-9 | griffe d'ours (60 %) | 24 s |
+| Harfang des falaises | 8 | 250 | 12 / 1,1 s | 6,2 | passif, meute (8 u) | 76 | 3-7 | plume de harfang (70 %) | 16 s |
+| Ours des falaises | 9 | 350 | 16 / 1,7 s | 3 | passif | 104 | 5-9 | griffe d'ours (75 %) | 24 s |
 | **Patriarche des falaises** | 10 | 900 | 14 / 1,7 s | 3,1 | élite, passif, frappe lourde (5 u) | 300 | 26-40 | 4 griffes, grande potion | 150 s |
 | Vipère des roseaux | 11 | 330 | 16 / 1 s | 6,2 | **attaque à vue** (6 u) | 100 | 6-10 | écaille de vipère (65 %) | 16 s |
 | Tortue des vases | 12 | 480 | 22 / 1,8 s | 2,4 | passif | 140 | 8-13 | plaque de carapace (60 %) | 24 s |
 | **La Vieille Écaille** | 13 | 1 200 | 25 / 1,8 s | 2,6 | élite, passif, frappe lourde (5,5 u) | 380 | 36-54 | 4 plaques, 2 écailles, 2 grandes potions | 180 s |
-| Lynx des neiges | 14 | 420 | 18 / 1,1 s | 6,4 | **attaque à vue** (7 u), meute (10 u) | 120 | 8-13 | fourrure de givre (65 %) | 16 s |
+| Lynx des neiges | 14 | 420 | 18 / 1,1 s | 6,4 | **attaque à vue** (7 u), meute (9 u) | 120 | 8-13 | fourrure de givre (65 %) | 16 s |
 | Cerf de givre | 15 | 525 | 24 / 1,7 s | 5 | passif | 152 | 10-16 | bois de cerf givré (60 %) | 24 s |
 | **Griffe-Blanche** | 16 | 1 300 | 24 / 1,3 s | 6,4 | élite, passif, frappe lourde (5 u) | 440 | 44-66 | 4 fourrures, 2 bois de cerf, 2 grandes potions | 180 s |
 | Revenant de Valombre | 15 | 520 | 28 / 1,5 s | 3,4 | passif | 146 | 11-17 | ossement gravé (62 %) | 20 s |
 | Spectre de Valombre | 16 | 460 | 20 / 1,15 s | 6,4 | passif, meute (7 u) | 138 | 11-17 | voile spectral (62 %) | 18 s |
-| **Le Roi déchu** | 17 | 1 500 | 27 / 1,5 s | 4,6 | élite, passif, frappe lourde (6 u) | 540 | 60-90 | 4 ossements, 3 voiles, 3 grandes potions | 240 s |
+| **Le Roi déchu** | 17 | 1 400 | 27 / 1,5 s | 4,6 | élite, passif, frappe lourde (6 u) | 540 | 60-90 | 4 ossements, 3 voiles, 3 grandes potions | 240 s |
 
 - **Passifs tant qu'on ne les attaque pas**, élites compris. Seuls les deux prédateurs des zones de
   fin, la vipère des roseaux (à 6 u) et le lynx des neiges (à 7 u), attaquent à vue un joueur **qui
@@ -219,24 +239,24 @@ objets de départ et redevient disponible.
 | Quête | PNJ (prise → remise) | Niv. | Après | Objectif | Récompense |
 |---|---|---|---|---|---|
 | Bienvenue à Clairière-du-Vent | Aldric → Mira | 1 | — | remettre la lettre cachetée | 15 XP, 8 or |
-| La voix du village | Aldric → Edda | 1 | Bienvenue à Clairière-du-Vent | remettre la proclamation du maire | 15 XP, 8 or |
-| Des graines pour Sylvie | Mira → Sylvie | 1 | Bienvenue à Clairière-du-Vent | remettre le sachet de graines | 15 XP, 8 or |
+| La voix du village | Aldric → Edda | 1 | La lame du village | remettre la proclamation du maire | 15 XP, 8 or |
+| Des graines pour Sylvie | Mira → Sylvie | 1 | La voix du village | remettre le sachet de graines | 15 XP, 8 or |
 | Avis pour la lisière | Edda → Perrin | 2 | La voix du village | remettre l'avis d'Edda | 40 XP, 10 or |
-| Un colis pour l’éclaireur | Mira → Perrin | 2 | Bienvenue à Clairière-du-Vent | remettre le colis de marchandises | 40 XP, 10 or |
-| Sangliers en pagaille | Rowan | 1 | — | vaincre 6 sangliers | 90 XP, 12 or, potion de soin |
+| Un colis pour l’éclaireur | Mira → Perrin | 2 | Des graines pour Sylvie | remettre le colis de marchandises | 40 XP, 10 or |
+| Sangliers en pagaille | Rowan | 1 | Bienvenue à Clairière-du-Vent | vaincre 6 sangliers | 90 XP, 12 or, potion de soin |
 | Le rapport du chasseur | Rowan → Aldric | 1 | Sangliers en pagaille | remettre le rapport de chasse | 40 XP, 8 or |
-| Un bon pour la forge | Aldric → Bruni | 1 | Bienvenue à Clairière-du-Vent, Le rapport du chasseur | remettre le bon de commande | 40 XP, 8 or |
+| Un bon pour la forge | Aldric → Bruni | 1 | Le rapport du chasseur | remettre le bon de commande | 40 XP, 8 or |
 | Un couteau pour Rowan | Bruni → Rowan | 1 | Un bon pour la forge | remettre le couteau aiguisé | 40 XP, 8 or |
-| Les défenses du forgeron | Bruni | 1 | Sangliers en pagaille | rapporter 4 défenses de sanglier | 120 XP, 18 or |
-| La lame du village | Bruni → Aldric | 1 | Les défenses du forgeron | remettre la lame du village | 150 XP, 25 or, potion de soin |
+| Les défenses du forgeron | Bruni | 1 | Un bon pour la forge | rapporter 4 défenses de sanglier | 90 XP, 18 or |
+| La lame du village | Bruni → Aldric | 1 | Les défenses du forgeron | remettre la lame du village | 60 XP, 25 or, potion de soin |
 | Ordre pour les Bois des Ombres | Aldric → Tomas | 4 | La lame du village | remettre l'ordre du maire | 160 XP, 20 or |
-| Tenir la lisière | Perrin | 2 | Sangliers en pagaille | vaincre 10 sangliers | 229 XP, 15 or, potion de soin |
-| Le Vieux Solitaire | Perrin | 3 | Tenir la lisière | vaincre le Vieux Solitaire | 270 XP, 30 or, 2 potions de soin |
+| Tenir la lisière | Perrin | 2 | Sangliers en pagaille | vaincre 10 sangliers | 265 XP, 15 or, potion de soin |
+| Le Vieux Solitaire | Perrin | 3 | Tenir la lisière | vaincre le Vieux Solitaire | 310 XP, 30 or, 2 potions de soin |
 | Le rapport de l’éclaireur | Perrin → Aldric | 3 | Le Vieux Solitaire | remettre le rapport de Perrin | 90 XP, 15 or |
 | Piquets pour la lisière | Perrin | 3 | Tenir la lisière | rapporter 6 défenses de sanglier | 162 XP, 20 or |
-| La meute des Ombres | Tomas | 4 | — | vaincre 6 loups gris | 290 XP, 20 or |
-| Renfort aux Bois des Ombres | Tomas | 4 | — | vaincre 8 loups gris | 245 XP, 20 or |
-| Trophées de meute | Tomas | 4 | — | rapporter 5 crocs de loup | 290 XP, 22 or |
+| La meute des Ombres | Tomas | 4 | — | vaincre 6 loups gris | 335 XP, 20 or |
+| Renfort aux Bois des Ombres | Tomas | 6 | La meute des Ombres | vaincre 8 loups gris | 650 XP, 35 or |
+| Trophées de meute | Tomas | 4 | — | rapporter 5 crocs de loup | 335 XP, 22 or |
 | Sentiers sûrs | Tomas | 5 | La meute des Ombres | vaincre 8 loups gris et 3 ours bruns | 450 XP, 30 or |
 | Des crocs pour la forge | Bruni | 5 | La lame du village, Sentiers sûrs | rapporter 6 crocs de loup | 450 XP, 30 or |
 | Le roi des Ombres | Tomas | 6 | La meute des Ombres | vaincre 4 ours bruns | 650 XP, 35 or, 2 potions de soin |
@@ -255,7 +275,7 @@ objets de départ et redevient disponible.
 | Les messagers du vent | Cael | 8 | La brume en flacon | vaincre 5 harfangs | 1 150 XP, 45 or, potion de soin |
 | Des plumes pour les flèches | Cael | 8 | Les messagers du vent | rapporter 6 plumes de harfang | 1 150 XP, 45 or |
 | Une commande de pointes pour Bruni | Cael → Bruni | 8 | Des plumes pour les flèches | remettre la commande de Cael | 640 XP, 30 or, potion de soin |
-| Le repaire des vieux ours | Cael | 9 | Les messagers du vent | vaincre 4 ours des falaises | 551 XP, 60 or, 2 potions de soin |
+| Le repaire des vieux ours | Cael | 9 | Les messagers du vent | vaincre 4 ours des falaises | 1 458 XP, 60 or, 2 potions de soin |
 | Gardiens des falaises | Cael | 9 | Les messagers du vent | vaincre 6 harfangs et 3 ours des falaises | 1 300 XP, 55 or, potion de soin |
 | Le Patriarche | Cael | 9 | Le repaire des vieux ours | vaincre le Patriarche | 1 756 XP, 100 or, 2 grandes potions |
 | Le rapport de la guetteuse | Cael → Aldric | 10 | Le Patriarche | remettre le rapport de Cael | 1 000 XP, 50 or |
@@ -288,41 +308,39 @@ objets de départ et redevient disponible.
 | La première cérémonie | Isaure | 16 | Ceux qui n’ont plus de nom | visiter la Cathédrale sans toit | 1 280 XP, 120 or |
 | Relever la garde | Isaure | 16 | Le serment gravé, La première cérémonie | vaincre le Roi déchu | 3 840 XP, 300 or, 3 grandes potions |
 | Les noms de Valombre | Isaure → Aldric | 16 | Relever la garde, L’encre et le voile, Le dernier feu | remettre la chronique de Valombre | 1 280 XP, 200 or |
-| Du sel pour l’auberge | Mira → Odon | 2 | Bienvenue à Clairière-du-Vent | remettre le sac de sel | 40 XP, 10 or |
-| Les ailes du moulin | Odon → Jehanne | 2 | Du sel pour l’auberge | visiter le Moulin du Gué | 40 XP, 10 or |
+| Du sel pour l’auberge | Mira → Odon | 3 | Un colis pour l’éclaireur | remettre le sac de sel | 90 XP, 15 or |
+| Les ailes du moulin | Odon → Jehanne | 3 | Du sel pour l’auberge | visiter le Moulin du Gué | 90 XP, 15 or |
 | Le pain du village | Jehanne → Mira | 3 | Les ailes du moulin | remettre le sac de farine | 90 XP, 15 or |
-| Le Vieux Verger | Odon | 3 | Du sel pour l’auberge | vaincre 8 sangliers | 160 XP, 20 or, potion de soin |
+| Le Vieux Verger | Odon | 3 | Du sel pour l’auberge | vaincre 8 sangliers | 185 XP, 20 or, potion de soin |
 | La table des Ormeaux | Jehanne | 5 | Le pain du village | visiter la Ferme des Ormeaux | 250 XP, 25 or |
 | Des traces qui fument | Jehanne | 7 | La table des Ormeaux, Les yeux pâles | vaincre 6 loups de brume | 880 XP, 40 or, potion de soin |
 | Du sel et des lettres | Odon | 7 | Le Vieux Verger | visiter l’Épave de la Marie-Grise | 490 XP, 30 or |
 | Des fleurs pour le ponton | Jehanne | 8 | Des traces qui fument | visiter le Ponton des Adieux | 640 XP, 30 or |
 | Un tonnelet pour Maëlle | Odon → Maëlle | 11 | Le Vieux Verger, Peaux de vipère | remettre le tonnelet de cidre | 1 210 XP, 45 or |
-| Une pièce pour le Vif | Rowan → Perrin | 1 | Bienvenue à Clairière-du-Vent | visiter le Pont des Saules | 15 XP, 8 or |
+| Une pièce pour le Vif | Rowan → Perrin | 1 | Un couteau pour Rowan | visiter le Pont des Saules | 15 XP, 8 or |
 | Le compte de Rowan | Rowan | 3 | Sangliers en pagaille | visiter le Bivouac des chasseurs | 90 XP, 15 or |
-| Neuf pierres debout | Edda | 4 | La voix du village | visiter le Chêne Père et le Cercle des Anciens | 160 XP, 20 or |
+| Neuf pierres debout | Edda | 5 | La voix du village | visiter le Chêne Père et le Cercle des Anciens | 250 XP, 25 or |
 | La route de l’ouest | Perrin | 5 | Le Vieux Solitaire | visiter les Cabanes du Couchant et le Phare du Ponant | 250 XP, 25 or |
 | Une flamme par bûcheron | Tomas | 5 | La meute des Ombres | visiter l’Arbre aux Lanternes | 250 XP, 25 or |
 | Les lampes soufflées | Bruni | 8 | Des crocs pour la forge | visiter la Mine de Fer-Noir | 640 XP, 30 or |
 | Un galet pour le silence | Ysolde | 9 | Œil-Pâle | visiter l’Autel de Brume et l’Obélisque des Vents | 810 XP, 35 or |
 | Ce qu’on voit du col | Cael | 10 | Le Patriarche | visiter les Ossements du Dragon et la Vigie du Sud | 1 000 XP, 40 or |
 
-Les 87 quêtes rapportent 98 629 XP, la moitié du chemin jusqu'au niveau 16. Règle pour le contenu
+Les 87 quêtes rapportent 100 202 XP, la moitié du chemin jusqu'au niveau 16. Règle pour le contenu
 futur, en fonction du niveau requis n : quête ordinaire = 18 × n², quête d'élite = 30 × n², livraison ou visite =
 10 × n² (11, 19 et 6 % de `xpToNext(n)`). Aux Ruines, la moitié : le niveau 16 est tout proche, l'or prend le relais.
 Exceptions réglées par la simulation : les livraisons d’introduction du village (« Bienvenue à Clairière-du-Vent »,
 « La voix du village » et « Des graines pour Sylvie ») à 15 XP, les deux élites de niveau 9 (Œil-Pâle, le Patriarche)
-à 1 756, « Le repaire des vieux ours » à 551 et « Renfort aux Bois des Ombres » à 245.
+à 1 756, et un pas de +15 % sur « Tenir la lisière », « Le Vieux Solitaire »,
+« Le Vieux Verger », « La meute des Ombres » et « Trophées de meute ».
 
 Trois fils ajoutés avec le grand monde : la **chaîne d'Isaure** aux Ruines (dix quêtes, du pli d'Halvard aux noms
 rapportés au maire), le **Hameau du Gué** (neuf quêtes de niveaux 2 à 11 entre le village, le hameau et le bac) et les
 **lieux-dits** (huit quêtes « visiter », chacune avec la raison d'y aller). Un lieu situé dans une zone n'est demandé
 qu'à un niveau où cette zone est ouverte.
 
-« Un colis pour l’éclaireur » sert de transition : Mira, une fois « Bienvenue à Clairière-du-Vent »
-rendue, envoie le joueur porter son colis à Perrin, l'avant-poste de la Lisière, et le guide ainsi
-vers sa première zone de chasse. « Avis pour la lisière », proposée par Edda une fois « La voix du
-village » rendue, renforce ce guidage village → Lisière en confiant à son tour un avis à porter à
-Perrin.
+Une fois le village rencontré, « Avis pour la lisière » (Edda) puis « Un colis pour l’éclaireur » (Mira) envoient le joueur
+chez Perrin, à l'avant-poste de la Lisière, sa première région. « Du sel pour l’auberge » l'emmène ensuite au hameau.
 
 ### Contrats du jour
 
@@ -330,10 +348,10 @@ Perrin.
   (vaincre 8 monstres de la zone), récolte (rapporter 5 butins de la zone), pli (porter un pli
   scellé au PNJ de l'avant-poste, qui le reçoit).
 - Le contrat de chaque genre tourne chaque jour parmi les zones de votre tranche de niveau **déjà
-  déverrouillées** : Lisière 1-4, Bois 4-7, Landes 6-9, Falaises 8-11, Marais 10-13, Crêtes 13-16, Ruines 15-16.
+  déverrouillées** : Lisière 3-4, Bois 4-7, Landes 6-9, Falaises 8-11, Marais 10-13, Crêtes 13-16, Ruines 15-16.
   Un genre pris aujourd'hui n'est plus proposé, même après un changement de tranche.
 - Récompense : 8 % de `xpToNext(niveau de la zone)` en XP (la moitié pour le pli, plus une potion)
-  et `10 + 6 × niveau de la zone` en or : de 50 XP et 22 or (Lisière) à 2 880 XP et 100 or (Ruines).
+  et `10 + 6 × niveau de la zone` en or : de 115 XP et 28 or (Lisière) à 2 880 XP et 100 or (Ruines).
 - À minuit UTC, les contrats de la veille (finis ou non) et le pli non remis sont retirés, et une
   nouvelle offre arrive. Au niveau maximal, ils rapportent encore l'or et les potions.
 
@@ -341,10 +359,10 @@ Perrin.
 
 - **Rowan le chasseur** propose une prime répétable, distincte des contrats d'Edda : une seule bête à chasser, le compte
   à lui rendre en personne (portée 4 u). Une seule prime à la fois.
-- La cible tourne parmi les zones déverrouillées dont la tranche de niveau convient : Lisière 1-4 (6 sangliers),
+- La cible tourne parmi les zones déverrouillées dont la tranche de niveau convient : Lisière 3-4 (6 sangliers),
   Bois 4-7 (8 loups gris), Landes 6-9 (8 loups de brume), Falaises 8-11 (6 harfangs), Marais 10-13 (6 vipères des
   roseaux), Crêtes 13-16 (8 lynx des neiges), Ruines 15-16 (8 revenants).
-- Récompense : 6 % de `xpToNext(niveau de la zone)` en XP et `8 + 4 × niveau de la zone` en or, de 40 XP et 16 or
+- Récompense : 6 % de `xpToNext(niveau de la zone)` en XP et `8 + 4 × niveau de la zone` en or, de 85 XP et 20 or
   (Lisière) à 2 160 XP et 68 or (Ruines). La prime suivante est offerte aussitôt ; on abandonne depuis le
   journal, n'importe où, et l'on attend alors 60 s.
 - Prise, elle se lit comme une quête : journal, suivi, direction sur la mini-carte et la carte, marqueur de Rowan.
@@ -459,7 +477,7 @@ Le mûrissement se calcule à la lecture, avec l'horloge du serveur : ni tick, n
     palier d'abord ; un élite seulement pour sa quête, quand il ne reste que lui, reposé et avec deux
     potions, et pas avant 30 min après un échec ; tant que la zone suivante est verrouillée, il
     explore la précédente ;
-  - il marche en ligne droite ; si une zone encore fermée lui barre la route pendant 4 s, il repasse par
+  - il marche droit au but en longeant ce qui le barre ; si une zone encore fermée lui barre la route pendant 4 s, il repasse par
     le village, d'où tout se rejoint (testé : `tests/geography.test.ts`), avant de reprendre. C'est, avec la
     visite des lieux-dits, le seul ajout du grand monde à sa politique : sa prudence n'a pas bougé ;
   - **renaissance** : quand il a tout fini (niveau 16, quêtes, équipement au palier 6), il repart du
@@ -480,45 +498,45 @@ indicateurs en production, mais ils n'y jugent rien (trois bots, peu d'heures, p
 
 | Scénario | Commande | Ce qu'il juge | Coût (temps CPU, un cœur) |
 |---|---|---|---|
-| A — solo | `npm run sim -- --worlds 12 --bots 1 --hours 9` | le jeu : risque, durée des combats, rythme, économie | ≈ 12 min |
-| B — foule | `npm run sim -- --bots 100 --hours 4 --stagger 60 --out balance-foule.json` | la densité et le partage | ≈ 13 min |
+| A — solo | `npm run sim -- --worlds 12 --bots 1 --hours 9` | le jeu : risque, durée des combats, rythme, économie | ≈ 17 min |
+| B — foule | `npm run sim -- --bots 100 --hours 4 --stagger 60 --out balance-foule.json` | la densité et le partage | ≈ 17 min |
 
 **Scénario A** (graine 1 : 12 bots, 108 heures-bot, 12 vies complètes jusqu'à la fin du contenu). « Avant » : le monde de 100 u et ses
 six zones, même graine, 4 bots ; 14 de ses indicateurs sortaient des fourchettes d'alors.
 
 | Indicateur | Fourchette | Avant | Mesuré |
 |---|---|---|---|
-| Morts par heure et par bot | 0,5 à 3 | 2,9 | 0,9 |
-| Morts par heure passée dans la zone | Lisière 0 ; ailleurs ≤ 4 ; Marais et Crêtes ≥ 0,1 | Lisière 0 · Bois 1,9 · Landes 11,5 · Falaises 1,1 · Marais 1,9 · Crêtes 3,8 | Lisière 0 · Bois 0 · Landes 2,7 · Falaises 0,7 · Marais 0,5 · Crêtes 1,6 · Ruines 1,8 |
-| Combat seul contre un monstre ordinaire | 3,5 à 5 s en Lisière, 5 à 10 s ailleurs ; 15 à 35 % des PV (sanglier : 4 à 15 %, la Lisière doit rester sans mort) | 3,9 s (sanglier, 2 % des PV) ; 5,4 à 9,9 s, 13 à 32 % des PV | 4,1 s (sanglier, 5 % des PV) ; 5,4 à 9,9 s, 22 à 33 % des PV |
-| Combat contre un élite de quête, frappes lourdes comprises | 10 à 25 s ; 40 à 95 % des PV | 10,4 à 23,2 s ; 44 à 91 % des PV | 11 à 24,1 s ; 41 à 86 % des PV |
+| Morts par heure et par bot | 0,5 à 3 | 2,9 | 1,3 |
+| Morts par heure passée dans la zone | Lisière 0 ; ailleurs ≤ 4 ; Marais et Crêtes ≥ 0,1 | Lisière 0 · Bois 1,9 · Landes 11,5 · Falaises 1,1 · Marais 1,9 · Crêtes 3,8 | Lisière 0 · Bois 0 · Landes 2,9 · Falaises 0,5 · Marais 0,5 · Crêtes 3,2 · Ruines 2,1 |
+| Combat seul contre un monstre ordinaire | 3,5 à 5 s en Lisière, 5 à 10 s ailleurs ; 15 à 35 % des PV (sanglier : 4 à 15 %, la Lisière doit rester sans mort) | 3,9 s (sanglier, 2 % des PV) ; 5,4 à 9,9 s, 13 à 32 % des PV | 4,2 s (sanglier, 5 % des PV) ; 5,4 à 9,9 s, 23 à 33 % des PV |
+| Combat contre un élite de quête, frappes lourdes comprises | 10 à 25 s ; 40 à 95 % des PV | 10,4 à 23,2 s ; 44 à 91 % des PV | 12,5 à 24 s ; 59 à 86 % des PV |
 | Niveau 10 / niveau 16 / contenu épuisé | 0,8 à 1,7 h / 3,4 à 6 h / 4,2 à 7,2 h | 0,8 h / 2,9 h / 3,1 h | 1,5 h / 4,9 h / 6,1 h |
-| XP par heure (part des quêtes) | quêtes 20 à 45 % | 41 500 (50 %) | 37 500 (44 %) |
-| Kills par heure | 180 à 320 | 274 | 195 |
-| Or dépensé ÷ or gagné | 60 à 110 % | 94 % (équipement 2 756 or/h, potions 339, frais de mort 263) | 93 % (équipement 2 416 or/h, potions 94, frais de mort 102) |
-| Potions par heure : achetées (bues, trouvées) | 3 à 15 | 10,3 (21,5 ; 3) | 3,1 (11,5 ; 2,1) |
-| Temps au repos (en combat) | 30 à 50 % | 38 % (52 %) | 32 % (40 %) |
-| Plus grosse pile d'objets | ≤ 100 | 99 | 80 |
+| XP par heure (part des quêtes) | quêtes 20 à 45 % | 41 500 (50 %) | 37 100 (44 %) |
+| Kills par heure | 180 à 320 | 274 | 191 |
+| Or dépensé ÷ or gagné | 60 à 110 % | 94 % (équipement 2 756 or/h, potions 339, frais de mort 263) | 93 % (équipement 2 337 or/h, potions 111, frais de mort 161) |
+| Potions par heure : achetées (bues, trouvées) | 3 à 15 | 10,3 (21,5 ; 3) | 3,5 (11,2 ; 2) |
+| Temps au repos (en combat) | 30 à 50 % | 38 % (52 %) | 31 % (39 %) |
+| Plus grosse pile d'objets | ≤ 100 | 99 | 77 |
 | Blocages | 0 | 0 | 0 |
 
-Durée de chaque niveau, en minutes (avant → mesuré) : 1 : 0,4 → 0,9 · 2 : 0,8 → 2,4 · 3 : 1,2 → 5,2 · 4 : 3,2 → 6,6 · 5 : 9,2 → 14,2 · 6 : 8,1 → 11,1 · 7 : 5 → 12,6 · 8 : 11,5 → 16,8 · 9 : 11,2 → 19 · 10 : 9 → 22 · 11 : 20,9 → 30,5 · 12 : 34,7 → 38,7 · 13 : 13,9 → 38,6 · 14 : 18,6 → 43,3 · 15 : 33,5 → 30,5.
-Équipement (heure médiane) : arme 1 0,1 h · armure 1 0,2 h · arme 2 0,4 h · armure 2 0,5 h · arme 3 1,3 h · armure 3 1,4 h · arme 4 2,2 h · armure 4 2,5 h · armure 5 4 h · arme 5 4,3 h · arme 6 5,1 h · armure 6 6,1 h.
+Durée de chaque niveau, en minutes (avant → mesuré) : 1 : 0,4 → 0,8 · 2 : 0,8 → 1,7 · 3 : 1,2 → 5 · 4 : 3,2 → 6,8 · 5 : 9,2 → 12,2 · 6 : 8,1 → 12,3 · 7 : 5 → 13 · 8 : 11,5 → 16,6 · 9 : 11,2 → 19,2 · 10 : 9 → 20,5 · 11 : 20,9 → 30,9 · 12 : 34,7 → 40 · 13 : 13,9 → 39,2 · 14 : 18,6 → 43,6 · 15 : 33,5 → 31,6.
+Équipement (heure médiane) : arme 1 0,1 h · armure 1 0,2 h · arme 2 0,4 h · armure 2 0,5 h · arme 3 1,3 h · armure 3 1,4 h · arme 4 2,2 h · armure 4 2,5 h · armure 5 4 h · arme 5 4,4 h · arme 6 5,1 h · armure 6 6,1 h.
 
 **Scénario B** (graine 1 : 100 bots arrivés un par minute, 4 h) :
 
 | Indicateur | Fourchette | Avant | Mesuré |
 |---|---|---|---|
-| XP par heure et par bot | 0,8 à 1,4 fois le solo (29 700 à 51 900) | 47 400 | 39 700 (× 1,06) |
-| Monstres vivants ÷ emplacements, zones d'au moins 5 chasseurs | 50 à 85 % | Bois 61 % (7 chasseurs) · Landes 62 % (9 chasseurs) · Falaises 50 % (7 chasseurs) · Marais 53 % (23 chasseurs) · Crêtes 52 % (24 chasseurs) | Bois 77 % (9 chasseurs) · Landes 79 % (7 chasseurs) · Falaises 66 % (9 chasseurs) · Marais 57 % (23 chasseurs) · Crêtes 77 % (9 chasseurs) |
-| Morts par heure et par bot | ≤ 3 | 2,4 | 1,9 |
-| Morts par heure passée dans la zone | ≤ 4 | Lisière 0 · Bois 1,7 · Landes 7,1 · Falaises 0,5 · Marais 3,8 · Crêtes 1,1 | Lisière 0 · Bois 0,1 · Landes 2,1 · Falaises 3,9 · Marais 3,4 · Crêtes 2 · Ruines 0 |
+| XP par heure et par bot | 0,8 à 1,4 fois le solo (29 700 à 51 900) | 47 400 | 37 400 (× 1,01) |
+| Monstres vivants ÷ emplacements, zones d'au moins 5 chasseurs | 50 à 85 % | Bois 61 % (7 chasseurs) · Landes 62 % (9 chasseurs) · Falaises 50 % (7 chasseurs) · Marais 53 % (23 chasseurs) · Crêtes 52 % (24 chasseurs) | Bois 80 % (8 chasseurs) · Landes 80 % (7 chasseurs) · Falaises 69 % (9 chasseurs) · Marais 59 % (25 chasseurs) · Crêtes 81 % (7 chasseurs) |
+| Morts par heure et par bot | ≤ 3 | 2,4 | 1,7 |
+| Morts par heure passée dans la zone | ≤ 4 | Lisière 0 · Bois 1,7 · Landes 7,1 · Falaises 0,5 · Marais 3,8 · Crêtes 1,1 | Lisière 0 · Bois 0,1 · Landes 2,2 · Falaises 3,7 · Marais 2,9 · Crêtes 2,3 · Ruines 0 |
 | Blocages | 0 | 0 | 0 |
 
-En foule, les bots passent 14 % du temps en combat, 11 % au repos et le reste à marcher ; niveau 10 en 1,5 h. La foule protège : un
+En foule, les bots passent 13 % du temps en combat, 9 % au repos et le reste à marcher ; niveau 10 en 1,5 h. La foule protège : un
 monstre frappé par plusieurs joueurs ne vit pas assez pour blesser, d'où l'absence de plancher de morts dans ce scénario.
 
-**Coût serveur** (scénario B, temps CPU d'un pas moteur) : 2,62 ms en moyenne, 3,83 ms sur la dernière heure à 100 bots et 235 monstres,
-48 ms au pire. En solo, 0,09 ms : les camps loin de tout joueur dorment.
+**Coût serveur** (scénario B, temps CPU d'un pas moteur) : 3,5 ms en moyenne, 4,7 ms sur la dernière heure à 100 bots et 225 monstres,
+42 ms au pire (machine chargée). En solo, 0,15 ms : les camps loin de tout joueur dorment.
 
 Réglages du grand monde (les trajets ont triplé et les monstres vivent en camps : le bot arrive reposé à chaque
 combat ; avec les anciennes valeurs, il ne mourait plus une seule fois en 27 heures) :
@@ -535,6 +553,22 @@ combat ; avec les anciennes valeurs, il ne mourait plus une seule fois en 27 heu
 | Dégâts de Griffe-Blanche | 26 → 24 | sa frappe lourde s'ajoute à ses coups : 91 % des PV perdus avant elle |
 | Vieux Solitaire | 330 → 380 PV · dégâts 11 → 12 | combat de 9,97 s, sous les 10 s ; 39 % des PV perdus pour 40 au moins |
 | PV du cerf de givre | 540 → 525 | combat de 10,1 s, au-dessus des 10 s |
+
+Réglages du monde solide et de la nouvelle arrivée (le décor rallonge les trajets, les corps changent les mêlées, et les
+quêtes du village s'ouvrent une à une) :
+
+| Constante | Avant → après | Pourquoi (scénario A) |
+|---|---|---|
+| Défense de sanglier | 65 → 75 % | les détours sortaient trois niveaux de leur fourchette : 5,7 min au 3 (5,4 au plus), 7,2 au 4 et 14,4 au 5 (14,3 au plus) |
+| XP de « Tenir la lisière », « Le Vieux Solitaire », « Le Vieux Verger », « La meute des Ombres », « Trophées de meute » | + 15 % (229 → 265, 270 → 310, 160 → 185, 290 → 335 deux fois) | même raison |
+| XP de « Les défenses du forgeron » et « La lame du village » | 120 → 90, 150 → 60 | la chaîne du village se fait maintenant d'une traite : le niveau 2 tombait à 1,2 min, pour 1,4 au moins |
+| « Renfort aux Bois des Ombres » | niveau 4, 245 XP → niveau 6 après « La meute des Ombres », 650 XP | trois chasses au loup gris s'ouvraient en même temps ; XP au barème de son nouveau niveau |
+| « Neuf pierres debout » | niveau 4, 160 XP → niveau 5, 250 XP | une visite de moins au niveau 4 ; XP au barème |
+| « Du sel pour l’auberge », « Les ailes du moulin » et contrats de la Lisière | niveaux 2 et 1 → 3, XP au barème du niveau 3 | la première sortie d'abord, les à-côtés ensuite |
+| Griffe d'ours | 60 → 75 % | niveau 9 à 21,6 min, pour 20,3 au plus : la moitié de ce temps passait à chercher les griffes du palier 3 |
+| XP du « Repaire des vieux ours » | 551 → 1 458 | même raison ; retour au barème (les cinq baisses dataient d'un niveau 9 trop court) |
+| PV du Roi déchu | 1 500 → 1 400 | duel de 25,5 s, pour 25 au plus |
+| Rayon de meute | harfang 9 → 8 u · lynx 10 → 9 u | une meute entoure maintenant sa proie, et la frappe puissante n'en touche plus qu'une partie : Falaises à 5,9 morts par heure en foule, Crêtes à 4,1 en solo, pour 4 au plus |
 
 Fourchettes recentrées, parce que la structure du monde a changé et non pour excuser un écart :
 
@@ -581,8 +615,8 @@ mort, un événement `bossDefeated` est diffusé puis un boss de tier +1 appara�
 
 ## Limites connues
 
-- Collisions en cylindres seulement (maisons, puits, grands arbres, ruines) : ni murs ni relief côté serveur, et les
-  monstres traversent les obstacles.
+- Entre joueurs et monstres, c'est le client qui s'écarte : le serveur ne l'impose pas (un vieux client, un bot ou un
+  client modifié passe au travers). Ni relief ni hauteur côté serveur : un coup passe par-dessus un mur.
 - Pas de comptes : la sauvegarde tient au jeton gardé par le navigateur (pas de récupération ni de
   changement d'appareil).
 - Au niveau 16, équipement complet, il reste les contrats du jour, les primes de Rowan, le jardin et le foyer, sans

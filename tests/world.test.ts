@@ -3,6 +3,7 @@ import { FreeCamera } from '@babylonjs/core/Cameras/freeCamera';
 import { DirectionalLight } from '@babylonjs/core/Lights/directionalLight';
 import { VertexBuffer } from '@babylonjs/core/Buffers/buffer';
 import { Vector3 } from '@babylonjs/core/Maths/math.vector';
+import { Mesh } from '@babylonjs/core/Meshes/mesh';
 import { reliefHeight, deckHeight } from '../client/src/biomes';
 import { skyStateAt } from '../client/src/daynight';
 import { DECKS, WATER_LEVEL } from '../client/src/geography';
@@ -73,6 +74,19 @@ describe('monde affiché', () => {
     world.update(0.016, { x: s.x, y: 0, z: s.z });
     expect(casters()).toContain(s.id);
     expect(casters()).not.toContain('village');
+  });
+
+  it('reculer la caméra sur place montre la végétation qui entre dans le champ', () => {
+    const stay = { x: 0, y: 0, z: 0 }, cam = scene.activeCamera as FreeCamera, z = cam.position.z;
+    const shown = (): number => scene.meshes.reduce((n, m) => n + (m instanceof Mesh && m.isEnabled() ? m.thinInstanceCount : 0), 0);
+    world.update(0.016, stay);
+    const before = shown();
+    cam.position.z = z + 12; // réglage « Distance de la caméra »
+    world.update(0.016, stay);
+    expect(shown()).toBeGreaterThan(before);
+    cam.position.z = z;
+    world.update(0.016, stay);
+    expect(shown()).toBe(before);
   });
 
   it('l’air change avec la région : plus dense et plus vert au marais que dans la prairie', () => {

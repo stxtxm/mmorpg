@@ -14,7 +14,7 @@ import { existsSync, lstatSync, mkdtempSync, readFileSync, readdirSync, rmSync, 
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { isProtectedPath, originalOf } from './merge-guard.mjs';
+import { isGenerated, isProtectedPath, originalOf } from './merge-guard.mjs';
 import { apiAll, cleanText, isTrusted } from './trust.mjs';
 
 export const CAPS = { bug: 4, equilibrage: 2, contenu: 1, extension: 1, innovation: 1 }; // par exécution
@@ -225,7 +225,7 @@ function validateProposal(p, taken) {
   let kind = p.kind;
   // L'annonce du modèle n'est qu'une proposition. Ce qui touche le protocole ou un chemin protégé, et un contenu de
   // plus de 3 fichiers de code (copies non comptées), est une innovation (décision humaine, sources exigées).
-  const code = [...new Set(files.filter((f) => /^(client|server)\//.test(f)).map(originalOf))];
+  const code = [...new Set(files.filter((f) => /^(client|server)\//.test(f) && !isGenerated(f)).map(originalOf))];
   const major = code.some((f) => f.endsWith('protocol.ts')) || (kind === 'contenu' ? code.length > 3 : files.some(isProtectedPath));
   if (['contenu', 'extension'].includes(kind) && major) kind = 'innovation';
   if (kind === 'innovation' && sources.length === 0) {

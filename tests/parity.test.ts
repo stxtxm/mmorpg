@@ -13,6 +13,8 @@ const cases: Array<{ pos: { x: number; z: number }; dx: number; dz: number; dt: 
   { pos: { x: 0, z: 0 }, dx: 5, dz: -3, dt: 0.2 }, // magnitude >1
   { pos: { x: 212, z: 212 }, dx: 1, dz: 1, dt: 1 }, // côte : l'île est ronde
   { pos: { x: 6.4, z: -5 }, dx: 0.1, dz: -1, dt: 0.5 }, // mur du manoir : on glisse le long
+  { pos: { x: -2.8, z: -2.6 }, dx: 0, dz: -1, dt: 0.05 }, // au milieu du puits : on en sort
+  { pos: { x: -12, z: 0 }, dx: -0.4, dz: 1, dt: 1 }, // palissade du village, de biais
   { pos: { x: 0, z: 0 }, dx: 0, dz: 0, dt: 0.1 },
   { pos: { x: -10, z: 10 }, dx: -1, dz: 0, dt: 0.05 },
 ];
@@ -65,7 +67,7 @@ describe('parité zones polygonales client / Node / Cloudflare', () => {
     expect(clientZones.EXPLORE_CELL).toBe(nodeZones.EXPLORE_CELL);
     expect(clientZones.EXPLORE_CELL).toBe(cfZones.EXPLORE_CELL);
     expect(clientZones.UNLOCK_RATIO).toBe(nodeZones.UNLOCK_RATIO);
-    for (const f of ['zones.ts', 'protocol.ts', 'geography.ts']) {
+    for (const f of ['zones.ts', 'protocol.ts', 'geography.ts', 'solids.ts', 'solids-data.ts']) {
       const ref = readFileSync(resolve(ROOT, 'server/src', f), 'utf8');
       expect(readFileSync(resolve(ROOT, 'client/src', f), 'utf8'), f).toBe(ref);
       expect(readFileSync(resolve(ROOT, 'server/cloudflare/src', f), 'utf8'), f).toBe(ref);

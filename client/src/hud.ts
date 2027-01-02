@@ -96,7 +96,8 @@ export interface NpcDialogView {
   /** Forge (forgeronne) : arme puis armure. */
   forge?: ForgeSlotView[];
   /** Contrats du jour (crieuse) : ceux acceptables aujourd'hui et le délai avant les suivants (« 5 h 12 »). */
-  contracts?: { offers: QuestFullView[]; resetIn: string };
+  /** `from` : niveau auquel ils s'ouvrent, si le joueur ne l'a pas encore. */
+  contracts?: { offers: QuestFullView[]; resetIn: string; from?: number };
   /** Prime de chasse à prendre (chasseur) ; une fois acceptée, elle se lit comme une quête en cours. */
   bounty?: QuestFullView;
   garden?: GardenView;
@@ -236,6 +237,13 @@ const focusKey = (el: Element): string =>
 const SIGILS: Record<ActionId, IconId> = { basic: 'sword', skill: 'burst', dodge: 'dash', potion: 'potion' };
 const TOAST_ICONS: Record<ToastKind, IconId> = { quest: 'scroll', loot: 'bag', level: 'star', info: 'info', danger: 'warn', chat: 'chat' };
 const REWARD_ICONS = { xp: 'star', gold: 'coin', item: 'bag' } as const;
+/** Textes du prologue : docs/UNIVERS.md en fixe les faits. */
+const PROLOGUE = [
+  'Une île ronde, un village au milieu, la mer tout autour.',
+  'Depuis le printemps, les bêtes quittent leurs bois et descendent vers les maisons. Elles n’attaquent pas. Elles fuient.',
+  'Les avant-postes tiennent, mais personne ne sait ce qui les chasse. Le maire Aldric a fait passer le mot : il cherche des bras.',
+  'Tu arrives par la route du sud. Le village est juste là.',
+];
 const PLACE_MS = 5200; // durée de l'animation `placeIn`
 const NPC_NEAR = 4; // portée de « Parler » (u)
 
@@ -297,6 +305,8 @@ export class Hud {
   private chatFeedEl: HTMLElement;
   private chatInput: HTMLInputElement;
   private chatSend: ((text: string) => void) | null = null;
+  private adviceEl: HTMLElement;
+  private advice: string | null = null;
   private chatBtn: HTMLButtonElement;
   private chatBadgeEl: HTMLElement;
   private chatCloseEl: HTMLElement;
@@ -304,7 +314,7 @@ export class Hud {
   private questBtn: HTMLButtonElement;
   private questBadgeEl: HTMLElement;
   private modalEl: HTMLElement;
-  private modalMode: 'journal' | 'npc' | 'map' | 'home' | null = null;
+  private modalMode: 'journal' | 'npc' | 'map' | 'home' | 'prologue' | null = null;
   private modalReturn: HTMLElement | null = null; // élément à qui rendre le focus à la fermeture
   private journalTab: 'quests' | 'bag' | 'collection' = 'quests';
   private bagItem = '';
@@ -361,6 +371,7 @@ export class Hud {
         <div class="top">
           <div class="status" id="hud-status" role="status" aria-live="polite"><span id="hud-status-text">Connexion…</span><button type="button" class="ui-btn" id="hud-retry" hidden>Réessayer</button></div>
           <div id="hud-place" role="status" aria-live="polite"></div>
+          <div id="hud-advice" role="status" aria-live="polite"></div>
           <div class="toasts" id="hud-toasts" role="status" aria-live="polite"></div>
         </div>
 
@@ -420,6 +431,7 @@ export class Hud {
     this.zoneEl = $('#hud-zone');
     this.trackerEl = $('#hud-tracker');
     this.placeEl = $('#hud-place');
+    this.adviceEl = $('#hud-advice');
     this.toastsEl = $('#hud-toasts');
     this.interactEl = $<HTMLButtonElement>('#hud-interact');
     this.chatEl = $<HTMLFormElement>('#hud-chat');
@@ -687,8 +699,11 @@ export class Hud {
   }
 
   // --- Quêtes suivies, notifications, PNJ --------------------------------------
-  /** Quêtes suivies, la plus utile d'abord (petit écran : une ligne qui se déplie), et pastille du journal. */
-  setQuestTracker(quests: QuestFullView[]): void {
+  /**
+   * Quêtes suivies, la plus utile d'abord (petit écran : une ligne qui se déplie), et pastille du journal. `count` :
+   * quêtes en cours ; rien en cours, la seule ligne est une piste (qui aller voir).
+   */
+  setQuestTracker(quests: QuestFullView[], count = quests.length): void {
     const goal = (q: QuestFullView): string => `<span class="goal">${icon('arrow')}<span>${q.ready ? 'À rendre à ' : ''}<span data-goal></span><span class="sr"></span></span></span>`;
     const left = (q: QuestFullView): string => q.objectives.filter((o) => o.have < o.need).map((o) => ` ${o.have}/${o.need}`)[0] ?? '';
     const html = quests.length === 0 ? '' : `
@@ -707,9 +722,9 @@ export class Hud {
       this.goalEls = [...this.trackerEl.querySelectorAll('.tq')].map((el, i) => [refs(el.querySelector('.goal')), ...(i === 0 ? [refs(this.trackerEl.querySelector('.tq-toggle .goal'))] : [])]);
     }
     const ready = quests.filter((q) => q.ready).length;
-    setText(this.questBadgeEl, quests.length > 0 ? String(quests.length) : '');
+    setText(this.questBadgeEl, count > 0 ? String(count) : '');
     this.questBadgeEl.dataset.ready = String(ready > 0);
-    this.questBtn.setAttribute('aria-label', `Journal de quêtes et sac${quests.length > 0 ? ` (${quests.length} en cours, ${ready} à rendre)` : ''}`);
+    this.questBtn.setAttribute('aria-label', `Journal de quêtes et sac${count > 0 ? ` (${count} en cours, ${ready} à rendre)` : ''}`);
   }
 
   /** Prochain but de chaque quête suivie, dans le même ordre : quelques fois par seconde. */
@@ -834,7 +849,27 @@ export class Hud {
   get isNpcOpen(): boolean { return this.modalMode === 'npc'; }
   get isMapOpen(): boolean { return this.modalMode === 'map'; }
   get isHomeOpen(): boolean { return this.modalMode === 'home'; }
+  get isPrologueOpen(): boolean { return this.modalMode === 'prologue'; }
   get isChatOpen(): boolean { return this.chatEl.dataset.open === 'true'; }
+
+  /** Première arrivée d'un personnage : où l'on est, ce qui s'y passe, ce qu'on y vient faire. Un seul bouton, à tout moment. */
+  openPrologue(): void {
+    this.modalMode = 'prologue';
+    this.show(`
+      <section class="prologue" role="dialog" aria-modal="true" aria-labelledby="t-prologue" aria-describedby="d-prologue">
+        <h2 id="t-prologue">Clairière-du-Vent</h2>
+        <div id="d-prologue">${PROLOGUE.map((line, i) => `<p style="--i:${i}">${line}</p>`).join('')}</div>
+        <button type="button" class="ui-btn primary close">Entrer dans le village</button>
+      </section>`, false);
+  }
+
+  /** Conseil des premiers pas, affiché tant qu'il sert (tips.ts) ; `{action}` y devient la touche du joueur. */
+  setAdvice(text: string | null, onClose?: () => void): void {
+    if (text === this.advice) return;
+    this.advice = text;
+    this.adviceEl.innerHTML = text === null ? '' : `<div class="advice ui-parch"><span>${escapeText(text).replace(/\{(\w+)\}/g, (_, a: KeyAction) => `<kbd>${escapeText(keyLabel(this.input.keymap[a].slice(0, 1)))}</kbd>`)}</span><button type="button" class="ui-close" aria-label="Fermer ce conseil">${icon('close')}</button></div>`;
+    this.adviceEl.querySelector('button')?.addEventListener('click', () => onClose?.());
+  }
 
   openJournal(view: JournalView, handlers: JournalHandlers): void {
     this.modalMode = 'journal';
@@ -1043,7 +1078,7 @@ export class Hud {
       <button type="button" class="ui-btn" data-sell="${escapeText(s.item)}" data-count="1" aria-label="Vendre 1 ${escapeText(s.name)} pour ${s.price} or">Vendre 1</button>
       ${s.count > 1 ? `<button type="button" class="ui-btn" data-sell="${escapeText(s.item)}" data-count="${s.count}" data-confirm="Confirmer" aria-label="Tout vendre : ${s.count} × ${escapeText(s.name)} pour ${s.count * s.price} or">Tout vendre, ${s.count * s.price} or</button>` : ''}`)).join('');
     // shortcut: délai figé à l'ouverture (re-rendu à chaque `progress`) ; un minuteur s'il doit défiler feuille ouverte.
-    const contracts = v.contracts ? `<p class="section-note">De nouveaux contrats arrivent dans ${escapeText(v.contracts.resetIn)}.</p>${cards(v.contracts.offers, 'accept', 'Accepter le contrat') || '<p class="empty">Aucun contrat à prendre aujourd’hui.</p>'}` : '';
+    const contracts = v.contracts?.from ? `<p class="empty">Des contrats chaque jour, dès le niveau ${v.contracts.from}.</p>` : v.contracts ? `<p class="section-note">De nouveaux contrats arrivent dans ${escapeText(v.contracts.resetIn)}.</p>${cards(v.contracts.offers, 'accept', 'Accepter le contrat') || '<p class="empty">Aucun contrat à prendre aujourd’hui.</p>'}` : '';
     const all = titled('À rendre', cards(v.turnIns, 'turnin')) + titled('Quêtes proposées', cards(v.offers, 'accept')) + titled('Prime de chasse', cards(v.bounty ? [v.bounty] : [], 'accept', 'Accepter la prime'))
       + titled('Contrats du jour', contracts) + titled('En cours', cards(v.inProgress, null)) + (v.garden ? gardenHtml(v.garden, this.gold) : '')
       + (v.shop.length ? titled('Boutique', `<ul class="grid">${shop}</ul>`) + titled('Revente', sell ? `<ul class="grid">${sell}</ul>` : '<p class="empty">Rien à revendre : rapporte ici le butin des monstres.</p>') : '')

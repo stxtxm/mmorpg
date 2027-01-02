@@ -10,6 +10,7 @@
 // Usage : node server/dist/index.js & ; node tests/server-ws.mjs   (ou npm run test:server)
 import { randomBytes } from 'node:crypto';
 import { WebSocket } from 'ws';
+import { around } from '../scripts/bots/walk.mjs';
 
 const URL = process.env.WS_URL ?? 'ws://127.0.0.1:2567';
 const ws = /** @type {WebSocket & { _iv?: NodeJS.Timeout }} */ (new WebSocket(URL));
@@ -25,8 +26,9 @@ let mobs = [];
 let mobsSeenInState = false;
 let worldRadius = 50;
 let village = { x: 0, z: 0, safeRadius: 16 };
-let phase = 'sync'; // sync -> to-mayor -> wait-fedex -> to-hunter -> wait-hunt -> to-mob -> fight -> wait-kill -> to-mira -> wait-fedex-done -> done
+let phase = 'sync'; // sync -> to-mayor -> wait-fedex -> to-mira -> wait-fedex-done -> to-hunter -> wait-hunt -> to-mob -> fight -> wait-kill -> done
 let goal = null;
+const walker = {};
 let targetMob = null;
 let lastAck = -1;
 let ackAdvanced = false;
@@ -74,7 +76,7 @@ function steer() {
   const dx = goal.x - me.x;
   const dz = goal.z - me.z;
   const len = Math.hypot(dx, dz) || 1;
-  return { dx: dx / len, dz: dz / len };
+  return around(walker, me, { dx: dx / len, dz: dz / len });
 }
 
 function send(msg) { ws.send(JSON.stringify(msg)); }
@@ -182,7 +184,7 @@ async function tokenScenario() {
 
   // 1re session : personnage neuf, qui va accepter la quête du maire puis se déconnecte.
   const a = await session();
-  if (Math.hypot(a.self.x - village.x, a.self.z - village.z) > 0.6) fail('nouveau jeton : apparition attendue au centre du village');
+  if (Math.hypot(a.self.x, a.self.z - 20) > 0.6) fail(`nouveau jeton : apparition attendue à la porte du sud, pas en (${a.self.x}, ${a.self.z})`);
   if (a.welcome.me.quests.length !== 0) fail('nouveau jeton : aucune quête attendue');
   const last = await new Promise((resolve) => {
     let asked = false;
@@ -257,8 +259,8 @@ ws.on('message', (d) => {
     meGold = m.progress.gold;
     meQuests = m.progress.quests;
     if (phase === 'wait-fedex' && questState(fedexId)) {
-      phase = 'to-hunter';
-      goal = { x: huntNpc.x, z: huntNpc.z };
+      phase = 'to-mira';
+      goal = { x: miraNpc.x, z: miraNpc.z };
       return;
     }
     if (phase === 'wait-hunt' && questState(huntId)) {
@@ -268,9 +270,8 @@ ws.on('message', (d) => {
     if (phase === 'wait-fedex-done' && questState(fedexId)?.completedAt) {
       goldAfterFedex = meGold;
       if (goldAfterFedex <= 0) fail(`aucun or gagné en rendant la quête (${goldAfterFedex})`);
-      detail = `apparition au centre OK ; quête ${fedexId} rendue (+or ${goldAfterFedex}) ; quête ${huntId} progressive ; mob tué (dégâts ${killDamageSeen}, toast ${killToastSeen}) ; XP ${xpBeforeKill}->${me?.xp} ; chat ${chatEcho ? 'ok' : 'non reçu'}`;
-      phase = 'done';
-      succeed();
+      phase = 'to-hunter'; // sa quête ne s'ouvre qu'une fois la première rendue
+      goal = { x: huntNpc.x, z: huntNpc.z };
       return;
     }
     return;
@@ -374,8 +375,9 @@ ws.on('message', (d) => {
     const hunt = questState(huntId);
     if ((hunt?.progress?.[0] ?? 0) >= 1) {
       if ((me.xp ?? 0) <= xpBeforeKill) fail(`XP non gagnée après le kill (${xpBeforeKill} -> ${me.xp})`);
-      phase = 'to-mira';
-      goal = { x: miraNpc.x, z: miraNpc.z };
+      detail = `apparition au centre OK ; quête ${fedexId} rendue (+or ${goldAfterFedex}) ; quête ${huntId} progressive ; mob tué (dégâts ${killDamageSeen}, toast ${killToastSeen}) ; XP ${xpBeforeKill}->${me?.xp} ; chat ${chatEcho ? 'ok' : 'non reçu'}`;
+      phase = 'done';
+      succeed();
     } else if (killAttempts < 4) {
       // Un bot habitant a pu finir le mob avant nous : on retente.
       phase = 'to-mob';

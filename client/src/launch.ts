@@ -181,6 +181,13 @@ const CSS = `
 #launch .slot-del:hover{color:#ffc2b3;background:rgba(160,54,35,.35)}
 #launch .slot-del[data-armed="true"]{font-weight:700;color:#fff;background:#8f2f1e}
 
+#launch .pitch{display:grid;gap:11px;margin:0;padding:0;list-style:none}
+#launch .pitch li{display:grid;grid-template-columns:34px minmax(0,1fr);gap:10px;font-size:14px;line-height:1.4;color:var(--dim)}
+#launch .pitch .ic{font-size:26px;margin-top:3px;color:var(--brass)}
+#launch .pitch b{display:block;font:700 16px/1.3 var(--serif);color:var(--text)}
+#launch .slots:has(.pitch){display:block}
+#launch .promise{margin:12px 2px 0;font:600 14px/1.4 var(--serif);color:var(--brass-hi)}
+
 /* Apparence. */
 #launch .acc summary{display:flex;align-items:center;gap:9px;min-height:44px;cursor:pointer;list-style:none;font:700 16px/1.2 var(--serif);color:var(--brass-hi)}
 #launch .acc summary::-webkit-details-marker{display:none}
@@ -252,6 +259,15 @@ const CSS = `
 }
 @media (min-width:3400px) and (min-height:1700px){#launch .wrap{zoom:1.7}}
 `;
+
+/** Première visite : ce que le jeu propose, à la place d'emplacements vides. */
+const PITCH = `<ul class="pitch">${([
+  ['map', 'Une île à parcourir à pied', 'Forêts, landes, marais, neiges : chaque région se découvre en marchant.'],
+  ['scroll', 'Des gens à aider', 'Ils ont un nom, un métier et un souci. Tu suis leurs histoires une par une.'],
+  ['sword', 'Des bêtes à repousser', 'Trois gestes suffisent : frapper, frapper fort, esquiver.'],
+  ['flag', 'Une île partagée', 'Les autres voyageurs y marchent en même temps que toi.'],
+] as Array<[IconId, string, string]>).map(([id, name, text]) => `<li>${icon(id)}<span><b>${name}</b>${text}</span></li>`).join('')}
+</ul><p class="promise">Ni compte ni installation : donne un nom à ton personnage et entre.</p>`;
 
 type PreviewPose = 'idle' | 'walk' | 'attack';
 const POSE_LABELS: Record<PreviewPose, string> = { idle: 'Repos', walk: 'Course', attack: 'Combat' };
@@ -370,7 +386,9 @@ export class Launch {
     const s = this.slots[i];
     this.working = { ...(s?.design ?? DEFAULT_DESIGN) };
     this.$<HTMLInputElement>('#pname').value = s?.name ?? '';
-    this.$('.slots').innerHTML = this.slots.map((o, k) => this.slotHtml(o, k)).join('');
+    const first = this.slots.every((o) => !o); // première visite : quatre emplacements vides n'apprennent rien
+    this.$('#t-roster').textContent = first ? 'Ce qui t’attend' : 'Tes personnages';
+    this.$('.slots').innerHTML = first ? PITCH : this.slots.map((o, k) => this.slotHtml(o, k)).join('');
     this.rebuildCharacter();
     this.syncForm();
   }
@@ -400,7 +418,7 @@ export class Launch {
     this.slots = this.slots.map((s, k) => (k === i ? null : s));
     saveSlots(this.slots);
     this.select(this.selected);
-    this.$(`[data-slot="${i}"] .slot-main`).focus();
+    (this.root.querySelector<HTMLElement>(`[data-slot="${i}"] .slot-main`) ?? this.$('#pname')).focus(); // le dernier effacé laisse place à la présentation
   }
 
   /** Reporte l'apparence en cours dans le formulaire. */

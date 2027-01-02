@@ -93,14 +93,14 @@ Les textes sources : `docs/UNIVERS.md` est la bible (ton, lieux, personnages, fi
 |---|---|---|
 | 1 | PR de fork | ignorée |
 | 2 | chemin protégé modifié (liste `PROTECTED` : pipeline et sa configuration, dépendances, `tsconfig`, juges d'une PR, hôtes du serveur, page et fichiers statiques du client), ou liste de fichiers incomplète | revue humaine |
-| 3 | plus de 200 lignes modifiées hors `tests/`, `docs/` et `*.md` ; **1 500** si la PR n'est faite que de modules de contenu et que la simulation A/B a tourné. Les copies de `server/src` (Cloudflare, et `client/src/geography.ts`) ne comptent pas | revue humaine |
+| 3 | plus de 200 lignes modifiées hors `tests/`, `docs/` et `*.md` ; **1 500** si la PR n'est faite que de modules de contenu et que la simulation A/B a tourné. Les copies de `server/src` (Cloudflare, et `geography.ts` et `solids.ts` du client) et `solids-data.ts`, généré, ne comptent pas | revue humaine |
 | 9 | fichier de test supprimé ou renommé, ou plus de lignes retirées qu'ajoutées sous `tests/` | revue humaine |
 | 5 | plus de 10 lignes de code (`client/src`, `server/**/src`, `scripts/bots`) sans aucun test ajouté ; dès la première pour une issue `bug` | renvoi à ai-dev |
 | 6 | PR qui touche `client/` et smoke navigateur en échec (attendu 5 min au plus) | renvoi à ai-dev |
 | 7 | simulation A/B défavorable ou sans résultat : l'effet visé n'y est pas (PR d'équilibrage), ou un indicateur décroche (gros contenu) ; ignorée pour toute autre PR | renvoi à ai-dev |
 | 8 | verdict `unavailable` / `REQUEST_CHANGES` ou checks requis non verts / sinon | attente / renvoi à ai-dev / merge |
 
-**Modules de contenu** (`CONTENT`) : `gameplay.ts`, `mobs.ts` et `geography.ts` (`server/src` et leurs copies), `client/src/biomes.ts`, `npc-models.ts` et `mob-models.ts`. Ce sont surtout des données, dont les tests du jeu vérifient les invariants. Une PR qui n'y touche que des lignes de ces fichiers, plus tests et documentation, est « de contenu » ; une ligne ailleurs dans le code (moteur, interface, décor) et le plafond ordinaire s'applique.
+**Modules de contenu** (`CONTENT`) : `gameplay.ts`, `mobs.ts` et `geography.ts` (`server/src` et leurs copies), `client/src/biomes.ts`, `npc-models.ts` et `mob-models.ts`, plus `solids-data.ts`, réécrit par une commande. Ce sont surtout des données, dont les tests du jeu vérifient les invariants. Une PR qui n'y touche que des lignes de ces fichiers, plus tests et documentation, est « de contenu » ; une ligne ailleurs dans le code (moteur, interface, décor) et le plafond ordinaire s'applique.
 
 Le merge est un squash du commit relu exactement (`--match-head-commit`), tenté pendant 3 min. Une branche en retard est mise à jour par GitHub (deux fois au plus), et le nouveau head n'est accepté que s'il fusionne master dans le commit relu ; la CI est alors relancée et l'attente repart pour 3 min. Un conflit renvoie à ai-dev. Après le merge : issues `Closes #N` fermées, puis `pages.yml` et `deploy-cloudflare.yml` lancés selon leurs filtres de chemins (un merge par `GITHUB_TOKEN` ne déclenche aucun `push`). Un renvoi à ai-dev laisse un commentaire `<!-- ai-fix-cycle -->` ; au troisième, `ai:blocked`.
 
@@ -119,7 +119,7 @@ Seule la simulation du vrai moteur (`npm run sim`, `server/src/sim.ts`, fourchet
 
 **Essayer la boucle sans effet de bord.** Un `bots.yml` lancé sur une autre branche que `master` ne publie rien sur `bot-reports` et ne lance pas le triage : le rapport complété (constats compris) est archivé en artefact `bot-report-final-<run>`. `ai-review.yml -f pr=N -f dry_run=true -f balance_target=<id:chemin>` joue l'A/B sur cet indicateur même sans label `equilibrage`, et affiche la décision sans rien écrire.
 
-Durées mesurées en local (Intel i5-7500, une simulation par cœur) : `solo` 10,4 min de CPU (12,5 sur une machine chargée), `foule` 7,6 min, contre ≈ 17 min pour le job de session (15 min de jeu, plus l'installation et la construction). Le run quotidien n'attend donc que le job `report`, ≈ 1 min de plus que la publication faite autrefois dans la session. Une revue d'équilibrage attend la simulation (≈ 12 min avec l'installation sans cache) au lieu du seul modèle : jusqu'à ≈ 12 min de plus, moins la durée du modèle. `--worlds 2 --hours 2` (27 s) sert d'essai rapide, trop bruité pour juger : un pas dans le bon sens y a été refusé, deux indicateurs voisins de leurs bornes en sortant, quand le scénario complet le confirmait.
+Durées mesurées en local (Intel i5-7500, une simulation par cœur) : `solo` et `foule` ≈ 17 min de CPU chacune sur une machine chargée, autant que le job de session (15 min de jeu, plus l'installation et la construction). Le run quotidien n'attend donc guère que le job `report`, ≈ 1 min de plus que la publication faite autrefois dans la session. Une revue d'équilibrage attend la simulation (≈ 18 min avec l'installation sans cache, 30 au plus) au lieu du seul modèle. `--worlds 2 --hours 2` (45 s) sert d'essai rapide, trop bruité pour juger : un pas dans le bon sens y a été refusé, deux indicateurs voisins de leurs bornes en sortant, quand le scénario complet le confirmait.
 
 ## ai-dev
 

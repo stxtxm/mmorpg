@@ -9,14 +9,20 @@ monde, le ton et les noms : `docs/UNIVERS.md`. Les règles vues par le joueur : 
 
 | Module | Contient | Copies |
 |---|---|---|
-| `server/src/geography.ts` | contours de zones, avant-postes, camps, lieux-dits, hameaux, routes, eau, obstacles | `cloudflare/src` **et** `client/src` |
+| `server/src/geography.ts` | contours de zones, avant-postes, camps, lieux-dits, hameaux, routes, eau | `cloudflare/src` **et** `client/src` |
 | `server/src/gameplay.ts` | zones, objets, PNJ, dialogues, quêtes, contrats du jour, boutiques, équipement | `cloudflare/src` |
 | `server/src/mobs.ts` | types de monstres et butin | `cloudflare/src` |
 
 ```
 cp server/src/gameplay.ts server/src/mobs.ts server/src/geography.ts server/cloudflare/src/
 cp server/src/geography.ts client/src/
+npx vitest run tests/solids.test.ts -u
 ```
+
+**Obstacles** : tout ce qui se voit est solide, et rien d'autre. La dernière commande taille le décor (village, hameaux,
+lieux, camps), plante les arbres et écrit leurs empreintes dans les trois copies de `solids-data.ts` : à relancer dès qu'un
+lieu, une route, un camp, un PNJ ou un décor change, jamais à modifier à la main. Les arbres de chaque région sont dans
+`WOODS` (`tests/bake-solids.ts`), le sous-bois qui se traverse dans `UNDERGROWTH` (`client/src/flora.ts`).
 
 **Modules de contenu** : ces trois-là et leurs copies, plus `client/src/biomes.ts`, `client/src/npc-models.ts` et
 `client/src/mob-models.ts`. Une PR de l'agent qui ne touche qu'à eux (tests et docs à part) peut fusionner seule jusqu'à
@@ -79,6 +85,8 @@ Une entrée dans `QUESTS` (`gameplay.ts`), à côté de ses voisines de zone :
 
 - `zone` : à mettre quand on chasse dans une seule zone ; `minLevel` est alors dans sa fourchette.
 - `requires` : sans cycle, et le niveau requis ne baisse jamais le long d'une chaîne.
+- **Niveaux 1 à 3** : le début se dévoile pas à pas. Une quête offerte au niveau 1, quatre au niveau 2, cinq au niveau 3, tous
+  PNJ confondus (testé). Une quête de plus s'accroche au bout d'une chaîne, jamais à « Bienvenue à Clairière-du-Vent ».
 - `visit` : le lieu s'atteint à pied avec les seules zones ouvertes au niveau de la quête.
 - Un récit = 3 à 6 quêtes de genres **différents** : on apprend, on va voir, on agit, on rapporte. Deux « tue N »
   d'affilée n'en sont pas un.
@@ -100,7 +108,7 @@ Toute chaîne de quêtes se termine par une réplique `story` chez son donneur, 
 
 1. **Sa place.** Avant-poste : une ligne dans `OUTPOSTS` (`geography.ts`), puis `...posted('npc-…')` dans `NPCS`.
    Village ou hameau : `x`, `z` dans `NPCS`, sans `zone`, et son id dans la liste de `gameplay.test.ts` (« au hameau »).
-   À plus de 3 u de tout autre PNJ, hors d'une maison.
+   À plus de 3 u de tout autre PNJ, hors d'une maison ; un test vérifie qu'on l'approche à moins de 1,1 u.
 2. **Sa voix** : `name`, `role`, `greeting`, deux ou trois lignes `story`, au moins une quête.
 3. **Son corps** : une entrée `NPC_LOOKS[id]` dans `client/src/npc-models.ts` : `design`, et `dress` qui l'habille de la
    tête aux pieds (`buildBody` pour le corps). Silhouette reconnaissable, 9 000 triangles au plus, aucun matériau neuf.
@@ -146,8 +154,9 @@ Une ligne dans `CAMPS` (`geography.ts`) ; l'effectif de la zone s'en déduit.
 { id: 'vieille-coupe', zone: 'bois-sombres', name: 'La Vieille Coupe', x: -128, z: -186, r: 14, spawns: [{ type: 'ours-brun', count: 4 }] },
 ```
 
-Disque entier dans le contour de sa zone, à 8 u au moins d'un avant-poste et 2 u d'un autre camp, centre hors de tout
-obstacle : entre deux camps, on traverse sans se battre. Compte un monstre pour 60 à 150 u² (rayon 17 : 6 à 8 monstres).
+Disque entier dans le contour de sa zone, à 8 u au moins d'un avant-poste et 2 u d'un autre camp : entre deux camps, on
+traverse sans se battre. Centre hors de tout obstacle (les gîtes se posent seuls à côté des arbres). Compte un monstre pour
+60 à 150 u² (rayon 17 : 6 à 8 monstres).
 
 ## Un lieu-dit
 
@@ -155,14 +164,14 @@ Une ligne dans `POIS` (`geography.ts`) : il apparaît sur la carte, se découvre
 d'une quête `visit`.
 
 ```ts
-{ id: 'mine-de-fer-noir', name: 'Mine de Fer-Noir', kind: 'mine', x: -90, z: 66, solid: 3, text: 'Bruni en tirait son meilleur minerai. Quelque chose a soufflé les lampes, au fond.' },
+{ id: 'mine-de-fer-noir', name: 'Mine de Fer-Noir', kind: 'mine', x: -90, z: 66, text: 'Bruni en tirait son meilleur minerai. Quelque chose a soufflé les lampes, au fond.' },
 ```
 
 - `x` et `z` à 3 u au plus du centre d'une cellule d'exploration, soit `12 × k + 6` (…, −18, −6, 6, 18, 30, 42, …) ; un
   seul lieu par cellule.
 - `kind` : le décor (`client/src/places.ts`). Un genre existant ne demande aucun code client ; un genre neuf s'ajoute à
   `PoiKind` et se construit là-bas (`tests/places.test.ts` refuse ce qui flotte ou dépasse le budget de sommets).
-  `solid` : rayon que l'on contourne, jamais sur une route (`PATHS`).
+  Il doit rester de quoi arriver à moins de 6 u de son centre, et rien de solide sur une route (`PATHS`).
 - `text` : une phrase ou deux, 95 caractères au plus, qui donne envie de savoir la suite.
 
 ## Un hameau
@@ -202,7 +211,7 @@ Les fourchettes de `scripts/bots/balance-targets.json` sont protégées : signal
 ## Vérifier
 
 ```
-npx vitest run tests/gameplay.test.ts tests/geography.test.ts tests/mobs.test.ts tests/content-models.test.ts tests/parity.test.ts
+npx vitest run tests/gameplay.test.ts tests/geography.test.ts tests/mobs.test.ts tests/content-models.test.ts tests/parity.test.ts tests/solids.test.ts
 npm run typecheck && npx vitest run
 npm run sim -- --worlds 2 --hours 2
 ```
@@ -211,6 +220,7 @@ npm run sim -- --worlds 2 --hours 2
 |---|---|
 | `gameplay.test.ts` | ids, références, chaînes sans cycle et jouables de bout en bout, répliques, prix, objets de quête invendables |
 | `geography.test.ts` | zones disjointes, camps et lieux à leur place, routes dégagées, personne ne reste coincé, visites atteignables |
+| `solids.test.ts` | obstacles à jour avec le décor, aucun recoin sans issue, gîtes des monstres hors des obstacles |
 | `mobs.test.ts` | monstres passifs, élites et leur frappe lourde, densité, ciblage |
 | `content-models.test.ts` | un modèle par PNJ et par monstre |
 | `biomes.test.ts`, `map-layout.test.ts` | terrain, routes, carte |

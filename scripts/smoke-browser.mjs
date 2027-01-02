@@ -265,7 +265,7 @@ async function auditLayout(name) {
     // 1) Blocs du HUD : chaque enfant direct (sauf les couches plein écran), le joystick et chaque bouton
     //    d'action (au doigt, ils s'ouvrent en éventail hors de leur barre). La mini-carte ronde, son nom de zone et
     //    ses boutons comptent un par un : le rectangle qui les contient est surtout vide.
-    const blocks = [...document.querySelectorAll('#hud > :not(.floats):not(.hurt):not(.modal):not(.touch):not(.npc-labels):not(.mapbox), #hud .joystick, #hud .ability, #btn-map, #hud-zone, #hud .corner button')].filter(visible);
+    const blocks = [...document.querySelectorAll('#hud > :not(.floats):not(.hurt):not(.modal):not(.touch):not(.npc-labels):not(.mapbox), #hud .joystick, #hud .ability, #hud .advice, #btn-map, #hud-zone, #hud .corner button')].filter(visible);
     for (let i = 0; i < blocks.length; i++) for (let j = i + 1; j < blocks.length; j++) {
       if (blocks[i].contains(blocks[j])) continue; // un bouton dans sa propre barre
       if (blocks[i].id === 'btn-map' && blocks[j].closest('.corner')) continue; // boutons posés sur le cercle de la carte, dans les coins vides de son carré
@@ -343,6 +343,15 @@ await delay(1200);
   console.log(`  canvas 3D : ${JSON.stringify(c)}`);
   if (!c || c.display === 'none' || c.w < 50 || c.h < 50 || c.bufW < 50 || c.bufH < 50) errors.push(`canvas 3D non visible : ${JSON.stringify(c)}`);
 }
+
+step('prologue, puis premier conseil');
+await waitFor(`!!document.querySelector('#hud-modal:not([hidden]) .prologue')`, 5000, 'prologue d’un nouveau personnage');
+await delay(3500); // ses phrases arrivent une à une
+await shot('02-prologue');
+await auditLayout('prologue');
+await evalJs(`document.querySelector('#hud-modal .close').click(), true`);
+await waitFor(`!!document.querySelector('#hud-advice .advice')`, 15000, 'vue descendue au village, conseil affiché');
+
 /** Un canvas 2D porte-t-il un dessin ? (nombre de couleurs distinctes sur une grille de points) */
 const inks = (sel) => evalJs(`(() => { const c = document.querySelector('${sel}'), d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data, seen = new Set(); for (let y = 0; y < 24; y++) for (let x = 0; x < 24; x++) { const i = (Math.floor(((y + 0.5) * c.height) / 24) * c.width + Math.floor(((x + 0.5) * c.width) / 24)) * 4; seen.add(d[i] * 65536 + d[i + 1] * 256 + d[i + 2]); } return seen.size; })()`);
 {
@@ -350,7 +359,7 @@ const inks = (sel) => evalJs(`(() => { const c = document.querySelector('${sel}'
   console.log(`  mini-carte : ${n} couleurs`);
   if (n < 5) errors.push(`mini-carte vide (${n} couleurs)`);
 }
-await shot('02-hud');
+await shot('02b-hud');
 await auditLayout('hud');
 {
   // Potion rapide : quatrième bouton d'action, nommé, avec sa touche ; grisé sans potion (nouveau personnage).
@@ -437,7 +446,7 @@ step('déplacement vers le maire');
   const walk = `window.__walk`;
   await evalJs(`(() => {
     const key = (type, k) => window.dispatchEvent(new KeyboardEvent(type, { key: k, code: 'Key' + k.toUpperCase(), bubbles: true }));
-    const near = () => document.querySelector('#hud-interact')?.dataset.on === 'true';
+    const near = () => { const b = document.querySelector('#hud-interact'); return b?.dataset.on === 'true' && /Aldric/.test(b.textContent); }; // d'autres habitants sont à portée en chemin
     const w = ${walk} = { state: 'aller', frames: 0, back: 0, ms: 0, walk: '', longest: 0 };
     const t0 = performance.now();
     let last = t0, seenAt = 0, stopAt = 0, stopFrames = 0, lastNear = null;
@@ -497,7 +506,7 @@ await shot('05-dialogue');
 await auditLayout('dialogue');
 await waitFor(`!!document.querySelector('#hud-modal [data-accept]')`, 5000, 'bouton accepter');
 await evalJs(`document.querySelector('#hud-modal [data-accept]').click(), true`);
-await waitFor(`document.querySelectorAll('#hud-tracker .tq').length >= 1`, 8000, 'quête suivie dans le tracker').catch(async (e) => {
+await waitFor(`!!document.querySelector('#hud-tracker .tq') && !/On a besoin de toi/.test(document.querySelector('#hud-tracker').textContent)`, 8000, 'quête suivie à la place de la piste').catch(async (e) => {
   console.error(`  notifications : ${JSON.stringify(await evalJs(`[...document.querySelectorAll('#hud-toasts .toast')].map((t) => t.textContent)`).catch(() => null))}`); // le refus du serveur, s'il y en a un
   throw e;
 });
@@ -519,6 +528,6 @@ if (errors.length > 0) {
   for (const e of errors.slice(0, 20)) console.error(`  - ${e}`);
   await finish(1);
 } else {
-  console.log(`\nOK smoke navigateur : ${steps.length} étapes, HUD + connexion + journal + carte + chat + menu + foyer + déplacement + dialogue + quête, mise en page vérifiée à chaque étape.`);
+  console.log(`\nOK smoke navigateur : ${steps.length} étapes, HUD + connexion + prologue + journal + carte + chat + menu + foyer + déplacement + dialogue + quête, mise en page vérifiée à chaque étape.`);
   await finish(0);
 }

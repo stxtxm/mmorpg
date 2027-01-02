@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import {
   applyMove, clampWorld, facingRot, reconcile, pushSnapshot, sampleSnapshot, interpRenderTime,
-  clockOffset, damp, glideDelay, integrateMove, noteLate, pushSample, quantizeIntent, reconcileIntents, shouldSendIntent,
+  clockOffset, damp, glideDelay, integrateMove, noteLate, pushSample, quantizeIntent, reconcileIntents, shouldSendIntent, steer,
   INTERP_DELAY_V2_MS, MAX_UNACKED_MS, SPEED, WORLD_RADIUS, type ClockSample, type IntentEntry, type PendingInput, type Snapshot,
 } from '../client/src/net/sync';
 
@@ -11,9 +11,9 @@ describe('applyMove', () => {
     expect(applyMove({ x: 1, z: 2 }, 1, 0, 0)).toEqual({ x: 1, z: 2 });
   });
   it('normalises diagonal and caps magnitude at 1', () => {
-    const r = applyMove({ x: 0, z: 0 }, 1, 1, 1, SPEED);
+    const r = applyMove({ x: 0, z: 20 }, 1, 1, 1, SPEED); // au large du village : rien sur le chemin
     expect(r.x).toBeCloseTo(Math.SQRT1_2 * SPEED, 5);
-    expect(r.z).toBeCloseTo(Math.SQRT1_2 * SPEED, 5);
+    expect(r.z).toBeCloseTo(20 + Math.SQRT1_2 * SPEED, 5);
     // magnitude >1 (ex. touches combinées) ne va pas plus vite
     const fast = applyMove({ x: 0, z: 0 }, 2, 0, 1, SPEED);
     expect(fast.x).toBeCloseTo(SPEED, 5);
@@ -28,17 +28,17 @@ describe('applyMove', () => {
     const locked = (x: number, z: number): boolean => x > 10 && x < 30 && z > 10 && z < 30;
     const step = Math.SQRT1_2 * SPEED * 0.05;
     // Coin saillant : les deux axes pris seuls sont libres, la diagonale entre dans la zone -> X seul.
-    const corner = applyMove({ x: 9.9, z: 9.9 }, 1, 1, 0.05, SPEED, WORLD_RADIUS, locked);
-    expect(corner.x).toBeCloseTo(9.9 + step, 9);
-    expect(corner.z).toBe(9.9);
+    const corner = applyMove({ x: 9.95, z: 9.95 }, 1, 1, 0.05, SPEED, WORLD_RADIUS, locked);
+    expect(corner.x).toBeCloseTo(9.95 + step, 9);
+    expect(corner.z).toBe(9.95);
     // Le long du bord gauche : X bloqué, on glisse en Z.
-    const slideZ = applyMove({ x: 9.9, z: 15 }, 1, 1, 0.05, SPEED, WORLD_RADIUS, locked);
-    expect(slideZ.x).toBe(9.9);
+    const slideZ = applyMove({ x: 9.95, z: 15 }, 1, 1, 0.05, SPEED, WORLD_RADIUS, locked);
+    expect(slideZ.x).toBe(9.95);
     expect(slideZ.z).toBeCloseTo(15 + step, 9);
     // Le long du bord bas : Z bloqué, on glisse en X.
-    const slideX = applyMove({ x: 15, z: 9.9 }, 1, 1, 0.05, SPEED, WORLD_RADIUS, locked);
+    const slideX = applyMove({ x: 15, z: 9.95 }, 1, 1, 0.05, SPEED, WORLD_RADIUS, locked);
     expect(slideX.x).toBeCloseTo(15 + step, 9);
-    expect(slideX.z).toBe(9.9);
+    expect(slideX.z).toBe(9.95);
     // Cible libre : on y va, même si une projection par axe tombe dans la zone.
     const hook = (x: number, z: number): boolean => x > 10 && z < 10;
     const free = applyMove({ x: 9.9, z: 9.9 }, 1, 1, 0.05, SPEED, WORLD_RADIUS, hook);
@@ -156,6 +156,33 @@ describe('protocole v2 : intention quantifiée et cadence d’envoi', () => {
     expect(shouldSendIntent(east, north, 1050, 1000)).toBe(false); // changement trop tôt : attend le créneau
     expect(shouldSendIntent(east, north, 1100, 1000)).toBe(true);
     expect(shouldSendIntent(east, still, 1001, 1000)).toBe(true); // arrêt : tout de suite
+  });
+});
+
+describe('corps en mouvement : monstres et autres joueurs', () => {
+  const at = { x: 0, z: 20 }, wolf = { x: 3, z: 20, r: 1 };
+  /** Marche à l'intention déviée, comme le ferait le client : positions successives. */
+  const run = (dx: number, dz: number, bodies: Parameters<typeof steer>[3], seconds = 2): Array<{ x: number; z: number }> => {
+    const path = [at];
+    for (let t = 0; t < seconds; t += 0.1) { const p = path.at(-1)!, go = steer(p, dx, dz, bodies), q = quantizeIntent(go.x, go.z); path.push(integrateMove(p, q.x, q.z, 100)); }
+    return path;
+  };
+  const closest = (path: Array<{ x: number; z: number }>, b: { x: number; z: number }): number => Math.min(...path.map((p) => Math.hypot(p.x - b.x, p.z - b.z)));
+  it('loin ou dans le dos : rien ne change', () => {
+    expect(steer(at, 1, 0, [{ ...wolf, x: 9 }, { ...wolf, x: -1.2 }])).toEqual({ x: 1, z: 0 });
+  });
+  it('de face on bute sans entrer dedans, de biais on glisse et on passe', () => {
+    const head = run(1, 0, [wolf]);
+    expect(closest(head, wolf)).toBeGreaterThan(0.85);
+    expect(head.at(-1)!.x).toBeLessThan(2.2);
+    const aside = run(1, 0, [{ ...wolf, z: 20.6 }]);
+    expect(closest(aside, { x: 3, z: 20.6 })).toBeGreaterThan(0.85);
+    expect(aside.at(-1)!.x).toBeGreaterThan(4.5);
+  });
+  it('cerné, on passe au travers ; déjà superposé, on s’éloigne librement', () => {
+    const ring = Array.from({ length: 8 }, (_, i) => ({ x: Math.cos(i * 0.785) * 1.2, z: 20 + Math.sin(i * 0.785) * 1.2, r: 1 }));
+    expect(run(1, 0, ring).at(-1)!.x).toBeGreaterThan(5);
+    expect(steer(at, -1, 0, [{ x: 0.2, z: 20, r: 1 }])).toEqual({ x: -1, z: 0 });
   });
 });
 

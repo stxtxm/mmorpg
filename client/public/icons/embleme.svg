@@ -1,0 +1,23 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="40 40 432 432" role="img" aria-label="Clairière-du-Vent">
+  <!-- Une épée dont la lame est une feuille, sur la clairière où tourne le vent. Dans un onglet, les détails s’effacent. -->
+  <style>@media (max-width: 24px) { .fin { display: none } .trait { stroke-width: 7 } }</style>
+  <defs>
+    <radialGradient id="ciel" cx=".5" cy=".36" r=".8"><stop stop-color="#2f8a9e"/><stop offset="1" stop-color="#0b2a3c"/></radialGradient>
+    <linearGradient id="jour" x2="1" y2="1"><stop stop-color="#fffcea"/><stop offset="1" stop-color="#f8d98a"/></linearGradient>
+  </defs>
+  <rect x="40" y="40" width="432" height="432" rx="96" fill="url(#ciel)"/>
+  <circle cx="256" cy="256" r="184" fill="url(#jour)" stroke="#f0b840" stroke-width="20"/>
+  <g class="fin" fill="none" stroke="#e3b04a" stroke-width="13" stroke-linecap="round">
+    <path d="M196 402C286 416 350 384 366 338S340 276 314 294S312 340 338 332"/>
+    <path d="M104 268C98 190 146 128 214 124S252 176 218 178"/>
+  </g>
+  <g class="trait" transform="rotate(42 256 256)" stroke="#0c2f3d" stroke-width="12" stroke-linejoin="round" stroke-linecap="round">
+    <path d="M238 350H274V446H238Z" fill="#94592f"/>
+    <circle cx="256" cy="462" r="27" fill="#f0b840"/>
+    <path d="M256 18C306 78 342 144 334 212C328 266 296 302 272 328H240C216 302 184 266 178 212C170 144 206 78 256 18Z" fill="#96d94e"/>
+    <path d="M256 18C306 78 342 144 334 212C328 266 296 302 272 328H256Z" fill="#3c9140"/>
+    <path class="fin" d="M256 82V326M256 150L296 116M256 150L216 116M256 210L312 168M256 210L200 168M256 270L306 232M256 270L206 232" fill="none" stroke-width="8"/>
+    <path d="M156 322Q256 372 356 322" fill="none" stroke-width="50"/>
+    <path d="M156 322Q256 372 356 322" fill="none" stroke="#f0b840" stroke-width="28"/>
+  </g>
+</svg>
