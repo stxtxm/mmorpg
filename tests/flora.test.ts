@@ -16,7 +16,7 @@ const terrain = {
 describe('flore du village', () => {
   it("ne place pas d'herbe dans la forge du village", () => {
     const scene = nullScene();
-    const flora = createFlora(scene as never, { seed: 1, terrain: terrain as never, treeRange: 120, treeDensity: 1, grassPerCell: 80, atlas: 32 });
+    const flora = createFlora(scene as never, { seed: 1, terrain: terrain as never, treeRange: 120, undergrowth: 1, grassPerCell: 80, atlas: 32 });
     for (const [x, z] of [[0, 0], [60, 0], [-60, 0], [0, 60], [0, -60]]) flora.scatter(x, z);
     flora.refresh(0, 0, { eyeX: 0, eyeZ: 18, halfWidth: 0.8 });
     const grass = scene.meshes.find((m) => m.name === 'herbe') as unknown as { thinInstanceCount: number; _thinInstanceDataStorage: { matrixData: Float32Array } };
