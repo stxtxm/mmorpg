@@ -293,6 +293,7 @@ objets de départ et redevient disponible.
 | Avertissement pour les Crêtes | Maëlle → Halvard | 13 | La Vieille Écaille | remettre l'avertissement de Maëlle | 1 690 XP, 55 or |
 | Ombres blanches | Halvard | 13 | La Vieille Écaille | vaincre 8 lynx des neiges | 3 040 XP, 100 or, grande potion |
 | Fourrures pour l’hiver | Halvard | 13 | Ombres blanches | rapporter 6 fourrures de givre | 3 040 XP, 100 or |
+| La porte et l’eau chaude | Halvard | 14 | Fourrures pour l’hiver | visiter les Sources fumantes et l’Arche de Givre | 1 960 XP, 60 or |
 | Des fourrures pour la forge | Bruni | 13 | Des plaques pour la forge, Fourrures pour l’hiver | rapporter 8 fourrures de givre | 3 040 XP, 100 or, grande potion |
 | Les seigneurs des crêtes | Halvard | 14 | Ombres blanches | vaincre 6 cerfs de givre | 3 530 XP, 115 or, grande potion |
 | Des bois pour les lances | Halvard | 14 | Les seigneurs des crêtes | rapporter 6 bois de cerf givré | 3 530 XP, 100 or |
@@ -331,7 +332,7 @@ objets de départ et redevient disponible.
 | Un galet pour le silence | Ysolde | 9 | Œil-Pâle | visiter l’Autel de Brume et l’Obélisque des Vents | 810 XP, 35 or |
 | Ce qu’on voit du col | Cael | 10 | Le Patriarche | visiter les Ossements du Dragon et la Vigie du Sud | 1 000 XP, 40 or |
 
-Les 91 quêtes rapportent 102 142 XP, la moitié du chemin jusqu'au niveau 16. Règle pour le contenu
+Les 92 quêtes rapportent 104 102 XP, la moitié du chemin jusqu'au niveau 16. Règle pour le contenu
 futur, en fonction du niveau requis n : quête ordinaire = 18 × n², quête d'élite = 30 × n², livraison ou visite =
 10 × n² (11, 19 et 6 % de `xpToNext(n)`). Aux Ruines, la moitié : le niveau 16 est tout proche, l'or prend le relais.
 Exceptions réglées par la simulation : les livraisons d’introduction du village (« Bienvenue à Clairière-du-Vent »,

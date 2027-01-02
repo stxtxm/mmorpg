@@ -907,6 +907,72 @@ describe('contenu RPG (village, objets, PNJ, quêtes)', () => {
     expect(node.canAcceptQuest(q, turned.quests, 13).ok).toBe(false);
   });
 
+  it('La porte et l’eau chaude : Halvard, niveau 14 après Fourrures pour l’hiver, visites des Sources fumantes puis de l’Arche de Givre, 1 960 XP et 60 or', () => {
+    const q = node.questById('q-porte-et-source')!;
+    expect(q).toEqual({
+      id: 'q-porte-et-source',
+      title: 'La porte et l’eau chaude',
+      summary: 'Halvard ne dort plus, et ce n’est plus la garnison qui le tient éveillé : va voir si la porte de givre tient toujours et si l’eau des sources fume encore.',
+      giver: 'npc-veilleur', turnIn: 'npc-veilleur', minLevel: 14, requires: ['q-fourrures'],
+      objectives: [
+        { kind: 'visit', target: 'sources-fumantes', count: 1, label: 'Atteindre les Sources fumantes' },
+        { kind: 'visit', target: 'arche-de-givre', count: 1, label: 'Passer sous l’Arche de Givre' },
+      ],
+      rewards: { xp: 1960, gold: 60 },
+    });
+    expect(q.zone).toBeUndefined();
+    expect(q.daily).toBeUndefined();
+    expect(q.rewards.xp).toBe(Math.round(0.1 * questScale(14) / 5) * 5);
+    expect(cf.questById('q-porte-et-source')).toEqual(q);
+
+    const fourrures = { id: 'q-fourrures', progress: [6], acceptedAt: 1, completedAt: 2 };
+    const done = [fourrures];
+    expect(node.canAcceptQuest(q, [], 14).ok).toBe(false);
+    expect(node.canAcceptQuest(q, done, 13).ok).toBe(false);
+    expect(node.canAcceptQuest(q, done, 14).ok).toBe(true);
+    expect(node.questOffers('npc-veilleur', done, 14).map((x) => x.id)).toContain('q-porte-et-source');
+    expect(node.questOffers('npc-veilleur', [], 14).map((x) => x.id)).not.toContain('q-porte-et-source');
+    expect(node.questOffers('npc-veilleur', done, 13).map((x) => x.id)).not.toContain('q-porte-et-source');
+    for (const n of node.NPCS.filter((x) => x.id !== 'npc-veilleur')) {
+      expect(node.questOffers(n.id, done, 14).map((x) => x.id), n.id).not.toContain('q-porte-et-source');
+    }
+
+    const accepted = node.acceptQuest(done, q, {}, 10);
+    let quests = accepted.quests;
+    const stateOf = () => quests.find((x) => x.id === q.id)!;
+    expect(node.questReady(q, stateOf(), accepted.items)).toBe(false);
+    let step = node.recordVisit(quests, 'sources-fumantes');
+    expect(step.touched).toEqual(['q-porte-et-source']);
+    quests = step.quests;
+    expect(stateOf().progress).toEqual([1, 0]);
+    expect(node.questReady(q, stateOf(), accepted.items)).toBe(false);
+    step = node.recordVisit(quests, 'arche-de-givre');
+    expect(step.touched).toEqual(['q-porte-et-source']);
+    quests = step.quests;
+    expect(stateOf().progress).toEqual([1, 1]);
+    expect(node.questReady(q, stateOf(), accepted.items)).toBe(true);
+    expect(node.questTurnIns('npc-veilleur', quests, accepted.items).map((x) => x.id)).toContain('q-porte-et-source');
+    expect(node.questTurnIns('npc-maire', quests, accepted.items).map((x) => x.id)).not.toContain('q-porte-et-source');
+
+    const turned = node.turnInQuest(quests, q, accepted.items, 14, 0);
+    expect(turned.items).toEqual({});
+    expect(turned.quests.find((x) => x.id === q.id)!.completedAt).toBe(14);
+    const rewarded = node.applyQuestRewards(q, 14, 0, 0, turned.items);
+    expect(rewarded.gold).toBe(60);
+    expect(rewarded.items).toEqual({});
+    expect(rewarded.xp).toBe(awardXp(14, 0, 1960).xp);
+    expect(node.questOffers('npc-veilleur', turned.quests, 14).map((x) => x.id)).not.toContain('q-porte-et-source');
+
+    const halvard = node.npcById('npc-veilleur')!;
+    const line = halvard.story!.find((l) => l.after === 'q-porte-et-source')!;
+    expect(line.text).toBe('La porte tient, l’eau fume encore. Tu as vérifié les deux sans qu’il m’en coûte un pas. L’eau soigne tout, sauf l’ennui ; je reste donc malade.');
+    expect(line.text.length).toBe(143);
+    expect(node.npcGreeting(halvard, 0, line.text)).toBe(line.text);
+    const after = halvard.story!.map((l) => l.after);
+    expect(after.indexOf('q-fourrures')).toBeLessThan(after.indexOf('q-porte-et-source'));
+    expect(after.indexOf('q-porte-et-source')).toBeLessThan(after.indexOf('q-griffe-blanche'));
+  });
+
   it('Plaques pour le bac : Maëlle, niveau 11 après Les dos de pierre, 6 plaques, 2 180 XP et 70 or', () => {
     const q = node.questById('q-plaques-carapace')!;
     expect(q).toMatchObject({

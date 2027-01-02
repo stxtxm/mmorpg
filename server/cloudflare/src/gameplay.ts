@@ -467,6 +467,7 @@ export const NPCS: NpcDef[] = [
     ],
     story: [
       { after: 'q-fourrures', text: 'La garnison a chaud. Du coup, elle ronfle. Je ne dors toujours pas, mais ce n’est plus à cause du froid.' },
+      { after: 'q-porte-et-source', text: 'La porte tient, l’eau fume encore. Tu as vérifié les deux sans qu’il m’en coûte un pas. L’eau soigne tout, sauf l’ennui ; je reste donc malade.' },
       { after: 'q-griffe-blanche', text: 'Griffe-Blanche ne viendra plus. J’ai regardé la crête toute la nuit, par habitude. Rien. C’est long, une nuit où il n’y a rien.' },
       { after: 'q-medaille-cretes', text: 'Une médaille… Je l’ai clouée à la porte du poste. Quand le vent tourne, elle tinte. C’est mon meilleur guetteur, et elle ne dort pas non plus.' },
       { after: 'q-roi-dechu', text: 'Les lumières de Valombre se sont éteintes l’une après l’autre. Comme des gens qui vont se coucher. J’ai presque bâillé.' },
@@ -1278,6 +1279,17 @@ export const QUESTS: QuestDef[] = [
     giver: 'npc-veilleur', turnIn: 'npc-veilleur', zone: 'cretes', minLevel: 13, requires: ['q-ombres-blanches'],
     objectives: [{ kind: 'collect', target: 'fourrure-de-givre', count: 6, label: 'Récupérer des fourrures de givre' }],
     rewards: { xp: 3040, gold: 100 },
+  },
+  {
+    id: 'q-porte-et-source',
+    title: 'La porte et l’eau chaude',
+    summary: 'Halvard ne dort plus, et ce n’est plus la garnison qui le tient éveillé : va voir si la porte de givre tient toujours et si l’eau des sources fume encore.',
+    giver: 'npc-veilleur', turnIn: 'npc-veilleur', minLevel: 14, requires: ['q-fourrures'],
+    objectives: [
+      { kind: 'visit', target: 'sources-fumantes', count: 1, label: 'Atteindre les Sources fumantes' },
+      { kind: 'visit', target: 'arche-de-givre', count: 1, label: 'Passer sous l’Arche de Givre' },
+    ],
+    rewards: { xp: 1960, gold: 60 },
   },
   {
     id: 'q-seigneurs', title: 'Les seigneurs des crêtes', summary: 'Les cerfs de givre chargent quiconque approche du col. Halvard veut le passage ouvert.',
