@@ -1,5 +1,10 @@
 # Notes de patch
 
+## 2027-01-02 · La porte et l’eau chaude (#391)
+
+- Au niveau 14, après « Fourrures pour l’hiver », Halvard le veilleur t’envoie dans les Crêtes voir si la porte de givre tient toujours et si l’eau des Sources fumantes fume encore : 1 960 XP et 60 or.
+- Halvard se souvient de ta visite : il n’est pas guéri pour autant.
+
 ## 2027-01-02 · Le conseil ne cache plus le maire (#388)
 
 - Sur un téléphone tenu debout ou dans une petite fenêtre, les conseils des premiers pas ne s'affichent plus au milieu, en haut : le premier cachait le maire Aldric et son point d'exclamation, qu'il te disait pourtant de rejoindre.
